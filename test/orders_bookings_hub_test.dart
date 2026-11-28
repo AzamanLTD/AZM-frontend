@@ -95,6 +95,7 @@ ReservationSummary _stay({
   String category = 'HOSPITALITY',
   Map<String, dynamic>? escrow,
   Map<String, dynamic>? checkIn,
+  Map<String, dynamic>? stayTerms,
 }) {
   final s = start ?? DateTime(2026, 12, 5, 14);
   return ReservationSummary.fromJson({
@@ -115,7 +116,7 @@ ReservationSummary _stay({
       'bizId': 'BIZ-1',
     },
     'escrow': ?escrow,
-    'metadata': {'checkIn': ?checkIn},
+    'metadata': {'checkIn': ?checkIn, 'stayTerms': ?stayTerms},
   });
 }
 
@@ -604,6 +605,35 @@ void main() {
         await tester.pump(const Duration(milliseconds: 60));
       }
       expect(bookings.cancelled, ['paid']);
+    });
+
+    testWidgets('inside the late window: the dialog says what the hotel keeps', (
+      tester,
+    ) async {
+      // _now is 5 Dec 09:00; the stay starts 6 Dec 14:00, within 48 hours.
+      await _pumpHub(
+        tester,
+        tab: HubTab.reservations,
+        stays: [
+          _stay(
+            id: 'late',
+            start: DateTime(2026, 12, 6, 14),
+            escrow: {'status': 'FUNDED', 'amountUsdc': '180', 'feeUsdc': '1.8'},
+            stayTerms: {'lateCancelHours': 48, 'lateCancelBps': 2000, 'noShowBps': 1000},
+          ),
+        ],
+      );
+      await tester.tap(find.byKey(const ValueKey('reservation-cancel-late')));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(
+        find.text(
+          'This is within 48 hours of check-in, so Labadi Beach Hotel keeps 20% (\$36.00). '
+          'You get \$144.00 back in your wallet. The Azaman fee is not refunded.',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('the hotel cancelled: everything came back, fee included', (

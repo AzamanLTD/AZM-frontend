@@ -635,17 +635,33 @@ class _ReservationCard extends ConsumerWidget {
     }
   }
 
+  /// What cancelling now returns: the stay price, or (inside the hotel's late
+  /// window) the price less the hotel's share. The fee is not refunded.
+  String get _cancelText {
+    if (!(r.isPaidHeld && r.paidUsdc != null)) {
+      return '${r.businessName} is told you are not coming.';
+    }
+    if (r.isLateCancellation(now)) {
+      final kept = (r.paidUsdc! * r.lateCancelBps / 10000 * 1e6).round() / 1e6;
+      final back = ((r.paidUsdc! - kept) * 1e6).round() / 1e6;
+      final pct = (r.lateCancelBps / 100) == (r.lateCancelBps / 100).roundToDouble()
+          ? '${(r.lateCancelBps / 100).toInt()}%'
+          : '${(r.lateCancelBps / 100).toStringAsFixed(2)}%';
+      return 'This is within ${r.lateCancelHours} hours of check-in, so '
+          '${r.businessName} keeps $pct (${storeUsdcLabel(kept)}). '
+          'You get ${storeUsdcLabel(back)} back in your wallet. '
+          'The Azaman fee is not refunded.';
+    }
+    return 'You get ${storeUsdcLabel(r.paidUsdc!)} back in your wallet. '
+        'The Azaman fee is not refunded.';
+  }
+
   Future<void> _cancel(BuildContext context, WidgetRef ref) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(r.isStay ? 'Cancel this stay?' : 'Cancel this booking?'),
-        content: Text(
-          r.isPaidHeld && r.paidUsdc != null
-              ? 'You get ${storeUsdcLabel(r.paidUsdc!)} back in your wallet. '
-                    'The Azaman fee is not refunded.'
-              : '${r.businessName} is told you are not coming.',
-        ),
+        content: Text(_cancelText),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),

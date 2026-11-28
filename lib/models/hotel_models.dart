@@ -164,11 +164,66 @@ class RoomQuote {
   );
 }
 
+/// A hotel's cancellation and no-show terms for a stay paid in the app, as
+/// the backend fixes them when the guest pays (basis points of the stay
+/// price; the Azaman fee is separate).
+class StayTerms {
+  final int lateCancelHours;
+  final int lateCancelBps;
+  final int noShowBps;
+
+  const StayTerms({
+    this.lateCancelHours = 0,
+    this.lateCancelBps = 0,
+    this.noShowBps = 0,
+  });
+
+  static int _i(Object? v) => int.tryParse('${v ?? 0}') ?? 0;
+
+  static StayTerms? fromJson(Object? json) => json is Map
+      ? StayTerms(
+          lateCancelHours: _i(json['lateCancelHours']),
+          lateCancelBps: _i(json['lateCancelBps']),
+          noShowBps: _i(json['noShowBps']),
+        )
+      : null;
+
+  bool get hasLateFee => lateCancelBps > 0 && lateCancelHours > 0;
+
+  static String _pct(int bps) {
+    final p = bps / 100;
+    return p == p.roundToDouble() ? '${p.toInt()}%' : '${p.toStringAsFixed(2)}%';
+  }
+
+  String get lateCancelPct => _pct(lateCancelBps);
+  String get noShowPct => _pct(noShowBps);
+
+  /// True when cancelling at [now] is late for a stay starting at [start].
+  bool isLate(DateTime? start, DateTime now) =>
+      hasLateFee &&
+      start != null &&
+      !now.isBefore(start.subtract(Duration(hours: lateCancelHours)));
+
+  /// The terms in a sentence, for before paying.
+  String get summary {
+    final cancel = hasLateFee
+        ? 'Cancel free until $lateCancelHours hours before check-in; after that the hotel keeps $lateCancelPct of the stay price.'
+        : 'Cancel any time before check-in and the stay price comes back.';
+    final noShow = noShowBps > 0
+        ? 'If you do not show up, the hotel keeps $noShowPct.'
+        : 'If you do not show up, the stay price comes back.';
+    return '$cancel $noShow The Azaman fee is not refunded.';
+  }
+}
+
 /// GET /marketplace/business/:bizId/stay-quote: what each room costs for the
 /// chosen dates and guests, and where the stay is paid.
 class StayQuote {
   final int nights;
   final int guests;
+
+  /// The hotel's terms a stay paid now carries (null: an older backend).
+  final StayTerms? terms;
 
   /// 'HOTEL': requested in the app, paid at the hotel.
   final String payAt;
@@ -179,6 +234,7 @@ class StayQuote {
     required this.guests,
     required this.rooms,
     this.payAt = 'HOTEL',
+    this.terms,
   });
 
   bool get payAtHotel => payAt.toUpperCase() == 'HOTEL';
@@ -195,6 +251,7 @@ class StayQuote {
       guests: int.tryParse('${json['guests'] ?? 1}') ?? 1,
       payAt: json['payAt']?.toString() ?? 'HOTEL',
       rooms: {for (final r in list) r.roomId: r},
+      terms: StayTerms.fromJson(json['terms']),
     );
   }
 }

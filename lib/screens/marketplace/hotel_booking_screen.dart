@@ -387,8 +387,9 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
               .reduce((a, b) => a > b ? a : b)
               .clamp(1, 20);
 
-    final penaltyText = business?.businessMeta?['penaltyPolicy'] is Map
-        ? 'No-show policy applies according to the hotel\'s published terms.'
+    // The hotel's terms, as the backend will fix them on a stay paid now.
+    final penaltyText = payInApp && quote?.terms != null
+        ? quote!.terms!.summary
         : null;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);

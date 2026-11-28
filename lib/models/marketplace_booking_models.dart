@@ -851,6 +851,12 @@ class ReservationSummary {
   final DateTime? guestConfirmedAt;
   final DateTime? releasedAt;
 
+  /// The hotel's cancellation terms this stay was paid under
+  /// (metadata.stayTerms): a cancellation within [lateCancelHours] of the
+  /// start costs [lateCancelBps] of the stay price. Zero: none.
+  final int lateCancelHours;
+  final int lateCancelBps;
+
   const ReservationSummary({
     required this.id,
     required this.reservationRef,
@@ -869,7 +875,16 @@ class ReservationSummary {
     this.checkInMethod,
     this.guestConfirmedAt,
     this.releasedAt,
+    this.lateCancelHours = 0,
+    this.lateCancelBps = 0,
   });
+
+  /// True when cancelling now costs the hotel's late share.
+  bool isLateCancellation(DateTime now) =>
+      lateCancelBps > 0 &&
+      lateCancelHours > 0 &&
+      start != null &&
+      !now.isBefore(start!.subtract(Duration(hours: lateCancelHours)));
 
   bool get checkedInByIdCheck => checkInMethod == 'ID_CHECK';
 
@@ -929,7 +944,12 @@ class ReservationSummary {
     DateTime? d(Object? v) => v == null ? null : DateTime.tryParse('$v');
     final metadata = json['metadata'];
     final checkIn = metadata is Map ? metadata['checkIn'] : null;
+    final stayTerms = metadata is Map ? metadata['stayTerms'] : null;
+    int termInt(String k) =>
+        stayTerms is Map ? (int.tryParse('${stayTerms[k] ?? 0}') ?? 0) : 0;
     return ReservationSummary(
+      lateCancelHours: termInt('lateCancelHours'),
+      lateCancelBps: termInt('lateCancelBps'),
       checkInMethod: checkIn is Map ? checkIn['method']?.toString() : null,
       guestConfirmedAt: checkIn is Map ? d(checkIn['guestConfirmedAt']) : null,
       releasedAt: checkIn is Map ? d(checkIn['releasedAt']) : null,
