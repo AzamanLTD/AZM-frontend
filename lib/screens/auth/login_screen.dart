@@ -480,7 +480,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           child: TextButton(
             onPressed: _openInfluencerStep,
             child: Text(
-              'Have an influencer code? Tap here',
+              _influencerController.text.trim().isEmpty
+                  ? 'Have an influencer code? Tap here'
+                  : 'Influencer code ${_influencerController.text.trim()} · change',
               style: TextStyle(
                 color: colors.textTertiary,
                 fontSize: 12,
@@ -749,18 +751,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           height: 52,
           child: ElevatedButton(
             onPressed: () {
+              // Nothing is applied here: the code goes with the Google or
+              // Apple sign-in, and the backend says whether it counted.
               final code = _influencerController.text.trim();
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(
                     code.isEmpty
-                        ? 'Continuing without code'
-                        : 'Code "$code" applied',
+                        ? 'No code. Continue with Google or Apple.'
+                        : 'Code $code saved. It counts when you create your account with Google or Apple.',
                   ),
                   backgroundColor: colors.success,
                   behavior: SnackBarBehavior.floating,
                 ),
               );
+              _openProviderStep();
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: colors.accent,
@@ -823,9 +828,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
     try {
       final svc = ref.read(ssoServiceProvider);
+      // The influencer code typed (or carried by an /invite/ link) goes with
+      // the sign-in; the backend applies it to a new account only.
+      final code = _influencerController.text.trim();
+      final referredByCode = code.isEmpty ? null : code;
       final SsoResult result = provider == SsoProvider.google
-          ? await svc.signInWithGoogle(ref)
-          : await svc.signInWithApple(ref);
+          ? await svc.signInWithGoogle(ref, referredByCode: referredByCode)
+          : await svc.signInWithApple(ref, referredByCode: referredByCode);
 
       if (!mounted) return;
       // Phase H review pass: capture the messenger BEFORE pushReplacement
@@ -839,8 +848,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       // the go() would look up a deactivated ancestor.
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(result.message),
-          backgroundColor: colors.success,
+          content: Text(result.fullMessage),
+          backgroundColor: result.referralApplied == false
+              ? colors.textSecondary
+              : colors.success,
           behavior: SnackBarBehavior.floating,
         ),
       );

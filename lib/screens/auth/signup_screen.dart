@@ -11,6 +11,7 @@ import 'package:azaman/models/user_model.dart';
 import 'package:azaman/screens/auth/login_screen.dart';
 import 'package:azaman/main.dart';
 import 'package:azaman/widgets/google_logo.dart';
+import 'package:azaman/router/pending_deep_link.dart';
 
 class SignUpScreen extends ConsumerStatefulWidget {
   const SignUpScreen({super.key});
@@ -498,9 +499,11 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
     try {
       final svc = ref.read(ssoServiceProvider);
+      // A code from an /invite/ link goes with the sign-up.
+      final referredByCode = PendingDeepLink.referralCode;
       final SsoResult result = provider == SsoProvider.google
-          ? await svc.signInWithGoogle(ref)
-          : await svc.signInWithApple(ref);
+          ? await svc.signInWithGoogle(ref, referredByCode: referredByCode)
+          : await svc.signInWithApple(ref, referredByCode: referredByCode);
 
       if (!mounted) return;
       // Phase H review pass: navigate first, snackbar second so the toast
@@ -513,8 +516,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(result.message),
-          backgroundColor: colors.success,
+          content: Text(result.fullMessage),
+          backgroundColor: result.referralApplied == false
+              ? colors.textSecondary
+              : colors.success,
           behavior: SnackBarBehavior.floating,
         ),
       );

@@ -42,6 +42,8 @@
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -66,11 +68,38 @@ class SsoResult {
   final bool isNewUser;
   final String message;
 
+  /// Whether a sent referral code counted (null when none was sent).
+  final bool? referralApplied;
+
+  /// What happened to a sent referral code, in words for the person.
+  final String? referralNote;
+
   const SsoResult({
     required this.user,
     required this.isNewUser,
     required this.message,
+    this.referralApplied,
+    this.referralNote,
   });
+
+  /// The sign-in message with what happened to the referral code, if any.
+  String get fullMessage =>
+      referralNote == null ? message : '$message $referralNote';
+}
+
+/// The backend's answer about a sent referral code, as a sentence. The app
+/// never claims a code counted unless the backend says it did.
+@visibleForTesting
+({bool applied, String note})? describeReferral(Object? referral) {
+  if (referral is! Map) return null;
+  final code = (referral['code'] ?? '').toString();
+  if (referral['applied'] == true) {
+    return (applied: true, note: 'Referral code $code applied.');
+  }
+  final note = referral['reason'] == 'EXISTING_ACCOUNT'
+      ? 'Referral codes count only when you create an account, so $code was not applied.'
+      : 'No influencer has the code $code, so it was not applied.';
+  return (applied: false, note: note);
 }
 
 /// Thrown when this BUILD (or platform) genuinely cannot complete the
@@ -231,9 +260,12 @@ class SsoService {
       );
     }
 
+    final referral = describeReferral(data['referral']);
     return SsoResult(
       user: user,
       isNewUser: data['isNewUser'] == true,
+      referralApplied: referral?.applied,
+      referralNote: referral?.note,
       message:
           data['message']?.toString() ??
           (data['isNewUser'] == true
