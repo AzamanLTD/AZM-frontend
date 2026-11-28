@@ -1,0 +1,69 @@
+name: Regenerate goldens on Linux (temporary)
+
+# TEMPORARY, removed in the commit that brings the rendered captures in.
+# Renders the screen captures that differ on the Linux runner, with the same
+# pinned Flutter as Flutter Quality, and uploads only the PNGs that changed,
+# for review and a deliberate commit. Read-only; it pushes nothing.
+
+on:
+  push:
+    branches: [design/experience-pass]
+    paths: ['.github/workflows/regenerate-goldens-temp.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Render the captures
+        run: >-
+          flutter test --update-goldens
+          test/orders_bookings_hub_test.dart
+          test/screens/friends/inbox_story_morph_captures_test.dart
+          test/screens/intro/app_intro_slides_golden_test.dart
+          test/screens/marketplace/checkin_qr_screen_test.dart
+          test/screens/marketplace/transit_trips_captures_test.dart
+          test/send/send_visual_captures_test.dart
+          test/widgets/balance_card_fx_captures_test.dart
+          test/widgets/card_transfer_captures_test.dart
+          test/widgets/convert_captures_test.dart
+          test/widgets/money_stage/add_money_captures_test.dart
+          test/widgets/money_stage/ambient_backdrop_captures_test.dart
+          test/widgets/money_stage/receive_captures_test.dart
+          test/widgets/money_stage/withdraw_captures_test.dart
+          test/widgets/native_amount_captures_test.dart
+          test/widgets/profile_header_captures_test.dart
+          test/widgets/seat_selector/transit_vehicle_captures_test.dart
+          test/widgets/shell_responsive_captures_test.dart
+          test/widgets/story_ring_captures_test.dart
+
+      - name: Collect the changed captures
+        run: |
+          git status --porcelain -- test | awk '{print $2}' | grep '\.png$' > changed.txt || true
+          echo "changed: $(wc -l < changed.txt)"
+          cat changed.txt
+          tar -czf linux-goldens.tgz -T changed.txt changed.txt
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-goldens
+          path: linux-goldens.tgz
+          if-no-files-found: error
+          retention-days: 3

@@ -357,11 +357,28 @@ void main() {
         NotificationActionDispatcher.resolve({'action': 'VIEW_SAVINGS'}).route,
         '/savings',
       );
+      // OPEN_MARKETPLACE is the stores marketplace (f8756ecb), never the P2P
+      // crypto market at /marketplace: the store when named, else the
+      // marketplace, on its category when given.
       expect(
         NotificationActionDispatcher.resolve({
           'action': 'OPEN_MARKETPLACE',
         }).route,
-        '/marketplace',
+        '/business-market',
+      );
+      expect(
+        NotificationActionDispatcher.resolve({
+          'action': 'OPEN_MARKETPLACE',
+          'businessProfileId': 'bp-1',
+        }).route,
+        '/storefront/bp-1',
+      );
+      expect(
+        NotificationActionDispatcher.resolve({
+          'action': 'OPEN_MARKETPLACE',
+          'category': 'FOOD_BEVERAGE',
+        }).route,
+        '/business-market?category=FOOD_BEVERAGE',
       );
     });
 
