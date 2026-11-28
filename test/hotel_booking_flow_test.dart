@@ -135,6 +135,7 @@ class _Hotel extends HotelMarketplaceService {
     FinancialOperationRef? ref,
     bool payWithWallet = false,
     double? expectedTotalUsdc,
+    Map<String, int>? expectedTerms,
     Map<String, String>? secondFactor,
   }) async {
     if (payWithWallet) {
@@ -142,6 +143,7 @@ class _Hotel extends HotelMarketplaceService {
         'roomId': roomId,
         'partySize': partySize,
         'expected': expectedTotalUsdc,
+        'terms': expectedTerms,
         'factor': secondFactor,
       });
       if (reserveError != null) throw reserveError!;
@@ -427,6 +429,8 @@ void main() {
         'roomId': 'room-101',
         'partySize': 1,
         'expected': 96.455,
+        // This quote carries no terms (an older backend): none are sent.
+        'terms': null,
         'factor': {'totpToken': '123456'},
       });
       expect(find.text('STAY BOOKED'), findsOneWidget);

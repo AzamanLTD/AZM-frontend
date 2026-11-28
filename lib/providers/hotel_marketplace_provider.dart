@@ -76,6 +76,7 @@ class HotelMarketplaceNotifier extends StateNotifier<HotelMarketplaceState> {
     FinancialOperationRef? ref,
     bool payWithWallet = false,
     double? expectedTotalUsdc,
+    Map<String, int>? expectedTerms,
     Map<String, String>? secondFactor,
   }) async {
     state = state.copyWith(isBooking: true, clearError: true);
@@ -90,6 +91,7 @@ class HotelMarketplaceNotifier extends StateNotifier<HotelMarketplaceState> {
         ref: ref,
         payWithWallet: payWithWallet,
         expectedTotalUsdc: expectedTotalUsdc,
+        expectedTerms: expectedTerms,
         secondFactor: secondFactor,
       );
       state = state.copyWith(isBooking: false);

@@ -172,11 +172,23 @@ class StayTerms {
   final int lateCancelBps;
   final int noShowBps;
 
+  /// The exact moment a cancellation becomes late (null: no late fee).
+  final DateTime? lateFrom;
+
   const StayTerms({
     this.lateCancelHours = 0,
     this.lateCancelBps = 0,
     this.noShowBps = 0,
+    this.lateFrom,
   });
+
+  /// What the payment sends back: the terms the guest was shown. The backend
+  /// refuses the payment when they are not the terms in force.
+  Map<String, int> toWire() => {
+    'lateCancelHours': lateCancelHours,
+    'lateCancelBps': lateCancelBps,
+    'noShowBps': noShowBps,
+  };
 
   static int _i(Object? v) => int.tryParse('${v ?? 0}') ?? 0;
 
@@ -185,8 +197,23 @@ class StayTerms {
           lateCancelHours: _i(json['lateCancelHours']),
           lateCancelBps: _i(json['lateCancelBps']),
           noShowBps: _i(json['noShowBps']),
+          lateFrom: DateTime.tryParse('${json['lateFrom'] ?? ''}'),
         )
       : null;
+
+  static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  /// "Tue 8 Dec, 00:00" in Ghana time (UTC), the time the backend counts in.
+  static String _when(DateTime t) {
+    final u = t.toUtc();
+    final hh = u.hour.toString().padLeft(2, '0');
+    final mm = u.minute.toString().padLeft(2, '0');
+    return '${_days[u.weekday - 1]} ${u.day} ${_months[u.month - 1]}, $hh:$mm';
+  }
 
   bool get hasLateFee => lateCancelBps > 0 && lateCancelHours > 0;
 
@@ -205,15 +232,23 @@ class StayTerms {
       !now.isBefore(start.subtract(Duration(hours: lateCancelHours)));
 
   /// The terms in a sentence, for before paying.
-  String get summary {
-    final cancel = hasLateFee
-        ? 'Cancel free until $lateCancelHours hours before check-in; after that the hotel keeps $lateCancelPct of the stay price.'
-        : 'Cancel any time before check-in and the stay price comes back.';
+  String summaryAt(DateTime now) {
+    final String cancel;
+    if (hasLateFee && lateFrom != null && !now.isBefore(lateFrom!)) {
+      cancel = 'This stay is already inside the hotel\'s late window: cancelling costs $lateCancelPct of the stay price.';
+    } else if (hasLateFee) {
+      final until = lateFrom != null ? _when(lateFrom!) : '$lateCancelHours hours before the check-in day';
+      cancel = 'Cancel free until $until; after that the hotel keeps $lateCancelPct of the stay price.';
+    } else {
+      cancel = 'Cancel before the check-in day and the stay price comes back.';
+    }
     final noShow = noShowBps > 0
-        ? 'If you do not show up, the hotel keeps $noShowPct.'
+        ? 'If you do not show up, or cancel on the day, the hotel keeps $noShowPct.'
         : 'If you do not show up, the stay price comes back.';
     return '$cancel $noShow The Azaman fee is not refunded.';
   }
+
+  String get summary => summaryAt(DateTime.now());
 }
 
 /// GET /marketplace/business/:bizId/stay-quote: what each room costs for the

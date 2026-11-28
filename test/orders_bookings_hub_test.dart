@@ -629,7 +629,7 @@ void main() {
       }
       expect(
         find.text(
-          'This is within 48 hours of check-in, so Labadi Beach Hotel keeps 20% (\$36.00). '
+          'This is within 48 hours of the check-in day, so Labadi Beach Hotel keeps 20% (\$36.00). '
           'You get \$144.00 back in your wallet. The Azaman fee is not refunded.',
         ),
         findsOneWidget,

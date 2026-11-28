@@ -641,14 +641,17 @@ class _ReservationCard extends ConsumerWidget {
     if (!(r.isPaidHeld && r.paidUsdc != null)) {
       return '${r.businessName} is told you are not coming.';
     }
-    if (r.isLateCancellation(now)) {
-      final kept = (r.paidUsdc! * r.lateCancelBps / 10000 * 1e6).round() / 1e6;
+    final shareBps = r.cancellationShareBps(now);
+    if (shareBps > 0) {
+      final kept = (r.paidUsdc! * shareBps / 10000 * 1e6).round() / 1e6;
       final back = ((r.paidUsdc! - kept) * 1e6).round() / 1e6;
-      final pct = (r.lateCancelBps / 100) == (r.lateCancelBps / 100).roundToDouble()
-          ? '${(r.lateCancelBps / 100).toInt()}%'
-          : '${(r.lateCancelBps / 100).toStringAsFixed(2)}%';
-      return 'This is within ${r.lateCancelHours} hours of check-in, so '
-          '${r.businessName} keeps $pct (${storeUsdcLabel(kept)}). '
+      final pct = (shareBps / 100) == (shareBps / 100).roundToDouble()
+          ? '${(shareBps / 100).toInt()}%'
+          : '${(shareBps / 100).toStringAsFixed(2)}%';
+      final why = r.start != null && !now.isBefore(r.start!)
+          ? 'This is on the check-in day'
+          : 'This is within ${r.lateCancelHours} hours of the check-in day';
+      return '$why, so ${r.businessName} keeps $pct (${storeUsdcLabel(kept)}). '
           'You get ${storeUsdcLabel(back)} back in your wallet. '
           'The Azaman fee is not refunded.';
     }

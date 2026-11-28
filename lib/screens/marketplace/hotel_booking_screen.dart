@@ -223,6 +223,7 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
           ref: _bookingRef,
           payWithWallet: paying,
           expectedTotalUsdc: paying ? payTotal : null,
+          expectedTerms: paying ? quote?.terms?.toWire() : null,
           secondFactor: factor,
         );
 

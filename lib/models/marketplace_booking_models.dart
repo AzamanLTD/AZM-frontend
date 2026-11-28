@@ -856,6 +856,7 @@ class ReservationSummary {
   /// start costs [lateCancelBps] of the stay price. Zero: none.
   final int lateCancelHours;
   final int lateCancelBps;
+  final int noShowBps;
 
   const ReservationSummary({
     required this.id,
@@ -877,14 +878,24 @@ class ReservationSummary {
     this.releasedAt,
     this.lateCancelHours = 0,
     this.lateCancelBps = 0,
+    this.noShowBps = 0,
   });
 
-  /// True when cancelling now costs the hotel's late share.
-  bool isLateCancellation(DateTime now) =>
-      lateCancelBps > 0 &&
-      lateCancelHours > 0 &&
-      start != null &&
-      !now.isBefore(start!.subtract(Duration(hours: lateCancelHours)));
+  /// The share (basis points) the hotel keeps if the guest cancels now, as
+  /// the backend decides it: nothing before the late window, the late share
+  /// inside it, and from the check-in day the larger of the late and
+  /// no-show shares.
+  int cancellationShareBps(DateTime now) {
+    final s = start;
+    if (s == null) return 0;
+    if (!now.isBefore(s)) return lateCancelBps > noShowBps ? lateCancelBps : noShowBps;
+    final late = lateCancelBps > 0 &&
+        lateCancelHours > 0 &&
+        !now.isBefore(s.subtract(Duration(hours: lateCancelHours)));
+    return late ? lateCancelBps : 0;
+  }
+
+  bool isLateCancellation(DateTime now) => cancellationShareBps(now) > 0;
 
   bool get checkedInByIdCheck => checkInMethod == 'ID_CHECK';
 
@@ -950,6 +961,7 @@ class ReservationSummary {
     return ReservationSummary(
       lateCancelHours: termInt('lateCancelHours'),
       lateCancelBps: termInt('lateCancelBps'),
+      noShowBps: termInt('noShowBps'),
       checkInMethod: checkIn is Map ? checkIn['method']?.toString() : null,
       guestConfirmedAt: checkIn is Map ? d(checkIn['guestConfirmedAt']) : null,
       releasedAt: checkIn is Map ? d(checkIn['releasedAt']) : null,

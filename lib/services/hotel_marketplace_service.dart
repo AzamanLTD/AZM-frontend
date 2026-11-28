@@ -134,6 +134,7 @@ class HotelMarketplaceService {
     FinancialOperationRef? ref,
     bool payWithWallet = false,
     double? expectedTotalUsdc,
+    Map<String, int>? expectedTerms,
     Map<String, String>? secondFactor,
   }) async {
     final endpoint = '/marketplace/business/$bizId/reservations';
@@ -148,6 +149,8 @@ class HotelMarketplaceService {
       if (payWithWallet) ...{
         'payWith': 'WALLET',
         'expectedTotalUsdc': (expectedTotalUsdc ?? 0).toStringAsFixed(6),
+        // The cancellation terms the guest was shown (stay-quote terms).
+        'expectedTerms': ?expectedTerms,
         ...?secondFactor,
       },
     };
