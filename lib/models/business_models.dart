@@ -764,6 +764,10 @@ class BusinessProduct {
   /// cart (product_options.dart).
   final List<ProductOptionGroup> optionGroups;
 
+  /// The product alone on a transparent background, when its photo was made
+  /// in the Photo Studio. Lets a card float the product over its own colour.
+  final String? cutoutUrl;
+
   const BusinessProduct({
     required this.id,
     required this.businessProfileId,
@@ -782,9 +786,16 @@ class BusinessProduct {
     this.deliveryTerms,
     this.estimatedDelivery,
     this.optionGroups = const [],
+    this.cutoutUrl,
   });
 
   String? get primaryImage => imageUrls.isNotEmpty ? imageUrls.first : null;
+
+  static String? _cutoutOf(Object? media) {
+    if (media is! Map) return null;
+    final url = media['cutoutUrl'];
+    return url is String && url.startsWith('https://') ? url : null;
+  }
 
   bool get hasOptions => optionGroups.isNotEmpty;
 
@@ -814,6 +825,7 @@ class BusinessProduct {
         json['variants'],
         json['modifierGroups'],
       ),
+      cutoutUrl: _cutoutOf(json['media']),
     );
   }
 }

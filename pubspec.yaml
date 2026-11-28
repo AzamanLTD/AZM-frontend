@@ -38,6 +38,10 @@ dependencies:
 
   # `image_cropper` lets users crop/rotate photos before sending in chat.
   image_cropper: ^8.0.2
+  # Product Photo Studio: encodes the finished picture as a JPEG, in pure
+  # Dart off the UI thread. Already in the build through other packages; named
+  # here because the studio calls it directly.
+  image: ^4.8.0
 
   # Restaurant flip-book menu is now in-house: lib/widgets/book/.
 

@@ -24,6 +24,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:go_router/go_router.dart';
+import 'package:azaman/photo_studio/photo_studio.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
@@ -895,8 +896,9 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
   late final TextEditingController _descCtrl;
   late final TextEditingController _deliveryCtrl;
   String? _imageUrl;
-  File? _imageFile;
-  bool _uploading = false;
+  // Set when the picture was made in the Photo Studio this time: its cut-out
+  // and the record of the edit, saved beside the picture.
+  Map<String, dynamic>? _media;
   bool _saving = false;
 
   @override
@@ -921,30 +923,18 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
     super.dispose();
   }
 
+  /// Camera or gallery, then the Photo Studio. The studio uploads the
+  /// finished picture itself and only closes once that worked.
   Future<void> _pickImage() async {
-    final picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 85,
+    final photo = await openProductPhotoStudio(
+      context,
+      accent: ref.read(themeProvider).colors.accent,
     );
-    if (picked == null) return;
+    if (photo == null || !mounted) return;
     setState(() {
-      _imageFile = File(picked.path);
-      _uploading = true;
+      _imageUrl = photo.imageUrl;
+      _media = photo.media;
     });
-    try {
-      final url = await BusinessService().uploadBusinessImage(
-        File(picked.path),
-        folder: 'products',
-      );
-      if (mounted) {
-        setState(() {
-          _imageUrl = url;
-          _uploading = false;
-        });
-      }
-    } catch (_) {
-      if (mounted) setState(() => _uploading = false);
-    }
   }
 
   Future<void> _save() async {
@@ -962,7 +952,13 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
         'description': _descCtrl.text.trim(),
       if (_deliveryCtrl.text.trim().isNotEmpty)
         'estimatedDelivery': _deliveryCtrl.text.trim(),
-      if (_imageUrl != null) 'imageUrls': [_imageUrl],
+      // The new picture goes first; the product's other pictures are kept.
+      if (_imageUrl != null)
+        'imageUrls': [
+          _imageUrl,
+          ...?widget.existing?.imageUrls.where((u) => u != _imageUrl),
+        ].take(10).toList(),
+      if (_media != null) 'media': _media,
     };
     try {
       final svc = BusinessService();
@@ -1027,36 +1023,49 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
                 ),
                 const SizedBox(height: 14),
                 Center(
-                  child: GestureDetector(
-                    onTap: _uploading ? null : _pickImage,
-                    child: Container(
-                      width: 90,
-                      height: 90,
-                      decoration: BoxDecoration(
-                        color: colors.card,
-                        borderRadius: BorderRadius.circular(14),
-                        image: _imageFile != null
-                            ? DecorationImage(
-                                image: FileImage(_imageFile!),
-                                fit: BoxFit.cover,
-                              )
-                            : (_imageUrl != null
+                  child: Semantics(
+                    button: true,
+                    label: _imageUrl == null ? 'Add a product photo' : 'Change the product photo',
+                    child: GestureDetector(
+                      key: const ValueKey('product-editor-photo'),
+                      onTap: _saving ? null : _pickImage,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 104,
+                            height: 104,
+                            decoration: BoxDecoration(
+                              color: colors.card,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: colors.border),
+                              image: _imageUrl != null
                                   ? DecorationImage(
                                       image: NetworkImage(_imageUrl!),
                                       fit: BoxFit.cover,
                                     )
-                                  : null),
-                      ),
-                      alignment: Alignment.center,
-                      child: _uploading
-                          ? const CircularProgressIndicator(strokeWidth: 2)
-                          : (_imageFile == null && _imageUrl == null
+                                  : null,
+                            ),
+                            alignment: Alignment.center,
+                            child: _imageUrl == null
                                 ? Icon(
-                                    Icons.image_outlined,
-                                    color: colors.textTertiary,
-                                    size: 26,
+                                    Icons.add_a_photo_outlined,
+                                    color: colors.accent,
+                                    size: 28,
                                   )
-                                : null),
+                                : null,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _imageUrl == null ? 'Add a photo' : 'Change photo',
+                            style: TextStyle(
+                              color: colors.accent,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
