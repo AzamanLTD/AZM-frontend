@@ -52,6 +52,7 @@ HubTab hubTabFromQuery(String? raw) => switch ((raw ?? '').toLowerCase()) {
 
 enum HubTaskKind {
   answerBoarding,
+  answerCheckIn,
   payOrder,
   boardingPass,
   checkIn,
@@ -123,6 +124,17 @@ List<HubTask> hubTasks({
         detail: 'Boarded by ID check · ${t.origin} → ${t.destination}',
         tab: HubTab.trips,
         id: t.id,
+      ),
+    );
+  }
+  for (final r in reservations.where((r) => r.awaitsCheckInAnswer)) {
+    out.add(
+      HubTask(
+        kind: HubTaskKind.answerCheckIn,
+        title: 'Was this you?',
+        detail: 'Checked in by ID check · ${r.businessName}',
+        tab: HubTab.reservations,
+        id: r.id,
       ),
     );
   }
@@ -357,6 +369,7 @@ class _NeedsYou extends StatelessWidget {
 
   IconData _icon(HubTaskKind k) => switch (k) {
     HubTaskKind.answerBoarding => Icons.badge_outlined,
+    HubTaskKind.answerCheckIn => Icons.badge_outlined,
     HubTaskKind.payOrder => Icons.account_balance_wallet_outlined,
     HubTaskKind.boardingPass => Icons.qr_code_2_rounded,
     HubTaskKind.checkIn => Icons.qr_code_scanner_rounded,
@@ -539,6 +552,10 @@ class _ReservationCard extends ConsumerWidget {
     return switch (r.escrowStatus) {
       'FUNDED' ||
       'IN_PROGRESS' ||
+      'PENDING_SETTLEMENT' when r.checkedInByIdCheck =>
+        'Paid $paid · held until you confirm it was you',
+      'FUNDED' ||
+      'IN_PROGRESS' ||
       'PENDING_SETTLEMENT' => 'Paid $paid · held until you check in',
       'SETTLED' || 'RELEASED' => 'Paid $paid · paid to the hotel at check-in',
       // The hotel cancelled: the fee came back too.
@@ -550,6 +567,72 @@ class _ReservationCard extends ConsumerWidget {
       'DISPUTED' || 'ADMIN_REVIEW' => 'Paid $paid · under review',
       _ => null,
     };
+  }
+
+  Future<void> _confirmIdCheck(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref
+          .read(marketplaceBookingServiceProvider)
+          .confirmStayIdCheckIn(r.id);
+      messenger.showSnackBar(
+        SnackBar(content: Text('Thanks. ${r.businessName} is paid now.')),
+      );
+      ref.invalidate(myReservationsProvider);
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            e is MarketplaceBookingException
+                ? e.message
+                : e is ApiException
+                ? e.message
+                : 'Could not confirm. Try again.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _reportIdCheck(BuildContext context, WidgetRef ref) async {
+    // The dialog owns its text field; it answers the reason ('' when none),
+    // or null when the guest goes back.
+    final text = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _StayReportDialog(
+        reservationId: r.id,
+        businessName: r.businessName,
+      ),
+    );
+    if (text == null || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final already = await ref
+          .read(marketplaceBookingServiceProvider)
+          .reportStayIdCheckIn(r.id, reason: text);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            already
+                ? 'Already reported. The payment stays held for review.'
+                : 'Reported. The payment stays held while Azaman reviews it.',
+          ),
+        ),
+      );
+      ref.invalidate(myReservationsProvider);
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            e is MarketplaceBookingException
+                ? e.message
+                : e is ApiException
+                ? e.message
+                : 'Could not report. Try again.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _cancel(BuildContext context, WidgetRef ref) async {
@@ -678,6 +761,59 @@ class _ReservationCard extends ConsumerWidget {
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
                 fontFeatures: AzText.tabular,
+              ),
+            ),
+          ],
+          if (r.awaitsCheckInAnswer) ...[
+            const SizedBox(height: 10),
+            Container(
+              key: ValueKey('reservation-idcheck-${r.id}'),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: colors.divider, width: 0.6),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Checked in by ID check',
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${r.businessName} checked your ID and checked you in. Was this you?',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      FilledButton.tonal(
+                        key: ValueKey('checkin-yes-${r.id}'),
+                        onPressed: () => _confirmIdCheck(context, ref),
+                        child: const Text('Yes, it was me'),
+                      ),
+                      TextButton(
+                        key: ValueKey('checkin-not-me-${r.id}'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.danger,
+                        ),
+                        onPressed: () => _reportIdCheck(context, ref),
+                        child: const Text('Not me'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],
@@ -996,4 +1132,66 @@ class _HubMessage extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// "This wasn't you?": what happened, optional. Pops the reason ('' when
+/// none was given), or null when the guest goes back.
+class _StayReportDialog extends StatefulWidget {
+  const _StayReportDialog({
+    required this.reservationId,
+    required this.businessName,
+  });
+  final String reservationId;
+  final String businessName;
+
+  @override
+  State<_StayReportDialog> createState() => _StayReportDialogState();
+}
+
+class _StayReportDialogState extends State<_StayReportDialog> {
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('This wasn\'t you?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${widget.businessName} is not paid while Azaman reviews it. '
+            'Tell us what happened (optional).',
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: ValueKey('checkin-report-reason-${widget.reservationId}'),
+            controller: _reason,
+            maxLength: 500,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              hintText: 'For example: I have not arrived yet',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Back'),
+        ),
+        FilledButton(
+          key: ValueKey('checkin-report-send-${widget.reservationId}'),
+          onPressed: () => Navigator.of(context).pop(_reason.text),
+          child: const Text('Report it'),
+        ),
+      ],
+    );
+  }
 }

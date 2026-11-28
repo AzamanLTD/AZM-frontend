@@ -94,6 +94,7 @@ ReservationSummary _stay({
   int nights = 2,
   String category = 'HOSPITALITY',
   Map<String, dynamic>? escrow,
+  Map<String, dynamic>? checkIn,
 }) {
   final s = start ?? DateTime(2026, 12, 5, 14);
   return ReservationSummary.fromJson({
@@ -114,6 +115,7 @@ ReservationSummary _stay({
       'bizId': 'BIZ-1',
     },
     'escrow': ?escrow,
+    'metadata': {'checkIn': ?checkIn},
   });
 }
 
@@ -142,9 +144,22 @@ class _Invoices extends MyInvoicesNotifier {
 
 class _Bookings extends MarketplaceBookingService {
   final cancelled = <String>[];
+  final confirmed = <String>[];
+  final reported = <String>[];
   @override
   Future<void> cancelReservation(String reservationId) async {
     cancelled.add(reservationId);
+  }
+
+  @override
+  Future<void> confirmStayIdCheckIn(String reservationId) async {
+    confirmed.add(reservationId);
+  }
+
+  @override
+  Future<bool> reportStayIdCheckIn(String reservationId, {String? reason}) async {
+    reported.add('$reservationId:${reason ?? ''}');
+    return false;
   }
 }
 
@@ -364,6 +379,30 @@ void main() {
   });
 
   group('reservations', () {
+    test('a stay checked in by ID check, still held, is a "Was this you?" task', () {
+      final tasks = hubTasks(
+        reservations: [
+          _stay(
+            id: 'idc',
+            status: 'CHECKED_IN',
+            escrow: {'status': 'FUNDED', 'amountUsdc': '180'},
+            checkIn: {'method': 'ID_CHECK'},
+          ),
+          _stay(
+            id: 'qr',
+            status: 'CHECKED_IN',
+            escrow: {'status': 'FUNDED', 'amountUsdc': '180'},
+            checkIn: {'method': 'QR'},
+          ),
+        ],
+        now: _now,
+      );
+      final answers = tasks.where((t) => t.kind == HubTaskKind.answerCheckIn).toList();
+      expect(answers.map((t) => t.id), ['idc']);
+      expect(answers.single.title, 'Was this you?');
+      expect(answers.single.tab, HubTab.reservations);
+    });
+
     test('a stay counts nights; a table is same-day', () {
       expect(_stay(nights: 2).nights, 2);
       expect(_stay(nights: 2).isStay, isTrue);
@@ -593,6 +632,87 @@ void main() {
         find.byKey(const ValueKey('reservation-cancel-gone')),
         findsNothing,
       );
+    });
+
+    testWidgets('checked in by ID check: the guest is asked, and can confirm', (
+      tester,
+    ) async {
+      final bookings = _Bookings();
+      await _pumpHub(
+        tester,
+        tab: HubTab.reservations,
+        bookings: bookings,
+        stays: [
+          _stay(
+            id: 'idc',
+            status: 'CHECKED_IN',
+            escrow: {'status': 'FUNDED', 'amountUsdc': '180', 'feeUsdc': '1.8'},
+            checkIn: {'method': 'ID_CHECK', 'at': _now.toIso8601String()},
+          ),
+        ],
+      );
+      expect(
+        find.text('Paid \$180.00 · held until you confirm it was you'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('reservation-idcheck-idc')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('checkin-yes-idc')));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(bookings.confirmed, ['idc']);
+    });
+
+    testWidgets('checked in by ID check: "Not me" reports it with a reason', (
+      tester,
+    ) async {
+      final bookings = _Bookings();
+      await _pumpHub(
+        tester,
+        tab: HubTab.reservations,
+        bookings: bookings,
+        stays: [
+          _stay(
+            id: 'idc',
+            status: 'CHECKED_IN',
+            escrow: {'status': 'FUNDED', 'amountUsdc': '180', 'feeUsdc': '1.8'},
+            checkIn: {'method': 'ID_CHECK', 'at': _now.toIso8601String()},
+          ),
+        ],
+      );
+      await tester.tap(find.byKey(const ValueKey('checkin-not-me-idc')));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      await tester.enterText(
+        find.byKey(const ValueKey('checkin-report-reason-idc')),
+        'I have not arrived yet',
+      );
+      await tester.tap(find.byKey(const ValueKey('checkin-report-send-idc')));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(bookings.reported, ['idc:I have not arrived yet']);
+    });
+
+    testWidgets('confirmed or paid out: nothing more is asked', (tester) async {
+      await _pumpHub(
+        tester,
+        tab: HubTab.reservations,
+        stays: [
+          _stay(
+            id: 'done',
+            status: 'CHECKED_IN',
+            escrow: {'status': 'SETTLED', 'amountUsdc': '180', 'feeUsdc': '1.8'},
+            checkIn: {
+              'method': 'ID_CHECK',
+              'guestConfirmedAt': _now.toIso8601String(),
+              'releasedAt': _now.toIso8601String(),
+            },
+          ),
+        ],
+      );
+      expect(find.byKey(const ValueKey('reservation-idcheck-done')), findsNothing);
     });
 
     testWidgets('checked in: paid to the hotel, nothing to cancel', (

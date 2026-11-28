@@ -232,6 +232,37 @@ class MarketplaceBookingService {
     await _client.patch('/reservations/$reservationId/cancel', body: const {});
   }
 
+  /// The guest confirms an ID-check check-in ("That was me"): the hotel is
+  /// paid now instead of after the 24-hour hold.
+  Future<void> confirmStayIdCheckIn(String reservationId) async {
+    final res = await _client.post(
+      '/reservations/$reservationId/checkin/confirm',
+      const {},
+    );
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['success'] != true) {
+      throw MarketplaceBookingException(
+        body['message']?.toString() ?? 'Could not confirm',
+      );
+    }
+  }
+
+  /// The guest reports an ID-check check-in ("Not me"). The payment stays
+  /// held while Azaman reviews it. Returns true when already reported.
+  Future<bool> reportStayIdCheckIn(String reservationId, {String? reason}) async {
+    final res = await _client.post(
+      '/reservations/$reservationId/checkin/report',
+      {if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim()},
+    );
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['success'] != true) {
+      throw MarketplaceBookingException(
+        body['message']?.toString() ?? 'Could not report',
+      );
+    }
+    return body['alreadyReported'] == true;
+  }
+
   /// The customer's reservations (stays and tables), newest first.
   Future<List<ReservationSummary>> myReservations() async {
     final res = await _client.get('/reservations/me?limit=50');

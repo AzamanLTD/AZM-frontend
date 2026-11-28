@@ -844,6 +844,13 @@ class ReservationSummary {
   final double? paidUsdc;
   final double? feeUsdc;
 
+  /// How staff checked the guest in (metadata.checkIn.method): 'QR',
+  /// 'MANUAL' or 'ID_CHECK'; and, after an ID check, when the guest said it
+  /// was them and when the hotel was paid.
+  final String? checkInMethod;
+  final DateTime? guestConfirmedAt;
+  final DateTime? releasedAt;
+
   const ReservationSummary({
     required this.id,
     required this.reservationRef,
@@ -859,7 +866,29 @@ class ReservationSummary {
     this.escrowStatus,
     this.paidUsdc,
     this.feeUsdc,
+    this.checkInMethod,
+    this.guestConfirmedAt,
+    this.releasedAt,
   });
+
+  bool get checkedInByIdCheck => checkInMethod == 'ID_CHECK';
+
+  /// Staff checked the guest in by an ID check, the payment is still held,
+  /// and the guest has not said whether it was them.
+  bool get awaitsCheckInAnswer =>
+      checkedInByIdCheck &&
+      guestConfirmedAt == null &&
+      releasedAt == null &&
+      isPaidHeld &&
+      const {
+        'CHECKED_IN',
+        'CHECKED_OUT',
+        'COMPLETED',
+      }.contains(status.toUpperCase());
+
+  /// The guest reported the check-in; the payment is held for review.
+  bool get isUnderReview =>
+      const {'DISPUTED', 'ADMIN_REVIEW'}.contains(escrowStatus);
 
   bool get isPaidHeld => const {
     'FUNDED',
@@ -898,7 +927,12 @@ class ReservationSummary {
   factory ReservationSummary.fromJson(Map<String, dynamic> json) {
     final business = json['businessProfile'];
     DateTime? d(Object? v) => v == null ? null : DateTime.tryParse('$v');
+    final metadata = json['metadata'];
+    final checkIn = metadata is Map ? metadata['checkIn'] : null;
     return ReservationSummary(
+      checkInMethod: checkIn is Map ? checkIn['method']?.toString() : null,
+      guestConfirmedAt: checkIn is Map ? d(checkIn['guestConfirmedAt']) : null,
+      releasedAt: checkIn is Map ? d(checkIn['releasedAt']) : null,
       id: json['id']?.toString() ?? '',
       reservationRef: json['reservationRef']?.toString() ?? '',
       status: json['status']?.toString() ?? 'PENDING',
