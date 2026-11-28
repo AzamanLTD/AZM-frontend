@@ -98,6 +98,9 @@ class DineInTab {
   /// contract: the two sets never mix.
   final String currency;
 
+  /// When the customer asked for the bill on this open tab (null: not yet).
+  final DateTime? billRequestedAt;
+
   bool get isGhs => currency == 'GHS';
 
   /// An amount of this tab, in its own currency.
@@ -123,6 +126,7 @@ class DineInTab {
     this.locationId,
     required this.items,
     this.currency = 'USDC',
+    this.billRequestedAt,
   });
 
   factory DineInTab.fromJson(Map<String, dynamic> json) {
@@ -135,6 +139,7 @@ class DineInTab {
         ? Map<String, dynamic>.from(json['table'] as Map)
         : const <String, dynamic>{};
     return DineInTab(
+      billRequestedAt: DateTime.tryParse('${json['billRequestedAt'] ?? ''}'),
       id: json['id'],
       status: json['status'] ?? 'OPEN',
       openedAt: DateTime.parse(json['openedAt']),

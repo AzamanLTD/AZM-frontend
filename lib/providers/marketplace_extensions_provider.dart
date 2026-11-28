@@ -167,6 +167,22 @@ class DineInTabNotifier extends StateNotifier<AsyncValue<DineInTab?>> {
     }
   }
 
+  /// Asks the restaurant for the bill on an open tab. The waiter's screen
+  /// shows the table asking; nothing about the money changes. Returns the
+  /// server's message when it refuses (the bill is ready, the tab closed).
+  Future<String?> requestBill(String tabId) async {
+    try {
+      await _api.post('/dine-in/tabs/$tabId/request-bill', const {});
+      await loadTab(tabId);
+      return null;
+    } on ApiException catch (e) {
+      await loadTab(tabId);
+      return e.message;
+    } catch (_) {
+      return 'Could not ask for the bill. Please ask your waiter.';
+    }
+  }
+
   /// Pays the tab from the wallet. The route requires a second factor
   /// (require2FA): [secondFactor] carries the password or authenticator code.
   /// A challenge or a refused factor restores the tab and rethrows, so the

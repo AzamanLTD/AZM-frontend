@@ -106,6 +106,20 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     ref.invalidate(dineInTabProvider(widget.tabId));
   }
 
+  /// Asks the restaurant for the bill; the waiter's screen shows the table.
+  Future<void> _requestBill() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final refused = await ref
+        .read(dineInTabProvider(widget.tabId).notifier)
+        .requestBill(widget.tabId);
+    if (!mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(refused ?? 'Asked for the bill. Your waiter is bringing it.'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
@@ -281,6 +295,38 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                           tab.businessBizId != null &&
                           tab.businessBizId!.isNotEmpty)
                         const SizedBox(height: 10),
+                      if (tab.status == 'OPEN') ...[
+                        SizedBox(
+                          width: double.infinity,
+                          child: tab.billRequestedAt == null
+                              ? OutlinedButton.icon(
+                                  key: const ValueKey('dinein-request-bill'),
+                                  onPressed: _requestBill,
+                                  icon: const Icon(Icons.receipt_long_outlined),
+                                  label: const Text('Request bill'),
+                                )
+                              : Container(
+                                  key: const ValueKey('dinein-bill-requested'),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                    horizontal: 14,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: colors.card,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    'You asked for the bill. Your waiter is bringing it.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
