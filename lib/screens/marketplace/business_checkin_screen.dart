@@ -20,6 +20,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -78,13 +79,16 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
         ),
         backgroundColor: colors.surface,
         iconTheme: IconThemeData(color: colors.textPrimary),
+        // Boarding rules are a business setting (owner or settings rights);
+        // staff scanning at the door do not get the switch.
         actions: [
-          IconButton(
-            key: const ValueKey('boarding-rules'),
-            tooltip: 'Boarding rules',
-            icon: const Icon(Icons.tune_rounded),
-            onPressed: () => _openBoardingRules(colors),
-          ),
+          if (ref.watch(staffAccessProvider).asData?.value?.can('settings.manage') ?? true)
+            IconButton(
+              key: const ValueKey('boarding-rules'),
+              tooltip: 'Boarding rules',
+              icon: const Icon(Icons.tune_rounded),
+              onPressed: () => _openBoardingRules(colors),
+            ),
         ],
       ),
       body: checkInState.result != null

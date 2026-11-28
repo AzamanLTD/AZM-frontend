@@ -10,6 +10,18 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/models/employee_models.dart';
+import 'package:azaman/services/business_service.dart';
+
+/// The staff member's rights at their employer's business (null for owners
+/// and customers). Drives the worker hub's Work section.
+final staffAccessProvider = FutureProvider.autoDispose<StaffAccess?>((ref) async {
+  try {
+    return await ref.watch(businessServiceProvider).getStaffAccess();
+  } catch (_) {
+    // A failed lookup shows no work tiles; the server refuses anyway.
+    return null;
+  }
+});
 
 final workerDashboardProvider = FutureProvider<WorkerDashboard?>((ref) async {
   final client = ref.read(apiClientProvider);

@@ -148,6 +148,32 @@ class BusinessService {
     }
   }
 
+  /// GET /business/me, for someone who works at a business (not its owner):
+  /// the employer's business and the permissions they hold there. Null for an
+  /// owner, for someone with no business, and for an older backend that
+  /// sends no access block.
+  Future<StaffAccess?> getStaffAccess() async {
+    try {
+      final res = await _client.get('/business/me');
+      final body = jsonDecode(res.body);
+      if (body is! Map) return null;
+      final access = body['access'];
+      if (access is! Map || access['isOwner'] != false) return null;
+      final biz = body['business'];
+      if (biz is! Map<String, dynamic>) return null;
+      final perms = access['permissions'];
+      return StaffAccess(
+        business: BusinessProfile.fromJson(biz),
+        permissions: perms is List
+            ? perms.map((p) => p.toString()).toSet()
+            : const <String>{},
+      );
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 403) return null;
+      rethrow;
+    }
+  }
+
   /// GET /business/:bizId (public) — null on 404.
   Future<BusinessProfile?> getBusinessByBizId(String bizId) async {
     try {
@@ -558,6 +584,24 @@ class BusinessServiceException implements Exception {
 }
 
 /// Riverpod handle for the marketplace service.
+/// What a staff member may do at their employer's business.
+class StaffAccess {
+  const StaffAccess({required this.business, required this.permissions});
+  final BusinessProfile business;
+  final Set<String> permissions;
+
+  bool can(String key) => permissions.contains('*') || permissions.contains(key);
+  bool canAny(Iterable<String> keys) => keys.any(can);
+
+  /// Checking guests in and boarding passengers (the check-in scanner).
+  static const checkInRights = [
+    'reservations.manage',
+    'hotel.front_desk.manage',
+    'transit.manifests.manage',
+  ];
+  bool get canCheckIn => canAny(checkInRights);
+}
+
 final businessServiceProvider = Provider<BusinessService>(
   (ref) => BusinessService(),
 );

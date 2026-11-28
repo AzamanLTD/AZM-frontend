@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import 'package:azaman/models/business_models.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 
@@ -42,5 +43,34 @@ void main() {
   test('an older backend without access still works', () async {
     final svc = BusinessService(apiClient: _MeClient({'success': true, 'business': _biz()}));
     expect((await svc.getMyBusiness())?.bizId, 'BIZ-1');
+  });
+
+  group('staff access', () {
+    test("staff get their employer's business and their rights", () async {
+      final svc = BusinessService(apiClient: _MeClient({'success': true, 'business': _biz(), 'access': {'isOwner': false, 'permissions': ['reservations.manage', 'orders.view']}}));
+      final access = await svc.getStaffAccess();
+      expect(access?.business.businessName, 'Chef Abby');
+      expect(access?.can('orders.view'), isTrue);
+      expect(access?.can('settings.manage'), isFalse);
+      expect(access?.canCheckIn, isTrue);
+    });
+
+    test('front desk without a check-in right gets no scanner', () async {
+      final svc = BusinessService(apiClient: _MeClient({'success': true, 'business': _biz(), 'access': {'isOwner': false, 'permissions': ['reservations.view']}}));
+      expect((await svc.getStaffAccess())?.canCheckIn, isFalse);
+    });
+
+    test('an owner, or an older backend, is not staff', () async {
+      final owner = BusinessService(apiClient: _MeClient({'success': true, 'business': _biz(), 'access': {'isOwner': true, 'permissions': ['*']}}));
+      expect(await owner.getStaffAccess(), isNull);
+      final older = BusinessService(apiClient: _MeClient({'success': true, 'business': _biz()}));
+      expect(await older.getStaffAccess(), isNull);
+    });
+
+    test('a staff member holding every right (*) can check in', () {
+      final access = StaffAccess(business: BusinessProfile.fromJson(_biz()), permissions: {'*'});
+      expect(access.canCheckIn, isTrue);
+      expect(access.can('settings.manage'), isTrue);
+    });
   });
 }

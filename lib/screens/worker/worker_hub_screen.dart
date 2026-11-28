@@ -74,6 +74,7 @@ class WorkerHubScreen extends ConsumerWidget {
                 const SizedBox(height: 16),
                 _EwaCard(dash: dash, colors: colors),
                 const SizedBox(height: 16),
+                _WorkSection(colors: colors),
                 _QuickActionsGrid(colors: colors),
                 const SizedBox(height: 16),
                 if (dash.teamOnDuty.isNotEmpty)
@@ -432,6 +433,78 @@ class _QuickActionsGrid extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// The jobs this staff member can do for the business, by permission. Only
+/// jobs with a screen in the app appear (check-in and boarding today); the
+/// rest are in the business portal.
+class _WorkSection extends ConsumerWidget {
+  final dynamic colors;
+  const _WorkSection({required this.colors});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    if (access == null || !access.canCheckIn) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Work at ${access.business.businessName}',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          InkWell(
+            key: const ValueKey('work-checkin'),
+            borderRadius: BorderRadius.circular(14),
+            onTap: () {
+              AzamanHaptics.toggle();
+              context.push('/marketplace/business/checkin');
+            },
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: colors.border, width: 1),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.qr_code_scanner_rounded, color: colors.accent, size: 26),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Check in / Board',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          'Scan a guest or passenger code, or find them by AZM-ID',
+                          style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: colors.textTertiary),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
