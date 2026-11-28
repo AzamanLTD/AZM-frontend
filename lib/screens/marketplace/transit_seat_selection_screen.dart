@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway.dart';
@@ -21,7 +22,10 @@ import 'package:azaman/widgets/seat_selector/transit_hold_ring.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/marketplace/booking_success_sheet.dart';
 import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
 
@@ -36,11 +40,19 @@ class TransitSeatSelectionScreen extends ConsumerStatefulWidget {
   /// wall clock.
   final DateTime Function()? holdClock;
 
+  /// Answers the second-factor prompt in tests; null shows the real sheet.
+  final Future<SecondFactor?> Function({
+    required SecondFactorKind kind,
+    String? errorText,
+  })?
+  secondFactorPrompt;
+
   const TransitSeatSelectionScreen({
     super.key,
     required this.tripId,
     this.holdGateway,
     this.holdClock,
+    this.secondFactorPrompt,
   });
 
   @override
@@ -106,11 +118,47 @@ class _TransitSeatSelectionScreenState
           'MarketplaceBookingException: ',
           '',
         );
-        if (cls == TransitBookingFailureClass.ambiguousOrUnknown) {
+        final code = state.errorCode;
+        if (code == 'INSUFFICIENT_BALANCE') {
+          // Nothing was booked or charged (the whole transaction rolled
+          // back). Refresh the quote so the dock offers Add money.
+          ref.invalidate(transitPaymentQuoteProvider);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text(
+                'Your wallet does not cover this yet. Nothing was charged.',
+              ),
+              backgroundColor: colors.warning,
+              action: SnackBarAction(label: 'Add money', onPressed: _addMoney),
+            ),
+          );
+          return;
+        }
+        if (code == 'PRICE_CHANGED') {
+          // The fare or the fee moved since the quote: nothing was charged.
+          // Show the new total and let the passenger approve it.
+          ref.invalidate(transitPaymentQuoteProvider);
           message =
-              'We couldn\'t confirm your booking. Check your bookings first — '
-              'if the seats aren\'t there, booking the same seats again will '
-              'safely reuse your request.';
+              'The price changed. Check the new total. Nothing was charged.';
+        } else if (code != null && code.startsWith('KYC_')) {
+          message =
+              'Verify your identity to pay for seats. Nothing was charged.';
+        } else if (code != null &&
+            const {
+              'TRIP_UNAVAILABLE',
+              'TRIP_DEPARTED',
+              'SELF_PAYMENT',
+              'DUPLICATE_SEATS',
+              'PAYEE_UNAVAILABLE',
+            }.contains(code)) {
+          // A definitive refusal before anything was charged: the server's
+          // own words.
+          message = '$message Nothing was charged.';
+        } else if (cls == TransitBookingFailureClass.ambiguousOrUnknown) {
+          message =
+              'We couldn\'t confirm your payment. Check your bookings first — '
+              'if the seats aren\'t there, paying for the same seats again '
+              'safely reuses your request and never charges twice.';
         } else if (cls == TransitBookingFailureClass.domainConflict) {
           message =
               'This booking request conflicts with an earlier one. Check your '
@@ -143,6 +191,9 @@ class _TransitSeatSelectionScreenState
       _seatController.clearSelection();
       _activeHold = null;
 
+      // The backend creates the booking PENDING and charges nothing; only an
+      // operator-confirmed booking gets the boarding pass.
+      final confirmed = result.status.toUpperCase() == 'CONFIRMED';
       BookingSuccessSheet.show(
         context,
         bookingRef: result.bookingRef,
@@ -152,7 +203,9 @@ class _TransitSeatSelectionScreenState
             ? 'Trip ${widget.tripId}'
             : '${trip.origin} → ${trip.destination}',
         departureTime: trip?.departureAt ?? DateTime.now(),
-        keepsake: trip == null
+        pending: !confirmed,
+        paidTotalUsdc: result.paidTotalUsdc,
+        keepsake: trip == null || !confirmed
             ? null
             : Column(
                 mainAxisSize: MainAxisSize.min,
@@ -365,21 +418,39 @@ class _TransitSeatSelectionScreenState
     );
   }
 
-  Future<void> _bookSeats() async {
+  /// Books AND pays for the selection from the wallet. The second factor is
+  /// asked once ([withSecondFactor] follows the server if the account needs
+  /// the other one); the result or the failure lands in the booking state.
+  Future<void> _pay(TransitPaymentQuote quote) async {
     final selected = ref.read(selectedSeatsProvider);
     if (selected.isEmpty) return;
     final names = selected
         .map((id) => _passengerNames[id]?.text.trim() ?? '')
         .toList(growable: false);
-    await ref
-        .read(bookingActionProvider.notifier)
-        .bookSeats(
-          tripId: widget.tripId,
-          seatIds: selected.toList(growable: false),
-          passengerNames: names.any((name) => name.isNotEmpty) ? names : null,
-          operationType: _bookingActionId,
-          ref: _bookingRef,
-        );
+    final total = usdcExactLabel(quote.totalUsdc);
+    await withSecondFactor<void>(
+      context,
+      initial: secondFactorKindFor(ref.read(authProvider).user),
+      title: 'Pay $total',
+      actionLabel: 'Pay $total',
+      ask: widget.secondFactorPrompt,
+      attempt: (factor) => ref
+          .read(bookingActionProvider.notifier)
+          .payForSeats(
+            tripId: widget.tripId,
+            seatIds: selected.toList(growable: false),
+            passengerNames: names.any((name) => name.isNotEmpty) ? names : null,
+            secondFactor: factor,
+            expectedTotalUsdc: quote.totalUsdc,
+            operationType: _bookingActionId,
+            ref: _bookingRef,
+          ),
+    );
+  }
+
+  void _addMoney() {
+    if (!mounted) return;
+    context.push('/deposit');
   }
 
   @override
@@ -391,6 +462,13 @@ class _TransitSeatSelectionScreenState
     );
     final selected = ref.watch(selectedSeatsProvider);
     final booking = ref.watch(bookingActionProvider);
+    final quote = selected.isEmpty
+        ? null
+        : ref.watch(
+            transitPaymentQuoteProvider(
+              transitQuoteKey(widget.tripId, selected),
+            ),
+          );
 
     // Snapshot the hold generation for THIS build. The dock's expiry
     // closure must capture the generation of the hold it displays by
@@ -401,10 +479,10 @@ class _TransitSeatSelectionScreenState
     return Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
+        // The strip under the bar carries the route; the bar says what
+        // this screen is for.
         title: Text(
-          trip == null
-              ? 'Choose seats'
-              : '${trip.origin} → ${trip.destination}',
+          'Choose your seat',
           style: TextStyle(color: colors.textPrimary),
         ),
         backgroundColor: colors.surface,
@@ -471,11 +549,18 @@ class _TransitSeatSelectionScreenState
               if (selected.isNotEmpty)
                 _BookingDock(
                   selected: selected,
-                  total: _totalFare(availability, selected),
+                  fare: _totalFare(availability, selected),
+                  quote: quote,
                   colors: colors,
                   busy: booking.isLoading,
                   onNames: () => _editPassengerNames(selected, colors),
-                  onBook: _bookSeats,
+                  onPay: _pay,
+                  onAddMoney: _addMoney,
+                  onRetryQuote: () => ref.invalidate(
+                    transitPaymentQuoteProvider(
+                      transitQuoteKey(widget.tripId, selected),
+                    ),
+                  ),
                   holdExpiresAt: _activeHold?.expiresAt,
                   holdClock: widget.holdClock,
                   onHoldExpired: holdGenerationAtBuild == null
@@ -585,7 +670,7 @@ class _JourneyStrip extends StatelessWidget {
             ),
           ),
           Text(
-            '\$${availability.fareUsdc.toStringAsFixed(0)}',
+            transitFareLabel(availability.fareUsdc),
             style: TextStyle(
               color: colors.accent,
               fontSize: 13,
@@ -598,24 +683,60 @@ class _JourneyStrip extends StatelessWidget {
   }
 }
 
+/// A fare as the trip states it: whole amounts without cents ("$18"),
+/// anything else to the cent ("$0.60") — never rounded up to a whole unit.
+String transitFareLabel(double v) => v == v.roundToDouble()
+    ? '\$${v.toStringAsFixed(0)}'
+    : '\$${v.toStringAsFixed(2)}';
+
+/// A USDC amount exactly as it is charged: at least two decimals, up to six,
+/// trailing zeros trimmed ("$0.60", "$0.603", "$7.035"). A booking fee of a
+/// fraction of a cent is shown as charged, never rounded to "$0.00".
+String usdcExactLabel(double v) {
+  var s = v.toStringAsFixed(6);
+  s = s.replaceFirst(RegExp(r'0+$'), '');
+  if (s.endsWith('.')) s = s.substring(0, s.length - 1);
+  final dot = s.indexOf('.');
+  if (dot < 0) {
+    s = '$s.00';
+  } else if (s.length - dot - 1 == 1) {
+    s = '${s}0';
+  }
+  return '\$$s';
+}
+
+/// The booking dock: your seats, how long they are held, what paying from the
+/// wallet charges (fare + Azaman fee, from the server's quote) and the one
+/// commitment, "Pay".
+///
+/// It says what the backend does. Pay books AND pays in one transaction
+/// (payWith: WALLET): the fare is debited from the wallet with the fee,
+/// held for the operator and released to them when the trip completes. A
+/// wallet that cannot cover it offers Add money instead of a failing Pay.
 class _BookingDock extends StatelessWidget {
   final Set<String> selected;
-  final double total;
+  final double fare;
+  final AsyncValue<TransitPaymentQuote>? quote;
   final AzamanColors colors;
   final bool busy;
   final VoidCallback onNames;
-  final VoidCallback onBook;
+  final void Function(TransitPaymentQuote quote) onPay;
+  final VoidCallback onAddMoney;
+  final VoidCallback onRetryQuote;
   final DateTime? holdExpiresAt;
   final VoidCallback? onHoldExpired;
   final DateTime Function()? holdClock;
 
   const _BookingDock({
     required this.selected,
-    required this.total,
+    required this.fare,
+    required this.quote,
     required this.colors,
     required this.busy,
     required this.onNames,
-    required this.onBook,
+    required this.onPay,
+    required this.onAddMoney,
+    required this.onRetryQuote,
     this.holdExpiresAt,
     this.onHoldExpired,
     this.holdClock,
@@ -623,49 +744,114 @@ class _BookingDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: colors.card,
-      elevation: 10,
+    final count = selected.length;
+    final seats = (selected.toList()..sort());
+    final q = quote?.valueOrNull;
+    final quoteFailed = quote?.hasError == true && q == null;
+    final onAccent = colors.accent.computeLuminance() > 0.5
+        ? Colors.black
+        : Colors.white;
+    TextStyle line(
+      Color c, {
+      FontWeight w = FontWeight.w500,
+      double size = 13,
+    }) => TextStyle(
+      color: c,
+      fontSize: size,
+      fontWeight: w,
+      fontFeatures: AzText.tabular,
+    );
+
+    // The commitment, by what the wallet can do.
+    final String ctaLabel;
+    final VoidCallback? ctaAction;
+    final IconData? ctaIcon;
+    if (busy) {
+      ctaLabel = 'Paying…';
+      ctaAction = null;
+      ctaIcon = null;
+    } else if (quoteFailed) {
+      ctaLabel = 'Try again';
+      ctaAction = onRetryQuote;
+      ctaIcon = Icons.refresh_rounded;
+    } else if (q == null) {
+      ctaLabel = 'Working out the total…';
+      ctaAction = null;
+      ctaIcon = null;
+    } else if (q.canPay) {
+      ctaLabel = 'Pay ${usdcExactLabel(q.totalUsdc)}';
+      ctaAction = () => onPay(q);
+      ctaIcon = null;
+    } else if (q.shortfallUsdc > 0) {
+      ctaLabel = 'Add money';
+      ctaAction = onAddMoney;
+      ctaIcon = Icons.add_rounded;
+    } else {
+      ctaLabel = 'This trip cannot be paid';
+      ctaAction = null;
+      ctaIcon = null;
+    }
+
+    final walletLine = q == null
+        ? (quoteFailed
+              ? 'We could not work out the total. Nothing was charged.'
+              : 'Paid from your Azaman wallet.')
+        : q.shortfallUsdc > 0
+        ? 'Your wallet has ${usdcExactLabel(q.availableUsdc)}. Add ${usdcExactLabel(q.shortfallUsdc)} to pay.'
+        : 'From your wallet · ${usdcExactLabel(q.availableUsdc)} available. Held for the operator until the trip.';
+
+    return Container(
+      key: const ValueKey('transit-booking-dock'),
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(top: BorderSide(color: colors.divider, width: 0.6)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 24,
+            offset: const Offset(0, -6),
+          ),
+        ],
+      ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 10),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Row(
                 children: [
                   Expanded(
                     child: Wrap(
-                      spacing: 5,
-                      children: selected
-                          .map(
-                            (id) => Chip(
-                              visualDensity: VisualDensity.compact,
-                              label: Text(id),
-                              backgroundColor: colors.accentSurface,
-                              side: BorderSide.none,
-                              labelStyle: TextStyle(
-                                color: colors.accent,
-                                fontWeight: FontWeight.w800,
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final id in seats)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.accent,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              id,
+                              style: line(
+                                onAccent,
+                                w: FontWeight.w700,
+                                size: 12.5,
                               ),
                             ),
-                          )
-                          .toList(),
+                          ),
+                      ],
                     ),
                   ),
-                  Text(
-                    '\$${total.toStringAsFixed(2)} USDC',
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 16,
-                    ),
-                  ),
-                ],
-              ),
-              if (holdExpiresAt != null) ...[
-                Row(
-                  children: [
+                  if (holdExpiresAt != null) ...[
+                    const SizedBox(width: 8),
                     TransitHoldRing(
                       expiresAt: holdExpiresAt,
                       window: transitHoldWindow,
@@ -676,57 +862,179 @@ class _BookingDock extends StatelessWidget {
                       clock: holdClock,
                       onExpired: onHoldExpired,
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        'Seats held for you',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Held for you',
+                      style: line(colors.textTertiary, size: 11.5),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 10),
+              // Fare and fee share a line when they fit and wrap when they
+              // don't (large text, narrow phones).
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 16,
+                  runSpacing: 4,
+                  children: [
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text:
+                                'Fare · $count seat${count == 1 ? '' : 's'}  ',
+                            style: line(colors.textSecondary),
+                          ),
+                          TextSpan(
+                            text: usdcExactLabel(q?.fareUsdc ?? fare),
+                            style: line(colors.textPrimary, w: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text.rich(
+                      key: const ValueKey('transit-dock-fee'),
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: 'Azaman fee  ',
+                            style: line(colors.textSecondary),
+                          ),
+                          TextSpan(
+                            text: q == null ? '…' : usdcExactLabel(q.feeUsdc),
+                            style: line(colors.textPrimary, w: FontWeight.w600),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-              ],
-              const SizedBox(height: 8),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Divider(
+                  height: 1,
+                  thickness: 0.6,
+                  color: colors.divider,
+                ),
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    'Total',
+                    style: line(
+                      colors.textPrimary,
+                      w: FontWeight.w700,
+                      size: 15,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    q == null ? '…' : '${usdcExactLabel(q.totalUsdc)} USDC',
+                    key: const ValueKey('transit-dock-total'),
+                    style: line(
+                      colors.textPrimary,
+                      w: FontWeight.w800,
+                      size: 18,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  walletLine,
+                  key: const ValueKey('transit-dock-wallet'),
+                  style: line(
+                    q != null && q.shortfallUsdc > 0
+                        ? colors.warning
+                        : colors.textTertiary,
+                    size: 11.5,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
               Row(
                 children: [
-                  OutlinedButton.icon(
-                    onPressed: onNames,
-                    icon: const Icon(Icons.person_outline_rounded, size: 18),
-                    label: const Text('Names'),
+                  Tooltip(
+                    message: 'Passenger names',
+                    child: Material(
+                      color: colors.surface,
+                      shape: CircleBorder(
+                        side: BorderSide(color: colors.divider),
+                      ),
+                      child: InkWell(
+                        key: const ValueKey('transit-dock-names'),
+                        customBorder: const CircleBorder(),
+                        onTap: onNames,
+                        child: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: Icon(
+                            Icons.badge_outlined,
+                            size: 21,
+                            color: colors.textSecondary,
+                            semanticLabel: 'Names',
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 10),
                   // Owner decision 2026-10-31: the seat map, the fare and the
                   // selection stay browsable while money is locked, because
-                  // they are catalogue. Reserving and paying are not, so only
-                  // the commitment is gated. The guard replaces the button, so
-                  // a locked tap cannot hold a seat.
+                  // they are catalogue. Paying is not, so only the commitment
+                  // is gated. The guard replaces the button, so a locked tap
+                  // cannot pay or hold a seat.
                   Expanded(
                     child: MoneyLockGate(
                       compact: true,
-                      message: 'Unlock to book seats',
+                      message: 'Unlock to pay',
                       child: SizedBox(
                         width: double.infinity,
-                        height: 44,
-                        child: FilledButton.icon(
-                          onPressed: busy ? null : onBook,
-                          icon: busy
-                              ? const SizedBox(
+                        height: 48,
+                        child: FilledButton(
+                          key: const ValueKey('transit-dock-pay'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: colors.accent,
+                            foregroundColor: onAccent,
+                            shape: const StadiumBorder(),
+                          ),
+                          onPressed: ctaAction,
+                          child: busy
+                              ? SizedBox(
                                   width: 18,
                                   height: 18,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
+                                    color: onAccent,
                                   ),
                                 )
-                              : const Icon(
-                                  Icons.arrow_forward_rounded,
-                                  size: 18,
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (ctaIcon != null) ...[
+                                      Icon(ctaIcon, size: 18),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Flexible(
+                                      child: Text(
+                                        ctaLabel,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                          label: Text(busy ? 'Booking…' : 'Continue to book'),
                         ),
                       ),
                     ),

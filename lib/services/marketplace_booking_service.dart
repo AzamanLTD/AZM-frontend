@@ -15,6 +15,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/utils/durable_operation_registry.dart';
 import 'package:azaman/data/demo_interceptor.dart';
@@ -126,6 +127,178 @@ class MarketplaceBookingService {
     return CheckInResult.fromJson(body);
   }
 
+  /// Boards a transit passenger by their signed boarding code (the only
+  /// boarding that releases a paid fare to the operator at completion).
+  Future<CheckInResult> boardTransit(String token) async {
+    final res = await _client.post('/transit/boarding', {'token': token});
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['success'] != true) {
+      throw MarketplaceBookingException(body['message'] ?? 'Boarding failed');
+    }
+    final booking = body['booking'] as Map<String, dynamic>? ?? const {};
+    return CheckInResult(
+      success: true,
+      isTransit: true,
+      reservationRef: booking['bookingRef']?.toString() ?? '',
+      status: booking['status']?.toString() ?? 'IN_PROGRESS',
+      checkedInAt: DateTime.tryParse('${booking['checkedInAt'] ?? ''}'),
+    );
+  }
+
+  /// Board a passenger after checking their ID, beside the QR.
+  /// [azamanId] is staff's confirmation that the person in front of them is
+  /// this booking's passenger; the server refuses a mismatch, a closed
+  /// boarding window, and a business that boards by QR only.
+  Future<CheckInResult> boardByIdCheck(
+    String bookingId,
+    String azamanId,
+  ) async {
+    final res = await _client.post('/transit/bookings/$bookingId/board-by-id', {
+      'azamanId': azamanId,
+    });
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['success'] != true) {
+      throw MarketplaceBookingException(
+        body['message']?.toString() ?? 'Boarding failed',
+      );
+    }
+    final booking = body['booking'] as Map<String, dynamic>? ?? const {};
+    return CheckInResult(
+      success: true,
+      isTransit: true,
+      boardedByIdCheck: true,
+      fareHeldHours: (body['payoutHoldHours'] as num?)?.toInt(),
+      reservationRef: booking['bookingRef']?.toString() ?? '',
+      status: booking['status']?.toString() ?? 'IN_PROGRESS',
+      checkedInAt: DateTime.tryParse('${booking['checkedInAt'] ?? ''}'),
+    );
+  }
+
+  /// The passenger confirms an ID-check boarding ("That was me").
+  Future<void> confirmIdCheckBoarding(String bookingId) async {
+    final res = await _client.post(
+      '/transit/bookings/$bookingId/boarding/confirm',
+      const {},
+    );
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['success'] != true) {
+      throw MarketplaceBookingException(
+        body['message']?.toString() ?? 'Could not confirm',
+      );
+    }
+  }
+
+  /// The passenger reports an ID-check boarding ("Not me"). The fare stays
+  /// held for dispute review. Returns true when it was already reported.
+  Future<bool> reportIdCheckBoarding(String bookingId, {String? reason}) async {
+    final res = await _client.post(
+      '/transit/bookings/$bookingId/boarding/report',
+      {if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim()},
+    );
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['success'] != true) {
+      throw MarketplaceBookingException(
+        body['message']?.toString() ?? 'Could not report',
+      );
+    }
+    return body['alreadyReported'] == true;
+  }
+
+  /// Whether this business lets staff board by ID check (false: QR only).
+  Future<bool> transitBoardingAllowsIdCheck() async {
+    final res = await _client.get('/transit/boarding-policy');
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    final policy = body['policy'];
+    return !(policy is Map && policy['allowIdCheck'] == false);
+  }
+
+  Future<bool> setTransitBoardingAllowsIdCheck(bool allow) async {
+    final res = await _client.put('/transit/boarding-policy', {
+      'allowIdCheck': allow,
+    });
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['success'] != true) {
+      throw MarketplaceBookingException(
+        body['message']?.toString() ?? 'Could not save',
+      );
+    }
+    final policy = body['policy'];
+    return !(policy is Map && policy['allowIdCheck'] == false);
+  }
+
+  /// The guest cancels a stay or table before check-in. A stay paid in the
+  /// app is refunded (the price; the Azaman fee is not).
+  Future<void> cancelReservation(String reservationId) async {
+    await _client.patch('/reservations/$reservationId/cancel', body: const {});
+  }
+
+  /// The guest confirms an ID-check check-in ("That was me"): the hotel is
+  /// paid now instead of after the 24-hour hold.
+  Future<void> confirmStayIdCheckIn(String reservationId) async {
+    final res = await _client.post(
+      '/reservations/$reservationId/checkin/confirm',
+      const {},
+    );
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['success'] != true) {
+      throw MarketplaceBookingException(
+        body['message']?.toString() ?? 'Could not confirm',
+      );
+    }
+  }
+
+  /// The guest reports an ID-check check-in ("Not me"). The payment stays
+  /// held while Azaman reviews it. Returns true when already reported.
+  Future<bool> reportStayIdCheckIn(String reservationId, {String? reason}) async {
+    final res = await _client.post(
+      '/reservations/$reservationId/checkin/report',
+      {if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim()},
+    );
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['success'] != true) {
+      throw MarketplaceBookingException(
+        body['message']?.toString() ?? 'Could not report',
+      );
+    }
+    return body['alreadyReported'] == true;
+  }
+
+  /// The customer's reservations (stays and tables), newest first.
+  Future<List<ReservationSummary>> myReservations() async {
+    final res = await _client.get('/reservations/me?limit=50');
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    return ((body['reservations'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((r) => ReservationSummary.fromJson(Map<String, dynamic>.from(r)))
+        .toList(growable: false);
+  }
+
+  /// The passenger's own transit bookings, newest first.
+  Future<List<TransitBookingSummary>> myTransitBookings() async {
+    final res = await _client.get('/transit/bookings');
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    return ((body['bookings'] as List?) ?? const [])
+        .whereType<Map>()
+        .map(
+          (b) => TransitBookingSummary.fromJson(Map<String, dynamic>.from(b)),
+        )
+        .toList(growable: false);
+  }
+
+  /// The signed boarding code for a booking (inside its boarding window).
+  Future<TransitBoardingCode> transitBoardingCode(String bookingId) async {
+    final res = await _client.get(
+      '/marketplace/transit/bookings/$bookingId/checkin-qr',
+    );
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['success'] != true) {
+      throw MarketplaceBookingException(
+        body['message']?.toString() ?? 'Boarding code unavailable',
+      );
+    }
+    return TransitBoardingCode.fromJson(body);
+  }
+
   /// Business searches by AZM-ID (manual fallback when scanner is down).
   Future<AzamanIdSearchResult> searchByAzamanId(String azamanId) async {
     final res = await _client.post('/marketplace/business/checkin', {
@@ -207,6 +380,12 @@ class MarketplaceBookingService {
   /// duplicate seat claims structurally, so a keyless request keeps today's
   /// behavior (the exposure is reconciliation UX only, not duplicate
   /// economics).
+  ///
+  /// With [payWithWallet] the same request pays for the seats from the
+  /// wallet (`payWith: 'WALLET'`): the backend books, funds the booking
+  /// escrow and confirms in one transaction. [secondFactor] carries the
+  /// password or authenticator code the route requires; the durable journal
+  /// strips it, so it is sent but never stored.
   Future<BookSeatResult> bookSeats({
     required String tripId,
     required List<String> seatIds,
@@ -215,6 +394,9 @@ class MarketplaceBookingService {
     String? businessProfileId,
     String? operationType,
     FinancialOperationRef? ref,
+    bool payWithWallet = false,
+    SecondFactor? secondFactor,
+    double? expectedTotalUsdc,
   }) async {
     final endpoint = '/marketplace/transit/trips/$tripId/book';
     final body = <String, dynamic>{
@@ -222,6 +404,12 @@ class MarketplaceBookingService {
       'passengerNames': passengerNames,
       'customerNote': customerNote,
       'businessProfileId': businessProfileId,
+      if (payWithWallet) 'payWith': 'WALLET',
+      // The total the passenger approved (the quote). The backend refuses
+      // with PRICE_CHANGED instead of charging anything else.
+      if (payWithWallet && expectedTotalUsdc != null)
+        'expectedTotalUsdc': expectedTotalUsdc.toStringAsFixed(6),
+      ...?secondFactor?.toWire(),
     };
 
     if (operationType == null) {
@@ -417,6 +605,24 @@ class MarketplaceBookingService {
     // economic outcome is UNPROVEN. Fail safe as unknown — never "safe to
     // retry blindly", never "definitive".
     return TransitBookingFailureClass.ambiguousOrUnknown;
+  }
+
+  /// What paying for [seatIds] from the wallet would charge (read-only).
+  Future<TransitPaymentQuote> quoteSeats({
+    required String tripId,
+    required List<String> seatIds,
+  }) async {
+    final seats = Uri.encodeQueryComponent(seatIds.join(','));
+    final res = await _client.get(
+      '/marketplace/transit/trips/$tripId/quote?seats=$seats',
+    );
+    final parsed = jsonDecode(res.body) as Map<String, dynamic>;
+    if (parsed['success'] != true) {
+      throw MarketplaceBookingException(
+        parsed['message']?.toString() ?? 'Could not price these seats',
+      );
+    }
+    return TransitPaymentQuote.fromJson(parsed);
   }
 
   /// Cancel a transit booking.

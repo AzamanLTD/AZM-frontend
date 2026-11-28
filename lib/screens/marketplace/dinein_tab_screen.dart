@@ -11,9 +11,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/dinein_restaurant_ordering_screen.dart';
+import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 
 class DineInTabScreen extends ConsumerStatefulWidget {
@@ -53,9 +55,21 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
 
   Future<void> _confirmAndPay() async {
     try {
-      await ref
-          .read(dineInTabProvider(widget.tabId).notifier)
-          .payTab(widget.tabId);
+      // The pay route requires a second factor; ask once and follow the
+      // server if the account needs the other one. Cancel pays nothing.
+      final paid = await withSecondFactor<bool>(
+        context,
+        initial: secondFactorKindFor(ref.read(authProvider).user),
+        title: 'Pay this tab',
+        actionLabel: 'Pay',
+        attempt: (factor) async {
+          await ref
+              .read(dineInTabProvider(widget.tabId).notifier)
+              .payTab(widget.tabId, secondFactor: factor);
+          return true;
+        },
+      );
+      if (paid != true) return;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Payment confirmed! Thank you.')),
@@ -90,6 +104,20 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       ),
     );
     ref.invalidate(dineInTabProvider(widget.tabId));
+  }
+
+  /// Asks the restaurant for the bill; the waiter's screen shows the table.
+  Future<void> _requestBill() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final refused = await ref
+        .read(dineInTabProvider(widget.tabId).notifier)
+        .requestBill(widget.tabId);
+    if (!mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(refused ?? 'Asked for the bill. Your waiter is bringing it.'),
+      ),
+    );
   }
 
   @override
@@ -224,7 +252,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                             ),
                           ),
                           Text(
-                            '${item.lineTotal.toStringAsFixed(2)} USDC',
+                            tab.money(item.lineTotal),
                             style: TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
@@ -267,6 +295,38 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                           tab.businessBizId != null &&
                           tab.businessBizId!.isNotEmpty)
                         const SizedBox(height: 10),
+                      if (tab.status == 'OPEN') ...[
+                        SizedBox(
+                          width: double.infinity,
+                          child: tab.billRequestedAt == null
+                              ? OutlinedButton.icon(
+                                  key: const ValueKey('dinein-request-bill'),
+                                  onPressed: _requestBill,
+                                  icon: const Icon(Icons.receipt_long_outlined),
+                                  label: const Text('Request bill'),
+                                )
+                              : Container(
+                                  key: const ValueKey('dinein-bill-requested'),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                    horizontal: 14,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: colors.card,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    'You asked for the bill. Your waiter is bringing it.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -279,7 +339,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                             ),
                           ),
                           Text(
-                            '${tab.grandTotal.toStringAsFixed(2)} USDC',
+                            tab.money(tab.grandTotal),
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w800,

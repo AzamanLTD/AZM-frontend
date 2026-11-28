@@ -36,6 +36,24 @@ class HotelRoom {
   });
 
   bool get isBookable => status.toUpperCase() == 'AVAILABLE';
+
+  /// The same room, not bookable for the dates being looked at (taken,
+  /// blocked or too small): the floor plan greys it out.
+  HotelRoom unavailableForStay() => HotelRoom(
+    id: id,
+    businessProfileId: businessProfileId,
+    roomNumber: roomNumber,
+    roomType: roomType,
+    capacity: capacity,
+    status: 'UNAVAILABLE_FOR_STAY',
+    basePriceUsdc: basePriceUsdc,
+    amenities: amenities,
+    imageUrls: imageUrls,
+    locationId: locationId,
+    floor: floor,
+    bedConfig: bedConfig,
+    weekendPriceUsdc: weekendPriceUsdc,
+  );
   String get displayType => roomType
       .toLowerCase()
       .split('_')
@@ -96,3 +114,179 @@ double _hotelToDouble(dynamic value) {
 
 List<String> _hotelStrings(dynamic value) =>
     value is List ? value.map((item) => item.toString()).toList() : const [];
+
+/// One room in a stay quote: its exact total for the dates (the server's own
+/// per-night pricing) and whether it can be booked, with the reason if not.
+class RoomQuote {
+  final String roomId;
+  final bool bookable;
+  final String? reason;
+  final double totalUsdc;
+  final int capacity;
+
+  /// Paying in the app: the Azaman fee, and price + fee (what the guest
+  /// approves and is charged, held until check-in).
+  final double? feeUsdc;
+  final double? payTotalUsdc;
+
+  const RoomQuote({
+    required this.roomId,
+    required this.bookable,
+    required this.totalUsdc,
+    this.reason,
+    this.capacity = 1,
+    this.feeUsdc,
+    this.payTotalUsdc,
+  });
+
+  /// Why the room is greyed out, in a few words.
+  String? get reasonLabel => switch (reason) {
+    'TOO_SMALL' => 'Too small for your group',
+    'BOOKED' => 'Taken for these dates',
+    'BLOCKED' => 'Closed for these dates',
+    'ROOM_UNAVAILABLE' => 'Not available',
+    'NO_PRICE' => 'No price set',
+    _ => null,
+  };
+
+  factory RoomQuote.fromJson(Map<String, dynamic> json) => RoomQuote(
+    roomId: json['roomId']?.toString() ?? '',
+    bookable: json['bookable'] == true,
+    reason: json['reason']?.toString(),
+    totalUsdc: double.tryParse('${json['totalUsdc'] ?? 0}') ?? 0,
+    capacity: int.tryParse('${json['capacity'] ?? 1}') ?? 1,
+    feeUsdc: json['feeUsdc'] == null
+        ? null
+        : double.tryParse('${json['feeUsdc']}'),
+    payTotalUsdc: json['payTotalUsdc'] == null
+        ? null
+        : double.tryParse('${json['payTotalUsdc']}'),
+  );
+}
+
+/// A hotel's cancellation and no-show terms for a stay paid in the app, as
+/// the backend fixes them when the guest pays (basis points of the stay
+/// price; the Azaman fee is separate).
+class StayTerms {
+  final int lateCancelHours;
+  final int lateCancelBps;
+  final int noShowBps;
+
+  /// The exact moment a cancellation becomes late (null: no late fee).
+  final DateTime? lateFrom;
+
+  const StayTerms({
+    this.lateCancelHours = 0,
+    this.lateCancelBps = 0,
+    this.noShowBps = 0,
+    this.lateFrom,
+  });
+
+  /// What the payment sends back: the terms the guest was shown. The backend
+  /// refuses the payment when they are not the terms in force.
+  Map<String, int> toWire() => {
+    'lateCancelHours': lateCancelHours,
+    'lateCancelBps': lateCancelBps,
+    'noShowBps': noShowBps,
+  };
+
+  static int _i(Object? v) => int.tryParse('${v ?? 0}') ?? 0;
+
+  static StayTerms? fromJson(Object? json) => json is Map
+      ? StayTerms(
+          lateCancelHours: _i(json['lateCancelHours']),
+          lateCancelBps: _i(json['lateCancelBps']),
+          noShowBps: _i(json['noShowBps']),
+          lateFrom: DateTime.tryParse('${json['lateFrom'] ?? ''}'),
+        )
+      : null;
+
+  static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  /// "Tue 8 Dec, 00:00" in Ghana time (UTC), the time the backend counts in.
+  static String _when(DateTime t) {
+    final u = t.toUtc();
+    final hh = u.hour.toString().padLeft(2, '0');
+    final mm = u.minute.toString().padLeft(2, '0');
+    return '${_days[u.weekday - 1]} ${u.day} ${_months[u.month - 1]}, $hh:$mm';
+  }
+
+  bool get hasLateFee => lateCancelBps > 0 && lateCancelHours > 0;
+
+  static String _pct(int bps) {
+    final p = bps / 100;
+    return p == p.roundToDouble() ? '${p.toInt()}%' : '${p.toStringAsFixed(2)}%';
+  }
+
+  String get lateCancelPct => _pct(lateCancelBps);
+  String get noShowPct => _pct(noShowBps);
+
+  /// True when cancelling at [now] is late for a stay starting at [start].
+  bool isLate(DateTime? start, DateTime now) =>
+      hasLateFee &&
+      start != null &&
+      !now.isBefore(start.subtract(Duration(hours: lateCancelHours)));
+
+  /// The terms in a sentence, for before paying.
+  String summaryAt(DateTime now) {
+    final String cancel;
+    if (hasLateFee && lateFrom != null && !now.isBefore(lateFrom!)) {
+      cancel = 'This stay is already inside the hotel\'s late window: cancelling costs $lateCancelPct of the stay price.';
+    } else if (hasLateFee) {
+      final until = lateFrom != null ? _when(lateFrom!) : '$lateCancelHours hours before the check-in day';
+      cancel = 'Cancel free until $until; after that the hotel keeps $lateCancelPct of the stay price.';
+    } else {
+      cancel = 'Cancel before the check-in day and the stay price comes back.';
+    }
+    final noShow = noShowBps > 0
+        ? 'If you do not show up, or cancel on the day, the hotel keeps $noShowPct.'
+        : 'If you do not show up, the stay price comes back.';
+    return '$cancel $noShow The Azaman fee is not refunded.';
+  }
+
+  String get summary => summaryAt(DateTime.now());
+}
+
+/// GET /marketplace/business/:bizId/stay-quote: what each room costs for the
+/// chosen dates and guests, and where the stay is paid.
+class StayQuote {
+  final int nights;
+  final int guests;
+
+  /// The hotel's terms a stay paid now carries (null: an older backend).
+  final StayTerms? terms;
+
+  /// 'HOTEL': requested in the app, paid at the hotel.
+  final String payAt;
+  final Map<String, RoomQuote> rooms;
+
+  const StayQuote({
+    required this.nights,
+    required this.guests,
+    required this.rooms,
+    this.payAt = 'HOTEL',
+    this.terms,
+  });
+
+  bool get payAtHotel => payAt.toUpperCase() == 'HOTEL';
+
+  /// Paid in the app from the wallet, held until the guest checks in.
+  bool get payInApp => payAt.toUpperCase() == 'APP';
+
+  factory StayQuote.fromJson(Map<String, dynamic> json) {
+    final list = (json['rooms'] as List? ?? const []).whereType<Map>().map(
+      (r) => RoomQuote.fromJson(Map<String, dynamic>.from(r)),
+    );
+    return StayQuote(
+      nights: int.tryParse('${json['nights'] ?? 0}') ?? 0,
+      guests: int.tryParse('${json['guests'] ?? 1}') ?? 1,
+      payAt: json['payAt']?.toString() ?? 'HOTEL',
+      rooms: {for (final r in list) r.roomId: r},
+      terms: StayTerms.fromJson(json['terms']),
+    );
+  }
+}

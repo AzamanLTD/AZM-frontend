@@ -214,6 +214,40 @@ void main() {
         expect(rec.lastBody!['referredByCode'], 'KOFI10');
       },
     );
+
+    test('the result says whether the backend applied the code', () async {
+      Future<SsoResult> run(Map<String, dynamic>? referral) {
+        final rec = _Recorder(201, {
+          'success': true,
+          'token': 'jwt',
+          'isNewUser': true,
+          'user': _userJson(),
+          if (referral != null) 'referral': referral,
+        });
+        final svc = SsoService(
+          gateway: _FakeGateway(),
+          client: rec.client(),
+          hydrateSession: (ref, user) async => AuthStatus.authenticated,
+        );
+        return svc.signInWithGoogle(_refOf(container()), referredByCode: 'KOFI10');
+      }
+
+      final applied = await run({'code': 'KOFI10', 'applied': true});
+      expect(applied.referralApplied, isTrue);
+      expect(applied.fullMessage, contains('Referral code KOFI10 applied.'));
+
+      final unknown = await run({'code': 'KOFI10', 'applied': false, 'reason': 'UNKNOWN_CODE'});
+      expect(unknown.referralApplied, isFalse);
+      expect(unknown.referralNote, contains('was not applied'));
+
+      final existing = await run({'code': 'KOFI10', 'applied': false, 'reason': 'EXISTING_ACCOUNT'});
+      expect(existing.referralNote, contains('only when you create an account'));
+
+      // An older backend that sends no answer: nothing is claimed.
+      final silent = await run(null);
+      expect(silent.referralApplied, isNull);
+      expect(silent.fullMessage, isNot(contains('applied')));
+    });
   });
 
   group('outcomes are typed', () {

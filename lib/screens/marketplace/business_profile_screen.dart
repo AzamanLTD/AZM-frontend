@@ -30,16 +30,14 @@ import 'package:animations/animations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/screens/marketplace/market_storefront_shell.dart';
-import 'package:azaman/screens/tickets/ticket_create_sheet.dart';
-import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
-import 'package:azaman/services/ticket_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/featured_products_section.dart';
 import 'package:azaman/widgets/restaurant_menu_flip_book.dart';
@@ -51,6 +49,7 @@ import 'package:azaman/screens/marketplace/business_reviews_section.dart';
 import 'package:azaman/providers/marketplace_search_provider.dart';
 import 'package:azaman/providers/server_bookmarks_provider.dart'
     show isBusinessSaved, toggleBusinessSaved;
+import 'package:azaman/router/pending_deep_link.dart';
 
 class BusinessProfileScreen extends ConsumerStatefulWidget {
   final String bizId;
@@ -79,6 +78,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
   // Marketplace showcase slides (banner priority #1).
   List<Map<String, dynamic>> _showcaseSlides = const [];
+
+  /// The store's own loyalty program and the user's stamps on it; null when
+  /// the store has none (then no card is shown).
+  UserLoyaltyCard? _loyaltyCard;
 
   // Catalog data for the in-sheet product surface + the full catalog routes.
   List<CatalogSection> _menuSections = const [];
@@ -166,6 +169,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       _loadMenu(business.bizId);
       _loadFollowState(business.id);
       _loadShowcase(business.id);
+      _loadLoyalty(business);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -187,6 +191,65 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         });
       }
     } catch (_) {}
+  }
+
+  /// The store's active loyalty program, with the user's stamps if they
+  /// already have a card. Read-only: it never enrols the user (the card
+  /// endpoint creates one on view, so it is not used here).
+  Future<void> _loadLoyalty(BusinessProfile business) async {
+    try {
+      final client = ref.read(apiClientProvider);
+      final programsRes = await client.get(
+        '/loyalty/business/${business.id}/programs',
+      );
+      final programs =
+          (jsonDecode(programsRes.body)['data'] as List?)
+              ?.whereType<Map>()
+              .map(
+                (e) => BusinessLoyaltyProgram.fromJson(
+                  Map<String, dynamic>.from(e),
+                ),
+              )
+              .where((p) => p.isActive && p.stampsRequired > 0)
+              .toList() ??
+          const [];
+      if (programs.isEmpty) return;
+      final program = programs.first;
+      var stamps = 0;
+      try {
+        final cardsRes = await client.get('/loyalty/me/cards');
+        final cards =
+            (jsonDecode(cardsRes.body)['data'] as List?)?.whereType<Map>() ??
+            const [];
+        for (final c in cards) {
+          final programId =
+              (c['loyaltyProgramId'] ??
+                      (c['loyaltyProgram'] is Map
+                          ? c['loyaltyProgram']['id']
+                          : null))
+                  ?.toString();
+          if (programId == program.id) {
+            stamps = (c['stampsCollected'] as num?)?.toInt() ?? 0;
+            break;
+          }
+        }
+      } catch (_) {
+        /* no cards yet: 0 stamps */
+      }
+      if (!mounted) return;
+      setState(() {
+        _loyaltyCard = UserLoyaltyCard(
+          programId: program.id,
+          businessName: business.businessName,
+          type: program.type,
+          stampsCollected: stamps,
+          stampsRequired: program.stampsRequired,
+          rewardDescription: program.rewardDescription,
+        );
+      });
+    } catch (_) {
+      // No program, or it could not load: show no card rather than a guess.
+    }
   }
 
   Future<void> _loadShowcase(String businessId) async {
@@ -251,8 +314,12 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           .get('/business/$bizId/menu');
       final body = jsonDecode(response.body);
       final sections = body['sections'] as List<dynamic>? ?? [];
+      // The backend sends `uncategorised` (getPublicMenu); the older key is
+      // read too. Reading only the old one hid every product not in a section.
       final uncategorised =
-          body['uncategorisedProducts'] as List<dynamic>? ?? [];
+          (body['uncategorised'] ?? body['uncategorisedProducts'])
+              as List<dynamic>? ??
+          [];
       if (!mounted) return;
       setState(() {
         _menuSections = sections
@@ -295,56 +362,39 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     }
   }
 
+  /// A product's order button: into the cart (paid from there). With no
+  /// product (the store's main button), the catalog to choose from. These
+  /// used to open the friend-chat deal form, which fails on a store page.
   Future<void> _openOrderSheet({BusinessProduct? product}) async {
     final business = _business;
     if (business == null) return;
-    AzamanHaptics.confirm();
-    final ticket = await showModalBottomSheet<Ticket>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => TicketCreateSheet(
-        preselectedBusiness: business,
-        preselectedProduct: product,
-      ),
-    );
-    if (ticket != null && mounted) {
-      Navigator.push(
-        context,
-        MaterialPageRoute(
-          builder: (_) => TicketWorkspaceScreen(
-            ticketId: ticket.id,
-            friendUsername: business.businessName,
-          ),
-        ),
-      );
+    if (product == null) {
+      _openCatalogView();
+      return;
     }
+    await addStoreProductToCart(
+      context,
+      ref,
+      business: business,
+      product: product,
+    );
   }
 
-  /// Routes the primary CTA to the right flow for the business's vertical:
-  /// FOOD_BEVERAGE opens the order sheet inline; HOSPITALITY/REAL_ESTATE and
-  /// LOGISTICS push to their dedicated booking screens; every other vertical
-  /// opens the order sheet against that business's own product/service
-  /// catalog.
+  /// Routes the primary CTA: a dedicated booking screen where the vertical
+  /// has one ([storePrimaryRoute]), otherwise the catalog to add from.
   void _primaryCtaAction() {
     final business = _business;
     if (business == null) return;
-    switch (business.category) {
-      case 'HOSPITALITY':
-      case 'REAL_ESTATE':
-        context.push('/business-market/${business.id}/hotel-booking');
-        return;
-      case 'LOGISTICS':
-        context.push('/business-market/${business.id}/transit');
-        return;
-      case 'FOOD_BEVERAGE':
-      default:
-        _openOrderSheet();
+    final route = storePrimaryRoute(business);
+    if (route != null) {
+      context.push(route);
+    } else {
+      _openOrderSheet();
     }
   }
 
   void _shareBusiness(BusinessProfile business) {
-    final shareUrl = 'https://azaman.app/business/${business.bizId}';
+    final shareUrl = '$kAzamanLinkBase/business/${business.bizId}';
     Share.share(
       'Check out ${business.businessName} on AZAMAN! $shareUrl',
       subject: '${business.businessName} on AZAMAN',
@@ -807,23 +857,17 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   }
 
   Widget _loyaltySection(BusinessProfile business, AzamanColors colors) {
-    // Sample loyalty card — in production, this would be fetched from the API
-    final card = UserLoyaltyCard(
-      programId: business.bizId,
-      businessName: business.businessName,
-      type: LoyaltyType.stampCard,
-      stampsCollected: 7,
-      stampsRequired: 10,
-      rewardDescription: 'Free coffee',
-    );
+    // The store's real program and the user's real stamps (_loadLoyalty);
+    // nothing when the store has no program. (Every store used to show the
+    // same made-up "7/10 Free coffee" card.)
+    final card = _loyaltyCard;
+    if (card == null) return const SizedBox.shrink();
 
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: LoyaltyStampCard(
         card: card,
-        onTap: () {
-          // Future: open loyalty history screen
-        },
+        onTap: () => context.push('/loyalty-cards'),
       ),
     );
   }
@@ -1225,3 +1269,18 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     );
   }
 }
+
+/// The dedicated booking screen a store's primary button opens, or null when
+/// the vertical has none (the button then opens the order sheet).
+///
+/// The two routes take different keys because their backends do: the hotel
+/// endpoints look the business up by its public code (`bizId`, "BIZ-…"),
+/// the transit trip list filters by `businessProfileId` (the UUID).
+/// REAL_ESTATE is not sent to the hotel flow: the reservation endpoint
+/// refuses any business that is not HOSPITALITY.
+String? storePrimaryRoute(BusinessProfile business) =>
+    switch (business.category) {
+      'HOSPITALITY' => '/business-market/${business.bizId}/hotel-booking',
+      'LOGISTICS' => '/business-market/${business.id}/transit',
+      _ => null,
+    };

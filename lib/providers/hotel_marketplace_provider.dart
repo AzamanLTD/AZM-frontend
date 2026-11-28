@@ -74,6 +74,10 @@ class HotelMarketplaceNotifier extends StateNotifier<HotelMarketplaceState> {
     int partySize = 1,
     String? operationType,
     FinancialOperationRef? ref,
+    bool payWithWallet = false,
+    double? expectedTotalUsdc,
+    Map<String, int>? expectedTerms,
+    Map<String, String>? secondFactor,
   }) async {
     state = state.copyWith(isBooking: true, clearError: true);
     try {
@@ -85,6 +89,10 @@ class HotelMarketplaceNotifier extends StateNotifier<HotelMarketplaceState> {
         partySize: partySize,
         operationType: operationType,
         ref: ref,
+        payWithWallet: payWithWallet,
+        expectedTotalUsdc: expectedTotalUsdc,
+        expectedTerms: expectedTerms,
+        secondFactor: secondFactor,
       );
       state = state.copyWith(isBooking: false);
       return reservation;
@@ -109,3 +117,35 @@ final hotelMarketplaceProvider =
       (ref) =>
           HotelMarketplaceNotifier(ref.watch(hotelMarketplaceServiceProvider)),
     );
+
+/// The quote for one stay request: `bizId|yyyy-mm-dd|yyyy-mm-dd|guests`.
+String stayQuoteKey(
+  String bizId,
+  DateTime checkIn,
+  DateTime checkOut,
+  int guests,
+) {
+  String d(DateTime t) =>
+      '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+  return '$bizId|${d(checkIn)}|${d(checkOut)}|$guests';
+}
+
+final stayQuoteProvider = FutureProvider.autoDispose.family<StayQuote, String>((
+  ref,
+  key,
+) {
+  final parts = key.split('|');
+  DateTime day(String s) {
+    final p = s.split('-').map(int.parse).toList();
+    return DateTime(p[0], p[1], p[2]);
+  }
+
+  return ref
+      .watch(hotelMarketplaceServiceProvider)
+      .stayQuote(
+        bizId: parts[0],
+        checkIn: day(parts[1]),
+        checkOut: day(parts[2]),
+        guests: int.parse(parts[3]),
+      );
+});

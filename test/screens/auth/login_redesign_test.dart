@@ -193,6 +193,46 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Welcome to Azaman'), findsOneWidget);
   });
+
+  testWidgets(
+    'an influencer code is saved, not claimed, and goes with the sign-in',
+    (tester) async {
+      final svc = _RecordingSsoService();
+      await _pumpLogin(
+        tester,
+        overrides: [ssoServiceProvider.overrideWithValue(svc)],
+      );
+
+      await tester.tap(find.text('Have an influencer code? Tap here'));
+      await tester.pumpAndSettle(const Duration(milliseconds: 50));
+      await tester.enterText(find.byType(TextField).first, 'KOFI10');
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Continue'));
+      await tester.pump();
+
+      // Nothing claims the code counted: it is saved for the sign-in.
+      expect(find.textContaining('applied'), findsNothing);
+      expect(find.textContaining('Code KOFI10 saved'), findsOneWidget);
+      await tester.pumpAndSettle(const Duration(milliseconds: 50));
+      expect(find.text('Influencer code KOFI10 · change'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('login-continue-google')));
+      await tester.pump();
+      await tester.pumpAndSettle(const Duration(milliseconds: 50));
+      expect(svc.lastCode, 'KOFI10');
+    },
+  );
+}
+
+/// Records the referral code a sign-in carried, then cancels.
+class _RecordingSsoService extends SsoService {
+  _RecordingSsoService() : super(gateway: _CancellingGateway());
+  String? lastCode;
+
+  @override
+  Future<SsoResult> signInWithGoogle(WidgetRef ref, {String? referredByCode}) {
+    lastCode = referredByCode;
+    throw const SsoCancelledException(SsoProvider.google);
+  }
 }
 
 class _CancellingGateway implements SsoGateway {

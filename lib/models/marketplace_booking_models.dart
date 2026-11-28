@@ -140,7 +140,9 @@ class TransitTrip {
 
 enum SeatStatus { available, occupied, blocked }
 
-enum SeatType { window, aisle, extra }
+/// [none] is a cell the operator marked as empty space or walkway in the
+/// seat-map editor ("NONE"). It is not a seat and is never drawn as one.
+enum SeatType { window, aisle, extra, none }
 
 enum SeatTier { economy, standard, vip }
 
@@ -163,12 +165,18 @@ class TransitSeat {
     this.fare = 0,
   });
 
+  /// An operator-marked empty cell, not a seat.
+  bool get isSpace => type == SeatType.none;
+
   static SeatType _parseType(String? s) {
     switch (s?.toUpperCase()) {
       case 'WINDOW':
         return SeatType.window;
       case 'AISLE':
         return SeatType.aisle;
+      case 'NONE':
+      case 'EMPTY':
+        return SeatType.none;
       default:
         return SeatType.extra;
     }
@@ -287,6 +295,9 @@ class CheckInToken {
 
 class CheckInResult {
   final bool success;
+
+  /// A transit passenger boarded (rather than a hotel guest checked in).
+  final bool isTransit;
   final String? customerAzamanId;
   final String? customerUsername;
   final String? customerProfilePictureUrl;
@@ -295,8 +306,16 @@ class CheckInResult {
   final String status;
   final DateTime? checkedInAt;
 
+  /// Boarded by staff after an ID check (not by the passenger's QR).
+  final bool boardedByIdCheck;
+
+  /// Hours after departure an unconfirmed ID-check fare is held before it
+  /// is paid to the operator (the passenger's window to report it).
+  final int? fareHeldHours;
+
   const CheckInResult({
     required this.success,
+    this.isTransit = false,
     this.customerAzamanId,
     this.customerUsername,
     this.customerProfilePictureUrl,
@@ -304,7 +323,27 @@ class CheckInResult {
     required this.reservationRef,
     required this.status,
     this.checkedInAt,
+    this.boardedByIdCheck = false,
+    this.fareHeldHours,
   });
+
+  /// The same result, naming the passenger staff just checked.
+  CheckInResult withPassenger(PassengerIdCard? p) => p == null
+      ? this
+      : CheckInResult(
+          success: success,
+          isTransit: isTransit,
+          customerAzamanId: p.azamanId.isEmpty ? customerAzamanId : p.azamanId,
+          customerUsername: p.shownName,
+          customerProfilePictureUrl:
+              p.profilePictureUrl ?? customerProfilePictureUrl,
+          businessName: businessName,
+          reservationRef: reservationRef,
+          status: status,
+          checkedInAt: checkedInAt,
+          boardedByIdCheck: boardedByIdCheck,
+          fareHeldHours: fareHeldHours,
+        );
 
   factory CheckInResult.fromJson(Map<String, dynamic> json) {
     final reservation = json['reservation'] as Map<String, dynamic>?;
@@ -336,17 +375,49 @@ class AzamanIdSearchResult {
   final String? profilePictureUrl;
   final List<SearchReservation> reservations;
 
+  /// The passenger's name as they show it, and the name on their ID (sent
+  /// only when they hold a booking with this business).
+  final String? displayName;
+  final String? legalName;
+  final bool idVerified;
+
+  /// Their upcoming trips with this business (boarding by ID check).
+  final List<TransitPassengerBooking> transitBookings;
+
+  /// False when the business boards by QR code only.
+  final bool allowIdCheck;
+
   const AzamanIdSearchResult({
     required this.customerId,
     required this.username,
     required this.azamanId,
     this.profilePictureUrl,
     required this.reservations,
+    this.displayName,
+    this.legalName,
+    this.idVerified = false,
+    this.transitBookings = const [],
+    this.allowIdCheck = true,
   });
+
+  String get shownName =>
+      (displayName?.trim().isNotEmpty ?? false) ? displayName! : username;
+
+  /// The passenger as staff check them, for a booking that carries none.
+  PassengerIdCard get card => PassengerIdCard(
+    azamanId: azamanId,
+    username: username,
+    displayName: displayName,
+    legalName: legalName,
+    profilePictureUrl: profilePictureUrl,
+    idVerified: idVerified,
+  );
 
   factory AzamanIdSearchResult.fromJson(Map<String, dynamic> json) {
     final customer = json['customer'] as Map<String, dynamic>? ?? {};
     final reservationsList = json['reservations'] as List? ?? [];
+    final trips = json['transitBookings'] as List? ?? const [];
+    final policy = json['boardingPolicy'];
     return AzamanIdSearchResult(
       customerId: customer['id']?.toString() ?? '',
       username: customer['username']?.toString() ?? 'Unknown',
@@ -355,6 +426,131 @@ class AzamanIdSearchResult {
       reservations: reservationsList
           .map((r) => SearchReservation.fromJson(r as Map<String, dynamic>))
           .toList(),
+      displayName: customer['displayName']?.toString(),
+      legalName: customer['legalName']?.toString(),
+      idVerified: customer['idVerified'] == true,
+      transitBookings: trips
+          .whereType<Map>()
+          .map(
+            (t) =>
+                TransitPassengerBooking.fromJson(Map<String, dynamic>.from(t)),
+          )
+          .toList(growable: false),
+      allowIdCheck: !(policy is Map && policy['allowIdCheck'] == false),
+    );
+  }
+}
+
+// ── ID-CHECK BOARDING (beside the passenger's QR) ────────────────────────────
+
+/// What staff check a passenger against: the account photo, AZM-ID and
+/// names. [legalName] is the name on their ID.
+class PassengerIdCard {
+  final String azamanId;
+  final String? username;
+  final String? displayName;
+  final String? legalName;
+  final String? profilePictureUrl;
+  final bool idVerified;
+
+  const PassengerIdCard({
+    required this.azamanId,
+    this.username,
+    this.displayName,
+    this.legalName,
+    this.profilePictureUrl,
+    this.idVerified = false,
+  });
+
+  String get shownName => (displayName?.trim().isNotEmpty ?? false)
+      ? displayName!
+      : ((username?.trim().isNotEmpty ?? false) ? username! : azamanId);
+
+  factory PassengerIdCard.fromJson(Map<String, dynamic> json) =>
+      PassengerIdCard(
+        azamanId: json['azamanId']?.toString() ?? '',
+        username: json['username']?.toString(),
+        displayName: json['displayName']?.toString(),
+        legalName: json['legalName']?.toString(),
+        profilePictureUrl: json['profilePictureUrl']?.toString(),
+        idVerified: json['idVerified'] == true,
+      );
+}
+
+/// One of a passenger's trips with this business, as staff see it when
+/// they look the passenger up by AZM-ID.
+class TransitPassengerBooking {
+  final String id;
+  final String bookingRef;
+  final String status;
+  final String origin;
+  final String destination;
+  final DateTime? departureAt;
+  final List<String> seatIds;
+  final double amountUsdc;
+
+  /// HELD, PAID_OUT, REPORTED, REFUNDED or UNPAID.
+  final String payment;
+  final PassengerIdCard? passenger;
+  final String? boardingMethod;
+  final DateTime? boardedAt;
+
+  /// Staff may board this passenger by ID check now (CONFIRMED, inside the
+  /// boarding window, and the business allows it).
+  final bool canBoardById;
+  final DateTime? boardingOpensAt;
+  final DateTime? boardingClosesAt;
+
+  const TransitPassengerBooking({
+    required this.id,
+    required this.bookingRef,
+    required this.status,
+    required this.origin,
+    required this.destination,
+    required this.amountUsdc,
+    this.departureAt,
+    this.seatIds = const [],
+    this.payment = 'UNPAID',
+    this.passenger,
+    this.boardingMethod,
+    this.boardedAt,
+    this.canBoardById = false,
+    this.boardingOpensAt,
+    this.boardingClosesAt,
+  });
+
+  bool get isPaid =>
+      payment == 'HELD' || payment == 'PAID_OUT' || payment == 'REPORTED';
+  bool get isWaiting => status.toUpperCase() == 'CONFIRMED';
+  bool get isOnBoard => status.toUpperCase() == 'IN_PROGRESS';
+
+  factory TransitPassengerBooking.fromJson(Map<String, dynamic> json) {
+    DateTime? d(Object? v) => v == null ? null : DateTime.tryParse('$v');
+    final seats = json['seats'] as List? ?? const [];
+    final passenger = json['passenger'];
+    final boarding = json['boarding'];
+    final window = json['boardingWindow'];
+    return TransitPassengerBooking(
+      id: json['id']?.toString() ?? '',
+      bookingRef: json['bookingRef']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'CONFIRMED',
+      origin: json['origin']?.toString() ?? '',
+      destination: json['destination']?.toString() ?? '',
+      departureAt: d(json['departureAt']),
+      seatIds: seats
+          .map((s) => s is Map ? s['seatId']?.toString() : null)
+          .whereType<String>()
+          .toList(growable: false),
+      amountUsdc: _toDouble(json['amountUsdc']),
+      payment: json['payment']?.toString() ?? 'UNPAID',
+      passenger: passenger is Map
+          ? PassengerIdCard.fromJson(Map<String, dynamic>.from(passenger))
+          : null,
+      boardingMethod: boarding is Map ? boarding['method']?.toString() : null,
+      boardedAt: boarding is Map ? d(boarding['at']) : null,
+      canBoardById: json['canBoardById'] == true,
+      boardingOpensAt: window is Map ? d(window['opensAt']) : null,
+      boardingClosesAt: window is Map ? d(window['closesAt']) : null,
     );
   }
 }
@@ -395,6 +591,11 @@ class BookSeatResult {
   final double totalFare;
   final String status;
 
+  /// Present when the seats were paid in the same request (wallet pay):
+  /// what left the passenger's wallet, fare plus booking fee.
+  final double? paidTotalUsdc;
+  final double? paidFeeUsdc;
+
   const BookSeatResult({
     required this.success,
     required this.bookingId,
@@ -402,10 +603,15 @@ class BookSeatResult {
     required this.seatIds,
     required this.totalFare,
     required this.status,
+    this.paidTotalUsdc,
+    this.paidFeeUsdc,
   });
+
+  bool get paid => paidTotalUsdc != null;
 
   factory BookSeatResult.fromJson(Map<String, dynamic> json) {
     final booking = json['booking'] as Map<String, dynamic>? ?? {};
+    final payment = json['payment'] as Map<String, dynamic>?;
     return BookSeatResult(
       success: json['success'] == true,
       bookingId: booking['id'] as String? ?? '',
@@ -414,8 +620,53 @@ class BookSeatResult {
           (json['seatIds'] as List?)?.map((s) => s.toString()).toList() ?? [],
       totalFare: _toDouble(json['totalFare']),
       status: booking['status'] as String? ?? 'PENDING',
+      paidTotalUsdc: payment == null ? null : _toDouble(payment['totalUsdc']),
+      paidFeeUsdc: payment == null ? null : _toDouble(payment['feeUsdc']),
     );
   }
+}
+
+// ── WALLET PAY QUOTE ─────────────────────────────────────────────────────────
+
+/// What booking these seats with wallet pay charges, from
+/// GET /marketplace/transit/trips/:id/quote — the same seat pricing and fee
+/// function the booking uses, so the dock shows exactly what will leave the
+/// wallet.
+class TransitPaymentQuote {
+  final List<String> seatIds;
+  final double fareUsdc;
+  final double feeUsdc;
+  final double feePct;
+  final double totalUsdc;
+  final double availableUsdc;
+  final bool canPay;
+
+  const TransitPaymentQuote({
+    required this.seatIds,
+    required this.fareUsdc,
+    required this.feeUsdc,
+    required this.feePct,
+    required this.totalUsdc,
+    required this.availableUsdc,
+    required this.canPay,
+  });
+
+  /// What the wallet is short by, or zero.
+  double get shortfallUsdc =>
+      totalUsdc > availableUsdc ? totalUsdc - availableUsdc : 0;
+
+  factory TransitPaymentQuote.fromJson(Map<String, dynamic> json) =>
+      TransitPaymentQuote(
+        seatIds:
+            (json['seatIds'] as List?)?.map((s) => s.toString()).toList() ??
+            const [],
+        fareUsdc: _toDouble(json['fareUsdc']),
+        feeUsdc: _toDouble(json['feeUsdc']),
+        feePct: _toDouble(json['feePct']),
+        totalUsdc: _toDouble(json['totalUsdc']),
+        availableUsdc: _toDouble(json['availableUsdc']),
+        canPay: json['canPay'] == true,
+      );
 }
 
 // ── BUSINESS STORY (for viral loop) ──────────────────────────────────────────
@@ -455,6 +706,287 @@ class BusinessStory {
       expiresAt: _toDate(json['expiresAt']),
       username: user?['username']?.toString(),
       userProfilePictureUrl: user?['profilePictureUrl']?.toString(),
+    );
+  }
+}
+
+// ── PASSENGER TRIPS ──────────────────────────────────────────────────────────
+
+/// One of the passenger's transit bookings, from GET /transit/bookings.
+class TransitBookingSummary {
+  final String id;
+  final String bookingRef;
+  final String status;
+  final String origin;
+  final String destination;
+  final DateTime? departureAt;
+  final double amountUsdc;
+  final double feeUsdc;
+  final String? operatorName;
+  final String? boardingMethod;
+  final DateTime? boardedAt;
+
+  /// When the passenger confirmed an ID-check boarding ("That was me").
+  final DateTime? boardingConfirmedAt;
+
+  /// Where the fare is: HELD, PAID_OUT, REPORTED, REFUNDED or UNPAID.
+  final String? payment;
+
+  const TransitBookingSummary({
+    required this.id,
+    required this.bookingRef,
+    required this.status,
+    required this.origin,
+    required this.destination,
+    required this.amountUsdc,
+    this.feeUsdc = 0,
+    this.departureAt,
+    this.operatorName,
+    this.boardingMethod,
+    this.boardedAt,
+    this.boardingConfirmedAt,
+    this.payment,
+  });
+
+  /// Paid and waiting to board: the boarding QR applies.
+  bool get canShowBoardingQr => status.toUpperCase() == 'CONFIRMED';
+
+  bool get boardedByIdCheck => boardingMethod == 'ID_CHECK';
+
+  /// Staff boarded this passenger after an ID check, the fare is still held,
+  /// and the passenger has not said whether it was them.
+  bool get awaitsBoardingAnswer =>
+      boardedByIdCheck &&
+      boardingConfirmedAt == null &&
+      payment == 'HELD' &&
+      const {'IN_PROGRESS', 'COMPLETED'}.contains(status.toUpperCase());
+
+  bool get isReported => payment == 'REPORTED';
+
+  factory TransitBookingSummary.fromJson(Map<String, dynamic> json) {
+    final business = json['businessProfile'] as Map<String, dynamic>?;
+    final metadata = json['metadata'];
+    final boarding = metadata is Map ? metadata['boarding'] : null;
+    return TransitBookingSummary(
+      id: json['id']?.toString() ?? '',
+      bookingRef: json['bookingRef']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'PENDING',
+      origin: json['pickupAddress']?.toString() ?? '',
+      destination: json['dropoffAddress']?.toString() ?? '',
+      departureAt: json['scheduledAt'] != null
+          ? DateTime.tryParse(json['scheduledAt'].toString())
+          : null,
+      amountUsdc: _toDouble(json['amountUsdc']),
+      feeUsdc: _toDouble(json['feeUsdc']),
+      operatorName: business?['businessName']?.toString(),
+      boardingMethod: boarding is Map ? boarding['method']?.toString() : null,
+      boardedAt: boarding is Map && boarding['at'] != null
+          ? DateTime.tryParse('${boarding['at']}')
+          : null,
+      boardingConfirmedAt:
+          boarding is Map && boarding['passengerConfirmedAt'] != null
+          ? DateTime.tryParse('${boarding['passengerConfirmedAt']}')
+          : null,
+      payment: json['payment']?.toString(),
+    );
+  }
+}
+
+/// The passenger's signed boarding code for one booking, from
+/// GET /marketplace/transit/bookings/:id/checkin-qr. Valid inside the
+/// boarding window (an hour either side of departure), each code for at
+/// most 30 minutes.
+class TransitBoardingCode {
+  final String qrPayload;
+  final DateTime? validFrom;
+  final DateTime? validUntil;
+  final DateTime? expiresAt;
+
+  const TransitBoardingCode({
+    required this.qrPayload,
+    this.validFrom,
+    this.validUntil,
+    this.expiresAt,
+  });
+
+  factory TransitBoardingCode.fromJson(Map<String, dynamic> json) {
+    DateTime? d(Object? v) => v == null ? null : DateTime.tryParse('$v');
+    return TransitBoardingCode(
+      qrPayload: json['qrPayload']?.toString() ?? '',
+      validFrom: d(json['validFrom']),
+      validUntil: d(json['validUntil']),
+      expiresAt: d(json['expiresAt']),
+    );
+  }
+}
+
+// ── RESERVATIONS (stays and tables) ──────────────────────────────────────────
+
+/// One of the customer's reservations, from GET /reservations/me: a hotel
+/// stay or a table. The check-in QR (CheckInQrScreen) applies from a day
+/// before it starts until it ends, while it is CONFIRMED.
+class ReservationSummary {
+  final String id;
+  final String reservationRef;
+  final String status;
+  final DateTime? start;
+  final DateTime? end;
+  final int partySize;
+  final double amountUsdc;
+  final String businessName;
+  final String? logoUrl;
+  final String? category;
+  final String? bizId;
+
+  /// Paid in the app: the escrow's state (FUNDED = held until check-in,
+  /// SETTLED = paid to the hotel at check-in, REFUNDED), price and fee.
+  final String? escrowStatus;
+  final double? paidUsdc;
+  final double? feeUsdc;
+
+  /// How staff checked the guest in (metadata.checkIn.method): 'QR',
+  /// 'MANUAL' or 'ID_CHECK'; and, after an ID check, when the guest said it
+  /// was them and when the hotel was paid.
+  final String? checkInMethod;
+  final DateTime? guestConfirmedAt;
+  final DateTime? releasedAt;
+
+  /// The hotel's cancellation terms this stay was paid under
+  /// (metadata.stayTerms): a cancellation within [lateCancelHours] of the
+  /// start costs [lateCancelBps] of the stay price. Zero: none.
+  final int lateCancelHours;
+  final int lateCancelBps;
+  final int noShowBps;
+
+  const ReservationSummary({
+    required this.id,
+    required this.reservationRef,
+    required this.status,
+    required this.businessName,
+    this.start,
+    this.end,
+    this.partySize = 1,
+    this.amountUsdc = 0,
+    this.logoUrl,
+    this.category,
+    this.bizId,
+    this.escrowStatus,
+    this.paidUsdc,
+    this.feeUsdc,
+    this.checkInMethod,
+    this.guestConfirmedAt,
+    this.releasedAt,
+    this.lateCancelHours = 0,
+    this.lateCancelBps = 0,
+    this.noShowBps = 0,
+  });
+
+  /// The share (basis points) the hotel keeps if the guest cancels now, as
+  /// the backend decides it: nothing before the late window, the late share
+  /// inside it, and from the check-in day the larger of the late and
+  /// no-show shares.
+  int cancellationShareBps(DateTime now) {
+    final s = start;
+    if (s == null) return 0;
+    if (!now.isBefore(s)) return lateCancelBps > noShowBps ? lateCancelBps : noShowBps;
+    final late = lateCancelBps > 0 &&
+        lateCancelHours > 0 &&
+        !now.isBefore(s.subtract(Duration(hours: lateCancelHours)));
+    return late ? lateCancelBps : 0;
+  }
+
+  bool isLateCancellation(DateTime now) => cancellationShareBps(now) > 0;
+
+  bool get checkedInByIdCheck => checkInMethod == 'ID_CHECK';
+
+  /// Staff checked the guest in by an ID check, the payment is still held,
+  /// and the guest has not said whether it was them.
+  bool get awaitsCheckInAnswer =>
+      checkedInByIdCheck &&
+      guestConfirmedAt == null &&
+      releasedAt == null &&
+      isPaidHeld &&
+      const {
+        'CHECKED_IN',
+        'CHECKED_OUT',
+        'COMPLETED',
+      }.contains(status.toUpperCase());
+
+  /// The guest reported the check-in; the payment is held for review.
+  bool get isUnderReview =>
+      const {'DISPUTED', 'ADMIN_REVIEW'}.contains(escrowStatus);
+
+  bool get isPaidHeld => const {
+    'FUNDED',
+    'IN_PROGRESS',
+    'PENDING_SETTLEMENT',
+  }.contains(escrowStatus);
+
+  /// The guest can still cancel (before check-in); a paid stay is refunded.
+  bool canCancel(DateTime now) =>
+      const {'PENDING', 'CONFIRMED'}.contains(status.toUpperCase()) &&
+      (end == null || now.isBefore(end!));
+
+  /// Nights for a stay; 0 for a same-day booking (a table).
+  int get nights {
+    if (start == null || end == null) return 0;
+    final a = DateTime(start!.year, start!.month, start!.day);
+    final b = DateTime(end!.year, end!.month, end!.day);
+    return b.difference(a).inDays.clamp(0, 365);
+  }
+
+  bool get isStay => nights > 0 || category == 'HOSPITALITY';
+
+  bool get isActive => const {
+    'PENDING',
+    'CONFIRMED',
+    'CHECKED_IN',
+  }.contains(status.toUpperCase());
+
+  bool canShowCheckInQr(DateTime now) =>
+      status.toUpperCase() == 'CONFIRMED' &&
+      start != null &&
+      end != null &&
+      !now.isBefore(start!.subtract(const Duration(hours: 24))) &&
+      now.isBefore(end!);
+
+  factory ReservationSummary.fromJson(Map<String, dynamic> json) {
+    final business = json['businessProfile'];
+    DateTime? d(Object? v) => v == null ? null : DateTime.tryParse('$v');
+    final metadata = json['metadata'];
+    final checkIn = metadata is Map ? metadata['checkIn'] : null;
+    final stayTerms = metadata is Map ? metadata['stayTerms'] : null;
+    int termInt(String k) =>
+        stayTerms is Map ? (int.tryParse('${stayTerms[k] ?? 0}') ?? 0) : 0;
+    return ReservationSummary(
+      lateCancelHours: termInt('lateCancelHours'),
+      lateCancelBps: termInt('lateCancelBps'),
+      noShowBps: termInt('noShowBps'),
+      checkInMethod: checkIn is Map ? checkIn['method']?.toString() : null,
+      guestConfirmedAt: checkIn is Map ? d(checkIn['guestConfirmedAt']) : null,
+      releasedAt: checkIn is Map ? d(checkIn['releasedAt']) : null,
+      id: json['id']?.toString() ?? '',
+      reservationRef: json['reservationRef']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'PENDING',
+      start: d(json['startDatetime']),
+      end: d(json['endDatetime']),
+      partySize: (json['partySize'] as num?)?.toInt() ?? 1,
+      amountUsdc: _toDouble(json['amountUsdc']),
+      businessName: business is Map
+          ? (business['businessName']?.toString() ?? 'Reservation')
+          : 'Reservation',
+      logoUrl: business is Map ? business['logoUrl']?.toString() : null,
+      category: business is Map ? business['category']?.toString() : null,
+      bizId: business is Map ? business['bizId']?.toString() : null,
+      escrowStatus: json['escrow'] is Map
+          ? json['escrow']['status']?.toString()
+          : null,
+      paidUsdc: json['escrow'] is Map
+          ? double.tryParse('${json['escrow']['amountUsdc'] ?? ''}')
+          : null,
+      feeUsdc: json['escrow'] is Map
+          ? double.tryParse('${json['escrow']['feeUsdc'] ?? ''}')
+          : null,
     );
   }
 }

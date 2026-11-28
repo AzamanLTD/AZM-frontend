@@ -53,6 +53,29 @@ class HotelMarketplaceService {
     : _client = apiClient ?? ApiClient();
   final ApiClient _client;
 
+  /// Each room's exact total and availability for the dates and guests.
+  Future<StayQuote> stayQuote({
+    required String bizId,
+    required DateTime checkIn,
+    required DateTime checkOut,
+    required int guests,
+  }) async {
+    String d(DateTime t) =>
+        '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+    final response = await _client.get(
+      '/marketplace/business/$bizId/stay-quote'
+      '?checkIn=${d(checkIn)}&checkOut=${d(checkOut)}&guests=$guests',
+    );
+    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    if (body['success'] != true) {
+      throw HotelMarketplaceException(
+        (body['message'] ?? 'Unable to price this stay').toString(),
+        statusCode: response.statusCode,
+      );
+    }
+    return StayQuote.fromJson(body);
+  }
+
   Future<HotelBusinessDetail> fetchHotel(String bizId) async {
     final response = await _client.get('/marketplace/business/$bizId');
     final body = jsonDecode(response.body) as Map<String, dynamic>;
@@ -109,6 +132,10 @@ class HotelMarketplaceService {
     int partySize = 1,
     String? operationType,
     FinancialOperationRef? ref,
+    bool payWithWallet = false,
+    double? expectedTotalUsdc,
+    Map<String, int>? expectedTerms,
+    Map<String, String>? secondFactor,
   }) async {
     final endpoint = '/marketplace/business/$bizId/reservations';
     final body = <String, dynamic>{
@@ -116,7 +143,23 @@ class HotelMarketplaceService {
       'checkInDate': checkIn.toIso8601String(),
       'checkOutDate': checkOut.toIso8601String(),
       'partySize': partySize,
+      // Paid from the wallet, held until check-in: the approved total (the
+      // quote's price + fee) and the second factor go with it. The durable
+      // journal scrubs the factor (DurableOperationRegistry).
+      if (payWithWallet) ...{
+        'payWith': 'WALLET',
+        'expectedTotalUsdc': (expectedTotalUsdc ?? 0).toStringAsFixed(6),
+        // The cancellation terms the guest was shown (stay-quote terms).
+        'expectedTerms': ?expectedTerms,
+        ...?secondFactor,
+      },
     };
+    if (payWithWallet && operationType == null) {
+      throw ArgumentError(
+        'HotelMarketplaceService.reserve: paying requires the durable path '
+        '(operationType + ref) so the Idempotency-Key is sent.',
+      );
+    }
 
     if (operationType == null) {
       // Legacy unkeyed path: no durable lifecycle — plain transport.

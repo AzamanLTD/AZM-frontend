@@ -27,11 +27,15 @@ import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
+import 'package:azaman/widgets/inbox/search_friendship.dart';
+import 'package:azaman/screens/person_profile_screen.dart';
 import 'package:azaman/widgets/inbox/inbox_row.dart';
 import 'package:azaman/widgets/stories/inbox_story_rail_sliver.dart';
+import 'package:azaman/widgets/stories/story_morph_overlay.dart';
 import 'package:azaman/widgets/stories/story_rail_compact.dart';
 import 'package:azaman/widgets/stories/story_rail_strip.dart'
-    show StoryRailMetrics;
+    show StoryRailMetrics, StoryPersonActions;
+import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/widgets/stories/story_rail_snap_physics.dart';
 
 class FriendsHubScreen extends ConsumerStatefulWidget {
@@ -57,6 +61,10 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   );
   static const _centerKey = ValueKey('inbox_center');
 
+  /// The open story row's horizontal scroll, read by the story morph so a
+  /// flight starts from where an avatar really is.
+  final ScrollController _railHScroll = ScrollController();
+
   /// Flips on open/closed transitions only (never per frame) so the compact
   /// strip's live region announces "Stories shown/hidden" exactly once.
   /// Starts OPEN — the rail's default state (UX pass C).
@@ -76,6 +84,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     _searchController.dispose();
     _inboxScroll.removeListener(_onInboxScroll);
     _inboxScroll.dispose();
+    _railHScroll.dispose();
     _railOpenNotifier.dispose();
     super.dispose();
   }
@@ -667,10 +676,15 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       itemCount: provider.searchResults.length,
       itemBuilder: (context, index) {
         final user = provider.searchResults[index];
-        final requestSent = user['requestSent'] == true;
-        final isFriend = user['isFriend'] == true;
+        final status = searchFriendshipState(user);
+        final requestSent = status == SearchFriendship.requestSent;
+        final isFriend = status == SearchFriendship.friends;
 
-        return Container(
+        return InkWell(
+          key: ValueKey('search-person-${user['id']}'),
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _openPersonFromSearch(user, status),
+          child: Container(
           margin: const EdgeInsets.only(bottom: 4),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(16)),
@@ -709,7 +723,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                     ),
                     const SizedBox(height: 1),
                     Text(
-                      'ID: ${user['id']}',
+                      // The handle, never the raw numeric database id.
+                      '@${user['username'] ?? ''}',
                       style: TextStyle(
                         color: colors.textTertiary,
                         fontSize: 12,
@@ -736,6 +751,19 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
                     ),
+                  ),
+                )
+              else if (status == SearchFriendship.requestedYou)
+                Container(
+                  key: const ValueKey('search-requested-you'),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: colors.accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    'Requested you',
+                    style: TextStyle(color: colors.accent, fontSize: 12, fontWeight: FontWeight.w700),
                   ),
                 )
               else if (requestSent)
@@ -781,6 +809,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                 ),
             ],
           ),
+          ),
         );
       },
     );
@@ -809,6 +838,20 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
 
     final entries = _entries(provider, groups);
 
+    // Telegram-style stories: the scroll view moves the list and snaps the
+    // rail; the morph layer above it flies the same avatars between the
+    // open row and the collapsed stack while the rail is between detents.
+    return Stack(
+      children: [
+        Positioned.fill(child: _buildInboxScroll(colors, entries, travel)),
+        Positioned.fill(
+          child: StoryMorphOverlay(scroll: _inboxScroll, railScroll: _railHScroll),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInboxScroll(AzamanColors colors, List<InboxEntry> entries, bool travel) {
     return CustomScrollView(
       key: const ValueKey('inbox_scroll'),
       controller: _inboxScroll,
@@ -828,6 +871,33 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
             initialGroupIndex: i,
           ),
           onCreate: _pickAndCreateStory,
+          railScroll: _railHScroll,
+          // The story hold dial's left (profile) and right (message):
+          // reachable when the author is someone you have a chat with.
+          personActions: StoryPersonActions(
+            canReach: (g) => _friendEntryFor(g.authorId) != null,
+            openProfile: (g) {
+              final e = _friendEntryFor(g.authorId);
+              if (e == null) return;
+              pushWithVerticalTransition(
+                context,
+                ChatProfileScreen(
+                  friendshipId: e.id,
+                  fallbackUsername: e.title,
+                  // From a story there is no chat underneath: Message
+                  // replaces the profile with the conversation.
+                  onMessage: () {
+                    Navigator.of(context).pop();
+                    _openEntry(e);
+                  },
+                ),
+              );
+            },
+            message: (g) {
+              final e = _friendEntryFor(g.authorId);
+              if (e != null) _openEntry(e);
+            },
+          ),
         ),
         // Center → offset 0 at the top of the viewport.
         SliverMainAxisGroup(
@@ -892,6 +962,57 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       for (final g in groups) InboxEntry.fromGroup(g),
     ]..sort(InboxEntry.compare);
     return list;
+  }
+
+  /// A people-search result opens a profile: the full one (with Send and
+  /// Message) for a friend, the public one (with Add friend) for anyone
+  /// else. Rows used to do nothing on tap.
+  void _openPersonFromSearch(Map<String, dynamic> user, SearchFriendship status) {
+    HapticFeedback.selectionClick();
+    final rawId = user['id'];
+    final id = rawId is int ? rawId : int.tryParse('$rawId');
+    if (id == null) return;
+    final username = (user['username'] ?? '').toString();
+    if (status == SearchFriendship.friends) {
+      final e = _friendEntryFor(id);
+      if (e != null) {
+        pushWithVerticalTransition(
+          context,
+          ChatProfileScreen(
+            friendshipId: e.id,
+            fallbackUsername: e.title,
+            onMessage: () {
+              Navigator.of(context).pop();
+              _openEntry(e);
+            },
+          ),
+        );
+        return;
+      }
+    }
+    if (status == SearchFriendship.unavailable) return;
+    pushWithVerticalTransition(
+      context,
+      PersonProfileScreen(
+        userId: id,
+        username: username,
+        requestSent: status == SearchFriendship.requestSent,
+        onAddFriend: () {
+          Navigator.of(context).pop();
+          _showAddFriendDialog(user);
+        },
+      ),
+    );
+  }
+
+  /// The conversation entry for a user id (a story author), if the user
+  /// has one with them.
+  InboxEntry? _friendEntryFor(int userId) {
+    for (final f in ref.read(friendProvider).friends) {
+      final e = InboxEntry.fromFriend(f);
+      if (e.friendId == userId) return e;
+    }
+    return null;
   }
 
   void _openEntry(InboxEntry e) {
