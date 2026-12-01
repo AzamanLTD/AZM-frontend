@@ -14,6 +14,7 @@ import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/friend_service.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
@@ -128,9 +129,19 @@ class _TransferModalState extends ConsumerState<TransferModal> {
       await Future.delayed(const Duration(milliseconds: 1500));
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _error = e.toString().replaceAll('Exception: ', '');
+        // A send that got no answer may have gone through: the same
+        // transfer retries under the same key and cannot move twice.
+        _error = _isSendMode
+            ? moneyOutFailureText(
+                e,
+                noAnswer:
+                    'No answer from the server yet. Send the same amount '
+                    'again to check it; it will not move twice.',
+              )
+            : e.toString().replaceAll('Exception: ', '');
       });
     }
   }

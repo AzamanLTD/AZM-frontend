@@ -17,7 +17,12 @@
 //
 //   2. Crypto Wallet → POST /api/wallet/withdraw  (whitelist-only)
 //      Phase 15 stance preserved verbatim — saved-method picker only,
-//      no free-form address input.
+//      no free-form address input. A saved MoMo number or Binance Pay ID
+//      carries its `destinationType` (see [walletWithdrawalBody]).
+//
+// Both routes need a second factor. The API client asks for it (one shared
+// prompt) when the server refuses the request for one, then sends the same
+// request again under the same key; this screen only tells the outcome.
 //
 // The user toggles between the two paths via a segmented control at the top.
 // =============================================================================
@@ -42,6 +47,7 @@ import 'package:azaman/providers/platform_config_provider.dart';
 import 'package:azaman/services/azm_spend_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/utils/durable_operation_registry.dart';
 import 'package:azaman/screens/saved_wallets_screen.dart';
 import 'package:azaman/screens/smart_route/smart_route_list_screen.dart';
@@ -81,6 +87,69 @@ extension on MomoNetwork {
         return 'AIRTELTIGO';
     }
   }
+}
+
+/// The server's `destinationType` for a saved payout method, or null when the
+/// destination's format is unambiguous (TRC20, EVM) and needs none.
+///
+/// A MoMo number and a Binance Pay ID are both strings of digits, so the
+/// server refuses to guess between them (DESTINATION_TYPE_REQUIRED). The type
+/// comes from what the person saved, never from the digits. Mirrors
+/// AZM-backend services/payoutDestinationClassification.js.
+@visibleForTesting
+String? payoutDestinationTypeFor(String? savedNetwork) {
+  final network = (savedNetwork ?? '').trim().toUpperCase().replaceAll(
+    ' ',
+    '_',
+  );
+  if (network.contains('BINANCE')) return 'BINANCE_PAY_ID';
+  const momo = {
+    'MOMO',
+    'MTN',
+    'MTN_MOMO',
+    'TELECEL',
+    'TELECEL_CASH',
+    'VODAFONE',
+    'VODAFONE_CASH',
+    'AIRTELTIGO',
+    'AT',
+  };
+  return momo.contains(network) ? 'MOMO' : null;
+}
+
+/// The `/wallet/withdraw` body for a saved payout method.
+///
+/// [amount] is the exact decimal string as typed: with action-bound step-up
+/// on, the server binds the confirmation to these digits and refuses a JSON
+/// number. A numeric destination carries its [payoutDestinationTypeFor].
+@visibleForTesting
+Map<String, dynamic> walletWithdrawalBody({
+  required String amount,
+  required String destination,
+  required String networkPref,
+}) {
+  final destinationType = payoutDestinationTypeFor(networkPref);
+  return {
+    'amount': amount,
+    'destination': destination,
+    'networkPref': networkPref,
+    if (destinationType != null) 'destinationType': destinationType,
+  };
+}
+
+/// The saved methods the wallet tab offers, and so the only ones it sends to:
+/// crypto rows (BINANCE_ID, TRC20, ERC20_BEP20 ...). MoMo rows (MTN_MOMO,
+/// TELECEL_CASH ...) belong to the Mobile Money tab. The picker and the
+/// withdrawal read the same selection, so the wallet shown is the wallet paid.
+@visibleForTesting
+bool isWalletTabMethod(Map<String, dynamic> wallet) {
+  final network = (wallet['network'] ?? '').toString().toUpperCase();
+  return network == 'BINANCE_ID' ||
+      network == 'TRC20' ||
+      network == 'ERC20_BEP20' ||
+      network == 'POLYGON' ||
+      network == 'ETHEREUM' ||
+      network == 'BITCOIN';
 }
 
 // ── Screen ──────────────────────────────────────────────────────────────────
@@ -301,6 +370,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
     }
     // case 5: ambiguous — present every candidate, the USER chooses.
     final candidates = (match as DurableRecoveryAmbiguous).candidates;
+    if (!mounted) return (proceed: false, target: null); // send nothing
     final picked = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -390,15 +460,18 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
       if (response.statusCode == 200 && mounted) {
         final data = jsonDecode(response.body);
         final wallets = List<Map<String, dynamic>>.from(data['wallets'] ?? []);
+        final walletTab = wallets.where(isWalletTabMethod).toList();
         setState(() {
           _savedWallets = wallets;
-          _selectedWallet = wallets.isNotEmpty ? wallets.first : null;
+          // The selection is always one the wallet tab shows: a saved MoMo
+          // row first in the list must never become a hidden destination.
+          _selectedWallet = walletTab.isNotEmpty ? walletTab.first : null;
           // §C resume — re-match the draft's wallet against the LIVE
           // list by address. A deleted wallet stays honestly unselected.
           final draftAddress = _draftWalletAddress;
           if (draftAddress != null) {
             _draftWalletAddress = null;
-            final match = wallets.where(
+            final match = walletTab.where(
               (w) => w['address']?.toString() == draftAddress,
             );
             if (match.isNotEmpty) _selectedWallet = match.first;
@@ -585,18 +658,45 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
         _showSnack(msg, isError: true);
       }
     } catch (e) {
-      // No HTTP answer arrived (timeout / dropped connection). The
-      // reservation may ALREADY be committed — the same key must be
-      // reused on retry so the backend replays the committed result
-      // instead of executing a second withdrawal. Keep it armed.
-      if (mounted) {
-        setState(() => _isSubmitting = false);
-        _showSnack(
-          'Network error — tap again to safely retry the same withdrawal.',
-          isError: true,
+      await _onWithdrawalNotAccepted(e);
+    }
+  }
+
+  /// The one answer to a withdrawal that did not go through.
+  ///
+  /// The server answered: its own refusal (identity check, AZM discount,
+  /// second factor, balance ...). It did not answer (timeout, dropped
+  /// connection): the reservation may ALREADY be committed, so the same key
+  /// stays armed and the retry replays the committed result instead of
+  /// executing a second withdrawal. That case is never called a failure.
+  Future<void> _onWithdrawalNotAccepted(Object error) async {
+    if (!mounted) return;
+    setState(() => _isSubmitting = false);
+    if (error is ApiException) {
+      final kycRefusal = KycRefusal.fromApiException(error);
+      if (kycRefusal != null) {
+        await presentKycRefusal(
+          context,
+          kycRefusal,
+          colors: ref.read(themeProvider).colors,
         );
+        return;
+      }
+      if (error.code == 'AZM_SPEND_FAILED') {
+        _showSnack('AZM discount failed: ${error.message}', isError: true);
+        return;
       }
     }
+    _showSnack(
+      moneyOutFailureText(
+        error,
+        noAnswer:
+            'No answer from the server yet. Tap again to safely retry the '
+            'same withdrawal.',
+      ),
+      isError: error is! SecondFactorCancelled,
+      notice: error is SecondFactorCancelled,
+    );
   }
 
   Future<void> _submitCryptoWallet(double amount) async {
@@ -633,11 +733,11 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
       // The request is reconstructed FIRST, then bound to an unfinished
       // durable instance whose fingerprint EXACTLY matches it (r42
       // exact-instance process-death recovery — never "newest pending").
-      final body = <String, dynamic>{
-        'amount': amount,
-        'destination': destination,
-        'networkPref': networkPref,
-      };
+      final body = walletWithdrawalBody(
+        amount: _amountExact,
+        destination: destination,
+        networkPref: networkPref,
+      );
       final resolved = await _resolveRecoveryInstance(
         _walletRef,
         _walletActionId,
@@ -708,26 +808,24 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
         );
       }
     } catch (e) {
-      // Response lost — the same key must be reused on retry (see fiat).
-      if (mounted) {
-        setState(() => _isSubmitting = false);
-        _showSnack(
-          'Network error — tap again to safely retry the same withdrawal.',
-          isError: true,
-        );
-      }
+      // Same answer as the fiat path; a lost response keeps the same key.
+      await _onWithdrawalNotAccepted(e);
     }
   }
 
   // ── UX helpers ──────────────────────────────────────────────────────────
 
-  void _showSnack(String msg, {required bool isError}) {
+  /// [isError] false with [notice] true is a plain notice: a closed
+  /// confirmation is neither a success nor a failure.
+  void _showSnack(String msg, {required bool isError, bool notice = false}) {
     if (!mounted) return;
     final colors = ref.read(themeProvider).colors;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: isError ? colors.danger : colors.success,
+        backgroundColor: isError
+            ? colors.danger
+            : (notice ? null : colors.success),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -1147,6 +1245,9 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
   /// meaningful amount (empty/zero). Every validity rule is enforced by
   /// the [AmountInput] state machine before any state exists.
   double? get _amountValue => AmountInput.value(_amountRaw);
+
+  /// The amount exactly as typed, for routes that bind a confirmation to it.
+  String get _amountExact => AmountInput.wireAmount(_amountRaw) ?? _amountRaw;
 
   /// The odometer string: grouped integer part, fraction exactly as
   /// typed. Empty input displays as '0' — a resting instrument reads
@@ -1826,15 +1927,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
     // entry that belongs on the Mobile Money tab. The saved-wallets
     // screen accepts both surfaces; this filter ensures the right ones
     // show on the right tab.
-    final cryptoWallets = _savedWallets.where((w) {
-      final network = (w['network'] ?? '').toString().toUpperCase();
-      return network == 'BINANCE_ID' ||
-          network == 'TRC20' ||
-          network == 'ERC20_BEP20' ||
-          network == 'POLYGON' ||
-          network == 'ETHEREUM' ||
-          network == 'BITCOIN';
-    }).toList();
+    final cryptoWallets = _savedWallets.where(isWalletTabMethod).toList();
     if (cryptoWallets.isEmpty) return _buildEmptyMethodsCard(colors);
     return _buildSavedMethodPicker(colors, cryptoWallets);
   }

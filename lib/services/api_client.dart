@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/data/demo_interceptor.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/utils/durable_operation_registry.dart';
 
@@ -73,6 +74,10 @@ class ApiClient {
   /// captured header. Financial callers should use [postFinancial], which
   /// draws the key from the durable operation registry and owns the
   /// instance lifecycle; raw keys are for pre-armed gateway paths only.
+  ///
+  /// Second factor: a refusal for a password, an authenticator code or an
+  /// action-bound grant is answered by [SecondFactorGate] (one prompt, then
+  /// the SAME request again with the SAME key). See second_factor_gate.dart.
   Future<http.Response> post(
     String endpoint,
     Map<String, dynamic> body, {
@@ -84,6 +89,37 @@ class ApiClient {
       final m = DemoInterceptor.tryPost(endpoint, body);
       if (m != null) return m;
     }
+    if (idempotencyKey != null && idempotencyKey.trim().isEmpty) {
+      throw ArgumentError(
+        'idempotencyKey must be a non-empty string when provided',
+      );
+    }
+    return SecondFactorGate.send(
+      endpoint: endpoint,
+      body: body,
+      attempt: (b, extraHeaders) => _postOnce(
+        endpoint,
+        b,
+        headers: {...?headers, ...extraHeaders},
+        requireAuth: requireAuth,
+        idempotencyKey: idempotencyKey,
+      ),
+      requestGrant: (grantBody) => _postOnce(
+        SecondFactorCodes.grantPath,
+        grantBody,
+        requireAuth: requireAuth,
+      ),
+    );
+  }
+
+  /// One POST on the wire: no second-factor handling.
+  Future<http.Response> _postOnce(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) async {
     final requestHeaders = <String, String>{
       'Content-Type': 'application/json',
       'ngrok-skip-browser-warning': 'true',
@@ -450,10 +486,17 @@ class ApiClient {
       // Timeout / connection loss: the operation may have committed
       // server-side. The durable instance survives — the retry reuses the
       // same key.
+      //
+      // A stopped second factor (SecondFactorStop) lands here too and is
+      // retained on purpose: this attempt ran nothing, but a resumed
+      // instance may have committed on an earlier attempt whose answer was
+      // lost, and only its own key can find that out.
       rethrow;
     }
   }
 
+  /// PUT, with the same second-factor handling as [post] (paying a friend's
+  /// request is a PUT behind require2FA).
   Future<http.Response> put(
     String endpoint,
     Map<String, dynamic> body, {
@@ -464,6 +507,30 @@ class ApiClient {
       final m = DemoInterceptor.tryPut(endpoint, body);
       if (m != null) return m;
     }
+    return SecondFactorGate.send(
+      endpoint: endpoint,
+      body: body,
+      attempt: (b, extraHeaders) => _putOnce(
+        endpoint,
+        b,
+        headers: {...?headers, ...extraHeaders},
+        requireAuth: requireAuth,
+      ),
+      requestGrant: (grantBody) => _postOnce(
+        SecondFactorCodes.grantPath,
+        grantBody,
+        requireAuth: requireAuth,
+      ),
+    );
+  }
+
+  /// One PUT on the wire: no second-factor handling.
+  Future<http.Response> _putOnce(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
     final requestHeaders = <String, String>{
       'Content-Type': 'application/json',
       'ngrok-skip-browser-warning': 'true',
@@ -561,8 +628,9 @@ class ApiClient {
   }
 
   http.Response _handleResponse(http.Response response) {
-    if (response.statusCode >= 200 && response.statusCode < 300)
+    if (response.statusCode >= 200 && response.statusCode < 300) {
       return response;
+    }
     if (response.statusCode == 429) {
       // A 429 is not always a rate limiter. The app-unlock endpoints answer a
       // spent attempt budget with 429 + PIN_LOCKED/CHALLENGE_LOCKED; dropping
@@ -597,10 +665,13 @@ class ApiClient {
         body = errorData;
         message = errorData['message']?.toString() ?? message;
         code = errorData['code']?.toString();
-        if (errorData['errors'] is List)
+        if (errorData['errors'] is List) {
           errors = List<String>.from(errorData['errors']);
+        }
       }
-    } on FormatException {}
+    } on FormatException {
+      // No JSON body: the status line is all the server said.
+    }
     throw ApiException(
       message: message,
       statusCode: response.statusCode,
@@ -637,8 +708,9 @@ class ApiClient {
         final newRefresh = body['refreshToken']?.toString();
         if (newAccess == null || newAccess.isEmpty) return false;
         await _storage.write(key: 'auth_token', value: newAccess);
-        if (newRefresh != null && newRefresh.isNotEmpty)
+        if (newRefresh != null && newRefresh.isNotEmpty) {
           await _storage.write(key: 'refresh_token', value: newRefresh);
+        }
         try {
           await SocketService.instance.forceReconnect();
         } catch (e) {

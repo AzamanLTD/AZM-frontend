@@ -8,9 +8,9 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/services/friend_service.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/inline_link_preview.dart';
-import 'package:azaman/widgets/message_status_ticks.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -56,7 +56,6 @@ class _State extends ConsumerState<PremiumMessageBubble>
   double _swipeDx = 0;
   bool _swipeTriggered = false;
   late AnimationController _replyCtrl;
-  late Animation<double> _replyAnim;
 
   @override
   void initState() {
@@ -65,10 +64,6 @@ class _State extends ConsumerState<PremiumMessageBubble>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     );
-    _replyAnim = Tween<double>(
-      begin: 0,
-      end: 1,
-    ).animate(CurvedAnimation(parent: _replyCtrl, curve: Curves.easeOut));
   }
 
   @override
@@ -344,7 +339,12 @@ class _State extends ConsumerState<PremiumMessageBubble>
           SnackBar(
             content: Text(
               fulfill
-                  ? 'Could not complete payment'
+                  ? moneyOutFailureText(
+                      e,
+                      noAnswer:
+                          'No answer from the server yet. Check the chat '
+                          'before paying this request again.',
+                    )
                   : 'Could not decline request',
             ),
           ),

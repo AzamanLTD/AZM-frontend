@@ -14,6 +14,7 @@ import 'package:azaman/utils/currency_math.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/providers/vault_provider.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/screens/vault/vault_yield_screen.dart';
 import 'package:azaman/screens/wallet/wallet_pass_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
@@ -106,10 +107,22 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
       ref.invalidate(vaultDetailProvider(widget.vaultId));
       if (mounted) Navigator.pop(context);
     } catch (e) {
+      // The API client asks for the second factor; a refusal is the
+      // server's answer, and no answer is not a failure (the same key
+      // retries the break).
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              moneyOutFailureText(
+                e,
+                noAnswer:
+                    'No answer from the server yet. Break again to check it; '
+                    'it will not break twice.',
+              ),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);

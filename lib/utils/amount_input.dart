@@ -59,6 +59,14 @@ abstract final class AmountInput {
     return (v != null && v > 0) ? v : null;
   }
 
+  /// The amount as the exact decimal string a money route is sent ("12." is
+  /// sent as "12"), or null when [value] is null. Never re-formatted through
+  /// a double: the server binds a confirmation to these exact digits.
+  static String? wireAmount(String raw) {
+    if (value(raw) == null) return null;
+    return raw.endsWith('.') ? raw.substring(0, raw.length - 1) : raw;
+  }
+
   /// The display string: grouped integer part, fraction exactly as typed.
   /// Empty input displays as `'0'` — a resting instrument reads zero, it does
   /// not read blank.

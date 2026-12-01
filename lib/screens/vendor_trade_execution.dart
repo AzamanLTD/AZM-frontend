@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:socket_io_client/socket_io_client.dart' as IO;
+import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:azaman/providers/trade_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -21,9 +21,8 @@ import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/config.dart';
 
 import 'package:azaman/screens/trade_summary_screen.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
-import 'package:azaman/utils/idempotency_key.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 
 class VendorTradeExecution extends ConsumerStatefulWidget {
   final Map<String, dynamic> tradeData;
@@ -57,7 +56,6 @@ class _VendorTradeExecutionState extends ConsumerState<VendorTradeExecution> {
 
   bool _hasViewedProof = false;
   String? _paymentProofUrl;
-  bool _isLoadingTrade = true;
   bool _disposed = false; // FIX: Guard against setState after dispose
 
   final List<Map<String, dynamic>> _messages = [];
@@ -69,7 +67,7 @@ class _VendorTradeExecutionState extends ConsumerState<VendorTradeExecution> {
   // after the widget was disposed'. We grab the reference once in
   // Phase P3: Cache the unified socket reference for safe access in dispose().
   late final TradeProvider _cachedTradeProvider;
-  late final IO.Socket _cachedSocket;
+  late final io.Socket _cachedSocket;
 
   int _secondsRemaining = 900;
   bool _isExpired = false;
@@ -78,7 +76,6 @@ class _VendorTradeExecutionState extends ConsumerState<VendorTradeExecution> {
   Timer? _timer;
   static const int _escrowWindowSeconds = 15 * 60;
   final GlobalKey _pillKey = GlobalKey();
-  final GlobalKey _chatInputKey = GlobalKey();
 
   @override
   void initState() {
@@ -193,8 +190,9 @@ class _VendorTradeExecutionState extends ConsumerState<VendorTradeExecution> {
   void _onNewMessage(dynamic data) {
     debugPrint('💬 [vendor_exec] new_trade_message: ${data.toString()}');
     if (mounted) {
-      if (data['id'] != null && _messages.any((m) => m['id'] == data['id']))
+      if (data['id'] != null && _messages.any((m) => m['id'] == data['id'])) {
         return;
+      }
       setState(() {
         _messages.add({
           "id": data['id'],
@@ -395,13 +393,11 @@ class _VendorTradeExecutionState extends ConsumerState<VendorTradeExecution> {
               }
             }
 
-            _isLoadingTrade = false;
           });
         }
       }
     } catch (e) {
       debugPrint("Error fetching trade details: $e");
-      if (mounted) setState(() => _isLoadingTrade = false);
     }
   }
 
@@ -531,10 +527,19 @@ class _VendorTradeExecutionState extends ConsumerState<VendorTradeExecution> {
       }
     } catch (e) {
       if (mounted) {
+        // A refusal (second factor, trade state ...) is the server's answer;
+        // no answer is not a failure: the same key retries the release.
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text("Network Error: $e"),
-            backgroundColor: colors.danger,
+            content: Text(
+              moneyOutFailureText(
+                e,
+                noAnswer:
+                    'No answer from the server yet. Release again to check '
+                    'it; it will not release twice.',
+              ),
+            ),
+            backgroundColor: e is SecondFactorCancelled ? null : colors.danger,
           ),
         );
         // Phase H3 — same fix as the 4xx branch above.
@@ -731,12 +736,26 @@ class _VendorTradeExecutionState extends ConsumerState<VendorTradeExecution> {
         }
       } else {
         final data = jsonDecode(response.body);
-        throw Exception(data['message'] ?? 'Failed to accept trade');
+        // Answered, but not the expected 200: the server's own words.
+        throw ApiException(
+          message: data['message']?.toString() ?? 'Failed to accept trade',
+          statusCode: response.statusCode,
+        );
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(
+              moneyOutFailureText(
+                e,
+                noAnswer:
+                    'No answer from the server yet. Accept again to check '
+                    'it; it will not accept twice.',
+              ),
+            ),
+            backgroundColor: e is SecondFactorCancelled ? null : Colors.red,
+          ),
         );
       }
     }

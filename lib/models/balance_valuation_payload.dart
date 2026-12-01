@@ -47,6 +47,10 @@ enum BackendValuationStatus {
   demoFallback,
   nativeGhsOnly,
   partialFxUnavailable,
+
+  /// No rate at all: the USDC estimate is null, the GHS headline
+  /// (nativeGhsAvailable) is still the authoritative stored balance.
+  fxUnavailable,
 }
 
 /// A backend monetary `{ exact, value }` pair.
@@ -223,6 +227,12 @@ class BackendBalanceValuation {
           'NATIVE_GHS_ONLY' => BackendValuationStatus.nativeGhsOnly,
           'PARTIAL_FX_UNAVAILABLE' =>
             BackendValuationStatus.partialFxUnavailable,
+          // The backend's name when no rate exists (AZM-backend
+          // src/services/balanceValuationService.js VALUATION_STATUS:
+          // "estimate unavailable; GHS headline stays fully valid").
+          // Rejecting it threw the whole valuation away and blanked the
+          // cedi headline exactly when the rate was down.
+          'FX_UNAVAILABLE' => BackendValuationStatus.fxUnavailable,
           _ => null,
         };
     if (rateStatus == null || valuationStatus == null) return null;
