@@ -305,15 +305,48 @@ void _innerShadow(
 class MarkRaster {
   MarkRaster._(this.image, this.inkInImage, this.pixelRatio);
 
-  /// Renders [material] for an ink box up to [maxInkWidth] logical pixels wide
-  /// at [pixelRatio], with room around it for the drop shadow.
+  /// Room the drop shadow needs, as a share of the ink width (16 units).
+  static const double shadowPadding = 16 / 510.55;
+
+  /// Renders [material] for an ink box [maxInkWidth] logical pixels wide at
+  /// [pixelRatio]. [padding] (a share of the ink width, on every side) is
+  /// clear space around the mark: room for the drop shadow, and for anything
+  /// that later moves the mark's pixels outward, such as a refraction.
   factory MarkRaster.render(
     MarkMaterial material, {
     required double maxInkWidth,
     required double pixelRatio,
+    double padding = shadowPadding,
+  }) => MarkRaster._paint(
+    (canvas, ink) => paintAzamanMark(canvas, ink, material),
+    maxInkWidth: maxInkWidth,
+    pixelRatio: pixelRatio,
+    padding: padding,
+  );
+
+  /// The mark's bare shape in white, no lighting or shadow: something to tint
+  /// (colour fringes, say).
+  factory MarkRaster.silhouette({
+    required double maxInkWidth,
+    required double pixelRatio,
+    double padding = shadowPadding,
+  }) => MarkRaster._paint(
+    (canvas, ink) => canvas.drawPath(
+      AzamanMarkGeometry.unionOn(ink),
+      Paint()..color = const Color(0xFFFFFFFF),
+    ),
+    maxInkWidth: maxInkWidth,
+    pixelRatio: pixelRatio,
+    padding: padding,
+  );
+
+  factory MarkRaster._paint(
+    void Function(Canvas canvas, Rect ink) paint, {
+    required double maxInkWidth,
+    required double pixelRatio,
+    required double padding,
   }) {
-    final s = maxInkWidth / AzamanMarkGeometry.ink.width;
-    final pad = 16 * s;
+    final pad = padding * maxInkWidth;
     final ink = Rect.fromLTWH(
       pad,
       pad,
@@ -324,7 +357,7 @@ class MarkRaster {
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     canvas.scale(pixelRatio);
-    paintAzamanMark(canvas, ink, material);
+    paint(canvas, ink);
     final picture = recorder.endRecording();
     final image = picture.toImageSync(
       (logical.width * pixelRatio).ceil(),
@@ -340,26 +373,30 @@ class MarkRaster {
   final Rect inkInImage;
   final double pixelRatio;
 
+  /// Where the whole image lands when its ink box lands on [dest].
+  Rect placement(Rect dest) {
+    final k = dest.width / inkInImage.width;
+    return Rect.fromLTWH(
+      dest.left - inkInImage.left * k,
+      dest.top - inkInImage.top * k,
+      image.width / pixelRatio * k,
+      image.height / pixelRatio * k,
+    );
+  }
+
   /// Draws the mark so its ink box lands on [dest].
   void draw(Canvas canvas, Rect dest, {double opacity = 1}) {
     if (opacity <= 0) return;
-    final k = dest.width / inkInImage.width;
     final src = Rect.fromLTWH(
       0,
       0,
       image.width.toDouble(),
       image.height.toDouble(),
     );
-    final out = Rect.fromLTWH(
-      dest.left - inkInImage.left * k,
-      dest.top - inkInImage.top * k,
-      image.width / pixelRatio * k,
-      image.height / pixelRatio * k,
-    );
     canvas.drawImageRect(
       image,
       src,
-      out,
+      placement(dest),
       Paint()
         ..filterQuality = FilterQuality.medium
         ..color = Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0)),

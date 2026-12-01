@@ -6,9 +6,11 @@
 //   0.00s  The mark alone, centred, in the theme's metal: silver on black,
 //          gunmetal on light. This frame is also the native launch screen,
 //          so the hand-off from the operating system is invisible.
-//   0.16s  Ghana's colours rise through it as liquid metal, foundation to
-//          crown: green, then gold, then red.
-//   0.98s  One heartbeat: the mark pulses and breathes out a glow of the
+//   0.14s  It turns to liquid: ripples refract it, with red and cyan
+//          fringes (the earlier launch's refraction), and a wave spreading
+//          from its centre carries Ghana's colours through it. Red crown,
+//          gold middle, green foundation; the water settles.
+//   0.90s  One heartbeat: the mark pulses and breathes out a glow of the
 //          three colours.
 //   1.30s  The mark becomes the A of Azaman. It moves left and settles to
 //          cap height while "zaman" glides in beside it.
@@ -32,8 +34,17 @@ export 'azaman_mark.dart';
 /// One timing contract for the splash, its callers and the tests.
 abstract final class AzamanIntro {
   // Milliseconds from the first frame.
-  static const int liquidStart = 140;
-  static const int liquidEnd = 980;
+
+  /// The refraction: it builds, holds while the colour passes, and settles.
+  static const int refractStart = 140;
+  static const int refractFull = 480;
+  static const int refractSettle = 620;
+  static const int refractEnd = 1100;
+
+  /// The wave that carries Ghana's colours out from the mark's centre.
+  static const int waveStart = 260;
+  static const int waveEnd = 880;
+
   static const int pulseStart = 900;
   static const int pulseEnd = 1500;
   static const int lockupStart = 1180;
@@ -224,9 +235,11 @@ class AzamanLaunchState extends State<AzamanLaunch>
 
   MarkRaster? _metal;
   MarkRaster? _ghana;
+  MarkRaster? _silhouette;
   MarkMaterial? _rasterMetal;
   double? _rasterRatio;
   final _WordArt _word = _WordArt();
+  final _Refraction _refraction = _Refraction();
 
   @override
   void initState() {
@@ -303,15 +316,30 @@ class AzamanLaunchState extends State<AzamanLaunch>
     }
     // At the mark's own size, so the hero frames draw it 1:1. The pulse's
     // 6% swell is brief and in motion; the lockup only ever scales it down.
+    // The clear margin lets the refraction push pixels outward without
+    // running off the edge of the image.
     const width = AzamanIntro.markWidth;
+    const padding = _Refraction.padding;
     _metal?.dispose();
-    _metal = MarkRaster.render(metal, maxInkWidth: width, pixelRatio: ratio);
+    _metal = MarkRaster.render(
+      metal,
+      maxInkWidth: width,
+      pixelRatio: ratio,
+      padding: padding,
+    );
     if (_ghana == null || _rasterRatio != ratio) {
       _ghana?.dispose();
       _ghana = MarkRaster.render(
         MarkMaterial.ghana,
         maxInkWidth: width,
         pixelRatio: ratio,
+        padding: padding,
+      );
+      _silhouette?.dispose();
+      _silhouette = MarkRaster.silhouette(
+        maxInkWidth: width,
+        pixelRatio: ratio,
+        padding: padding,
       );
     }
     _rasterMetal = metal;
@@ -324,6 +352,7 @@ class AzamanLaunchState extends State<AzamanLaunch>
     _exit.dispose();
     _metal?.dispose();
     _ghana?.dispose();
+    _silhouette?.dispose();
     _word.dispose();
     super.dispose();
   }
@@ -345,6 +374,8 @@ class AzamanLaunchState extends State<AzamanLaunch>
               chrome: chrome,
               metal: _metal!,
               ghana: _ghana!,
+              silhouette: _silhouette!,
+              refraction: _refraction,
               word: _word,
             ),
           ),
@@ -427,6 +458,8 @@ class _LaunchPainter extends CustomPainter {
     required this.chrome,
     required this.metal,
     required this.ghana,
+    required this.silhouette,
+    required this.refraction,
     required this.word,
   }) : super(repaint: Listenable.merge(<Listenable>[entrance, exit]));
 
@@ -436,6 +469,8 @@ class _LaunchPainter extends CustomPainter {
   final LaunchChrome chrome;
   final MarkRaster metal;
   final MarkRaster ghana;
+  final MarkRaster silhouette;
+  final _Refraction refraction;
   final _WordArt word;
 
   static double _seg(double t, int from, int to) =>
@@ -527,30 +562,15 @@ class _LaunchPainter extends CustomPainter {
       canvas.saveLayer(layout.lockupBounds.inflate(24), Paint());
     }
 
-    // The mark, with Ghana's colours rising through it.
-    final rise = Curves.easeInOutSine.transform(
-      _seg(t, AzamanIntro.liquidStart, AzamanIntro.liquidEnd),
-    );
-    if (rise <= 0) {
+    // The mark turns to liquid and Ghana's colours pass through it.
+    if (t <= AzamanIntro.refractStart) {
       // Still the native launch frame: drawn as the vector, exactly as the
       // native images were rendered.
       paintAzamanMark(canvas, ink, chrome.metal);
-    } else if (rise >= 1) {
+    } else if (t >= AzamanIntro.refractEnd) {
       ghana.draw(canvas, ink);
     } else {
-      // Metal above the surface, Ghana below it: complementary clips, so the
-      // shadow and the edges are never drawn twice.
-      final surface = _Surface(rise, t);
-      final m = AzamanMarkGeometry.toRect(ink);
-      canvas.save();
-      canvas.clipPath(surface.above().transform(m));
-      metal.draw(canvas, ink);
-      canvas.restore();
-      canvas.save();
-      canvas.clipPath(surface.below().transform(m));
-      ghana.draw(canvas, ink);
-      canvas.restore();
-      _paintMeniscus(canvas, ink, surface, m);
+      _paintRefraction(canvas, ink, t);
     }
 
     // "zaman" glides in from the right as the mark settles into the A.
@@ -576,6 +596,123 @@ class _LaunchPainter extends CustomPainter {
       _paintGlint(canvas, layout.lockupBounds, glint);
       canvas.restore();
     }
+  }
+
+  /// How strongly the mark is refracted: builds, holds while the colour
+  /// passes, settles to nothing.
+  static double _refractAmount(double t) {
+    double smooth(double a, double b) {
+      final x = ((t - a) / (b - a)).clamp(0.0, 1.0);
+      return x * x * (3 - 2 * x);
+    }
+
+    return smooth(
+          AzamanIntro.refractStart.toDouble(),
+          AzamanIntro.refractFull.toDouble(),
+        ) *
+        (1 -
+            smooth(
+              AzamanIntro.refractSettle.toDouble(),
+              AzamanIntro.refractEnd.toDouble(),
+            ));
+  }
+
+  /// The mark seen through moving water: refracted, with red and cyan
+  /// fringes, while a wave from its centre turns the metal to Ghana's colours
+  /// behind it.
+  void _paintRefraction(Canvas canvas, Rect ink, double t) {
+    final amount = _refractAmount(t);
+    final wave = Curves.easeInOutCubic.transform(
+      _seg(t, AzamanIntro.waveStart, AzamanIntro.waveEnd),
+    );
+    final out = metal.placement(ink);
+    final front = _Refraction.frontRadius(wave);
+    refraction.update(
+      out: out,
+      image: metal.image,
+      inkWidthInImage: metal.inkInImage.width * metal.pixelRatio,
+      seconds: t / 1000,
+      strength: amount * 0.065,
+      front: front,
+      // The wave front itself is a lens, strongest mid-way.
+      frontStrength: 0.03 * math.sin(math.pi * wave),
+      fringe: 0.006 + amount * 0.026,
+    );
+
+    // The colour fringes sit behind the mark and show where it has moved.
+    final fringe = amount * 0.7;
+    if (fringe > 0.01) {
+      refraction.draw(
+        canvas,
+        silhouette.image,
+        refraction.uvRed,
+        opacity: fringe,
+        tint: const Color(0xFFFF2E63),
+      );
+      refraction.draw(
+        canvas,
+        silhouette.image,
+        refraction.uvCyan,
+        opacity: fringe,
+        tint: const Color(0xFF22E4FF),
+      );
+    }
+
+    if (wave <= 0) {
+      refraction.draw(canvas, metal.image, refraction.uv);
+      return;
+    }
+    if (wave >= 1) {
+      refraction.draw(canvas, ghana.image, refraction.uv);
+      return;
+    }
+
+    // Metal outside the wave front, Ghana inside it. The two are added in
+    // their own layer with complementary masks, so where they meet the
+    // result is an exact blend: no doubled shadow, no seam.
+    final centre = ink.center;
+    final reach = front * ink.width;
+    final feather = _Refraction.feather * ink.width;
+    final inner = math.max(reach - feather / 2, 0.0);
+    final outer = math.max(reach + feather / 2, 0.01);
+    final stops = <double>[0, inner / outer, 1];
+    Shader mask(bool inside) => ui.Gradient.radial(
+      centre,
+      outer,
+      inside
+          ? const <Color>[
+              Color(0xFF000000),
+              Color(0xFF000000),
+              Color(0x00000000),
+            ]
+          : const <Color>[
+              Color(0x00000000),
+              Color(0x00000000),
+              Color(0xFF000000),
+            ],
+      stops,
+    );
+
+    canvas.saveLayer(out, Paint());
+    canvas.saveLayer(out, Paint());
+    refraction.draw(canvas, metal.image, refraction.uv);
+    canvas.drawRect(
+      out,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..shader = mask(false),
+    );
+    canvas.restore();
+    canvas.saveLayer(out, Paint()..blendMode = BlendMode.plus);
+    refraction.draw(canvas, ghana.image, refraction.uv);
+    canvas.drawRect(
+      out,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..shader = mask(true),
+    );
+    canvas.restore();
+    canvas.restore();
   }
 
   /// The pulse's glow: each tier breathes out its own colour.
@@ -610,39 +747,6 @@ class _LaunchPainter extends CustomPainter {
           ),
       );
     }
-  }
-
-  /// The liquid's surface: a bright line where the colour meets the metal,
-  /// with a soft glow beneath it, inside the mark only.
-  void _paintMeniscus(
-    Canvas canvas,
-    Rect ink,
-    _Surface surface,
-    Float64List m,
-  ) {
-    final s = ink.width / AzamanMarkGeometry.ink.width;
-    final strength = math.pow(math.sin(math.pi * surface.rise), 0.5).toDouble();
-    if (strength <= 0.01) return;
-    final line = surface.line().transform(m);
-    canvas.save();
-    canvas.clipPath(AzamanMarkGeometry.unionOn(ink));
-    canvas.drawPath(
-      line,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 16 * s
-        ..color = Color.fromRGBO(255, 255, 255, 0.16 * strength)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 7 * s),
-    );
-    canvas.drawPath(
-      line,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3 * s
-        ..color = Color.fromRGBO(255, 255, 255, 0.7 * strength)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, 0.8 * s),
-    );
-    canvas.restore();
   }
 
   void _paintWord(
@@ -729,59 +833,152 @@ class _LaunchPainter extends CustomPainter {
       old.chrome != chrome ||
       old.metal != metal ||
       old.ghana != ghana ||
+      old.silhouette != silhouette ||
       old.reduced != reduced ||
       old.entrance != entrance ||
       old.exit != exit;
 }
 
-/// The liquid's surface at one moment, in the master file's units.
-class _Surface {
-  _Surface(this.rise, this.t);
+/// The earlier launch's liquid refraction (rive/azaman-liquid/liquid.luau),
+/// ported: a grid over the mark image whose texture lookups are pushed
+/// around by radial ripples, a swirl and a cross-current, with red and cyan
+/// copies offset sideways for the colour fringes.
+///
+/// The constants are the original's, measured in mark widths (its mesh was
+/// the mark's own image), so the ripples keep their size relative to the
+/// mark. The mark images carry a clear margin ([padding]) so refracted
+/// pixels have room to move instead of being cut at the image's edge.
+class _Refraction {
+  static const int _n = 36;
+  static const int _row = _n + 1;
 
-  /// 0 = below the mark, 1 = above it.
-  final double rise;
+  /// Clear space around the mark in its images, per side, as a share of the
+  /// mark's width.
+  static const double padding = 0.24;
 
-  /// Milliseconds, which keep the waves moving.
-  final double t;
+  /// Softness of the colour front, in mark widths.
+  static const double feather = 0.14;
 
-  static const double _left = -30;
-  static const double _right = 551;
-  static const double _step = 6;
+  /// The colour front's radius from the mark's centre, in mark widths, for
+  /// wave progress [p]: from just inside the centre to past the corners.
+  static double frontRadius(double p) => -feather + p * (0.72 + 2 * feather);
 
-  double _y(double x) {
-    // Calm at the start and the end, liveliest half-way up.
-    final amp = 9 * math.pow(math.sin(math.pi * rise), 0.8);
-    final level = 503 - rise * 512;
-    return level +
-        amp *
-            (0.62 * math.sin(2 * math.pi * x / 260 + t * 0.0085) +
-                0.38 * math.sin(2 * math.pi * x / 150 - t * 0.012 + 1.3));
+  final Float32List _positions = Float32List(_row * _row * 2);
+  final Float32List uv = Float32List(_row * _row * 2);
+  final Float32List uvRed = Float32List(_row * _row * 2);
+  final Float32List uvCyan = Float32List(_row * _row * 2);
+  final Uint16List _indices = () {
+    final out = Uint16List(_n * _n * 6);
+    var k = 0;
+    for (var y = 0; y < _n; y++) {
+      for (var x = 0; x < _n; x++) {
+        final a = y * _row + x;
+        final b = a + 1;
+        final c = a + _row;
+        final d = c + 1;
+        out
+          ..[k++] = a
+          ..[k++] = c
+          ..[k++] = b
+          ..[k++] = b
+          ..[k++] = c
+          ..[k++] = d;
+      }
+    }
+    return out;
+  }();
+
+  /// Lays the grid over [out] (where the image lands on screen) and works
+  /// out every texture lookup for this moment.
+  void update({
+    required Rect out,
+    required ui.Image image,
+    required double inkWidthInImage,
+    required double seconds,
+    required double strength,
+    required double front,
+    required double frontStrength,
+    required double fringe,
+  }) {
+    final w = image.width.toDouble();
+    final h = image.height.toDouble();
+    final t = seconds;
+    final offset = fringe * inkWidthInImage;
+    var i = 0;
+    for (var y = 0; y <= _n; y++) {
+      for (var x = 0; x <= _n; x++) {
+        final u = x / _n;
+        final v = y / _n;
+        // Position relative to the mark's centre, in mark widths.
+        final qx = (u - 0.5) * w / inkWidthInImage;
+        final qy = (v - 0.5) * h / inkWidthInImage;
+        final r = math.sqrt(qx * qx + qy * qy);
+        final nx = qx / math.max(r, 0.001);
+        final ny = qy / math.max(r, 0.001);
+        final ripple =
+            math.sin(r * 31 - t * 7.4) * math.exp(-r * 2.2) +
+            0.5 * math.sin(r * 58 - t * 9.2) * math.exp(-r * 3.8);
+        final swirl = math.sin(r * 15 - t * 3.8 + qy * 7) * math.exp(-r * 2.6);
+        final cross =
+            math.sin((qx + 0.5) * 12 + (qy + 0.5) * 8 - t * 5.5) *
+            math.exp(-r * 1.3);
+        final d = (r - front) / 0.07;
+        final lens = frontStrength * math.exp(-d * d);
+        final sx =
+            nx * ripple * strength -
+            ny * swirl * strength * 0.58 +
+            cross * strength * 0.2 +
+            nx * lens;
+        final sy =
+            ny * ripple * strength +
+            nx * swirl * strength * 0.58 +
+            cross * strength * 0.13 +
+            ny * lens;
+
+        _positions[i] = out.left + u * out.width;
+        _positions[i + 1] = out.top + v * out.height;
+        final tx = u * w + sx * inkWidthInImage;
+        final ty = v * h + sy * inkWidthInImage;
+        uv[i] = tx;
+        uv[i + 1] = ty;
+        uvRed[i] = tx - offset;
+        uvRed[i + 1] = ty;
+        uvCyan[i] = tx + offset;
+        uvCyan[i + 1] = ty;
+        i += 2;
+      }
+    }
   }
 
-  /// Everything under the surface.
-  Path below() => _side(620);
-
-  /// Everything over it.
-  Path above() => _side(-120);
-
-  Path _side(double edge) {
-    final path = Path()..moveTo(_left, edge);
-    for (var x = _left; x <= _right; x += _step) {
-      path.lineTo(x, _y(x));
+  /// Draws [image] through the grid, sampling it at [lookups].
+  void draw(
+    Canvas canvas,
+    ui.Image image,
+    Float32List lookups, {
+    double opacity = 1,
+    Color? tint,
+  }) {
+    final paint = Paint()
+      ..color = Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0))
+      ..shader = ImageShader(
+        image,
+        TileMode.decal,
+        TileMode.decal,
+        Matrix4.identity().storage,
+        filterQuality: FilterQuality.medium,
+      );
+    if (tint != null) {
+      paint.colorFilter = ColorFilter.mode(tint, BlendMode.srcIn);
     }
-    path
-      ..lineTo(_right, _y(_right))
-      ..lineTo(_right, edge)
-      ..close();
-    return path;
-  }
-
-  /// The surface itself.
-  Path line() {
-    final path = Path()..moveTo(_left, _y(_left));
-    for (var x = _left + _step; x <= _right; x += _step) {
-      path.lineTo(x, _y(x));
-    }
-    return path;
+    canvas.drawVertices(
+      ui.Vertices.raw(
+        VertexMode.triangles,
+        _positions,
+        textureCoordinates: lookups,
+        indices: _indices,
+      ),
+      BlendMode.srcOver,
+      paint,
+    );
   }
 }
