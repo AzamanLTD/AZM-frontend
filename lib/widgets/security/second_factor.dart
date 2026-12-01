@@ -6,10 +6,17 @@
 // factor with 401 `PASSWORD_REQUIRED` / `2FA_REQUIRED`, a wrong one with a
 // plain 401.
 //
-// [withSecondFactor] asks once, sends, and follows the server: a challenge
-// for the other factor re-asks with that one (the account changed since the
-// profile loaded), a refused factor re-asks with the reason, cancel returns
-// null, and every other error is the caller's, unchanged.
+// There is one prompt, [SecondFactorPrompt], and two ways to reach it:
+//
+//   * [installSecondFactorPrompt] hands it to [SecondFactorGate], which the
+//     API client runs on every request: withdrawals, transfers, escrow,
+//     trades, vault breaks and savings withdrawals ask only when the server
+//     refuses them for a factor, then send the same request again.
+//   * [withSecondFactor] asks first, for flows that put the factor in their
+//     own request (the marketplace payments). It follows the server the same
+//     way: a challenge for the other factor re-asks with that one, a refused
+//     factor re-asks with the reason, cancel returns null, and every other
+//     error is the caller's, unchanged.
 //
 // The factor lives only for the request. It is never logged (toString hides
 // it) and never persisted: the durable operation journal scrubs `password`
@@ -20,28 +27,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:azaman/models/user_model.dart';
-import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 
-enum SecondFactorKind { password, authenticator }
-
-@immutable
-class SecondFactor {
-  const SecondFactor.password(this.value) : kind = SecondFactorKind.password;
-  const SecondFactor.authenticator(this.value)
-    : kind = SecondFactorKind.authenticator;
-
-  final SecondFactorKind kind;
-  final String value;
-
-  /// The request fields require2FA reads.
-  Map<String, String> toWire() => kind == SecondFactorKind.password
-      ? {'password': value}
-      : {'totpToken': value};
-
-  @override
-  String toString() => 'SecondFactor(${kind.name}, ••••)';
-}
+export 'package:azaman/services/second_factor_gate.dart'
+    show
+        SecondFactor,
+        SecondFactorKind,
+        secondFactorChallenge,
+        isSecondFactorRefused;
 
 /// The factor to ask for first: the authenticator when the profile says
 /// two-factor is on, otherwise the password (the server corrects a stale
@@ -51,22 +45,23 @@ SecondFactorKind secondFactorKindFor(User? user) =>
     ? SecondFactorKind.authenticator
     : SecondFactorKind.password;
 
-/// The factor the server asked for, when [error] is require2FA's challenge.
-SecondFactorKind? secondFactorChallenge(Object error) {
-  if (error is ApiException && error.statusCode == 401) {
-    if (error.code == '2FA_REQUIRED') return SecondFactorKind.authenticator;
-    if (error.code == 'PASSWORD_REQUIRED') return SecondFactorKind.password;
-  }
-  return null;
+/// Gives [SecondFactorGate] the one prompt, shown over whatever route is on
+/// top of [navigatorKey]. Installed once at start-up; the context is looked
+/// up when a factor is needed, so installing before the first frame is fine.
+/// With no navigator mounted yet the ask counts as not confirmed.
+void installSecondFactorPrompt(GlobalKey<NavigatorState> navigatorKey) {
+  SecondFactorGate.install((ask) async {
+    final context = navigatorKey.currentState?.overlay?.context;
+    if (context == null || !context.mounted) return null;
+    return showSecondFactorSheet(
+      context,
+      kind: ask.kind,
+      title: ask.title,
+      actionLabel: ask.actionLabel,
+      errorText: ask.errorText,
+    );
+  });
 }
-
-/// A wrong password or code: require2FA's plain 401 (not a challenge, not an
-/// expired session, which the API client refreshes itself).
-bool isSecondFactorRefused(Object error) =>
-    error is ApiException &&
-    error.statusCode == 401 &&
-    error.code != 'TOKEN_EXPIRED' &&
-    secondFactorChallenge(error) == null;
 
 /// Asks for one factor. Null when dismissed.
 Future<SecondFactor?> showSecondFactorSheet(

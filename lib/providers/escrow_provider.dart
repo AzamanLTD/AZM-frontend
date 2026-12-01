@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/escrow_models.dart';
 import 'package:azaman/services/escrow_service.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
 
@@ -81,7 +82,16 @@ class EscrowNotifier extends StateNotifier<EscrowState> {
       AzamanHaptics.commit();
       AzSound.success();
     } catch (e) {
-      state = state.copyWith(isFunding: false, error: e.toString());
+      // The API client asks for the second factor. A refusal is told as the
+      // server gave it; no answer may still have funded the escrow, so it
+      // is never called a failure (the same key retries it).
+      state = state.copyWith(
+        isFunding: false,
+        error: moneyOutFailureText(
+          e,
+          action: 'escrow funding',
+        ),
+      );
       rethrow;
     }
   }
@@ -98,7 +108,13 @@ class EscrowNotifier extends StateNotifier<EscrowState> {
       AzamanHaptics.commit();
       return result.settled;
     } catch (e) {
-      state = state.copyWith(isSatisfying: false, error: e.toString());
+      state = state.copyWith(
+        isSatisfying: false,
+        error: moneyOutFailureText(
+          e,
+          action: 'confirmation',
+        ),
+      );
       rethrow;
     }
   }

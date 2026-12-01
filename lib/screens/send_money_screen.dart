@@ -66,6 +66,7 @@ import 'package:azaman/providers/hologram_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/friend_service.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/services/recipient_discovery_service.dart';
 import 'package:azaman/utils/amount_input.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -645,6 +646,14 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
             'the same transfer to resolve it first — no new transfer was '
             'started.';
       });
+    } on SecondFactorStop catch (e) {
+      // The second factor was not given or not accepted. The server refused
+      // before anything ran, and the request was not sent again.
+      if (!mounted) return;
+      setState(() {
+        _stage = _SendStage.failed;
+        _error = e.message;
+      });
     } on ApiException catch (e) {
       if (!mounted) return;
       _classifyApiException(e);
@@ -688,6 +697,16 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
   }
 
   void _classifyApiException(ApiException e) {
+    // A refusal at the second factor (verification down, a grant that did
+    // not match, a spent code) says exactly what happened: nothing ran.
+    final stop = secondFactorStopText(e);
+    if (stop != null) {
+      setState(() {
+        _stage = _SendStage.failed;
+        _error = stop;
+      });
+      return;
+    }
     final statusCode = e.statusCode;
     final body = e.message;
     // PR #165 review finding 2: 409 (idempotent replay collision), 429
@@ -703,14 +722,16 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
       setState(() => _stage = _SendStage.unknown);
       return;
     }
-    // 2FA / step-up denial: the rail is require2FA()-protected.
+    // 401 that is not a second-factor refusal (those are answered by the
+    // API client's prompt): the session or the confirmation was refused.
     if (statusCode == 401 ||
         body.contains('2FA') ||
         body.toLowerCase().contains('two-factor')) {
       setState(() {
         _stage = _SendStage.failed;
         _error =
-            'Two-factor confirmation is required for transfers. Verify and try again.';
+            'The server did not accept this confirmation. Sign in again if '
+            'this keeps happening, then retry.';
       });
       return;
     }

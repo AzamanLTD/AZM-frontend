@@ -14,6 +14,9 @@ import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/friend_service.dart';
+import 'package:azaman/services/second_factor_gate.dart';
+import 'package:azaman/utils/durable_operation_registry.dart'
+    show PendingFinancialOperationException;
 import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
@@ -127,10 +130,29 @@ class _TransferModalState extends ConsumerState<TransferModal> {
       // Auto-close after success animation
       await Future.delayed(const Duration(milliseconds: 1500));
       if (mounted) Navigator.pop(context, true);
-    } catch (e) {
+    } on PendingFinancialOperationException {
+      // An earlier send to this friend is still unconfirmed and the request
+      // changed. Nothing was sent; the same send resolves the earlier one.
+      if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _error = e.toString().replaceAll('Exception: ', '');
+        _error =
+            'An earlier transfer to this friend is still unconfirmed. Send '
+            'the same amount again to resolve it first; no new transfer was '
+            'started.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        // A send that got no answer may have gone through: the same
+        // transfer retries under the same key and cannot move twice.
+        _error = _isSendMode
+            ? moneyOutFailureText(
+                e,
+                action: 'transfer',
+              )
+            : e.toString().replaceAll('Exception: ', '');
       });
     }
   }

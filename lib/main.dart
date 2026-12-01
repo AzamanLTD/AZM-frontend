@@ -32,6 +32,8 @@ import 'package:azaman/widgets/premium_bottom_nav.dart';
 import 'package:azaman/widgets/shell_swipe_detector.dart';
 import 'package:azaman/widgets/contextual_nav_band.dart';
 import 'package:azaman/router/app_router.dart';
+import 'package:azaman/widgets/security/second_factor.dart'
+    show installSecondFactorPrompt;
 import 'package:azaman/router/route_depth.dart';
 
 import 'package:azaman/providers/auth_provider.dart' as auth_pkg;
@@ -216,6 +218,11 @@ Future<void> _bootstrap() async {
   ErrorWidget.builder = (FlutterErrorDetails details) {
     return AzErrorSurface.fromFramework();
   };
+
+  // The one second-factor prompt. Money that leaves an account (withdrawals,
+  // transfers, escrow, trades, vault and savings withdrawals) asks for the
+  // password or authenticator code here when the server refuses it for one.
+  installSecondFactorPrompt(rootNavigatorKey);
 
   // Sound ships silent until the shell says which backend is live (TASK-020).
   // Warm it off the critical path so the first real success is not late.

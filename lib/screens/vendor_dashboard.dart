@@ -8,6 +8,7 @@ import 'package:azaman/providers/azm_spend_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'vendor_ad_creator.dart';
 import 'trade_accounts_screen.dart';
 import 'vendor_trade_execution.dart';
@@ -16,7 +17,28 @@ import 'vendor_analytics_screen.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
-import 'package:azaman/utils/idempotency_key.dart';
+
+/// The vendor's typed amount as the exact decimal string the internal
+/// transfer sends, or null when it is not a plain positive decimal of at most
+/// 8 places (USDC's precision). Nothing is rounded: the server parses the
+/// string exactly, and with action-bound step-up on it binds the
+/// confirmation to these digits and refuses a JSON number.
+@visibleForTesting
+String? exactUsdcAmountText(String raw) {
+  var text = raw.trim();
+  if (text.startsWith('.')) text = '0$text';
+  if (text.endsWith('.')) text = text.substring(0, text.length - 1);
+  if (!RegExp(r'^\d+(\.\d{1,8})?$').hasMatch(text)) return null;
+  if (!RegExp(r'[1-9]').hasMatch(text)) return null; // zero is no amount
+  return text;
+}
+
+/// The `/wallet/internal-transfer` body.
+@visibleForTesting
+Map<String, dynamic> vendorInternalTransferBody(
+  String direction,
+  String exactAmount,
+) => {'direction': direction, 'amount': exactAmount};
 
 class VendorDashboard extends ConsumerStatefulWidget {
   const VendorDashboard({super.key});
@@ -54,7 +76,6 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
   dynamic Function(dynamic)? _balanceHandler; // <-- FIXED STRICT TYPING HERE
 
   // Cached provider reference to avoid ref.read() during dispose().
-  TradeProvider? _trade;
 
   @override
   void initState() {
@@ -167,7 +188,7 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
   }
 
   void _initRealtimeListeners() {
-    _trade = ref.read(tradeProvider);
+    ref.read(tradeProvider);
     final auth = ref.read(authProvider);
     final socket = SocketService.instance.rawSocket;
     final userId = auth.user?.id;
@@ -910,8 +931,11 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
       isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
-          final enteredAmount = double.tryParse(amountController.text) ?? 0;
-          final isValidAmount = enteredAmount > 0 && enteredAmount <= maxAmount;
+          final exactAmount = exactUsdcAmountText(amountController.text);
+          final enteredAmount =
+              exactAmount == null ? 0.0 : double.parse(exactAmount);
+          final isValidAmount =
+              exactAmount != null && enteredAmount <= maxAmount;
 
           return Padding(
             padding: EdgeInsets.only(
@@ -1066,7 +1090,7 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
                               isConfirmed = true;
                               HapticFeedback.heavyImpact();
                               Navigator.pop(ctx);
-                              _executeTransfer(direction, enteredAmount);
+                              _executeTransfer(direction, exactAmount);
                             }
                           },
                           onHorizontalDragEnd: (_) {
@@ -1173,13 +1197,14 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
     );
   }
 
-  Future<void> _executeTransfer(String direction, double amount) async {
+  Future<void> _executeTransfer(String direction, String amount) async {
     try {
       // r42: internal transfers move funds between wallet tiers — one
-      // key per LOGICAL transfer, reused across retries of it.
+      // key per LOGICAL transfer, reused across retries of it. The second
+      // factor is asked for by the API client when the server wants it.
       final response = await apiClient.postFinancial(
         '/wallet/internal-transfer',
-        {'direction': direction, 'amount': amount},
+        vendorInternalTransferBody(direction, amount),
         operationType: _transferActionId,
         ref: _transferRef,
       );
@@ -1195,21 +1220,32 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
         if (mounted) _showTransferSuccess(direction, amount);
       } else {
         final data = jsonDecode(response.body);
-        throw Exception(data['message'] ?? 'Transfer failed');
+        // Answered, but not the expected 200: the server's own words.
+        throw ApiException(
+          message: data['message']?.toString() ?? 'Transfer failed',
+          statusCode: response.statusCode,
+        );
       }
     } catch (e) {
       if (mounted) {
+        // A refusal is told as the server gave it; no answer is not a
+        // failure (the same key retries it).
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Transfer failed: $e'),
-            backgroundColor: Colors.red,
+            content: Text(
+              moneyOutFailureText(
+                e,
+                action: 'transfer',
+              ),
+            ),
+            backgroundColor: e is SecondFactorCancelled ? null : Colors.red,
           ),
         );
       }
     }
   }
 
-  void _showTransferSuccess(String direction, double amount) {
+  void _showTransferSuccess(String direction, String amount) {
     final colors = ref.read(themeProvider).colors;
     final toLabel = direction == 'TO_POOL'
         ? 'Trading Pool'
@@ -1249,7 +1285,7 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
               ),
               const SizedBox(height: 6),
               Text(
-                '\$${amount.toStringAsFixed(2)} moved to $toLabel',
+                '\$$amount moved to $toLabel',
                 style: TextStyle(color: colors.textSecondary, fontSize: 13),
               ),
               const SizedBox(height: 20),
@@ -1355,12 +1391,13 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
         ),
       );
     }
-    if (pendingTrades.isEmpty)
+    if (pendingTrades.isEmpty) {
       return const AzamanEmptyState(
         icon: Icons.radar,
         title: "No Active Orders",
         subtitle: "New trade requests will appear here.",
       );
+    }
 
     return ListView.builder(
       itemCount: pendingTrades.length,
@@ -1467,12 +1504,13 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
         }
 
         final ads = trade.myActiveAds;
-        if (ads.isEmpty)
+        if (ads.isEmpty) {
           return const AzamanEmptyState(
             icon: Icons.layers_outlined,
             title: "No Advertisements Yet",
             subtitle: "Create your first ad to start receiving trade requests.",
           );
+        }
 
         return AzPullToRefresh(
           color: gold,

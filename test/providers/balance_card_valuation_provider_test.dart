@@ -920,6 +920,33 @@ void main() {
       expect(v.rate.kind, FxRateKind.none);
     });
 
+    test('FX_UNAVAILABLE, the status the backend actually sends with no '
+        'rate, keeps the cedi headline instead of blanking it', () async {
+      // AZM-backend balanceValuationService VALUATION_STATUS.FX_UNAVAILABLE:
+      // "estimate unavailable; GHS headline stays fully valid". The parser
+      // used to reject the unknown name and drop the whole valuation, so
+      // the card showed no GHS figure exactly when the rate was down.
+      final v = await _val(
+        _container(
+          balance: BalanceData(
+            valuationFieldPresent: true,
+            valuationRaw: valuation367Payload(
+              nativeGhs: 30,
+              usdcEquivalent: null,
+              availableGhsValue: null,
+              rateStatus: 'UNAVAILABLE',
+              valuationStatus: 'FX_UNAVAILABLE',
+              gateOpen: false,
+            ),
+          ),
+        ),
+      );
+      expect(v.availableGhsValue, 30);
+      expect(v.headlineKnown, isTrue);
+      expect(v.availableUsdcEquivalent, isNull);
+      expect(v.usdcTransactionGateOpen, isFalse);
+    });
+
     test(
       'a DEMO_FALLBACK payload maps the demo rate kind, gate closed',
       () async {

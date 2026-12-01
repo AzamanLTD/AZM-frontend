@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/marketplace_provider.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/vendor_ad_creator.dart';
 import 'package:azaman/screens/p2p/p2p_filter_sheet.dart';
@@ -314,8 +315,17 @@ class _P2PMarketListScreenState extends ConsumerState<P2PMarketListScreen> {
       if (!ctx.mounted) return;
       ScaffoldMessenger.of(ctx).showSnackBar(
         SnackBar(
-          content: Text('Trade failed: $e'),
-          backgroundColor: ref.read(themeProvider).colors.danger,
+          content: Text(
+            e is TradeInitiationException
+                ? e.message
+                : moneyOutFailureText(
+                    e,
+                    action: 'trade',
+                  ),
+          ),
+          backgroundColor: e is SecondFactorCancelled
+              ? null
+              : ref.read(themeProvider).colors.danger,
         ),
       );
       rethrow;

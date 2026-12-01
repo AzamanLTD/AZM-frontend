@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../providers/theme_provider.dart';
+import 'api_client.dart';
 import '../screens/kyc_verification_screen.dart';
 
 /// A financial action refused because the account is not identity-verified.
@@ -51,6 +52,19 @@ class KycRefusal {
           data['message']?.toString() ?? 'Verify your identity to continue.',
       status: data['kycStatus']?.toString(),
       action: data['requiredFor']?.toString(),
+    );
+  }
+
+  /// The same refusal as it reaches a caller of the API client, which throws
+  /// an [ApiException] for every non-2xx answer.
+  static KycRefusal? fromApiException(ApiException error) {
+    final code = error.code ?? '';
+    if (error.statusCode != 403 || !code.startsWith('KYC_')) return null;
+    return KycRefusal(
+      code: code,
+      message: error.message,
+      status: error.body?['kycStatus']?.toString(),
+      action: error.body?['requiredFor']?.toString(),
     );
   }
 

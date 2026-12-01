@@ -260,7 +260,10 @@ class VaultsNotifier extends AsyncNotifier<List<Vault>> {
       operationType: _breakAction(vaultId),
       ref: _breakRefs.putIfAbsent(vaultId, () => FinancialOperationRef()),
     );
-    if (res.statusCode != 200) throw Exception(_msg(res.body));
+    if (res.statusCode != 200) {
+      // Answered, but not the expected 200: the server's own words.
+      throw ApiException(message: _msg(res.body), statusCode: res.statusCode);
+    }
     await refresh();
   }
 

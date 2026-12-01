@@ -31,6 +31,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
@@ -128,13 +129,16 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
 
   // -- Network actions ------------------------------------------------------
 
-  void _toast(String msg, {bool error = false}) {
+  /// [notice]: neither a success nor a failure (a closed confirmation).
+  void _toast(String msg, {bool error = false, bool notice = false}) {
     if (!mounted) return;
     final colors = ref.read(themeProvider).colors;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(msg),
-        backgroundColor: error ? colors.danger : colors.success,
+        backgroundColor: error
+            ? colors.danger
+            : (notice ? null : colors.success),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -209,7 +213,16 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
         );
       }
     } catch (e) {
-      _toast('Network error: $e', error: true);
+      // The second factor is asked for by the API client; a refusal is the
+      // server's answer, and no answer is not a failure (same key retries).
+      _toast(
+        moneyOutFailureText(
+          e,
+          action: 'withdrawal',
+        ),
+        error: e is! SecondFactorCancelled,
+        notice: e is SecondFactorCancelled,
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
