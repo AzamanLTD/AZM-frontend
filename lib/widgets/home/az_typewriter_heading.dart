@@ -365,6 +365,13 @@ class TypewriterMachine extends ChangeNotifier {
 class AzTypewriterHeading extends ConsumerStatefulWidget {
   const AzTypewriterHeading({super.key});
 
+  /// The clock the heading reads: the greeting's part of the day, and what
+  /// counts as today and tomorrow. Screen captures pin it, so an image
+  /// recorded in the evening still matches when the checks run in the
+  /// morning.
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+
   @override
   ConsumerState<AzTypewriterHeading> createState() =>
       _AzTypewriterHeadingState();
@@ -418,7 +425,7 @@ class _AzTypewriterHeadingState extends ConsumerState<AzTypewriterHeading> {
       if (!t.isCredit || t.status != 'COMPLETED') continue;
       final created = t.createdAt;
       if (created == null) continue;
-      final now = DateTime.now();
+      final now = AzTypewriterHeading.clock();
       if (created.year == now.year &&
           created.month == now.month &&
           created.day == now.day) {
@@ -433,7 +440,7 @@ class _AzTypewriterHeadingState extends ConsumerState<AzTypewriterHeading> {
   /// True when an ACTIVE Susu group's next pending cycle runs tomorrow —
   /// same authoritative `nextCycle` the hub tile counts down from.
   static bool _susuDueTomorrow(List<SusuSummary> groups) {
-    final tomorrow = DateTime.now().add(const Duration(days: 1));
+    final tomorrow = AzTypewriterHeading.clock().add(const Duration(days: 1));
     for (final g in groups) {
       if (g.status != SusuStatus.active) continue;
       final runAt = g.nextCycle?.scheduledRunAt;
@@ -463,7 +470,7 @@ class _AzTypewriterHeadingState extends ConsumerState<AzTypewriterHeading> {
     final username = ref.read(authProvider).user?.username ?? '';
     final line = AzGreetingBrain.resolve(
       AzGreetingInputs(
-        now: DateTime.now(),
+        now: AzTypewriterHeading.clock(),
         username: username,
         moneyArrivedToday: null,
         escrowReleasingInHours: null,

@@ -41,6 +41,8 @@ import 'package:azaman/providers/hologram_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/screens/home_screen.dart' show AzamanHomePage;
+import 'package:azaman/widgets/home/az_typewriter_heading.dart'
+    show AzTypewriterHeading;
 
 /// Pinned device pixel ratio for every capture (matches the golden
 /// harness's kGoldenPixelRatio).
@@ -102,6 +104,10 @@ Future<void> _pumpShell(
     ..physicalSize = size * _dpr
     ..devicePixelRatio = _dpr;
   addTearDown(tester.view.reset);
+  // The heading greets by the hour ("Good evening"). The images were
+  // recorded in the evening; pin it there so they match at any hour.
+  AzTypewriterHeading.clock = () => DateTime(2026, 11, 27, 19);
+  addTearDown(() => AzTypewriterHeading.clock = DateTime.now);
 
   final container = ProviderContainer(
     overrides: [
