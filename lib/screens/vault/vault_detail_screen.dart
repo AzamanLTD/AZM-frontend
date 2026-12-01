@@ -116,9 +116,7 @@ class _VaultDetailScreenState extends ConsumerState<VaultDetailScreen> {
             content: Text(
               moneyOutFailureText(
                 e,
-                noAnswer:
-                    'No answer from the server yet. Break again to check it; '
-                    'it will not break twice.',
+                action: 'vault break',
               ),
             ),
           ),

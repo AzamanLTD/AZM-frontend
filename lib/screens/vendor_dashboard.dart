@@ -1235,9 +1235,7 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
             content: Text(
               moneyOutFailureText(
                 e,
-                noAnswer:
-                    'No answer from the server yet. Try the same transfer '
-                    'again to check it; it will not move twice.',
+                action: 'transfer',
               ),
             ),
             backgroundColor: e is SecondFactorCancelled ? null : Colors.red,

@@ -218,9 +218,7 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
       _toast(
         moneyOutFailureText(
           e,
-          noAnswer:
-              'No answer from the server yet. Withdraw again to check it; '
-              'it will not withdraw twice.',
+          action: 'withdrawal',
         ),
         error: e is! SecondFactorCancelled,
         notice: e is SecondFactorCancelled,

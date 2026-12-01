@@ -12,6 +12,7 @@
 // What must hold: the prompt is asked once per action (again only with a
 // reason), the factor the server asked for is sent, the retry is the SAME
 // request (endpoint, body, Idempotency-Key), and every stop is truthful.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -23,7 +24,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/screens/vendor_dashboard.dart'
     show exactUsdcAmountText, vendorInternalTransferBody;
 import 'package:azaman/screens/withdrawal_screen.dart'
-    show isWalletTabMethod, payoutDestinationTypeFor, walletWithdrawalBody;
+    show
+        isWalletTabMethod,
+        payoutDestinationTypeFor,
+        walletTabSelection,
+        walletWithdrawalBody;
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/second_factor_gate.dart';
@@ -289,34 +294,130 @@ void main() {
       expect(server.body(2)['totpToken'], '222222');
     });
 
-    test('closing the prompt sends nothing more and says so; the operation '
-        'key is kept for a confirmed retry', () async {
-      final server = _Server([_passwordRequired]);
-      SecondFactorGate.install(_Prompt([null]).call);
-      final ref = FinancialOperationRef();
+    test(
+      'closing the prompt on a new operation sends nothing more, says '
+      'so, and retires it so a corrected request is not locked out',
+      () async {
+        final server = _Server([_passwordRequired]);
+        SecondFactorGate.install(_Prompt([null]).call);
+        final ref = FinancialOperationRef();
 
-      final error = await ApiClient(client: server.client)
+        final error = await ApiClient(client: server.client)
+            .postFinancial(
+              '/trades/accept',
+              {'tradeId': '7'},
+              operationType: 'trade.accept.7',
+              ref: ref,
+            )
+            .then<Object?>((_) => null, onError: (Object e) => e);
+
+        expect(error, isA<SecondFactorCancelled>());
+        expect(server.requests, hasLength(1), reason: 'nothing sent again');
+        expect(
+          secondFactorStopText(error!),
+          'Not confirmed, so nothing was sent.',
+        );
+        expect(
+          ref.operationId,
+          isNull,
+          reason: 'its only request was refused before anything ran',
+        );
+      },
+    );
+
+    test('closing the prompt on a RESUMED operation keeps its key and says '
+        'the earlier attempt is still unconfirmed', () async {
+      var calls = 0;
+      final requests = <http.Request>[];
+      final client = MockClient((request) async {
+        requests.add(request);
+        calls++;
+        // The first attempt's answer is lost; the retry is challenged.
+        if (calls == 1) throw http.ClientException('connection reset');
+        return _passwordRequired;
+      });
+      SecondFactorGate.install(_Prompt([null]).call);
+      final api = ApiClient(client: client);
+      final ref = FinancialOperationRef();
+      final body = {'amount': 12.5, 'recipientPhone': '0241234567'};
+
+      await expectLater(
+        api.postFinancial(
+          '/withdraw/fiat',
+          body,
+          operationType: 'withdrawal.fiat',
+          ref: ref,
+        ),
+        throwsA(isA<http.ClientException>()),
+      );
+      final armed = ref.operationId;
+      expect(armed, isNotNull);
+
+      final error = await api
           .postFinancial(
-            '/trades/accept',
-            {'tradeId': '7'},
-            operationType: 'trade.accept.7',
+            '/withdraw/fiat',
+            body,
+            operationType: 'withdrawal.fiat',
             ref: ref,
           )
           .then<Object?>((_) => null, onError: (Object e) => e);
 
       expect(error, isA<SecondFactorCancelled>());
-      expect(server.requests, hasLength(1), reason: 'nothing sent again');
       expect(
-        secondFactorStopText(error!),
-        'Not confirmed, so nothing was sent.',
+        (error! as SecondFactorStop).message,
+        contains('earlier attempt of the same action is still unconfirmed'),
       );
+      expect(error.toString(), isNot(contains('nothing was sent')));
+      expect(ref.operationId, armed, reason: 'only its own key can tell');
       expect(
-        ref.operationId,
-        isNotNull,
-        reason:
-            'a resumed operation may have committed earlier: only its own '
-            'key can find out, so it is never dropped on a cancel',
+        requests[1].headers['Idempotency-Key'],
+        requests[0].headers['Idempotency-Key'],
       );
+    });
+
+    test('a friend transfer whose prompt was closed can be sent again with '
+        'a different amount', () async {
+      final server = _Server([
+        _passwordRequired,
+        _passwordRequired,
+        _json(200, {'success': true}),
+      ]);
+      SecondFactorGate.install(
+        _Prompt([null, const SecondFactor.password('pw')]).call,
+      );
+      final friends = FriendService.forTesting(
+        ApiClient(client: server.client),
+      );
+
+      await expectLater(
+        friends.sendFunds('fr-2', 5, null, 'token'),
+        throwsA(isA<SecondFactorCancelled>()),
+      );
+      // Corrected amount: a new operation, not PendingFinancialOperation.
+      await friends.sendFunds('fr-2', 7, null, 'token');
+
+      expect(server.body(2)['amount'], 7);
+      expect(server.body(2)['password'], 'pw');
+      expect(server.key(1), isNot(server.key(0)));
+    });
+
+    test('a session refusal while the prompt is open is not called a wrong '
+        'password', () async {
+      final server = _Server([
+        _passwordRequired,
+        _json(401, {
+          'success': false,
+          'message': 'Not authorized, token failed',
+        }),
+      ]);
+      final prompt = _Prompt([const SecondFactor.password('pw')]);
+      SecondFactorGate.install(prompt.call);
+
+      await expectLater(
+        ApiClient(client: server.client).post('/vaults/v-2/break', {}),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 401)),
+      );
+      expect(prompt.asks, hasLength(1), reason: 'not asked again');
     });
 
     test('a verification outage is not retried and is told as nothing '
@@ -342,23 +443,27 @@ void main() {
       expect(prompt.asks.single.title, 'Confirm this payment');
       expect(error, isA<ApiException>());
       expect(
-        moneyOutFailureText(error!, noAnswer: 'x'),
-        contains('nothing was sent'),
+        moneyOutFailureText(error!, action: 'escrow funding'),
+        contains('refused before anything ran'),
       );
     });
 
-    test('a request that already carries a factor is left alone', () async {
-      final server = _Server([_wrongPassword]);
-      final prompt = _Prompt([]);
+    test('a request that already carries a factor is left alone, even when '
+        'the server asks for the other one', () async {
+      final server = _Server([_codeRequired]);
+      final prompt = _Prompt([const SecondFactor.authenticator('123456')]);
       SecondFactorGate.install(prompt.call);
 
       await expectLater(
         ApiClient(
           client: server.client,
         ).post('/marketplace/x/pay', {'password': 'asked-first'}),
-        throwsA(isA<ApiException>()),
+        throwsA(
+          isA<ApiException>().having((e) => e.code, 'code', '2FA_REQUIRED'),
+        ),
       );
-      expect(prompt.asks, isEmpty);
+      expect(prompt.asks, isEmpty, reason: 'its sender asks, not the gate');
+      expect(server.requests, hasLength(1));
     });
 
     test('with no prompt installed the refusal reaches the caller', () async {
@@ -471,7 +576,7 @@ void main() {
 
       expect(error, isA<SecondFactorNotVerified>());
       expect(server.requests, hasLength(3));
-      expect(secondFactorStopText(error!), contains('nothing was sent'));
+      expect(secondFactorStopText(error!), contains('this was not sent'));
     });
 
     test('a wrong password at the grant endpoint asks again', () async {
@@ -505,7 +610,7 @@ void main() {
       final text = secondFactorStopText(
         ApiException(message: 'x', statusCode: 409, code: 'STEP_UP_REJECTED'),
       );
-      expect(text, contains('Nothing was executed'));
+      expect(text, contains('refused before anything ran'));
     });
   });
 
@@ -539,14 +644,14 @@ void main() {
       expect(
         walletWithdrawalBody(
           amount: AmountInput.wireAmount('12.')!,
-          destination: '0241234567',
-          networkPref: 'MTN_MOMO',
+          destination: '87654321',
+          networkPref: 'BINANCE_ID',
         ),
         {
           'amount': '12',
-          'destination': '0241234567',
-          'networkPref': 'MTN_MOMO',
-          'destinationType': 'MOMO',
+          'destination': '87654321',
+          'networkPref': 'BINANCE_ID',
+          'destinationType': 'BINANCE_PAY_ID',
         },
       );
       expect(
@@ -557,6 +662,25 @@ void main() {
         ).containsKey('destinationType'),
         isFalse,
       );
+    });
+
+    test('the wallet tab selects a wallet it shows, never a MoMo row that '
+        'comes first in the saved list', () {
+      final momo = {'network': 'MTN_MOMO', 'address': '0241234567'};
+      final binance = {'network': 'BINANCE_ID', 'address': '87654321'};
+      final trc = {'network': 'TRC20', 'address': 'T' * 34};
+
+      expect(walletTabSelection([momo, binance, trc]), same(binance));
+      expect(
+        walletTabSelection([momo, binance, trc], draftAddress: 'T' * 34),
+        same(trc),
+      );
+      expect(
+        walletTabSelection([momo, binance], draftAddress: '0241234567'),
+        same(binance),
+        reason: 'a draft naming a MoMo row does not select it here',
+      );
+      expect(walletTabSelection([momo]), isNull);
     });
 
     test('amounts are exact strings, never a rounded double', () {
@@ -570,6 +694,70 @@ void main() {
       expect(exactUsdcAmountText('1e3'), isNull);
       expect(exactUsdcAmountText('0.00'), isNull);
       expect(exactUsdcAmountText('-1'), isNull);
+    });
+  });
+
+  group('what each flow says when a request did not go through', () {
+    String text(Object e, {bool sameKeyRetry = true}) => moneyOutFailureText(
+      e,
+      action: 'withdrawal',
+      sameKeyRetry: sameKeyRetry,
+    );
+
+    test('a refusal is the server\'s own words', () {
+      expect(
+        text(ApiException(message: 'Insufficient balance.', statusCode: 400)),
+        'Insufficient balance.',
+      );
+    });
+
+    test('an answer that leaves the outcome open is never a failure', () {
+      for (final e in [
+        ApiException(message: 'Internal error', statusCode: 500),
+        ApiException(
+          message: 'busy',
+          statusCode: 409,
+          code: 'IDEMPOTENCY_IN_PROGRESS',
+        ),
+        ApiException(message: 'Slow down', statusCode: 429),
+      ]) {
+        expect(
+          text(e),
+          startsWith(
+            'We could not confirm whether the '
+            'withdrawal went through.',
+          ),
+          reason: '${e.statusCode}',
+        );
+      }
+    });
+
+    test('a 5xx that says nothing ran is the server\'s words', () {
+      expect(
+        text(
+          ApiException(
+            message: 'Rate unavailable. Nothing was deducted.',
+            statusCode: 503,
+          ),
+        ),
+        'Rate unavailable. Nothing was deducted.',
+      );
+    });
+
+    test('a lost answer promises a same-key retry only where it holds', () {
+      expect(
+        text(TimeoutException('t')),
+        contains('reuses the same safety key'),
+      );
+      expect(
+        text(http.ClientException('reset'), sameKeyRetry: false),
+        contains('Check your history before trying again.'),
+      );
+      expect(
+        text(const FormatException('bad json')),
+        allOf(contains('could not confirm'), isNot(contains('safety key'))),
+        reason: 'an unreadable 2xx already retired the key',
+      );
     });
   });
 

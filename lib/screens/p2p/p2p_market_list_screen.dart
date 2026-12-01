@@ -320,9 +320,7 @@ class _P2PMarketListScreenState extends ConsumerState<P2PMarketListScreen> {
                 ? e.message
                 : moneyOutFailureText(
                     e,
-                    noAnswer:
-                        'No answer from the server yet. Check Active Trades '
-                        'before starting it again.',
+                    action: 'trade',
                   ),
           ),
           backgroundColor: e is SecondFactorCancelled

@@ -44,6 +44,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpException, SocketException;
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -138,18 +139,41 @@ typedef SecondFactorPrompter = Future<SecondFactor?> Function(SecondFactorAsk);
 
 /// The second-factor step stopped before any money moved. [message] is the
 /// sentence to show; it never claims a failure the server did not report.
+///
+/// The stop is about THIS attempt. When the attempt resumed an operation
+/// that had been sent before (its answer lost), [onResumedOperation] says so:
+/// that earlier attempt may have gone through.
 abstract class SecondFactorStop implements Exception {
   const SecondFactorStop(this.message);
   final String message;
+
+  /// The same stop, told for a resumed operation.
+  SecondFactorStop onResumedOperation();
 
   @override
   String toString() => message;
 }
 
+const _earlierAttemptUnconfirmed =
+    'An earlier attempt of the same action is still unconfirmed: check your '
+    'history before trying again.';
+
 /// The person closed the prompt. The request was refused before anything
 /// ran and was not sent again.
 class SecondFactorCancelled extends SecondFactorStop {
-  const SecondFactorCancelled() : super('Not confirmed, so nothing was sent.');
+  const SecondFactorCancelled({this.resumed = false})
+    : super(
+        resumed
+            ? 'Not confirmed, so this retry was not sent. '
+                  '$_earlierAttemptUnconfirmed'
+            : 'Not confirmed, so nothing was sent.',
+      );
+
+  final bool resumed;
+
+  @override
+  SecondFactorCancelled onResumedOperation() =>
+      const SecondFactorCancelled(resumed: true);
 }
 
 /// The action could not be confirmed: too many wrong answers, or a grant
@@ -157,6 +181,10 @@ class SecondFactorCancelled extends SecondFactorStop {
 /// sent again.
 class SecondFactorNotVerified extends SecondFactorStop {
   const SecondFactorNotVerified(super.message);
+
+  @override
+  SecondFactorNotVerified onResumedOperation() =>
+      SecondFactorNotVerified('$message $_earlierAttemptUnconfirmed');
 }
 
 /// The server's STEP_UP_REQUIRED body: the exact action a grant must be for.
@@ -325,7 +353,7 @@ abstract final class SecondFactorGate {
       final grant = StepUpGrant.fromBody(_decode(response.body));
       if (grant == null) {
         throw const SecondFactorNotVerified(
-          'Verification sent back no approval, so nothing was sent. '
+          'Verification sent back no approval, so this was not sent. '
           'Please try again.',
         );
       }
@@ -344,7 +372,7 @@ abstract final class SecondFactorGate {
     }
     if (grant.actionDigest != challenge.actionDigest) {
       throw const SecondFactorNotVerified(
-        'The approval did not match this action, so nothing was sent. '
+        'The approval did not match this action, so this was not sent. '
         'Please try again.',
       );
     }
@@ -399,16 +427,20 @@ abstract final class SecondFactorGate {
     }
     throw SecondFactorNotVerified(
       kind == SecondFactorKind.password
-          ? 'That password did not match, so nothing was sent.'
-          : 'That code did not work, so nothing was sent.',
+          ? 'That password did not match, so this was not sent.'
+          : 'That code did not work, so this was not sent.',
     );
   }
 
   /// require2FA and the grant endpoint answer a wrong factor with a plain
-  /// 401 and no code. Session refusals carry a code (TOKEN_EXPIRED,
-  /// TOKEN_STALE, USER_GONE ...) and are not the person's typing.
+  /// 401, no code and one of two fixed messages (the same on the live and
+  /// the current backend). Any other 401 is about the session, not the
+  /// person's typing, and is not called a wrong password.
   static bool _isWrongAnswer(ApiException e) =>
-      e.statusCode == 401 && e.code == null;
+      e.statusCode == 401 &&
+      e.code == null &&
+      (e.message.startsWith('Invalid password') ||
+          e.message.startsWith('Invalid 2FA token'));
 
   /// One prompt on screen at a time: a second refusal waits for the first
   /// prompt to close. Nothing outlives the prompt it guards.
@@ -437,40 +469,82 @@ abstract final class SecondFactorGate {
 }
 
 /// The truthful sentence for a stop in the second-factor step, or null when
-/// [error] is not one. Every case here is a refusal before money moved.
+/// [error] is not one. Each is a refusal of THIS attempt before anything ran;
+/// none of them speaks for an earlier attempt.
 String? secondFactorStopText(Object error) {
   if (error is SecondFactorStop) return error.message;
   if (error is! ApiException) return null;
   switch (error.code) {
     case SecondFactorCodes.totpUnavailable:
     case SecondFactorCodes.stepUpUnavailable:
-      return 'Verification is unavailable right now, so nothing was sent. '
-          'Please try again shortly.';
+      return 'Verification is unavailable right now, so this was refused '
+          'before anything ran. Please try again shortly.';
     case SecondFactorCodes.stepUpRejected:
       return 'That confirmation did not match this action or was already '
-          'used. Nothing was executed. Please try again.';
+          'used, so this was refused before anything ran. Please try again.';
     case SecondFactorCodes.stepUpActionInvalid:
-      return 'This request could not be confirmed exactly, so nothing was '
-          'executed.';
+      return 'This request could not be confirmed exactly, so it was refused '
+          'before anything ran.';
     case SecondFactorCodes.totpReplayed:
-      return 'That authenticator code was already used, so nothing was sent. '
+      return 'That authenticator code was already used, so this was refused. '
           'Wait for the next code and try again.';
     case SecondFactorCodes.passwordRequired:
-      return 'This needs your password. Nothing was sent.';
+      return 'This needs your password, so it was refused before anything '
+          'ran.';
     case SecondFactorCodes.authenticatorRequired:
-      return 'This needs your authenticator code. Nothing was sent.';
+      return 'This needs your authenticator code, so it was refused before '
+          'anything ran.';
   }
   return null;
 }
 
 /// What to tell the person when a money-out request did not go through.
 ///
-/// A second-factor stop says nothing moved; any other server answer is the
-/// server's own words; no answer at all is [noAnswer], which must never
-/// claim the money did not move (the request may have been committed).
-String moneyOutFailureText(Object error, {required String noAnswer}) {
+///  * A second-factor stop: what stopped this attempt.
+///  * A refusal: the server's own words.
+///  * No answer, or an answer that leaves the outcome open (a 5xx that does
+///    not say nothing ran, an idempotency conflict, a rate limit): never a
+///    failure. [action] names it ("withdrawal"). [sameKeyRetry] is true when
+///    the flow's operation key is still armed for exactly these cases, so
+///    trying the same action again replays rather than repeats it.
+///  * Anything else (the answer could not be read, the request never left):
+///    unconfirmed, without that promise.
+String moneyOutFailureText(
+  Object error, {
+  required String action,
+  bool sameKeyRetry = true,
+}) {
   final stop = secondFactorStopText(error);
   if (stop != null) return stop;
-  if (error is ApiException) return error.message;
-  return noAnswer;
+  if (error is ApiException) {
+    if (!_outcomeOpen(error)) return error.message;
+    return _unconfirmed(action, sameKeyRetry);
+  }
+  if (error is TimeoutException ||
+      error is SocketException ||
+      error is HttpException ||
+      error is http.ClientException) {
+    return _unconfirmed(action, sameKeyRetry);
+  }
+  return _unconfirmed(action, false);
 }
+
+/// An answer that does not settle whether the action ran: a 5xx (on most
+/// money routes it may come after the commit) unless the server says
+/// nothing ran, a 409 idempotency conflict (in flight), a 429.
+bool _outcomeOpen(ApiException e) {
+  if (e.statusCode == 429) return true;
+  if (e.statusCode == 409) return (e.code ?? '').startsWith('IDEMPOTENCY');
+  if (e.statusCode < 500) return false;
+  return !RegExp(
+    r'\bnothing (was|has been)\b',
+    caseSensitive: false,
+  ).hasMatch(e.message);
+}
+
+String _unconfirmed(String action, bool sameKeyRetry) => sameKeyRetry
+    ? 'We could not confirm whether the $action went through. Try the same '
+          '$action again to check: it reuses the same safety key, so it '
+          'cannot go through twice.'
+    : 'We could not confirm whether the $action went through. Check your '
+          'history before trying again.';

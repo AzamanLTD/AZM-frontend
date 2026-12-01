@@ -534,9 +534,7 @@ class _VendorTradeExecutionState extends ConsumerState<VendorTradeExecution> {
             content: Text(
               moneyOutFailureText(
                 e,
-                noAnswer:
-                    'No answer from the server yet. Release again to check '
-                    'it; it will not release twice.',
+                action: 'release',
               ),
             ),
             backgroundColor: e is SecondFactorCancelled ? null : colors.danger,
@@ -749,9 +747,7 @@ class _VendorTradeExecutionState extends ConsumerState<VendorTradeExecution> {
             content: Text(
               moneyOutFailureText(
                 e,
-                noAnswer:
-                    'No answer from the server yet. Accept again to check '
-                    'it; it will not accept twice.',
+                action: 'acceptance',
               ),
             ),
             backgroundColor: e is SecondFactorCancelled ? null : Colors.red,

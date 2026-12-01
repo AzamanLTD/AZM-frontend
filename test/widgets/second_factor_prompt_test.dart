@@ -92,8 +92,8 @@ void main() {
     expect(server.body(1), {'amount': 5, 'password': 'hunter2'});
   });
 
-  testWidgets('a wrong password asks again in the same prompt, with the '
-      'reason', (tester) async {
+  testWidgets('a wrong password asks again, with the reason shown in the '
+      'next prompt', (tester) async {
     await pumpApp(tester);
     final server = _Server([
       _json(401, {'success': false, 'code': 'PASSWORD_REQUIRED'}),

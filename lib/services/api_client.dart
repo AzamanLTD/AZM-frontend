@@ -257,6 +257,7 @@ class ApiClient {
     // Resolve the instance: retry the ref's instance when it is still
     // pending and the body matches; otherwise begin a genuinely new one.
     DurableOperation op;
+    var begunHere = true;
     final retryId = ref?.operationId;
     if (retryId != null) {
       try {
@@ -265,6 +266,7 @@ class ApiClient {
           account: account,
           request: body_,
         );
+        begunHere = false; // resumed: an earlier attempt may have run
       } on DurableOperationNotFoundException {
         // Already terminal (or never existed / another namespace): there
         // is no outstanding claim — this is a genuinely new action.
@@ -317,6 +319,7 @@ class ApiClient {
       ref: ref,
       requireAuth: requireAuth,
       headers: headers,
+      begunHere: begunHere,
     );
   }
 
@@ -435,6 +438,7 @@ class ApiClient {
       ref: null,
       requireAuth: requireAuth,
       headers: headers,
+      begunHere: false,
     );
   }
 
@@ -442,6 +446,9 @@ class ApiClient {
   /// instance: send with the instance's key, then retire/retain per the
   /// disposition contract (2xx and definitive pre-economic 4xx retire;
   /// 401/409/429, 5xx and network loss retain).
+  ///
+  /// [begunHere] is true when this call began the instance, so this is its
+  /// first and only transmission.
   Future<http.Response> _transmitResolved(
     DurableOperation op,
     String account, {
@@ -449,6 +456,7 @@ class ApiClient {
     FinancialOperationRef? ref,
     required bool requireAuth,
     Map<String, String>? headers,
+    required bool begunHere,
   }) async {
     final key = op.key;
     if (body.containsKey('clientRequestId')) {
@@ -482,15 +490,23 @@ class ApiClient {
       // 401 / 409 / 429 AND every 5xx: the instance stays pending — the
       // mutation may have committed; the retry MUST reuse the same key.
       rethrow;
+    } on SecondFactorStop catch (stop) {
+      // The second factor was not given or not accepted, so every request
+      // of this call was refused before anything ran.
+      if (begunHere) {
+        // Its only transmission: nothing to resume. Retire it, so a
+        // corrected request is a new operation, not a locked-out one.
+        await DurableOperationRegistry.retire(op.operationId, account: account);
+        if (ref != null) ref.operationId = null;
+        rethrow;
+      }
+      // Resumed: an earlier attempt may have committed with its answer
+      // lost, and only this key can find out. Keep it, and say so.
+      throw stop.onResumedOperation();
     } catch (_) {
       // Timeout / connection loss: the operation may have committed
       // server-side. The durable instance survives — the retry reuses the
       // same key.
-      //
-      // A stopped second factor (SecondFactorStop) lands here too and is
-      // retained on purpose: this attempt ran nothing, but a resumed
-      // instance may have committed on an earlier attempt whose answer was
-      // lost, and only its own key can find that out.
       rethrow;
     }
   }

@@ -89,9 +89,7 @@ class EscrowNotifier extends StateNotifier<EscrowState> {
         isFunding: false,
         error: moneyOutFailureText(
           e,
-          noAnswer:
-              'No answer from the server yet. Reload the escrow before '
-              'funding it again.',
+          action: 'escrow funding',
         ),
       );
       rethrow;
@@ -114,9 +112,7 @@ class EscrowNotifier extends StateNotifier<EscrowState> {
         isSatisfying: false,
         error: moneyOutFailureText(
           e,
-          noAnswer:
-              'No answer from the server yet. Reload the escrow before '
-              'confirming again.',
+          action: 'confirmation',
         ),
       );
       rethrow;

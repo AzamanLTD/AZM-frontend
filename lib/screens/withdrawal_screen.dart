@@ -90,12 +90,14 @@ extension on MomoNetwork {
 }
 
 /// The server's `destinationType` for a saved payout method, or null when the
-/// destination's format is unambiguous (TRC20, EVM) and needs none.
+/// destination's format resolves without one (TRC20, EVM).
 ///
 /// A MoMo number and a Binance Pay ID are both strings of digits, so the
 /// server refuses to guess between them (DESTINATION_TYPE_REQUIRED). The type
-/// comes from what the person saved, never from the digits. Mirrors
-/// AZM-backend services/payoutDestinationClassification.js.
+/// comes from what the person saved, never from the digits. This covers the
+/// numeric types of AZM-backend services/payoutDestinationClassification.js
+/// only: an EVM address is sent without one and the server picks its chain
+/// from `networkPref`, as before.
 @visibleForTesting
 String? payoutDestinationTypeFor(String? savedNetwork) {
   final network = (savedNetwork ?? '').trim().toUpperCase().replaceAll(
@@ -150,6 +152,24 @@ bool isWalletTabMethod(Map<String, dynamic> wallet) {
       network == 'POLYGON' ||
       network == 'ETHEREUM' ||
       network == 'BITCOIN';
+}
+
+/// The wallet the wallet tab selects from the live saved list: the one a
+/// restored draft names (by address) when it is still a wallet-tab row,
+/// otherwise the first wallet-tab row, otherwise none. Never a MoMo row, even
+/// when one comes first in the list.
+@visibleForTesting
+Map<String, dynamic>? walletTabSelection(
+  List<Map<String, dynamic>> savedWallets, {
+  String? draftAddress,
+}) {
+  final walletTab = savedWallets.where(isWalletTabMethod).toList();
+  if (draftAddress != null) {
+    for (final w in walletTab) {
+      if (w['address']?.toString() == draftAddress) return w;
+    }
+  }
+  return walletTab.isNotEmpty ? walletTab.first : null;
 }
 
 // ── Screen ──────────────────────────────────────────────────────────────────
@@ -460,22 +480,17 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
       if (response.statusCode == 200 && mounted) {
         final data = jsonDecode(response.body);
         final wallets = List<Map<String, dynamic>>.from(data['wallets'] ?? []);
-        final walletTab = wallets.where(isWalletTabMethod).toList();
         setState(() {
           _savedWallets = wallets;
           // The selection is always one the wallet tab shows: a saved MoMo
           // row first in the list must never become a hidden destination.
-          _selectedWallet = walletTab.isNotEmpty ? walletTab.first : null;
-          // §C resume — re-match the draft's wallet against the LIVE
-          // list by address. A deleted wallet stays honestly unselected.
-          final draftAddress = _draftWalletAddress;
-          if (draftAddress != null) {
-            _draftWalletAddress = null;
-            final match = walletTab.where(
-              (w) => w['address']?.toString() == draftAddress,
-            );
-            if (match.isNotEmpty) _selectedWallet = match.first;
-          }
+          // §C resume — the draft's wallet is re-matched against the LIVE
+          // list by address; a deleted one falls back to the first row.
+          _selectedWallet = walletTabSelection(
+            wallets,
+            draftAddress: _draftWalletAddress,
+          );
+          _draftWalletAddress = null;
           _isLoadingWallets = false;
         });
       } else if (mounted) {
@@ -690,9 +705,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
     _showSnack(
       moneyOutFailureText(
         error,
-        noAnswer:
-            'No answer from the server yet. Tap again to safely retry the '
-            'same withdrawal.',
+        action: 'withdrawal',
       ),
       isError: error is! SecondFactorCancelled,
       notice: error is SecondFactorCancelled,

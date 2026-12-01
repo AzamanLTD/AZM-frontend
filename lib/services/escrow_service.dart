@@ -15,6 +15,7 @@ import 'dart:convert';
 
 import 'package:azaman/models/escrow_models.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/utils/durable_operation_registry.dart';
 
 class EscrowService {
@@ -58,6 +59,7 @@ class EscrowService {
     final account = await _client.operationAccount(failClosed: true);
     final retryId = ref.operationId;
     DurableOperation op;
+    var begunHere = true;
     if (retryId != null) {
       try {
         op = await DurableOperationRegistry.retry(
@@ -65,6 +67,7 @@ class EscrowService {
           account: account,
           request: request,
         );
+        begunHere = false; // resumed: an earlier attempt may have run
       } on DurableOperationException {
         op = await DurableOperationRegistry.begin(
           account: account,
@@ -124,6 +127,16 @@ class EscrowService {
         ref.operationId = null;
       }
       rethrow;
+    } on SecondFactorStop catch (stop) {
+      // Same rule as ApiClient: a stopped second factor ran nothing on this
+      // call. A freshly begun instance is retired; a resumed one is kept
+      // (an earlier attempt may have committed) and the stop says so.
+      if (begunHere) {
+        await DurableOperationRegistry.retire(op.operationId, account: account);
+        ref.operationId = null;
+        rethrow;
+      }
+      throw stop.onResumedOperation();
     }
     // Anything else (network error, timeout, transport loss) never carries
     // a server answer about the action — the durable instance stays

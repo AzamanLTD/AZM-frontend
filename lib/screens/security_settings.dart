@@ -8,6 +8,7 @@ import 'package:azaman/widgets/animated_qr_dust.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/utils/durable_operation_registry.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
 import 'package:azaman/services/biometric_service.dart';
@@ -232,10 +233,10 @@ class _SecuritySettingsScreenState
       setState(() {
         _loading2fa = true;
       });
-      final token = ref.read(authProvider).user?.token;
       try {
         final apiClient = ref.read(securityApiClientProvider);
         final res = await apiClient.post('/security/2fa/setup', {});
+        if (!mounted) return;
         if (res.statusCode == 200 || res.statusCode == 201) {
           final body = jsonDecode(res.body);
           final data = body['data'] ?? body;
@@ -258,6 +259,7 @@ class _SecuritySettingsScreenState
           );
         }
       } catch (e) {
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Network error: $e'),
@@ -398,11 +400,11 @@ class _SecuritySettingsScreenState
     }
 
     setState(() => _loading2fa = true);
-    final token = ref.read(authProvider).user?.token;
 
     try {
       final apiClient = ref.read(securityApiClientProvider);
       final res = await apiClient.post('/security/2fa/verify', {'token': code});
+      if (!mounted) return;
 
       if (res.statusCode == 200) {
         HapticFeedback.heavyImpact();
@@ -425,6 +427,7 @@ class _SecuritySettingsScreenState
         );
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Network error: $e'),
@@ -514,6 +517,7 @@ class _SecuritySettingsScreenState
         'pin': pin,
         if (_pinSet) 'currentPin': currentPin,
       });
+      if (!mounted) return;
 
       HapticFeedback.heavyImpact();
       setState(() => _pinSet = true);
@@ -534,6 +538,7 @@ class _SecuritySettingsScreenState
       // as a transport error used to hide a refusal behind "Network error".
       _showPinRefusal(code: err.code ?? '', message: err.message);
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Network error: $e'),
@@ -1490,6 +1495,13 @@ class _SecuritySettingsScreenState
       if (!mounted) return;
       // Retained statuses (401/409/429/5xx) keep the instance armed — it
       // stays listed here until it reaches a terminal outcome.
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('${op.type}: ${e.message}')));
+    } on SecondFactorStop catch (e) {
+      // The confirmation was closed or not accepted. This retry ran
+      // nothing and the operation stays listed (it may have run before).
+      if (!mounted) return;
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('${op.type}: ${e.message}')));

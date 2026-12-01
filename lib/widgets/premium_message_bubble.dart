@@ -341,9 +341,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
               fulfill
                   ? moneyOutFailureText(
                       e,
-                      noAnswer:
-                          'No answer from the server yet. Check the chat '
-                          'before paying this request again.',
+                      action: 'payment',
+                      // Paying a request carries no idempotency key.
+                      sameKeyRetry: false,
                     )
                   : 'Could not decline request',
             ),
