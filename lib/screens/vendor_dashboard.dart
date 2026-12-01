@@ -1086,9 +1086,7 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
                               confirmDragX = (confirmDragX + details.delta.dx)
                                   .clamp(0.0, maxDrag);
                             });
-                            if (confirmDragX >= maxDrag * 0.9 &&
-                                !isConfirmed &&
-                                exactAmount != null) {
+                            if (confirmDragX >= maxDrag * 0.9 && !isConfirmed) {
                               isConfirmed = true;
                               HapticFeedback.heavyImpact();
                               Navigator.pop(ctx);
