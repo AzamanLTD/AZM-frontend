@@ -152,6 +152,10 @@ Future<void> _bootDemoShell(WidgetTester tester) async {
   // moment the intro was retimed.
   await tester.pump(const Duration(milliseconds: 2300));
   await tester.pump(AzamanIntro.total);
+  // The launch blurs out before the route changes.
+  // One frame past the blur-out: an animation reports done on the frame
+  // after its last value.
+  await tester.pump(AzamanIntro.exit + const Duration(milliseconds: 20));
   await tester.pump(const Duration(milliseconds: 600));
   expect(find.byType(MainWrapper), findsOneWidget);
 }
@@ -203,6 +207,9 @@ Future<void> _openAndAssertStays(
 }
 
 void main() {
+  // Every boot plays the real entrance, not the once-per-process replay.
+  setUp(resetLaunchPlayGuard);
+
   testWidgets('demo boot: the shell is reached exactly once', (tester) async {
     await _bootDemoShell(tester);
     expect(find.byType(SplashScreen), findsNothing);

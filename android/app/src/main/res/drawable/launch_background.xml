@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Launch background for pre-Android-12 devices.
-  The Flutter intro paints silver-on-black from its first frame, so the native
-  window must start from the SAME black and the SAME silver mark at the SAME
-  size. The previous version was a dark mark on white, which is why launch read
-  as two separate images.
+  Launch background before Android 12 (Android 12 and later use
+  windowSplashScreenAnimatedIcon in values-v31).
+
+  It is the in-app launch's first frame: the mark, 96dp wide, centred, on
+  launch_background_color. splash_mark in drawable-<density>/ is the gunmetal
+  mark and in drawable-night-<density>/ the silver one, both rendered by
+  tool/launch_assets/render_launch_assets_test.dart from the code that draws
+  the launch.
+
+  There is deliberately no drawable-v21 copy of this file: one used to
+  override it on every supported version with an old black-on-white image.
 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/launch_background_color" />
