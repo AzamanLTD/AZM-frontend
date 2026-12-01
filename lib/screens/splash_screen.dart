@@ -37,6 +37,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   /// away from it mid-reveal: the exit waits for the lockup to settle.
   final Completer<void> _introRevealed = Completer<void>();
 
+  /// The launch animation, so the exit can play its blur-out before the
+  /// route changes.
+  final GlobalKey<AzamanLaunchState> _launchKey =
+      GlobalKey<AzamanLaunchState>();
+
   @override
   void initState() {
     super.initState();
@@ -53,27 +58,18 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       if (mounted) _checkAuthStatus();
     });
 
-    _brandingFloorTimer = Timer(
-      _reduceMotion
-          ? const Duration(milliseconds: 320)
-          : AzamanIntro.total,
-      () {
-        if (!_brandingFloorDone.isCompleted) _brandingFloorDone.complete();
-      },
-    );
-    _revealFloorTimer = Timer(
-      _reduceMotion
-          ? const Duration(milliseconds: 900)
-          : AzamanIntro.total + const Duration(milliseconds: 900),
-      () {
-        if (!_revealFloorDone.isCompleted) _revealFloorDone.complete();
-      },
-    );
-
-    // Reduced motion still needs the reveal gate released: the static state
-    // has nothing to finish, and waiting the full 3s would just be a slow
-    // blank hold for someone who asked for less motion.
-    if (_reduceMotion) _onIntroRevealed();
+    // Reduced motion cross-fades straight to the finished lockup, so its
+    // floor is short: long enough to read the name, no slow blank hold for
+    // someone who asked for less motion.
+    final floor = _reduceMotion
+        ? const Duration(milliseconds: 600)
+        : AzamanIntro.total;
+    _brandingFloorTimer = Timer(floor, () {
+      if (!_brandingFloorDone.isCompleted) _brandingFloorDone.complete();
+    });
+    _revealFloorTimer = Timer(floor + const Duration(milliseconds: 900), () {
+      if (!_revealFloorDone.isCompleted) _revealFloorDone.complete();
+    });
   }
 
   Future<bool> _checkOnboardingStatus() async {
@@ -110,12 +106,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   Future<void> get _brandingFloor => _brandingFloorDone.future;
   Future<void> get _revealFloor => _revealFloorDone.future;
 
-  /// Deadman switch for the launch sequence. Video playback normally reports
-  /// through [AzamanIntroPlayer.onCompleted]; the floor also guarantees the
-  /// splash can leave if a platform decoder stalls.
+  /// Deadman switch for the launch sequence. The animation normally reports
+  /// through [AzamanLaunch.onSettled]; the floor also releases the splash if
+  /// its ticker is not running (the app sent to the background during
+  /// start-up, say). The blur-out that follows has its own time limit in
+  /// [_exitTo] for the same reason.
 
-  /// Reduced motion skips the travel, shows the centered mark, and continues
-  /// through boot.
+  /// Reduced motion skips the travel: the mark cross-fades to the finished
+  /// lockup and boot continues.
   late final bool _reduceMotion = WidgetsBinding
       .instance
       .platformDispatcher
@@ -139,11 +137,21 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   /// _pushReplacementEntry). go() rebuilds the whole declarative stack:
   /// router state and Navigator stay identical, back is honest, and no
   /// hidden splash instance can ever exist.
+  ///
+  /// The launch blurs out before the route changes, so the first screen
+  /// arrives on a clear background instead of under a half-faded logo. The
+  /// blur-out only advances while frames run, so it is time-limited: a
+  /// backgrounded app still navigates on time and simply skips it.
   Future<void> _exitTo(String location) async {
     await Future.wait([
       _brandingFloor,
       Future.any([_introRevealed.future, _revealFloor]),
     ]);
+    if (!mounted) return;
+    await _launchKey.currentState?.exit().timeout(
+      AzamanIntro.exit + const Duration(milliseconds: 600),
+      onTimeout: () {},
+    );
     if (!mounted) return;
     context.go(location);
   }
@@ -294,19 +302,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final introChrome = IntroChrome.of(context);
     return Scaffold(
-      backgroundColor: introChrome.background,
-      body: _reduceMotion
-          ? AzamanIntroStatic(chrome: introChrome)
-          : AzamanIntroPlayer(
-              chrome: introChrome,
-              asset: Theme.of(context).brightness == Brightness.dark
-                  ? kLaunchVideoDarkAsset
-                  : kLaunchVideoLightAsset,
-              onCompleted: _onIntroRevealed,
-              onFailed: _onIntroRevealed,
-            ),
+      backgroundColor: LaunchChrome.of(context).background,
+      body: AzamanLaunch(
+        key: _launchKey,
+        reduceMotion: _reduceMotion,
+        onSettled: _onIntroRevealed,
+      ),
     );
   }
 }

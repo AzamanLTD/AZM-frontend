@@ -4,7 +4,8 @@
          Restored: the launch-frame pass rewrote this file wholesale and dropped
          it, so `processDebugResources` failed and no APK could be built. -->
     <color name="ic_launcher_background">#FFFFFF</color>
-    <!-- Identical in day and night: the launch frame is the intro's first
-         frame, and the intro is the same material in both themes. -->
-    <color name="launch_background_color">#FF000000</color>
+    <!-- The launch frame is the in-app launch's first frame: on a light device
+         the gunmetal mark on paper (LaunchChrome.light), on a dark one the silver
+         mark on black (values-night). -->
+    <color name="launch_background_color">#FFF4F4F7</color>
 </resources>

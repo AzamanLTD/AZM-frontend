@@ -1,252 +1,377 @@
 // =============================================================================
-// AZAMAN — LAUNCH INTRO
+// AZAMAN — LAUNCH
 //
-// The production splash plays the theme-matched MP4 renders from the Rive
-// source project in rive/azaman-liquid and rive/azaman-liquid-light. A native
-// video surface keeps startup independent of a Rive runtime export watermark;
-// the editable Rive source and its Luau script remain alongside the app asset.
+// The splash, drawn in code from the master mark (azaman_mark.dart):
 //
-// The 3-second sequence is mark-only: liquid refraction brings the silver mark
-// in, the distortion settles for a centered hold, then a returning fluid swell
-// carries the mark away. The completion callback fires only after the full
-// sequence, while startup work runs concurrently behind the splash.
+//   0.00s  The mark alone, centred, in the theme's metal: silver on black,
+//          gunmetal on light. This frame is also the native launch screen,
+//          so the hand-off from the operating system is invisible.
+//   0.14s  It turns to liquid: ripples refract it, with red and cyan
+//          fringes (the earlier launch's refraction), and a wave spreading
+//          from its centre carries Ghana's colours through it. Red crown,
+//          gold middle, green foundation; the water settles.
+//   0.90s  One heartbeat: the mark pulses.
+//   1.18s  The mark becomes the A of Azaman. It moves left and settles to
+//          cap height while "zaman" glides in beside it.
+//   1.98s  A light passes across the lockup.
+//   2.44s  Held until the app is ready, then it blurs away.
+//
+// Start-up work runs behind it; the splash leaves when both are done. It
+// plays once per app process.
 // =============================================================================
 
-import 'dart:ui' as ui;
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-import 'azaman_intro_art.dart';
-import 'package:video_player/video_player.dart';
-import 'dart:async';
+import 'azaman_mark.dart';
 
-/// Chrome for the intro. This is artwork, not a theme token: the same brand
-/// object rendered in two materials.
+export 'azaman_mark.dart';
+
+/// One timing contract for the splash, its callers and the tests.
+abstract final class AzamanIntro {
+  // Milliseconds from the first frame.
+
+  /// The refraction: it builds, holds while the colour passes, and settles.
+  static const int refractStart = 140;
+  static const int refractFull = 480;
+  static const int refractSettle = 620;
+  static const int refractEnd = 1100;
+
+  /// The wave that carries Ghana's colours out from the mark's centre.
+  static const int waveStart = 260;
+  static const int waveEnd = 880;
+
+  static const int pulseStart = 900;
+  static const int pulseEnd = 1500;
+  static const int lockupStart = 1180;
+  static const int lockupEnd = 1760;
+
+  /// The word slides out from behind the mark while the mark is still
+  /// settling, faded in from the mark's edge so the two never cross.
+  static const int wordStart = 1440;
+  static const int wordEnd = 1980;
+  static const int glintStart = 1980;
+  static const int glintEnd = 2440;
+
+  /// The whole entrance, including the glint. The splash never leaves before
+  /// this has played.
+  static const Duration total = Duration(milliseconds: 2440);
+
+  /// The blur-out, played once the app is ready to show its first screen.
+  static const Duration exit = Duration(milliseconds: 420);
+
+  /// With reduced motion there is no travel: the mark cross-fades to the
+  /// finished lockup, and fades away the same way.
+  static const Duration reducedFade = Duration(milliseconds: 240);
+
+  /// The mark's width at frame 0, in logical pixels. The native launch
+  /// screens draw it at exactly this size, centred.
+  static const double markWidth = 96;
+}
+
+/// The splash's look in each brightness. Artwork, not theme tokens.
 @immutable
-class IntroChrome {
-  const IntroChrome({
+class LaunchChrome {
+  const LaunchChrome({
     required this.background,
-    required this.tileTop,
-    required this.tileBottom,
-    required this.rimStart,
-    required this.rimEnd,
-    required this.glow,
-    required this.markStops,
-    required this.wordStops,
-    required this.ring,
-    required this.ringEdge,
+    required this.metal,
+    required this.word,
+    required this.glint,
   });
 
   final Color background;
-  final Color tileTop;
-  final Color tileBottom;
-  final Color rimStart;
-  final Color rimEnd;
-  final Color glow;
-  final List<Color> markStops;
-  final List<Color> wordStops;
-  final Color ring;
-  final Color ringEdge;
 
-  static const IntroChrome dark = IntroChrome(
-    background: Color(0xFF010103),
-    tileTop: Color(0xFF141820),
-    tileBottom: Color(0xFF05070B),
-    rimStart: Color(0xB3EEF3FF),
-    rimEnd: Color(0x3305070B),
-    glow: Color(0x224D6F98),
-    // The dark-theme ink is the supplied cool white, with restrained metallic
-    // reflections so the three-arc master still reads as polished silver.
-    markStops: <Color>[
-      Color(0xFFF2F5FA),
-      Color(0xFFC7CED8),
-      Color(0xFFF2F5FA),
-      Color(0xFFAEB7C4),
-      Color(0xFFEEF3FF),
-      Color(0xFFF2F5FA),
-    ],
-    wordStops: <Color>[
-      Color(0xFFF2F5FA),
-      Color(0xFFC7CED8),
-      Color(0xFFF2F5FA),
-      Color(0xFFAEB7C4),
-      Color(0xFFEEF3FF),
-      Color(0xFFF2F5FA),
-    ],
-    ring: Color(0xFFF2F5FA),
-    ringEdge: Color(0xFFAEBFD1),
+  /// The mark before Ghana's colours pass through it.
+  final MarkMaterial metal;
+
+  /// "zaman": top to bottom across the x-height.
+  final List<Color> word;
+  final Color glint;
+
+  static const LaunchChrome dark = LaunchChrome(
+    background: Color(0xFF000000),
+    metal: MarkMaterial.silver,
+    word: <Color>[Color(0xFFFFFFFF), Color(0xFFEDEFF1), Color(0xFFC2C6CA)],
+    glint: Color(0x8CFFFFFF),
   );
 
-  /// Light theme keeps the same geometry and materials; the metal reads against
-  /// paper instead of against black.
-  static const IntroChrome light = IntroChrome(
+  /// On paper the light that crosses the lockup is steel, not white: white
+  /// over near-black letters reads as a hole, steel reads as a sheen.
+  static const LaunchChrome light = LaunchChrome(
     background: Color(0xFFF4F4F7),
-    tileTop: Color(0xFFFFFFFF),
-    tileBottom: Color(0xFFE4E7EF),
-    rimStart: Color(0xCCFFFFFF),
-    rimEnd: Color(0x33000000),
-    glow: Color(0x14343F52),
-    markStops: <Color>[
-      Color(0xFF0B0C11),
-      Color(0xFF3A4148),
-      Color(0xFF101116),
-      Color(0xFF59616A),
-      Color(0xFF1C1F24),
-      Color(0xFF0B0C11),
-    ],
-    wordStops: <Color>[
-      Color(0xFF0B0C11),
-      Color(0xFF3A4148),
-      Color(0xFF101116),
-      Color(0xFF59616A),
-      Color(0xFF1C1F24),
-      Color(0xFF0B0C11),
-    ],
-    ring: Color(0xFF0B0C11),
-    ringEdge: Color(0xFF58616C),
+    metal: MarkMaterial.graphite,
+    word: <Color>[Color(0xFF4F585F), Color(0xFF2A3035), Color(0xFF111417)],
+    glint: Color(0x669FAAB2),
   );
 
-  static IntroChrome of(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark ? dark : light;
+  /// Follows the DEVICE's light or dark setting, not the app's: the native
+  /// launch screen in front of it can only follow the device, and the two
+  /// must match.
+  static LaunchChrome of(BuildContext context) =>
+      MediaQuery.platformBrightnessOf(context) == Brightness.dark
+      ? dark
+      : light;
 }
 
-/// Public timing contract, so callers and tests share ONE set of numbers.
-abstract final class AzamanIntro {
-  /// The full Rive-rendered launch sequence played by the Flutter splash.
-  static const Duration total = Duration(milliseconds: 3000);
+/// Where everything sits on a screen of a given size.
+@immutable
+class LaunchLayout {
+  const LaunchLayout._({
+    required this.heroInk,
+    required this.lockInk,
+    required this.fontSize,
+    required this.wordLeft,
+    required this.baseline,
+    required this.lockupBounds,
+  });
 
-  /// The calm, centered mark hold in the middle of the liquid sequence.
-  static const Duration settled = Duration(milliseconds: 1500);
+  // Inter's proportions, in em.
+  static const double _capHeight = 0.727;
+  static const double xHeight = 0.546;
 
-  // Stage boundaries, in milliseconds from the first frame.
-  static const int markIn = 200;
-  static const int tileSettled = 1000;
-  static const int collapseStart = 1000;
-  static const int collapseEnd = 1300;
-  static const int ringStart = 1330;
+  /// The mark stands above cap height and a hair below the baseline. Its
+  /// crown and feet are round, and it is three open bands rather than a solid
+  /// letter, so at cap height exactly it looks smaller than the letters
+  /// beside it.
+  static const double _markHeight = _capHeight * 1.12;
+  static const double _markDrop = 0.008;
+  static const double _gap = 0.012;
 
-  /// The aperture is FULLY open here, not at 2.2s: fitting the reference's
-  /// own pixels frame by frame shows the whole wordmark uncovered by 1.80s.
-  static const int revealEnd = 1800;
+  /// The lockup's width as a share of the screen, within limits.
+  static const double _share = 0.56;
+  static const double _minWidth = 180;
+  static const double _maxWidth = 300;
 
-  /// The ring keeps travelling past the wordmark after the reveal completes
-  /// (that motion is what reads as the flash), then dissolves.
-  static const int ringFadeStart = 1950;
-  static const int ringGone = 2300;
-
-  /// Aperture radius, measured from the reference and expressed as a fraction
-  /// of the radius that uncovers the whole wordmark.
-  ///
-  /// HOW THIS WAS MEASURED: for each reference frame, every candidate radius
-  /// was rendered as a circular clip over this wordmark and scored by mask IoU
-  /// against the frame's actual ink; the best-scoring radius is recorded here.
-  /// That replaced an earlier guess which put an 8% "overshoot" on the
-  /// wordmark — the fit showed the overshoot belongs to the RING, which is
-  /// wider than the wordmark around 1.9-2.1s, while the ink itself is settled
-  /// by 1.80s. The plateaus are gaps between letters, where the fit is
-  /// insensitive; the curve interpolates through them.
-  static const List<(int, double)> apertureCurve = <(int, double)>[
-    (1330, 0.00),
-    (1400, 0.29),
-    (1450, 0.40),
-    (1500, 0.47),
-    (1560, 0.53),
-    (1620, 0.65),
-    (1670, 0.74),
-    (1730, 0.855),
-    (1800, 1.00),
-  ];
-
-  /// Past the reveal the ring runs on to ~1.15x and fades.
-  static const double ringReach = 1.09;
-
-  /// Geometry, as fractions of the clip's 656px canvas.
-  static const double markStartWidth = 0.128; // 84 / 656
-  static const double markPeakWidth = 0.192; // 126 / 656
-  static const double markCollapsedWidth = 0.059; // 39 / 656
-  static const double tileWidth = 0.369; // 242 / 656
-  static const double wordWidth = 0.393; // 258 / 656
-}
-
-/// Reduced motion and decoder-failure fallback: show the centered mark, then on.
-class AzamanIntroStatic extends StatelessWidget {
-  const AzamanIntroStatic({super.key, this.chrome});
-
-  final IntroChrome? chrome;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = chrome ?? IntroChrome.of(context);
-    return ColoredBox(
-      color: c.background,
-      child: SizedBox.expand(child: CustomPaint(painter: _MarkHoldPainter(c))),
+  /// [wordEm] is the width of "zaman" for a 1px font size.
+  factory LaunchLayout.of(Size size, double wordEm) {
+    final center = size.center(Offset.zero);
+    final heroInk = AzamanMarkGeometry.inkRect(center, AzamanIntro.markWidth);
+    final markEm = _markHeight / AzamanMarkGeometry.aspect;
+    final lockWidth = (size.width * _share).clamp(_minWidth, _maxWidth);
+    final f = lockWidth / (markEm + _gap + wordEm);
+    final baseline = center.dy + _capHeight * f / 2;
+    final markH = _markHeight * f;
+    final lockInk = Rect.fromLTWH(
+      center.dx - lockWidth / 2,
+      baseline + _markDrop * f - markH,
+      markH / AzamanMarkGeometry.aspect,
+      markH,
+    );
+    return LaunchLayout._(
+      heroInk: heroInk,
+      lockInk: lockInk,
+      fontSize: f,
+      wordLeft: lockInk.right + _gap * f,
+      baseline: baseline,
+      lockupBounds: Rect.fromLTRB(
+        lockInk.left,
+        lockInk.top,
+        center.dx + lockWidth / 2,
+        lockInk.bottom,
+      ),
     );
   }
+
+  /// The mark at frame 0 (and on the native launch screen).
+  final Rect heroInk;
+
+  /// The mark as the A of the lockup.
+  final Rect lockInk;
+  final double fontSize;
+  final double wordLeft;
+  final double baseline;
+  final Rect lockupBounds;
 }
 
-/// Vector-authored alternative to the supplied clips. Kept available for
-/// iterating on motion in Flutter; the splash currently uses
-/// [AzamanIntroPlayer] to preserve the richer reference effect faithfully.
-class AzamanIntroMotion extends StatefulWidget {
-  const AzamanIntroMotion({super.key, required this.onCompleted, this.chrome});
+/// Test hook: the entrance plays once per process, and tests need to clear
+/// that between cases.
+@visibleForTesting
+void resetLaunchPlayGuard() => AzamanLaunchState._playedInProcess = false;
 
-  final VoidCallback onCompleted;
-  final IntroChrome? chrome;
+/// The launch splash.
+///
+/// [onSettled] fires once the entrance has fully played (straight away when
+/// it already played in this process). The caller then awaits
+/// [AzamanLaunchState.exit] before it navigates, so the app's first screen
+/// arrives after the blur-out, never in the middle of it.
+class AzamanLaunch extends StatefulWidget {
+  const AzamanLaunch({
+    super.key,
+    this.onSettled,
+    this.reduceMotion = false,
+    this.chrome,
+  });
+
+  final VoidCallback? onSettled;
+
+  /// The device asked for less motion: no travel, only cross-fades.
+  final bool reduceMotion;
+
+  /// Defaults to [LaunchChrome.of].
+  final LaunchChrome? chrome;
 
   @override
-  State<AzamanIntroMotion> createState() => _AzamanIntroMotionState();
+  State<AzamanLaunch> createState() => AzamanLaunchState();
 }
 
-class _AzamanIntroMotionState extends State<AzamanIntroMotion>
-    with SingleTickerProviderStateMixin {
+class AzamanLaunchState extends State<AzamanLaunch>
+    with TickerProviderStateMixin {
+  /// One entrance per app process. A rebuild, a theme change or the splash
+  /// route being built again shows the finished lockup instead.
   static bool _playedInProcess = false;
 
-  late final AnimationController _controller = AnimationController(
-    vsync: this,
-    duration: AzamanIntro.total,
-  );
+  late final AnimationController _entrance;
+  late final AnimationController _exit;
+  late final bool _reduced = widget.reduceMotion;
+  bool _settledReported = false;
+
+  MarkRaster? _metal;
+  MarkRaster? _ghana;
+  MarkRaster? _silhouette;
+  MarkMaterial? _rasterMetal;
+  double? _rasterRatio;
+  final _WordArt _word = _WordArt();
+  final _Refraction _refraction = _Refraction();
 
   @override
   void initState() {
     super.initState();
-    if (_playedInProcess) {
-      _controller.value = 1;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.onCompleted();
-      });
+    final replay = _playedInProcess;
+    _playedInProcess = true;
+    _entrance = AnimationController(
+      vsync: this,
+      duration: _reduced ? AzamanIntro.reducedFade : AzamanIntro.total,
+    );
+    _exit = AnimationController(
+      vsync: this,
+      duration: _reduced ? AzamanIntro.reducedFade : AzamanIntro.exit,
+    );
+    if (replay) {
+      // Jump to the end BEFORE listening, and report after the first frame:
+      // reporting from inside initState would let a caller's setState run
+      // during build.
+      _entrance.value = 1;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reportSettled());
+    } else {
+      _entrance
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed) _reportSettled();
+        })
+        ..forward();
+    }
+  }
+
+  void _reportSettled() {
+    if (_settledReported || !mounted) return;
+    _settledReported = true;
+    widget.onSettled?.call();
+  }
+
+  Future<void>? _exiting;
+
+  /// Plays the blur-out and completes when it has finished. Every call while
+  /// it plays gets the same future, so a second caller cannot cut the first
+  /// one short. Also safe before the entrance has finished and after
+  /// unmount.
+  Future<void> exit() {
+    if (!mounted) return Future<void>.value();
+    return _exiting ??= () async {
+      try {
+        await _exit.forward().orCancel;
+      } on TickerCanceled {
+        // Unmounted mid-exit: nothing left to wait for.
+      }
+    }();
+  }
+
+  LaunchChrome get _chrome => widget.chrome ?? LaunchChrome.of(context);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _prepareRasters();
+  }
+
+  @override
+  void didUpdateWidget(AzamanLaunch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chrome != widget.chrome) _prepareRasters();
+  }
+
+  /// Renders both metals once, at this screen's density, so each frame only
+  /// moves and clips two images instead of re-running every blur.
+  void _prepareRasters() {
+    final ratio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
+    final metal = _chrome.metal;
+    if (_metal != null && _rasterMetal == metal && _rasterRatio == ratio) {
       return;
     }
-    _playedInProcess = true;
-    _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed && mounted) {
-        widget.onCompleted();
-      }
-    });
-    _controller.forward();
+    // At the mark's own size, so the hero frames draw it 1:1. The pulse's
+    // 6% swell is brief and in motion; the lockup only ever scales it down.
+    // The clear margin lets the refraction push pixels outward without
+    // running off the edge of the image.
+    const width = AzamanIntro.markWidth;
+    const padding = _Refraction.padding;
+    _metal?.dispose();
+    _metal = MarkRaster.render(
+      metal,
+      maxInkWidth: width,
+      pixelRatio: ratio,
+      padding: padding,
+    );
+    if (_ghana == null || _rasterRatio != ratio) {
+      _ghana?.dispose();
+      _ghana = MarkRaster.render(
+        MarkMaterial.ghana,
+        maxInkWidth: width,
+        pixelRatio: ratio,
+        padding: padding,
+      );
+      _silhouette?.dispose();
+      _silhouette = MarkRaster.silhouette(
+        maxInkWidth: width,
+        pixelRatio: ratio,
+        padding: padding,
+      );
+    }
+    _rasterMetal = metal;
+    _rasterRatio = ratio;
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _entrance.dispose();
+    _exit.dispose();
+    _metal?.dispose();
+    _ghana?.dispose();
+    _silhouette?.dispose();
+    _word.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final chrome = widget.chrome ?? IntroChrome.of(context);
-    return ColoredBox(
-      color: chrome.background,
-      child: Center(
-        child: AspectRatio(
-          aspectRatio: kLaunchAspectRatio,
-          child: RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (context, _) => CustomPaint(
-                painter: _AzamanIntroPainter(_controller.value, chrome),
-                size: Size.infinite,
-              ),
+    final chrome = _chrome;
+    return Semantics(
+      label: 'Azaman',
+      image: true,
+      child: ColoredBox(
+        color: chrome.background,
+        child: SizedBox.expand(
+          child: CustomPaint(
+            painter: _LaunchPainter(
+              entrance: _entrance,
+              exit: _exit,
+              reduced: _reduced,
+              chrome: chrome,
+              metal: _metal!,
+              ghana: _ghana!,
+              silhouette: _silhouette!,
+              refraction: _refraction,
+              word: _word,
             ),
           ),
         ),
@@ -255,668 +380,565 @@ class _AzamanIntroMotionState extends State<AzamanIntroMotion>
   }
 }
 
-class _AzamanIntroPainter extends CustomPainter {
-  _AzamanIntroPainter(this.progress, this.chrome);
+/// "zaman", laid out once per size and look.
+class _WordArt {
+  TextPainter? _painter;
+  double? _fontSize;
+  LaunchChrome? _chrome;
+  double? _em;
 
-  final double progress;
-  final IntroChrome chrome;
+  static TextStyle _style(double fontSize) => TextStyle(
+    fontFamily: 'Inter',
+    fontSize: fontSize,
+    height: 1,
+    letterSpacing: -0.02 * fontSize,
+    fontVariations: const <FontVariation>[FontVariation('wght', 590)],
+  );
 
-  static const Size _designSize = Size(656, 848);
-  static const Offset _center = Offset(328, 424);
+  /// Width of "zaman" for a 1px font size.
+  double get em {
+    if (_em != null) return _em!;
+    final probe = TextPainter(
+      text: TextSpan(text: 'zaman', style: _style(100)),
+      textDirection: TextDirection.ltr,
+      textScaler: TextScaler.noScaling,
+    )..layout();
+    _em = probe.width / 100;
+    probe.dispose();
+    return _em!;
+  }
+
+  TextPainter painter(double fontSize, LaunchChrome chrome) {
+    if (_painter != null && _fontSize == fontSize && _chrome == chrome) {
+      return _painter!;
+    }
+    _painter?.dispose();
+    final probe = TextPainter(
+      text: TextSpan(text: 'zaman', style: _style(fontSize)),
+      textDirection: TextDirection.ltr,
+      textScaler: TextScaler.noScaling,
+    )..layout();
+    final baseline = probe.computeDistanceToActualBaseline(
+      TextBaseline.alphabetic,
+    );
+    probe.dispose();
+    // The metal runs across the x-height, as it does down the mark.
+    final shader = ui.Gradient.linear(
+      Offset(0, baseline - LaunchLayout.xHeight * fontSize),
+      Offset(0, baseline),
+      chrome.word,
+      const <double>[0, 0.5, 1],
+    );
+    _painter = TextPainter(
+      text: TextSpan(
+        text: 'zaman',
+        style: _style(fontSize).copyWith(foreground: Paint()..shader = shader),
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: TextScaler.noScaling,
+    )..layout();
+    _fontSize = fontSize;
+    _chrome = chrome;
+    return _painter!;
+  }
+
+  void dispose() => _painter?.dispose();
+}
+
+class _LaunchPainter extends CustomPainter {
+  _LaunchPainter({
+    required this.entrance,
+    required this.exit,
+    required this.reduced,
+    required this.chrome,
+    required this.metal,
+    required this.ghana,
+    required this.silhouette,
+    required this.refraction,
+    required this.word,
+  }) : super(repaint: Listenable.merge(<Listenable>[entrance, exit]));
+
+  final Animation<double> entrance;
+  final Animation<double> exit;
+  final bool reduced;
+  final LaunchChrome chrome;
+  final MarkRaster metal;
+  final MarkRaster ghana;
+  final MarkRaster silhouette;
+  final _Refraction refraction;
+  final _WordArt word;
+
+  static double _seg(double t, int from, int to) =>
+      ((t - from) / (to - from)).clamp(0.0, 1.0);
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    ensureIntroArtPrepared();
-    canvas.save();
-    canvas.scale(
-      size.width / _designSize.width,
-      size.height / _designSize.height,
-    );
+    final layout = LaunchLayout.of(size, word.em);
+    final e = exit.value;
 
-    final time = progress.clamp(0.0, 1.0) * AzamanIntro.total.inMilliseconds;
-    _paintGlassTile(canvas, time);
-    _paintMark(canvas, time);
-    _paintWordReveal(canvas, time);
-    _paintLensAndRings(canvas, time);
-
-    canvas.restore();
-  }
-
-  void _paintGlassTile(Canvas canvas, double time) {
-    final appear = _ease(time, 180, 430);
-    final collapse = _ease(
-      time,
-      AzamanIntro.collapseStart.toDouble(),
-      AzamanIntro.collapseEnd.toDouble(),
-    );
-    final opacity = appear * (1 - collapse);
-    if (opacity <= 0.001) return;
-
-    final breathe = 1 + 0.012 * math.sin((time - 260) / 260);
-    final edge = AzamanIntro.tileWidth * _designSize.width;
-    final side =
-        edge * (0.72 + 0.28 * appear) * (1 - 0.94 * collapse) * breathe;
-    final rect = Rect.fromCenter(center: _center, width: side, height: side);
-    final radius = Radius.circular(side * 0.225);
-    final rrect = RRect.fromRectAndRadius(rect, radius);
-
-    canvas.drawRRect(
-      rrect.shift(const Offset(0, 8)),
-      Paint()
-        ..color = _alpha(chrome.glow, opacity * 0.62)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 18),
-    );
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..shader = ui.Gradient.linear(rect.topLeft, rect.bottomRight, <Color>[
-          _alpha(chrome.tileTop, opacity * 0.58),
-          _alpha(chrome.tileBottom, opacity * 0.78),
-        ]),
-    );
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.25
-        ..shader = ui.Gradient.linear(rect.topLeft, rect.bottomRight, <Color>[
-          _alpha(chrome.rimStart, opacity),
-          _alpha(chrome.rimEnd, opacity),
-        ]),
-    );
-
-    final sweep = _ease(time, 370, 910);
-    if (sweep > 0 && sweep < 1) {
-      canvas.save();
-      canvas.clipRRect(rrect);
-      final x = rect.left - side * 0.25 + side * 1.5 * sweep;
-      canvas.drawLine(
-        Offset(x - side * 0.08, rect.top),
-        Offset(x + side * 0.08, rect.bottom),
+    if (e > 0) {
+      // The exit: the whole lockup softens, swells slightly and fades.
+      final blur = 20 * Curves.easeOutSine.transform(e);
+      final opacity = 1 - Curves.easeInCubic.transform(e);
+      if (opacity <= 0) return;
+      // The mark and the lockup are both centred on the screen, so the exit
+      // grows from the same point whenever it starts.
+      final focus = size.center(Offset.zero);
+      canvas.saveLayer(
+        // Only the artwork and the reach of the blur, not the whole screen.
+        layout.heroInk.expandToInclude(layout.lockupBounds).inflate(90),
         Paint()
-          ..color = _alpha(Colors.white, opacity * 0.20)
-          ..strokeWidth = side * 0.11
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16),
+          ..color = Color.fromRGBO(0, 0, 0, opacity)
+          ..imageFilter = blur > 0.05 && !reduced
+              ? ui.ImageFilter.blur(
+                  sigmaX: blur,
+                  sigmaY: blur,
+                  tileMode: TileMode.decal,
+                )
+              : null,
       );
-      canvas.restore();
-    }
-
-    final bubblePhase = _ease(time, 660, 980);
-    if (bubblePhase > 0 && collapse < 0.1) {
-      final bubblePaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = _alpha(chrome.rimStart, (1 - bubblePhase) * 0.5);
-      canvas.drawCircle(
-        Offset(
-          _center.dx + side * 0.27,
-          _center.dy - side * 0.36 * bubblePhase,
-        ),
-        4.5,
-        bubblePaint,
-      );
-      canvas.drawCircle(
-        Offset(
-          _center.dx - side * 0.31,
-          _center.dy - side * 0.18 * bubblePhase,
-        ),
-        2.6,
-        bubblePaint,
-      );
-    }
-  }
-
-  void _paintMark(Canvas canvas, double time) {
-    final visibility = 1 - _ease(time, 1330, 1550);
-    if (visibility <= 0.001) return;
-    final swell = _ease(time, 0, AzamanIntro.markIn.toDouble());
-    final collapse = _ease(
-      time,
-      AzamanIntro.collapseStart.toDouble(),
-      AzamanIntro.collapseEnd.toDouble(),
-    );
-    final width =
-        ui.lerpDouble(
-              AzamanIntro.markStartWidth * _designSize.width,
-              AzamanIntro.markPeakWidth * _designSize.width,
-              swell,
-            )! *
-            (1 - collapse) +
-        AzamanIntro.markCollapsedWidth * _designSize.width * collapse;
-    final scale = width / kMarkBox;
-    final rect = Rect.fromCenter(center: _center, width: width, height: width);
-    final mark = _markCache!;
-
-    if (time < AzamanIntro.collapseEnd + 200) {
-      canvas.drawPath(
-        _transformed(mark, scale, rect.topLeft),
-        Paint()
-          ..color = _alpha(chrome.glow, 0.46 * visibility)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10),
-      );
-    }
-    canvas.drawPath(
-      _transformed(mark, scale, rect.topLeft),
-      Paint()
-        ..color = _alpha(Colors.white, visibility)
-        ..shader = ui.Gradient.linear(
-          rect.topLeft,
-          rect.bottomRight,
-          chrome.markStops,
-          const <double>[0, 0.18, 0.42, 0.62, 0.80, 1],
-        ),
-    );
-
-    // A narrow travelling highlight gives the metal one deliberate light pass.
-    final glint = _ease(time, 520, 940);
-    if (glint > 0 && glint < 1 && collapse < 0.1) {
-      final x = rect.left - width * 0.2 + width * 1.4 * glint;
-      canvas.save();
-      canvas.clipPath(_transformed(mark, scale, rect.topLeft));
-      canvas.drawLine(
-        Offset(x, rect.top),
-        Offset(x + width * 0.12, rect.bottom),
-        Paint()
-          ..color = _alpha(Colors.white, 0.62)
-          ..strokeWidth = math.max(1.0, width * 0.035)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
-      );
-      canvas.restore();
-    }
-  }
-
-  void _paintWordReveal(Canvas canvas, double time) {
-    if (time < AzamanIntro.ringStart) return;
-    final wordWidth = AzamanIntro.wordWidth * _designSize.width;
-    final wordHeight = wordWidth * kWordmarkHeight / kWordmarkWidth;
-    final wordRect = Rect.fromCenter(
-      center: _center,
-      width: wordWidth,
-      height: wordHeight,
-    );
-    final reveal = _ease(time, 1400, AzamanIntro.revealEnd.toDouble());
-    final aperture = 176 * reveal;
-
-    canvas.save();
-    canvas.clipPath(
-      Path()..addOval(Rect.fromCircle(center: _center, radius: aperture)),
-    );
-    canvas.drawPath(
-      _transformed(_wordCache!, wordWidth / kWordmarkWidth, wordRect.topLeft),
-      Paint()
-        ..shader = ui.Gradient.linear(
-          wordRect.topLeft,
-          wordRect.bottomRight,
-          chrome.wordStops,
-          const <double>[0, 0.18, 0.42, 0.62, 0.80, 1],
-        ),
-    );
-
-    final streak = _ease(time, 1810, 2170);
-    if (streak > 0 && streak < 1) {
-      final x = wordRect.left - wordWidth * 0.22 + wordWidth * 1.44 * streak;
-      canvas.drawLine(
-        Offset(x, wordRect.top - 2),
-        Offset(x + wordWidth * 0.075, wordRect.bottom + 2),
-        Paint()
-          ..color = _alpha(
-            Colors.white,
-            0.50 * (1 - (streak - 0.5).abs() * 1.5),
-          )
-          ..strokeWidth = math.max(1.2, wordWidth * 0.012)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
-      );
-    }
-    canvas.restore();
-  }
-
-  void _paintLensAndRings(Canvas canvas, double time) {
-    if (time < AzamanIntro.ringStart) return;
-    final inProgress = _ease(time, 1330, 1530);
-    final fade =
-        1 -
-        _ease(
-          time,
-          AzamanIntro.ringFadeStart.toDouble(),
-          AzamanIntro.ringGone.toDouble(),
-        );
-    final radius = 44 + 28 * inProgress + 104 * _ease(time, 1530, 1960);
-    final opacity = (inProgress * fade).clamp(0.0, 1.0);
-    if (opacity <= 0.001) return;
-
-    canvas.drawCircle(
-      _center,
-      radius * 1.7,
-      Paint()
-        ..shader = ui.Gradient.radial(_center, radius * 1.7, <Color>[
-          _alpha(chrome.glow, opacity * 0.8),
-          _alpha(chrome.glow, 0),
-        ]),
-    );
-    canvas.drawCircle(
-      _center,
-      radius,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.2
-        ..color = _alpha(chrome.ringEdge, opacity * 0.8)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
-    );
-    canvas.drawCircle(
-      _center,
-      radius,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8
-        ..color = _alpha(chrome.ring, opacity),
-    );
-    canvas.drawOval(
-      Rect.fromCenter(
-        center: _center + const Offset(0, 5),
-        width: radius * 2.0,
-        height: radius * 0.50,
-      ),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1
-        ..color = _alpha(chrome.ringEdge, opacity * 0.42),
-    );
-  }
-
-  static Path _transformed(Path source, double scale, Offset translation) {
-    final matrix = Matrix4.identity()
-      ..setEntry(0, 0, scale)
-      ..setEntry(1, 1, scale)
-      ..setEntry(0, 3, translation.dx)
-      ..setEntry(1, 3, translation.dy);
-    return Path.from(source)..transform(matrix.storage);
-  }
-
-  static double _ease(double time, double start, double end) {
-    if (end <= start) return time >= end ? 1 : 0;
-    final t = ((time - start) / (end - start)).clamp(0.0, 1.0);
-    return Curves.easeInOutCubic.transform(t);
-  }
-
-  static Color _alpha(Color color, double opacity) =>
-      color.withAlpha((color.a * 255 * opacity.clamp(0.0, 1.0)).round());
-
-  @override
-  bool shouldRepaint(_AzamanIntroPainter old) =>
-      old.progress != progress || old.chrome != chrome;
-}
-
-Path? _markCache, _wordCache;
-
-/// Parses and caches the artwork once. Any malformed data throws here, at
-/// startup, instead of inside a paint pass.
-void ensureIntroArtPrepared() {
-  _wordCache ??= parseIntroPath(kWordmarkPath);
-  _markCache ??= Path();
-  for (final d in kMarkPaths) {
-    (_markCache!).addPath(parseIntroPath(d), Offset.zero);
-  }
-}
-
-/// Parses the absolute-path subset emitted for the artwork (M, L, Q, C, Z).
-/// Small and total by design: the generated data contains no other commands.
-Path parseIntroPath(String d) {
-  final path = Path();
-  final tokens = _Tokenize(d).run();
-  var i = 0;
-  double next() => tokens[i++] as double;
-  var cur = Offset.zero;
-  while (i < tokens.length) {
-    final cmd = tokens[i++] as String;
-    switch (cmd) {
-      case 'M':
-        cur = Offset(next(), next());
-        path.moveTo(cur.dx, cur.dy);
-      case 'L':
-        cur = Offset(next(), next());
-        path.lineTo(cur.dx, cur.dy);
-      case 'Q':
-        final c = Offset(next(), next());
-        final e = Offset(next(), next());
-        path.quadraticBezierTo(c.dx, c.dy, e.dx, e.dy);
-        cur = e;
-      case 'C':
-        final c1 = Offset(next(), next());
-        final c2 = Offset(next(), next());
-        final e = Offset(next(), next());
-        path.cubicTo(c1.dx, c1.dy, c2.dx, c2.dy, e.dx, e.dy);
-        cur = e;
-      case 'Z':
-        path.close();
-      default:
-        // Unknown command: stop rather than guess.
-        return path;
-    }
-  }
-  return path;
-}
-
-class _Tokenize {
-  _Tokenize(this.src);
-  final String src;
-
-  List<Object> run() {
-    final out = <Object>[];
-    final buf = StringBuffer();
-    void flush() {
-      if (buf.isEmpty) return;
-      out.add(double.parse(buf.toString()));
-      buf.clear();
-    }
-
-    for (final ch in src.split('')) {
-      if (ch == 'M' || ch == 'L' || ch == 'Q' || ch == 'C' || ch == 'Z') {
-        flush();
-        out.add(ch);
-      } else if (ch == ' ' || ch == ',') {
-        flush();
-      } else {
-        buf.write(ch);
+      if (!reduced) {
+        final grow = 1 + 0.04 * Curves.easeOutCubic.transform(e);
+        canvas.translate(focus.dx, focus.dy);
+        canvas.scale(grow);
+        canvas.translate(-focus.dx, -focus.dy);
       }
     }
-    flush();
-    return out;
+
+    if (reduced) {
+      _paintReduced(canvas, layout, Curves.easeInOut.transform(entrance.value));
+    } else {
+      _paintEntrance(
+        canvas,
+        layout,
+        entrance.value * AzamanIntro.total.inMilliseconds,
+      );
+    }
+
+    if (e > 0) canvas.restore();
   }
-}
 
-// ---------------------------------------------------------------------------
-// LEGACY VIDEO PLAYBACK TEST SEAM
-// ---------------------------------------------------------------------------
+  void _paintReduced(Canvas canvas, LaunchLayout layout, double f) {
+    if (f < 1) metal.draw(canvas, layout.heroInk, opacity: 1 - f);
+    if (f > 0) {
+      ghana.draw(canvas, layout.lockInk, opacity: f);
+      _paintWord(canvas, layout, opacity: f, shift: 0, blur: 0);
+    }
+  }
 
-/// Video playback for the supplied light and dark launch compositions.
-const String kLaunchVideoDarkAsset =
-    'assets/experience/launch/azaman_launch_dark.mp4';
-const String kLaunchVideoLightAsset =
-    'assets/experience/launch/azaman_launch_light.mp4';
-const String kLaunchVideoAsset = kLaunchVideoDarkAsset;
+  void _paintEntrance(Canvas canvas, LaunchLayout layout, double t) {
+    // Travel into the lockup.
+    final travel = Curves.easeInOutCubic.transform(
+      _seg(t, AzamanIntro.lockupStart, AzamanIntro.lockupEnd),
+    );
+    var ink = Rect.lerp(layout.heroInk, layout.lockInk, travel)!;
 
-/// The supplied light and dark clips are 932 x 1460. Keep this exact ratio
-/// during decoder startup so the frame-zero hold has the same vertical
-/// composition and position as the first decoded frame.
-const double kLaunchAspectRatio = 932 / 1460;
+    // The heartbeat: a quick swell and a slower settle.
+    final beat = _seg(t, AzamanIntro.pulseStart, AzamanIntro.pulseEnd);
+    final swell = beat <= 0 || beat >= 1
+        ? 0.0
+        : beat < 0.26
+        ? Curves.easeOutCubic.transform(beat / 0.26)
+        : 1 - Curves.easeInOutCubic.transform((beat - 0.26) / 0.74);
+    if (swell > 0) {
+      final k = 1 + 0.06 * swell;
+      ink = Rect.fromCenter(
+        center: ink.center,
+        width: ink.width * k,
+        height: ink.height * k,
+      );
+    }
 
-/// Seam over the platform player.
-///
-/// The launch has to be exercisable without the plugin: the assertions that
-/// matter are about the SEQUENCE (plays once, never reports early, holds the
-/// settled state on failure), and none of those need real time or a decoder.
-abstract class LaunchVideo {
-  Future<void> initialize();
-  Future<void> setVolume(double value);
-  Future<void> play();
-  Future<void> seekTo(Duration position);
-  Future<void> dispose();
-  bool get isInitialized;
-  bool get isPlaying;
-  bool get hasError;
-  Duration get position;
-  Duration get duration;
-  double get aspectRatio;
-  void addListener(VoidCallback listener);
-  void removeListener(VoidCallback listener);
-  Widget buildSurface();
-}
+    final glint = _seg(t, AzamanIntro.glintStart, AzamanIntro.glintEnd);
+    final glinting = glint > 0 && glint < 1;
+    if (glinting) {
+      canvas.saveLayer(layout.lockupBounds.inflate(24), Paint());
+    }
 
-/// Asset-backed player for the theme-specific launch composition.
-class AssetLaunchVideo implements LaunchVideo {
-  AssetLaunchVideo({String asset = kLaunchVideoAsset})
-    : _controller = VideoPlayerController.asset(asset);
+    // The mark turns to liquid and Ghana's colours pass through it.
+    if (t <= AzamanIntro.refractStart) {
+      // Still the native launch frame: drawn as the vector, exactly as the
+      // native images were rendered.
+      paintAzamanMark(canvas, ink, chrome.metal);
+    } else if (t >= AzamanIntro.refractEnd) {
+      ghana.draw(canvas, ink);
+    } else {
+      _paintRefraction(canvas, ink, t);
+    }
 
-  final VideoPlayerController _controller;
+    // "zaman" glides in from the right as the mark settles into the A.
+    final w = Curves.easeOutCubic.transform(
+      _seg(t, AzamanIntro.wordStart, AzamanIntro.wordEnd),
+    );
+    if (w > 0) {
+      _paintWord(
+        canvas,
+        layout,
+        opacity: w,
+        shift: (1 - w) * 0.5 * layout.fontSize,
+        blur: (1 - w) * 7,
+        // Invisible at the mark's moving edge, so a letter never lies over
+        // the mark; the word seems to come out from behind it. The fade
+        // withdraws behind the mark as the word arrives, so the finished
+        // lockup is fully solid.
+        emergeFrom: ink.right - 0.3 * layout.fontSize * w,
+      );
+    }
 
-  @override
-  Future<void> initialize() => _controller.initialize();
-  @override
-  Future<void> setVolume(double value) => _controller.setVolume(value);
-  @override
-  Future<void> play() => _controller.play();
-  @override
-  Future<void> seekTo(Duration position) => _controller.seekTo(position);
-  @override
-  Future<void> dispose() => _controller.dispose();
-  @override
-  bool get isInitialized => _controller.value.isInitialized;
-  @override
-  bool get isPlaying => _controller.value.isPlaying;
-  @override
-  bool get hasError => _controller.value.hasError;
-  @override
-  Duration get position => _controller.value.position;
-  @override
-  Duration get duration => _controller.value.duration;
-  @override
-  double get aspectRatio => _controller.value.isInitialized
-      ? _controller.value.aspectRatio
-      : kLaunchAspectRatio;
-  @override
-  void addListener(VoidCallback listener) => _controller.addListener(listener);
-  @override
-  void removeListener(VoidCallback listener) =>
-      _controller.removeListener(listener);
-  @override
-  Widget buildSurface() => VideoPlayer(_controller);
-}
+    if (glinting) {
+      _paintGlint(canvas, layout.lockupBounds, glint);
+      canvas.restore();
+    }
+  }
 
-/// Test hook: the "already played" guard is per process, which is what stops a
-/// rebuild or an internal navigation replaying the entrance. Tests need to
-/// clear it between cases.
-@visibleForTesting
-void resetLaunchPlayGuard() {
-  _AzamanIntroPlayerState._playedInProcess = false;
-  _AzamanIntroMotionState._playedInProcess = false;
-}
+  /// How strongly the mark is refracted: builds, holds while the colour
+  /// passes, settles to nothing.
+  static double _refractAmount(double t) {
+    double smooth(double a, double b) {
+      final x = ((t - a) / (b - a)).clamp(0.0, 1.0);
+      return x * x * (3 - 2 * x);
+    }
 
-/// Player for the theme-specific composition used by the production splash.
-///
-/// [onFailed] is for a genuine playback failure (no decoder, corrupt asset,
-/// stalled player). The caller swaps in [AzamanIntroStatic]; this widget also
-/// renders it, so a failure never leaves an empty canvas.
-class AzamanIntroPlayer extends StatefulWidget {
-  const AzamanIntroPlayer({
-    super.key,
-    required this.onCompleted,
-    this.onFailed,
-    this.chrome,
-    this.video,
-    this.asset,
-  });
+    return smooth(
+          AzamanIntro.refractStart.toDouble(),
+          AzamanIntro.refractFull.toDouble(),
+        ) *
+        (1 -
+            smooth(
+              AzamanIntro.refractSettle.toDouble(),
+              AzamanIntro.refractEnd.toDouble(),
+            ));
+  }
 
-  /// Fires when the clip has reached its end — the full sequence, not an
-  /// approximation of it. [AzamanIntro.total] is the floor, enforced by the
-  /// watchdog, so a silently dead player cannot strand the splash.
-  final VoidCallback onCompleted;
+  /// The mark seen through moving water: refracted, with red and cyan
+  /// fringes, while a wave from its centre turns the metal to Ghana's colours
+  /// behind it.
+  void _paintRefraction(Canvas canvas, Rect ink, double t) {
+    final amount = _refractAmount(t);
+    final wave = Curves.easeInOutCubic.transform(
+      _seg(t, AzamanIntro.waveStart, AzamanIntro.waveEnd),
+    );
+    final out = metal.placement(ink);
+    final front = _Refraction.frontRadius(wave);
+    refraction.update(
+      out: out,
+      image: metal.image,
+      inkWidthInImage: metal.inkInImage.width * metal.pixelRatio,
+      seconds: t / 1000,
+      strength: amount * 0.065,
+      front: front,
+      // The wave front itself is a lens, strongest mid-way.
+      frontStrength: 0.03 * math.sin(math.pi * wave),
+      fringe: 0.006 + amount * 0.026,
+    );
 
-  /// Fires on a real failure. Never fires together with [onCompleted] for the
-  /// same playback, so the caller can hold the settled state and move on
-  /// without pretending the video played.
-  final VoidCallback? onFailed;
-  final IntroChrome? chrome;
+    // The colour fringes sit behind the mark and show where it has moved.
+    final fringe = amount * 0.7;
+    if (fringe > 0.01) {
+      refraction.draw(
+        canvas,
+        silhouette.image,
+        refraction.uvRed,
+        opacity: fringe,
+        tint: const Color(0xFFFF2E63),
+      );
+      refraction.draw(
+        canvas,
+        silhouette.image,
+        refraction.uvCyan,
+        opacity: fringe,
+        tint: const Color(0xFF22E4FF),
+      );
+    }
 
-  /// Test seam. Production passes nothing and gets [AssetLaunchVideo].
-  final LaunchVideo? video;
-
-  /// Theme-specific reference composition for production playback.
-  final String? asset;
-
-  @override
-  State<AzamanIntroPlayer> createState() => _AzamanIntroPlayerState();
-}
-
-class _AzamanIntroPlayerState extends State<AzamanIntroPlayer> {
-  /// One entrance per app process. A widget rebuild, a theme change or an
-  /// internal navigation cannot replay it: the second instance reports
-  /// completion immediately and paints the settled frame instead.
-  static bool _playedInProcess = false;
-
-  late final LaunchVideo _video =
-      widget.video ??
-      AssetLaunchVideo(asset: widget.asset ?? kLaunchVideoAsset);
-  late final bool _ownsVideo = widget.video == null;
-
-  bool _ready = false;
-  bool _done = false;
-  bool _failed = false;
-  Timer? _watchdog;
-
-  @override
-  void initState() {
-    super.initState();
-    if (_playedInProcess) {
-      _done = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.onCompleted();
-      });
+    if (wave <= 0) {
+      refraction.draw(canvas, metal.image, refraction.uv);
       return;
     }
-    _playedInProcess = true;
-    _start();
-  }
-
-  Future<void> _start() async {
-    try {
-      // The packaged asset has no audio track at all; muting is a second belt
-      // so a future replacement clip cannot start making noise in a lift.
-      await _video.setVolume(0);
-      await _video.initialize();
-      if (!mounted) return;
-      if (_video.hasError) return _fail();
-
-      // Start from the top: a reused platform player could otherwise resume.
-      await _video.seekTo(Duration.zero);
-      _video.addListener(_onTick);
-      await _video.play();
-      if (!mounted) return;
-      setState(() => _ready = true);
-
-      _watchdog = Timer(
-        AzamanIntro.total + const Duration(milliseconds: 1500),
-        () {
-          if (!_done) _fail();
-        },
-      );
-    } catch (_) {
-      _fail();
+    if (wave >= 1) {
+      refraction.draw(canvas, ghana.image, refraction.uv);
+      return;
     }
-  }
 
-  void _onTick() {
-    if (_done || !mounted) return;
-    if (_video.hasError) return _fail();
-    final total = _video.duration;
-    if (total <= Duration.zero) return;
-    if (_video.position >= total - const Duration(milliseconds: 120)) {
-      _complete();
-    }
-  }
-
-  void _complete() {
-    if (_done) return;
-    _done = true;
-    _watchdog?.cancel();
-    widget.onCompleted();
-  }
-
-  void _fail() {
-    if (_done || _failed) return;
-    _failed = true;
-    _watchdog?.cancel();
-    if (mounted) setState(() {});
-    widget.onFailed?.call();
-  }
-
-  @override
-  void dispose() {
-    _watchdog?.cancel();
-    if (!_playedInProcess || _ownsVideo) {
-      _video.removeListener(_onTick);
-      if (_ownsVideo) _video.dispose();
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final chrome = widget.chrome ?? IntroChrome.dark;
-    if (_failed) return AzamanIntroStatic(chrome: chrome);
-    return ColoredBox(
-      color: chrome.background,
-      child: Center(
-        child: AspectRatio(
-          aspectRatio: _ready ? _video.aspectRatio : kLaunchAspectRatio,
-          // Until the decoder has produced a frame, hold the clip's OWN first
-          // composition (the mark alone on black), which is also what the
-          // native splash shows. Nothing else is drawn, so there is no second
-          // logo and no blank frame between the system splash and playback.
-          child: _ready
-              ? _video.buildSurface()
-              : _LaunchFrameZeroHold(
-                  key: const ValueKey('launch-frame-zero'),
-                  chrome: chrome,
-                ),
-        ),
-      ),
+    // Metal outside the wave front, Ghana inside it. The two are added in
+    // their own layer with complementary masks, so where they meet the
+    // result is an exact blend: no doubled shadow, no seam.
+    final centre = ink.center;
+    final reach = front * ink.width;
+    final feather = _Refraction.feather * ink.width;
+    final inner = math.max(reach - feather / 2, 0.0);
+    final outer = math.max(reach + feather / 2, 0.01);
+    final stops = <double>[0, inner / outer, 1];
+    Shader mask(bool inside) => ui.Gradient.radial(
+      centre,
+      outer,
+      inside
+          ? const <Color>[
+              Color(0xFF000000),
+              Color(0xFF000000),
+              Color(0x00000000),
+            ]
+          : const <Color>[
+              Color(0x00000000),
+              Color(0x00000000),
+              Color(0xFF000000),
+            ],
+      stops,
     );
-  }
-}
 
-/// Static hold of the clip's frame 0: the silver mark, centred, at its exact
-/// size relative to the frame. Used only before the first decoded frame and by
-/// the failure path — never animated, so it cannot read as its own entrance.
-class _LaunchFrameZeroHold extends StatelessWidget {
-  const _LaunchFrameZeroHold({super.key, required this.chrome});
-  final IntroChrome chrome;
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: chrome.background,
-    child: SizedBox.expand(
-      child: CustomPaint(painter: _MarkHoldPainter(chrome, widthFraction: 0.2)),
-    ),
-  );
-}
-
-class _MarkHoldPainter extends CustomPainter {
-  const _MarkHoldPainter(this.chrome, {this.widthFraction = 0.4});
-
-  final IntroChrome chrome;
-  final double widthFraction;
-
-  static List<Path>? _paths;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paths = _paths ??= kMarkPaths
-        .map(parseIntroPath)
-        .toList(growable: false);
-    // Match the rendered mark's ~40% of the artboard, with the three arcs
-    // themselves occupying the central ~56% of the source SVG's square box.
-    final width = size.width * widthFraction;
-    if (width <= 0) return;
-    final scale = width / kMarkBox;
-    canvas.save();
-    canvas.translate((size.width - width) / 2, (size.height - width) / 2);
-    canvas.scale(scale);
-    final paint = Paint()
-      ..shader = ui.Gradient.linear(
-        const Offset(0, 0),
-        const Offset(0, kMarkBox),
-        chrome.markStops,
-        const <double>[0, 0.18, 0.42, 0.62, 0.80, 1],
-      );
-    for (final path in paths) {
-      canvas.drawPath(path, paint);
-    }
+    canvas.saveLayer(out, Paint());
+    canvas.saveLayer(out, Paint());
+    refraction.draw(canvas, metal.image, refraction.uv);
+    canvas.drawRect(
+      out,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..shader = mask(false),
+    );
+    canvas.restore();
+    canvas.saveLayer(out, Paint()..blendMode = BlendMode.plus);
+    refraction.draw(canvas, ghana.image, refraction.uv);
+    canvas.drawRect(
+      out,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..shader = mask(true),
+    );
+    canvas.restore();
     canvas.restore();
   }
 
+  void _paintWord(
+    Canvas canvas,
+    LaunchLayout layout, {
+    required double opacity,
+    required double shift,
+    required double blur,
+    double? emergeFrom,
+  }) {
+    final painter = word.painter(layout.fontSize, chrome);
+    final baseline = painter.computeDistanceToActualBaseline(
+      TextBaseline.alphabetic,
+    );
+    final origin = Offset(layout.wordLeft + shift, layout.baseline - baseline);
+    final area = (origin & painter.size).inflate(blur * 3 + 4);
+    // The fade from the mark's edge only matters while the word could still
+    // reach it.
+    final ramp = 0.3 * layout.fontSize;
+    final masked = emergeFrom != null && emergeFrom + ramp > origin.dx;
+    final layered = opacity < 1 || blur > 0.05 || masked;
+    if (layered) {
+      canvas.saveLayer(
+        area,
+        Paint()
+          ..color = Color.fromRGBO(0, 0, 0, opacity)
+          ..imageFilter = blur > 0.05
+              ? ui.ImageFilter.blur(
+                  sigmaX: blur,
+                  sigmaY: blur,
+                  tileMode: TileMode.decal,
+                )
+              : null,
+      );
+    }
+    if (masked) canvas.saveLayer(area, Paint());
+    painter.paint(canvas, origin);
+    if (masked) {
+      canvas.drawRect(
+        area,
+        Paint()
+          ..blendMode = BlendMode.dstIn
+          ..shader = ui.Gradient.linear(
+            Offset(emergeFrom, 0),
+            Offset(emergeFrom + ramp, 0),
+            const <Color>[Color(0x00000000), Color(0xFF000000)],
+          ),
+      );
+      canvas.restore();
+    }
+    if (layered) canvas.restore();
+  }
+
+  /// A band of light crossing the lockup, drawn only on what is already
+  /// there (the caller holds the lockup in a layer).
+  void _paintGlint(Canvas canvas, Rect bounds, double g) {
+    final p = Curves.easeInOutSine.transform(g);
+    final band = bounds.height * 1.1;
+    const tilt = 0.36; // ~20 degrees
+    final x = bounds.left - band + p * (bounds.width + band * 2);
+    final from = Offset(x - band / 2, bounds.center.dy - band / 2 * tilt);
+    final to = Offset(x + band / 2, bounds.center.dy + band / 2 * tilt);
+    final peak = chrome.glint;
+    final strength = math.sin(math.pi * g);
+    canvas.drawRect(
+      bounds.inflate(24),
+      Paint()
+        ..blendMode = BlendMode.srcATop
+        ..shader = ui.Gradient.linear(
+          from,
+          to,
+          <Color>[
+            peak.withValues(alpha: 0),
+            peak.withValues(alpha: peak.a * strength),
+            peak.withValues(alpha: 0),
+          ],
+          const <double>[0.2, 0.5, 0.8],
+        ),
+    );
+  }
+
   @override
-  bool shouldRepaint(_MarkHoldPainter oldDelegate) =>
-      oldDelegate.chrome != chrome ||
-      oldDelegate.widthFraction != widthFraction;
+  bool shouldRepaint(_LaunchPainter old) =>
+      old.chrome != chrome ||
+      old.metal != metal ||
+      old.ghana != ghana ||
+      old.silhouette != silhouette ||
+      old.reduced != reduced ||
+      old.entrance != entrance ||
+      old.exit != exit;
+}
+
+/// The earlier launch's liquid refraction (rive/azaman-liquid/liquid.luau),
+/// ported: a grid over the mark image whose texture lookups are pushed
+/// around by radial ripples, a swirl and a cross-current, with red and cyan
+/// copies offset sideways for the colour fringes.
+///
+/// The constants are the original's, measured in mark widths (its mesh was
+/// the mark's own image), so the ripples keep their size relative to the
+/// mark. The mark images carry a clear margin ([padding]) so refracted
+/// pixels have room to move instead of being cut at the image's edge.
+class _Refraction {
+  static const int _n = 36;
+  static const int _row = _n + 1;
+
+  /// Clear space around the mark in its images, per side, as a share of the
+  /// mark's width.
+  static const double padding = 0.24;
+
+  /// Softness of the colour front, in mark widths.
+  static const double feather = 0.14;
+
+  /// The colour front's radius from the mark's centre, in mark widths, for
+  /// wave progress [p]: from just inside the centre to past the corners.
+  static double frontRadius(double p) => -feather + p * (0.72 + 2 * feather);
+
+  final Float32List _positions = Float32List(_row * _row * 2);
+  final Float32List uv = Float32List(_row * _row * 2);
+  final Float32List uvRed = Float32List(_row * _row * 2);
+  final Float32List uvCyan = Float32List(_row * _row * 2);
+  final Uint16List _indices = () {
+    final out = Uint16List(_n * _n * 6);
+    var k = 0;
+    for (var y = 0; y < _n; y++) {
+      for (var x = 0; x < _n; x++) {
+        final a = y * _row + x;
+        final b = a + 1;
+        final c = a + _row;
+        final d = c + 1;
+        out
+          ..[k++] = a
+          ..[k++] = c
+          ..[k++] = b
+          ..[k++] = b
+          ..[k++] = c
+          ..[k++] = d;
+      }
+    }
+    return out;
+  }();
+
+  /// Lays the grid over [out] (where the image lands on screen) and works
+  /// out every texture lookup for this moment.
+  void update({
+    required Rect out,
+    required ui.Image image,
+    required double inkWidthInImage,
+    required double seconds,
+    required double strength,
+    required double front,
+    required double frontStrength,
+    required double fringe,
+  }) {
+    final w = image.width.toDouble();
+    final h = image.height.toDouble();
+    final t = seconds;
+    final offset = fringe * inkWidthInImage;
+    var i = 0;
+    for (var y = 0; y <= _n; y++) {
+      for (var x = 0; x <= _n; x++) {
+        final u = x / _n;
+        final v = y / _n;
+        // Position relative to the mark's centre, in mark widths.
+        final qx = (u - 0.5) * w / inkWidthInImage;
+        final qy = (v - 0.5) * h / inkWidthInImage;
+        final r = math.sqrt(qx * qx + qy * qy);
+        final nx = qx / math.max(r, 0.001);
+        final ny = qy / math.max(r, 0.001);
+        final ripple =
+            math.sin(r * 31 - t * 7.4) * math.exp(-r * 2.2) +
+            0.5 * math.sin(r * 58 - t * 9.2) * math.exp(-r * 3.8);
+        final swirl = math.sin(r * 15 - t * 3.8 + qy * 7) * math.exp(-r * 2.6);
+        final cross =
+            math.sin((qx + 0.5) * 12 + (qy + 0.5) * 8 - t * 5.5) *
+            math.exp(-r * 1.3);
+        final d = (r - front) / 0.07;
+        final lens = frontStrength * math.exp(-d * d);
+        final sx =
+            nx * ripple * strength -
+            ny * swirl * strength * 0.58 +
+            cross * strength * 0.2 +
+            nx * lens;
+        final sy =
+            ny * ripple * strength +
+            nx * swirl * strength * 0.58 +
+            cross * strength * 0.13 +
+            ny * lens;
+
+        _positions[i] = out.left + u * out.width;
+        _positions[i + 1] = out.top + v * out.height;
+        final tx = u * w + sx * inkWidthInImage;
+        final ty = v * h + sy * inkWidthInImage;
+        uv[i] = tx;
+        uv[i + 1] = ty;
+        uvRed[i] = tx - offset;
+        uvRed[i + 1] = ty;
+        uvCyan[i] = tx + offset;
+        uvCyan[i + 1] = ty;
+        i += 2;
+      }
+    }
+  }
+
+  /// Draws [image] through the grid, sampling it at [lookups].
+  void draw(
+    Canvas canvas,
+    ui.Image image,
+    Float32List lookups, {
+    double opacity = 1,
+    Color? tint,
+  }) {
+    final paint = Paint()
+      ..color = Color.fromRGBO(0, 0, 0, opacity.clamp(0.0, 1.0))
+      ..shader = ImageShader(
+        image,
+        TileMode.decal,
+        TileMode.decal,
+        Matrix4.identity().storage,
+        filterQuality: FilterQuality.medium,
+      );
+    if (tint != null) {
+      paint.colorFilter = ColorFilter.mode(tint, BlendMode.srcIn);
+    }
+    canvas.drawVertices(
+      ui.Vertices.raw(
+        VertexMode.triangles,
+        _positions,
+        textureCoordinates: lookups,
+        indices: _indices,
+      ),
+      BlendMode.srcOver,
+      paint,
+    );
+  }
 }

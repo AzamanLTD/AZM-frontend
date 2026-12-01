@@ -98,6 +98,8 @@ void main() {
     // A normal app launch, not a demo build.
     AppConfig.clearDemoModeOverrideForTest();
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    // Every boot plays the real entrance, not the once-per-process replay.
+    resetLaunchPlayGuard();
   });
 
   tearDown(AppConfig.clearDemoModeOverrideForTest);
@@ -113,11 +115,15 @@ void main() {
     // silently break the boot decision again.
     await tester.pump(const Duration(milliseconds: 2400));
     await tester.pump(AzamanIntro.total);
-    // The branding floor elapses on that last pump; `go()` then needs a frame
-    // to build the destination AND to finish its route transition. Without
-    // letting the transition settle, the tour is still sliding in and its
-    // controls are laid out off-screen (a tap on "Skip" lands at x=448 on a
-    // 400pt viewport and silently misses).
+    // The branding floor elapses on that pump and the launch starts its
+    // blur-out; `go()` follows once the blur-out has played.
+    // One frame past the blur-out: an animation reports done on the frame
+    // after its last value.
+    await tester.pump(AzamanIntro.exit + const Duration(milliseconds: 20));
+    // `go()` then needs a frame to build the destination AND to finish its
+    // route transition. Without letting the transition settle, the tour is
+    // still sliding in and its controls are laid out off-screen (a tap on
+    // "Skip" lands at x=448 on a 400pt viewport and silently misses).
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
@@ -137,11 +143,11 @@ void main() {
     await _pumpRealApp(tester);
     await tester.pump(const Duration(milliseconds: 2400));
     await tester.pump(AzamanIntro.total);
-    // The branding floor elapses on that last pump; `go()` then needs a frame
-    // to build the destination AND to finish its route transition. Without
-    // letting the transition settle, the tour is still sliding in and its
-    // controls are laid out off-screen (a tap on "Skip" lands at x=448 on a
-    // 400pt viewport and silently misses).
+    // The floor elapses, the blur-out plays, then `go()` needs a frame to
+    // build the tour and time to finish its transition (see A).
+    // One frame past the blur-out: an animation reports done on the frame
+    // after its last value.
+    await tester.pump(AzamanIntro.exit + const Duration(milliseconds: 20));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.byType(AppIntroScreen), findsOneWidget);
