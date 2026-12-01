@@ -10,11 +10,10 @@
 //          fringes (the earlier launch's refraction), and a wave spreading
 //          from its centre carries Ghana's colours through it. Red crown,
 //          gold middle, green foundation; the water settles.
-//   0.90s  One heartbeat: the mark pulses and breathes out a glow of the
-//          three colours.
-//   1.30s  The mark becomes the A of Azaman. It moves left and settles to
+//   0.90s  One heartbeat: the mark pulses.
+//   1.18s  The mark becomes the A of Azaman. It moves left and settles to
 //          cap height while "zaman" glides in beside it.
-//   1.96s  A light passes across the lockup.
+//   1.98s  A light passes across the lockup.
 //   2.44s  Held until the app is ready, then it blurs away.
 //
 // Start-up work runs behind it; the splash leaves when both are done. It
@@ -80,25 +79,22 @@ class LaunchChrome {
     required this.background,
     required this.metal,
     required this.word,
-    required this.glowOpacity,
     required this.glint,
   });
 
   final Color background;
 
-  /// The mark before Ghana's colours rise through it.
+  /// The mark before Ghana's colours pass through it.
   final MarkMaterial metal;
 
   /// "zaman": top to bottom across the x-height.
   final List<Color> word;
-  final double glowOpacity;
   final Color glint;
 
   static const LaunchChrome dark = LaunchChrome(
     background: Color(0xFF000000),
     metal: MarkMaterial.silver,
     word: <Color>[Color(0xFFFFFFFF), Color(0xFFEDEFF1), Color(0xFFC2C6CA)],
-    glowOpacity: 0.42,
     glint: Color(0x8CFFFFFF),
   );
 
@@ -108,7 +104,6 @@ class LaunchChrome {
     background: Color(0xFFF4F4F7),
     metal: MarkMaterial.graphite,
     word: <Color>[Color(0xFF4F585F), Color(0xFF2A3035), Color(0xFF111417)],
-    glowOpacity: 0.18,
     glint: Color(0x669FAAB2),
   );
 
@@ -554,7 +549,6 @@ class _LaunchPainter extends CustomPainter {
         height: ink.height * k,
       );
     }
-    if (beat > 0 && beat < 1) _paintGlow(canvas, ink, beat);
 
     final glint = _seg(t, AzamanIntro.glintStart, AzamanIntro.glintEnd);
     final glinting = glint > 0 && glint < 1;
@@ -713,40 +707,6 @@ class _LaunchPainter extends CustomPainter {
     );
     canvas.restore();
     canvas.restore();
-  }
-
-  /// The pulse's glow: each tier breathes out its own colour.
-  void _paintGlow(Canvas canvas, Rect ink, double beat) {
-    final strength =
-        math.pow(math.sin(math.pi * beat), 1.3) * chrome.glowOpacity;
-    if (strength <= 0.002) return;
-    final s = ink.width / AzamanMarkGeometry.ink.width;
-    final radius =
-        ink.width * (0.42 + 0.38 * Curves.easeOutCubic.transform(beat));
-    for (var i = 0; i < 3; i++) {
-      final (top, bottom) = AzamanMarkGeometry.tierSpans[i];
-      final center = Offset(
-        ink.center.dx,
-        ink.top + ((top + bottom) / 2 - AzamanMarkGeometry.ink.top) * s,
-      );
-      final tint = AzamanMarkGeometry.ghanaTints[i];
-      final r = radius * (i == 2 ? 1.15 : 0.85);
-      canvas.drawCircle(
-        center,
-        r,
-        Paint()
-          ..shader = ui.Gradient.radial(
-            center,
-            r,
-            <Color>[
-              tint.withValues(alpha: strength),
-              tint.withValues(alpha: strength * 0.35),
-              tint.withValues(alpha: 0),
-            ],
-            const <double>[0, 0.45, 1],
-          ),
-      );
-    }
   }
 
   void _paintWord(

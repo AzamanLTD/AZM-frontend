@@ -133,14 +133,6 @@ abstract final class AzamanMarkGeometry {
     (286.375, 497.246),
   ];
 
-  /// The colour each tier carries in the Ghana mark, used where the launch
-  /// needs a flat tint of a tier (the glow behind the pulse).
-  static const List<Color> ghanaTints = <Color>[
-    Color(0xFFED4249),
-    Color(0xFFF3CB3B),
-    Color(0xFF4AAB75),
-  ];
-
   static List<Path>? _tiers;
 
   /// Crown, middle, foundation.
