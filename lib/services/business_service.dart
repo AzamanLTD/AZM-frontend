@@ -287,6 +287,25 @@ class BusinessService {
     return BusinessProduct.fromJson(body['product'] as Map<String, dynamic>);
   }
 
+  /// PATCH /business/products/:id/photos — a product's pictures and nothing
+  /// else. This is the call someone holding only the product-photos right is
+  /// allowed to make. A backend from before that route existed answers 404;
+  /// the full update is used then, which carries the same two fields.
+  Future<BusinessProduct> updateProductPhotos(
+    String id, {
+    required List<String> imageUrls,
+    Map<String, dynamic>? media,
+  }) async {
+    final data = <String, dynamic>{
+      'imageUrls': imageUrls,
+      if (media != null) 'media': media,
+    };
+    final res = await _client.patch('/business/products/$id/photos', body: data);
+    if (res.statusCode == 404) return updateProduct(id, data);
+    final body = _ok(res.body, res.statusCode, 'Update product photo failed');
+    return BusinessProduct.fromJson(body['product'] as Map<String, dynamic>);
+  }
+
   /// DELETE /business/products/:id
   Future<void> deleteProduct(String id) async {
     final res = await _client.delete('/business/products/$id');
@@ -600,6 +619,17 @@ class StaffAccess {
     'transit.manifests.manage',
   ];
   bool get canCheckIn => canAny(checkInRights);
+
+  /// Taking and editing product photos (the Photo Studio).
+  static const productPhotoRights = [
+    'products.photos.manage',
+    'restaurant.menu.manage',
+    'retail.manage',
+  ];
+  bool get canShootProducts => canAny(productPhotoRights);
+
+  /// Whether any job with a screen in the app is theirs.
+  bool get hasWorkInApp => canCheckIn || canShootProducts;
 }
 
 final businessServiceProvider = Provider<BusinessService>(

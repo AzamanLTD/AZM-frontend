@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/photo_studio/product_photos_screen.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -438,8 +439,8 @@ class _QuickActionsGrid extends StatelessWidget {
 }
 
 /// The jobs this staff member can do for the business, by permission. Only
-/// jobs with a screen in the app appear (check-in and boarding today); the
-/// rest are in the business portal.
+/// jobs with a screen in the app appear (check-in and boarding, and product
+/// photos, today); the rest are in the business portal.
 class _WorkSection extends ConsumerWidget {
   final dynamic colors;
   const _WorkSection({required this.colors});
@@ -447,7 +448,7 @@ class _WorkSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(staffAccessProvider).asData?.value;
-    if (access == null || !access.canCheckIn) return const SizedBox.shrink();
+    if (access == null || !access.hasWorkInApp) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
@@ -462,48 +463,91 @@ class _WorkSection extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
-          InkWell(
-            key: const ValueKey('work-checkin'),
-            borderRadius: BorderRadius.circular(14),
-            onTap: () {
-              AzamanHaptics.toggle();
-              context.push('/marketplace/business/checkin');
-            },
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: colors.border, width: 1),
+          if (access.canCheckIn)
+            _WorkTile(
+              tileKey: const ValueKey('work-checkin'),
+              colors: colors,
+              icon: Icons.qr_code_scanner_rounded,
+              title: 'Check in / Board',
+              body: 'Scan a guest or passenger code, or find them by AZM-ID',
+              onTap: () => context.push('/marketplace/business/checkin'),
+            ),
+          if (access.canCheckIn && access.canShootProducts) const SizedBox(height: 10),
+          if (access.canShootProducts)
+            _WorkTile(
+              tileKey: const ValueKey('work-product-photos'),
+              colors: colors,
+              icon: Icons.add_a_photo_rounded,
+              title: 'Product photos',
+              body: 'Take a product\'s picture, cut out the background and upload it',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const ProductPhotosScreen()),
               ),
-              child: Row(
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WorkTile extends StatelessWidget {
+  const _WorkTile({
+    required this.tileKey,
+    required this.colors,
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.onTap,
+  });
+
+  final Key tileKey;
+  final dynamic colors;
+  final IconData icon;
+  final String title;
+  final String body;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: tileKey,
+      borderRadius: BorderRadius.circular(14),
+      onTap: () {
+        AzamanHaptics.toggle();
+        onTap();
+      },
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: colors.border, width: 1),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: colors.accent, size: 26),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.qr_code_scanner_rounded, color: colors.accent, size: 26),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Check in / Board',
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          'Scan a guest or passenger code, or find them by AZM-ID',
-                          style: TextStyle(color: colors.textSecondary, fontSize: 12),
-                        ),
-                      ],
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  Icon(Icons.chevron_right_rounded, color: colors.textTertiary),
+                  Text(
+                    body,
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  ),
                 ],
               ),
             ),
-          ),
-        ],
+            Icon(Icons.chevron_right_rounded, color: colors.textTertiary),
+          ],
+        ),
       ),
     );
   }

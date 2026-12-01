@@ -67,6 +67,13 @@
             <meta-data android:name="flutter_deeplinking_enabled" android:value="true"/>
         </activity>
         
+        <!-- Product Photo Studio: ask Google Play services to fetch the product
+             cut-out model when the app is installed, so the first photo does not
+             wait for a download. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="subject_segment" />
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
