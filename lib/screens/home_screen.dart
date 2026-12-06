@@ -656,6 +656,9 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     final panelTheme = Theme.of(context);
     final panelFill = panelColors.background;
     final lowerFill = homeLowerFill(colors.isDark, theme.cardVariant);
+    final lowerColors = homeLowerColors(theme);
+    Widget lower(Widget child) =>
+        HomePanelScope(colors: lowerColors, child: child);
     final reduceMotion = _reduceMotion;
     final t = _handoff.value;
     final walletGone = t > 0.999;
@@ -815,7 +818,9 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           3,
                                           KeyedSubtree(
                                             key: _walletModulesKey,
-                                            child: const WalletModulesRow(),
+                                            child: lower(
+                                              const WalletModulesRow(),
+                                            ),
                                           ),
                                           reduceMotion,
                                         ),
@@ -832,11 +837,13 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                             ),
                                             child: KeyedSubtree(
                                               key: _reminderDeckKey,
-                                              child: HomeReminderDeck(
-                                                height:
-                                                    HomeReminderDeck
-                                                        .naturalBand +
-                                                    _deckFill,
+                                              child: lower(
+                                                HomeReminderDeck(
+                                                  height:
+                                                      HomeReminderDeck
+                                                          .naturalBand +
+                                                      _deckFill,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -869,11 +876,13 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           key: _doorwayKey,
                                           child: _stage(
                                             5,
-                                            RecentActivityDoorway(
-                                              onOpen: _enterActivity,
-                                              progress: t,
-                                              armed: _handoffArmedDepth,
-                                              reduceMotion: reduceMotion,
+                                            lower(
+                                              RecentActivityDoorway(
+                                                onOpen: _enterActivity,
+                                                progress: t,
+                                                armed: _handoffArmedDepth,
+                                                reduceMotion: reduceMotion,
+                                              ),
                                             ),
                                             reduceMotion,
                                           ),
@@ -1032,20 +1041,34 @@ class _HomeUpperPanel extends StatelessWidget {
                 ),
               ),
             ),
-            // Dark mode: the card's colour glowing faintly behind it.
+            // The card's colour glowing faintly behind it (both modes).
             if (glow != null)
               Positioned.fill(
                 child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        // Kept inside the panel: it fades out above
-                        // the panel's end, so it never draws an edge.
-                        center: const Alignment(0, -0.1),
-                        radius: 0.6,
-                        colors: [glow!, glow!.withValues(alpha: 0)],
-                      ),
-                    ),
+                  child: LayoutBuilder(
+                    builder: (context, c) {
+                      // Centred on the cards (0.575 of the panel height),
+                      // and the radius is capped from the REAL panel size
+                      // so the glow reaches zero above the panel's end.
+                      // A fixed radius ran past the end on some sizes and
+                      // was cut there, which drew a visible line.
+                      const centerY = 0.15;
+                      final h = c.maxHeight;
+                      final shortest = math.min(c.maxWidth, h);
+                      final toBottom = h * (1 - centerY) / 2;
+                      final radius = shortest <= 0
+                          ? 0.0
+                          : math.min(0.62, toBottom * 0.92 / shortest);
+                      return DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: RadialGradient(
+                            center: const Alignment(0, centerY),
+                            radius: radius,
+                            colors: [glow!, glow!.withValues(alpha: 0)],
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
@@ -1216,6 +1239,8 @@ class _DeckHostState extends ConsumerState<_DeckHost>
               onStateChanged: _onDeckStateChanged,
               interactionLocked: moneyLocked,
               onLockedInteraction: _refuse,
+              onPouchLongPress: () =>
+                  openWalletSelectorFrom(context, ref, _deckKey.currentContext),
             ),
           ),
           // §6: sensitive card content appears ONLY after the gate passes.

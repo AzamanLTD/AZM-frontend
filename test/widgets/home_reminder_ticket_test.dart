@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/home/home_reminder_deck.dart';
 import 'package:azaman/widgets/home/home_reminder_ticket.dart';
@@ -59,6 +60,7 @@ Future<void> _pumpTicket(
                     colors: colors,
                     height: height,
                     toneIndex: 0,
+                    cardVariant: BalanceCardVariant.blue,
                   ),
                 ),
               ),

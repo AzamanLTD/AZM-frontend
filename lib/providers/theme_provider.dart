@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 
 import 'package:azaman/theme/balance_card_brand.dart';
+import 'package:azaman/theme/wallet_material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -194,6 +195,9 @@ class ThemeProvider with ChangeNotifier {
   /// key ([kBalanceCardVariantPrefKey]) so it can never be confused with the
   /// retired [kLegacyAccentPrefKey].
   BalanceCardVariant _cardVariant = BalanceCardVariant.blue;
+
+  /// The wallet's material. It changes only the pouch, never the accent.
+  WalletMaterial _walletMaterial = WalletMaterial.carbonLeather;
   bool _isLoaded = false;
 
   /// Set in [dispose]. Async work started in the constructor (SharedPreferences
@@ -205,6 +209,9 @@ class ThemeProvider with ChangeNotifier {
 
   /// The applied balance card, which is also the app's brand identity.
   BalanceCardVariant get cardVariant => _cardVariant;
+
+  /// The wallet pouch material (default: the original carbon leather).
+  WalletMaterial get walletMaterial => _walletMaterial;
 
   /// The brand accent set currently in force for this brightness.
   BrandAccent get brandAccent =>
@@ -253,6 +260,10 @@ class ThemeProvider with ChangeNotifier {
     _cardVariant = balanceCardVariantFromStorage(
       prefs.getString(kBalanceCardVariantPrefKey),
     );
+    // New key, nothing to migrate: a missing value is the original pouch.
+    _walletMaterial = walletMaterialFromStorage(
+      prefs.getString(kWalletMaterialPrefKey),
+    );
 
     // MIGRATION: the retired independent accent preference can no longer
     // influence anything. It is removed on load so a stale gold/teal/indigo/
@@ -279,6 +290,22 @@ class ThemeProvider with ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(kBalanceCardVariantPrefKey, variant.storageValue);
+  }
+
+  /// Apply the card and the wallet material together: the selector's single
+  /// commit point. Either may be unchanged; listeners hear one notification.
+  Future<void> applyWalletLook({
+    required BalanceCardVariant card,
+    required WalletMaterial material,
+  }) async {
+    if (_cardVariant == card && _walletMaterial == material) return;
+    _cardVariant = card;
+    _walletMaterial = material;
+    if (_isDisposed) return;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(kBalanceCardVariantPrefKey, card.storageValue);
+    await prefs.setString(kWalletMaterialPrefKey, material.storageValue);
   }
 
   @override

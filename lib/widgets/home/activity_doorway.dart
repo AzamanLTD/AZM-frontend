@@ -29,6 +29,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/theme/az_elevation.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/providers/transaction_history_provider.dart';
@@ -146,7 +147,7 @@ class RecentActivityDoorway extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = homeColors(context, ref);
     final t = progress.clamp(0.0, 1.0).toDouble();
     final scale = reduceMotion ? 1.0 : 1.0 + 0.14 * t + 0.045 * armed;
     final wobble = reduceMotion ? 0.0 : ActivityHandoffPhysics.wobbleFor(armed);
@@ -203,13 +204,15 @@ class _RecentBubbleFace extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = selected ? 1.0 : progress.clamp(0.0, 1.0).toDouble();
     final idleSurface = colors.softSurface;
-    final activeSurface = colors.isDark
-        ? const Color(0xFF254B39)
-        : const Color(0xFFC9DDCF);
+    // The active (handoff) state takes the card's accent (owner, 6 Dec:
+    // the card choice is the one colour choice), blended into the idle
+    // surface so it stays a tint, with the app's primary ink on top.
+    final activeSurface = Color.alphaBlend(
+      colors.accent.withValues(alpha: colors.isDark ? 0.32 : 0.24),
+      idleSurface,
+    );
     final idleInk = colors.textTertiary;
-    final activeInk = colors.isDark
-        ? const Color(0xFFD9EBDD)
-        : const Color(0xFF254B39);
+    final activeInk = colors.textPrimary;
 
     return Semantics(
       button: true,
