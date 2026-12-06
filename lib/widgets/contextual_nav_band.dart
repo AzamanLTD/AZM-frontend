@@ -44,13 +44,13 @@ import 'package:azaman/router/back_navigation.dart';
 import 'package:azaman/router/route_depth.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/router/top_route_observer.dart';
-import 'package:azaman/theme/az_elevation.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 
 /// Human titles for the contextual bar, keyed by GoRouter route name.
@@ -276,41 +276,44 @@ class _ContextualNavBandState extends ConsumerState<ContextualNavBand> {
     final title = AzRouteTitles.titleOf(
       tracker.routeNames.isEmpty ? null : tracker.routeNames.last,
     );
-    return Container(
+    // Phase 3 glass: the same AzGlassSurface material as the shell's nav
+    // pill, so the bottom chrome reads as one system at every depth.
+    return Padding(
       key: const Key('contextual-nav-bar'),
-      margin: const EdgeInsets.symmetric(
+      padding: const EdgeInsets.symmetric(
         horizontal: NavScrollCompression.expandedInset,
       ),
-      height: NavScrollCompression.expandedHeight,
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: AzRadius.brPill,
-        boxShadow: AzElevation.level3(colors.isDark),
-      ),
-      child: Row(
-        children: [
-          _BandIconAction(
-            key: const Key('contextual-nav-back'),
-            icon: HugeIconsStroke.arrowLeft01,
-            semanticLabel: 'Go back',
-            onTap: _onBack,
-            iconColor: colors.textPrimary,
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(
-                left: AzSpace.sm,
-                right: NavScrollCompression.expandedInset,
+      child: AzGlassSurface(
+        height: NavScrollCompression.expandedHeight,
+        // Ink from the back chevron paints ON the glass, not under it.
+        child: Material(
+          type: MaterialType.transparency,
+          child: Row(
+            children: [
+              _BandIconAction(
+                key: const Key('contextual-nav-back'),
+                icon: HugeIconsStroke.arrowLeft01,
+                semanticLabel: 'Go back',
+                onTap: _onBack,
+                iconColor: colors.textPrimary,
               ),
-              child: Text(
-                title,
-                style: AzText.title.copyWith(color: colors.textPrimary),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(
+                    left: AzSpace.sm,
+                    right: NavScrollCompression.expandedInset,
+                  ),
+                  child: Text(
+                    title,
+                    style: AzText.title.copyWith(color: colors.textPrimary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

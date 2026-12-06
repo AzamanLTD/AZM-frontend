@@ -11,6 +11,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/providers/reduce_effects_provider.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_toggle.dart';
@@ -27,6 +28,7 @@ class SensoryPreferencesSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     final p = ref.watch(sensoryProvider).prefs;
+    final reduceEffects = ref.watch(reduceEffectsProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -95,6 +97,20 @@ class SensoryPreferencesSection extends ConsumerWidget {
               ),
               _divider(colors),
               _ReduceMotionRow(colors: colors, prefs: p, ref: ref),
+              _divider(colors),
+              // Phase 3 glass: the member's switch from see-through glass
+              // chrome to solid surfaces (lib/widgets/glass/az_glass_tier.dart
+              // holds the full rule; high contrast forces it too).
+              _SensoryRow(
+                key: const ValueKey('settings-reduce-effects'),
+                colors: colors,
+                title: 'Reduce effects',
+                subtitle:
+                    'Solid bottom bar and + menu instead of see-through glass',
+                value: reduceEffects,
+                onChanged: (v) =>
+                    ref.read(reduceEffectsProvider.notifier).set(v),
+              ),
             ],
           ),
         ),
@@ -118,6 +134,7 @@ class _SensoryRow extends StatelessWidget {
   final ValueChanged<bool> onChanged;
 
   const _SensoryRow({
+    super.key,
     required this.colors,
     required this.title,
     required this.subtitle,
