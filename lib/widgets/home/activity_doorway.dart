@@ -203,13 +203,15 @@ class _RecentBubbleFace extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = selected ? 1.0 : progress.clamp(0.0, 1.0).toDouble();
     final idleSurface = colors.softSurface;
-    final activeSurface = colors.isDark
-        ? const Color(0xFF254B39)
-        : const Color(0xFFC9DDCF);
+    // The active (handoff) state takes the card's accent (owner, 6 Dec:
+    // the card choice is the one colour choice), blended into the idle
+    // surface so it stays a tint, with the app's primary ink on top.
+    final activeSurface = Color.alphaBlend(
+      colors.accent.withValues(alpha: colors.isDark ? 0.32 : 0.24),
+      idleSurface,
+    );
     final idleInk = colors.textTertiary;
-    final activeInk = colors.isDark
-        ? const Color(0xFFD9EBDD)
-        : const Color(0xFF254B39);
+    final activeInk = colors.textPrimary;
 
     return Semantics(
       button: true,
