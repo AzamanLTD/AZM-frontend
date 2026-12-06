@@ -21,6 +21,8 @@
 
 import 'package:flutter/material.dart';
 
+import 'package:azaman/theme/balance_card_brand.dart';
+
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -40,37 +42,60 @@ class HomeTicketTone {
   Color resolve(bool isDark) => isDark ? dark : light;
 }
 
-/// The controlled palette (owner direction): taupe, dusty rose, soft
-/// mauve, sage, slate — brand-compatible equivalents.
-const List<HomeTicketTone> kHomeTicketTones = <HomeTicketTone>[
-  // Taupe
-  HomeTicketTone(light: Color(0xFFC9BAAB), dark: Color(0xFF4F463D)),
-  // Dusty rose
-  HomeTicketTone(light: Color(0xFFD2ABA6), dark: Color(0xFF5C4442)),
-  // Soft mauve
-  HomeTicketTone(light: Color(0xFFC3ACBF), dark: Color(0xFF4E4152)),
-  // Sage
-  HomeTicketTone(light: Color(0xFFACBFA6), dark: Color(0xFF414D3E)),
-  // Slate
-  HomeTicketTone(light: Color(0xFFA6B1BB), dark: Color(0xFF3E4750)),
-];
+/// The ticket shades follow the balance card's colour family (owner
+/// direction, 6 Dec 2026: the card choice is the one colour choice, and the
+/// reminder cards take its colour). Each family has four shades of the same
+/// hue, so tickets in one set stay distinct but belong together.
+///   * light mode: mid shades, a step deeper than the soft lower tone, so a
+///     ticket stands out from the area it sits on;
+///   * dark mode: shades lifted above the deep lower tone.
+const Map<BalanceCardVariant, List<HomeTicketTone>> kHomeTicketFamilyTones = {
+  BalanceCardVariant.blue: [
+    HomeTicketTone(light: Color(0xFFB8CDEC), dark: Color(0xFF1E3352)),
+    HomeTicketTone(light: Color(0xFFA9C2E8), dark: Color(0xFF243B5E)),
+    HomeTicketTone(light: Color(0xFFC5D6F0), dark: Color(0xFF1A2D49)),
+    HomeTicketTone(light: Color(0xFF9FBAE3), dark: Color(0xFF2A4468)),
+  ],
+  BalanceCardVariant.green: [
+    HomeTicketTone(light: Color(0xFFC9CEB4), dark: Color(0xFF363C2A)),
+    HomeTicketTone(light: Color(0xFFBEC4A6), dark: Color(0xFF3E4530)),
+    HomeTicketTone(light: Color(0xFFD3D7C2), dark: Color(0xFF2F3424)),
+    HomeTicketTone(light: Color(0xFFB4BB99), dark: Color(0xFF454D36)),
+  ],
+  BalanceCardVariant.dark: [
+    HomeTicketTone(light: Color(0xFFC9CDD4), dark: Color(0xFF2C3038)),
+    HomeTicketTone(light: Color(0xFFBEC3CB), dark: Color(0xFF33373F)),
+    HomeTicketTone(light: Color(0xFFCED2D9), dark: Color(0xFF262A31)),
+    HomeTicketTone(light: Color(0xFFB4BAC3), dark: Color(0xFF3A3F48)),
+  ],
+  BalanceCardVariant.red: [
+    HomeTicketTone(light: Color(0xFFE2C2C7), dark: Color(0xFF4A2228)),
+    HomeTicketTone(light: Color(0xFFDAB4BA), dark: Color(0xFF54272E)),
+    HomeTicketTone(light: Color(0xFFDDBDC2), dark: Color(0xFF401D22)),
+    HomeTicketTone(light: Color(0xFFD2A9B0), dark: Color(0xFF5E2C34)),
+  ],
+};
 
-/// Ink roles resolved per theme — the accessible text colors painted on
-/// a tone surface. Contrast is verified against every tone above
-/// (>= 4.5:1 body, >= 7:1 titles in both themes).
+/// Number of shades per family (every family has the same count).
+const int kHomeTicketToneCount = 4;
+
+/// Ink roles resolved per theme: the text colours painted on a ticket.
+/// Neutral, so they read on every family. Contrast is verified against
+/// every shade above by `home_ticket_tone_contrast_test.dart`
+/// (>= 7:1 titles, >= 4.5:1 body, in both modes).
 class HomeTicketInk {
   const HomeTicketInk._(this.primary, this.secondary, this.tertiary);
 
   factory HomeTicketInk.of(bool isDark) => isDark
       ? const HomeTicketInk._(
-          Color(0xFFF3ECE6),
-          Color(0xFFCFC5BD),
-          Color(0xFFB3A8A0),
+          Color(0xFFF5F6F8),
+          Color(0xFFD5D8DE),
+          Color(0xFFBDC1C9),
         )
       : const HomeTicketInk._(
-          Color(0xFF2E2926),
-          Color(0xFF584E48),
-          Color(0xFF6D625A),
+          Color(0xFF15181C),
+          Color(0xFF2E333A),
+          Color(0xFF3E444C),
         );
 
   final Color primary;
@@ -89,7 +114,7 @@ int homeTicketToneIndex({
 }) {
   final sorted = allIds.toList()..sort();
   final index = sorted.indexOf(id);
-  return index < 0 ? id.hashCode.abs() % kHomeTicketTones.length : index;
+  return index < 0 ? id.hashCode.abs() % kHomeTicketToneCount : index;
 }
 
 /// The ticket silhouette: a rounded rect minus two inward semicircular
@@ -207,6 +232,7 @@ class HomeReminderTicketFace extends StatelessWidget {
     required this.colors,
     required this.height,
     required this.toneIndex,
+    required this.cardVariant,
   });
 
   final HomeReminderCardData card;
@@ -215,8 +241,11 @@ class HomeReminderTicketFace extends StatelessWidget {
   /// The face's height: drives the tall-mode typography.
   final double height;
 
-  /// Palette index (see [homeTicketToneIndex]).
+  /// Palette index (see [homeTicketToneIndex]); wraps within the family.
   final int toneIndex;
+
+  /// The balance card's colour family, which picks the ticket shades.
+  final BalanceCardVariant cardVariant;
 
   static const double _radius = 15;
   static const double _notchRadius = 9;
@@ -224,9 +253,8 @@ class HomeReminderTicketFace extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tall = height >= 150;
-    final tone =
-        kHomeTicketTones[toneIndex.clamp(0, kHomeTicketTones.length - 1)]
-            .resolve(colors.isDark);
+    final shades = kHomeTicketFamilyTones[cardVariant]!;
+    final tone = shades[toneIndex.abs() % shades.length].resolve(colors.isDark);
     final ink = HomeTicketInk.of(colors.isDark);
     final chipSize = tall ? 56.0 : 40.0;
     final iconSize = tall ? 26.0 : 20.0;

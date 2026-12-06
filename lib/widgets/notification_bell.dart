@@ -4,7 +4,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 
 import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/providers/business_provider.dart';
-import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/notification_overlay.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -72,7 +72,7 @@ class _NotificationBellState extends ConsumerState<NotificationBell>
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = homeColors(context, ref);
     final generalUnread = ref.watch(unreadCountProvider);
     final bizUnread = ref.watch(bizUnreadCountProvider);
     final hasBiz = ref.watch(myBusinessProvider).profile != null;

@@ -586,8 +586,14 @@ void main() {
     await _pumpHome(tester, readiness: BalanceReadiness.unresolved);
     await _openSheet(tester);
 
-    // The honest em-dash slot, not a fabricated "0.00".
-    expect(find.text('—'), findsOneWidget);
+    // The honest em-dash slot in the sheet's balance, not a fabricated
+    // "0.00". (Home's own module figures may show a dash too.)
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('deck-sheet-balance-amount')))
+          .data,
+      '—',
+    );
     expect(find.text('0.00'), findsNothing);
   });
 

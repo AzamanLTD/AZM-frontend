@@ -55,25 +55,8 @@ class _HomeBalanceCardState extends ConsumerState<HomeBalanceCard> {
   /// Opens the wallet selector from the card's current position. The rect is
   /// measured from the live render box (never guessed), so the lift starts
   /// at the card the user actually pressed.
-  Future<void> _openSelector() async {
-    final theme = ref.read(themeProvider);
-    final box = _cardKey.currentContext?.findRenderObject() as RenderBox?;
-    final size = MediaQuery.sizeOf(context);
-    final fallback = Rect.fromLTWH(
-      16,
-      size.height * 0.34,
-      size.width - 32,
-      BalanceCardGeometry.height,
-    );
-    final rect = box != null && box.hasSize
-        ? box.localToGlobal(Offset.zero) & box.size
-        : fallback;
-    await showBalanceCardSelector(
-      context,
-      current: theme.cardVariant,
-      originRect: rect,
-    );
-  }
+  Future<void> _openSelector() =>
+      openWalletSelectorFrom(context, ref, _cardKey.currentContext);
 
   @override
   Widget build(BuildContext context) {
@@ -126,4 +109,33 @@ class _HomeBalanceCardState extends ConsumerState<HomeBalanceCard> {
       ],
     );
   }
+}
+
+/// Opens the card and wallet selector, lifting from [anchor]'s on-screen
+/// rect: the balance card when the card is pressed, the deck when the pouch
+/// is. The rect is measured from the live render box, never guessed; the
+/// fallback is used only before the first layout.
+Future<void> openWalletSelectorFrom(
+  BuildContext context,
+  WidgetRef ref,
+  BuildContext? anchor,
+) async {
+  final theme = ref.read(themeProvider);
+  final box = anchor?.findRenderObject() as RenderBox?;
+  final size = MediaQuery.sizeOf(context);
+  final fallback = Rect.fromLTWH(
+    16,
+    size.height * 0.34,
+    size.width - 32,
+    BalanceCardGeometry.height,
+  );
+  final rect = box != null && box.hasSize
+      ? box.localToGlobal(Offset.zero) &
+            Size(box.size.width, BalanceCardGeometry.height)
+      : fallback;
+  await showBalanceCardSelector(
+    context,
+    current: theme.cardVariant,
+    originRect: rect,
+  );
 }

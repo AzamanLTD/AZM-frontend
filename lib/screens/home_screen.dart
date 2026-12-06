@@ -25,6 +25,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -55,6 +56,7 @@ import 'package:azaman/widgets/home/visa_transfer_seam_control.dart';
 import 'package:azaman/widgets/home/wallet_modules.dart';
 import 'package:azaman/widgets/home/activity_doorway.dart';
 import 'package:azaman/widgets/home/home_reminder_deck.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 
 /// [onOpenSettings] — 2026-10-12 Home refresh: the profile button in the
 /// header opens the shell's EXISTING settings end drawer. The shell owns the
@@ -100,6 +102,10 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
   // the Home scroll offset (0 = transparent at rest, 1 = fully frosted).
   // A ValueNotifier, not an Animation: the scroll is the animation.
   final ValueNotifier<double> _headerTint = ValueNotifier<double>(0);
+
+  /// PR 1a — the raw Home scroll offset, for the upper panel's parallax.
+  /// A notifier (not setState) so only the panel's transform repaints.
+  final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0);
 
   // PASS A3 — how deep the CURRENT drag sits in the armed plateau
   // (forward or reverse). Feeds the heading's lock-in cue; zero while
@@ -219,6 +225,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     _doorwayGapTimer?.cancel();
     _doorwayGapTimer = null;
     _headerTint.dispose();
+    _scrollOffset.dispose();
     _handoff.dispose();
     super.dispose();
   }
@@ -474,6 +481,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     // passes under the band). Clamped; no timers, no idle animation.
     if (n is ScrollUpdateNotification) {
       _headerTint.value = (n.metrics.pixels / 48).clamp(0.0, 1.0);
+      _scrollOffset.value = n.metrics.pixels;
     }
     // Committed: the activity surface owns all gestures now.
     if (_handoff.value >= 1.0) return false;
@@ -641,7 +649,16 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final theme = ref.watch(themeProvider);
+    final colors = theme.colors;
+    final panelColors = homePanelColors(theme);
+    // The panel follows the mode, so it uses the app's own theme.
+    final panelTheme = Theme.of(context);
+    final panelFill = panelColors.background;
+    final lowerFill = homeLowerFill(colors.isDark, theme.cardVariant);
+    final lowerColors = homeLowerColors(theme);
+    Widget lower(Widget child) =>
+        HomePanelScope(colors: lowerColors, child: child);
     final reduceMotion = _reduceMotion;
     final t = _handoff.value;
     final walletGone = t > 0.999;
@@ -650,252 +667,438 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
         ? ActivityRestGeometry.peekBand
         : 0.0;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: SafeArea(
-        bottom: false,
-        child: Stack(
+    // PR 1a — the status bar follows the mode, like the upper panel.
+    final overlay = colors.isDark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlay.copyWith(statusBarColor: Colors.transparent),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Stack(
           children: [
-            // ── RESTING STATE 1: the wallet composition ──────────────────
-            // EXPERIENCE PASS §6/§7: the wallet no longer fades out. It
-            // slides UP under a measured clip that opens from full height
-            // down to the peek band, so the reminder deck can park above
-            // the activity surface as visible context ("there is still a
-            // layer above Activity"). At rest (t == 0) the clip is the
-            // full height — zero cost, no visual change.
-            IgnorePointer(
-              ignoring: walletGone,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final fullH = constraints.maxHeight;
-                  _visibleBandHeight = fullH;
-                  final clipH = fullH - (fullH - peekBand) * t;
-                  return ClipRect(
-                    clipper: _TopBandClipper(height: clipH),
-                    child: Transform.translate(
-                      offset: Offset(0, -_peekPx * t),
-                      child: NotificationListener<ScrollNotification>(
-                        onNotification: _onHomeScrollNotification,
-                        child: AzPullToRefresh(
-                          color: colors.accent,
-                          backgroundColor: colors.card,
-                          onRefresh: _onRefresh,
-                          child: SingleChildScrollView(
-                            physics: const AlwaysScrollableScrollPhysics(
-                              parent: ClampingScrollPhysics(),
-                            ),
-                            padding: AzSpace.navClearance,
-                            // QUIET DEPTH (Home pilot): the scoped
-                            // focus/depth system lives around the Home
-                            // content only. Controls opt in individually;
-                            // the scope's Listener observes pointer-downs
-                            // for the focused-region tap-outside rule and
-                            // never competes with real gestures.
-                            child: QuietDepthScope(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  // WORKSTREAM A — the header is now a
-                                  // PINNED band above the scroll view; the
-                                  // column reserves exactly its height plus
-                                  // the rhythm it always had (56 + 12 == the
-                                  // old 8 + 44 + 16, so the typewriter lands
-                                  // at the same y it always did).
-                                  const SizedBox(
-                                    height:
-                                        HomePersistentHeader.bandHeight +
-                                        AzSpace.md,
-                                  ),
-
-                                  // Block 1 — the typewriter greeting (§2).
-                                  _stage(
-                                    1,
-                                    const AzTypewriterHeading(),
-                                    reduceMotion,
-                                  ),
-
-                                  // PR #154 measured first pass: 20 → 12
-                                  // pulls the deck toward the greeting so the
-                                  // first viewport lands more of the wallet
-                                  // area above the fold.
-                                  const SizedBox(height: AzSpace.md),
-
-                                  // Block 2 — the balance hero + pull-reveal
-                                  // Visa deck (§3-6). The balance card visual
-                                  // is unchanged; what changed is everything
-                                  // AROUND it.
-                                  _stage(
-                                    2,
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: AzSpace.lg,
-                                      ),
-                                      // OWNER REQUIREMENT (2026-10-30): the
-                                      // Balance and Visa cards stay tucked in
-                                      // the pouch while money is locked. The
-                                      // deck is NEVER replaced — the gate now
-                                      // lives inside the cards (masked figures,
-                                      // refused reveals), so the pouch, the
-                                      // artwork and the 180dp doorway the
-                                      // measurement below depends on all keep
-                                      // their exact geometry.
-                                      child: _DeckHost(key: _deckKey),
-                                    ),
-                                    reduceMotion,
-                                  ),
-
-                                  // PR #154 measured first pass: 24 → 16
-                                  // between the deck and the module row.
-                                  const SizedBox(height: AzSpace.lg),
-
-                                  // Block 3 — Save / P2P / Susu modules (§9).
-                                  _stage(
-                                    3,
-                                    KeyedSubtree(
-                                      key: _walletModulesKey,
-                                      child: const WalletModulesRow(),
-                                    ),
-                                    reduceMotion,
-                                  ),
-
-                                  // PASS B5 — breathing room above the
-                                  // reminder deck. The deck's geometry is
-                                  // FIXED from its first settled render
-                                  // (no band measurement, no placeholder
-                                  // growth): a stable strip, never a
-                                  // hard-coded giant SizedBox.
-                                  const SizedBox(height: AzSpace.xxl),
-
-                                  // PASS §4/§5 + B/D — the reminder deck:
-                                  // real susu + marketplace signals,
-                                  // shuffled by swipe, in a FIXED compact
-                                  // geometry (front card + one next-card
-                                  // peek + position dots). The dots are
-                                  // the card-count indicator. Production
-                                  // Home never fabricates content: with
-                                  // no real signal the deck renders the
-                                  // honest placeholder (owner direction —
-                                  // the slot is never blank), and a demo
-                                  // build seeds from the demo data. The
-                                  // height is the measured §4 FILL so the
-                                  // deck owns the band above the doorway
-                                  // instead of floating thin in it. The
-                                  // key lets the scroll handoff measure
-                                  // the deck's peek geometry. PASS B6:
-                                  // the deck sits in the SAME horizontal
-                                  // inset as the balance card — edges
-                                  // align, no independent magic width.
-                                  _stage(
-                                    4,
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: AzSpace.lg,
-                                      ),
-                                      child: KeyedSubtree(
-                                        key: _reminderDeckKey,
-                                        child: HomeReminderDeck(
-                                          height:
-                                              HomeReminderDeck.naturalBand +
-                                              _deckFill,
-                                        ),
-                                      ),
-                                    ),
-                                    reduceMotion,
-                                  ),
-
-                                  // UX-CORRECTION §6 + PASS B5: the
-                                  // ADAPTIVE measured spacer. The deck is a
-                                  // fixed strip; this gap is what keeps
-                                  // the doorway at the bottom of the first
-                                  // viewport (never mid-content, never a
-                                  // hard-coded giant SizedBox).
-                                  SizedBox(height: _doorwayGap),
-
-                                  // Block 4 — the Recent Activity doorway
-                                  // (§10). No transaction rows live on the
-                                  // resting Home, and (§6) the doorway is no
-                                  // longer the drag surface — the Home page's
-                                  // own bottom overscroll drives the handoff.
-                                  // The doorway stays tappable as the
-                                  // explicit fallback.
-                                  //
-                                  // TASK-B: the measurement key sits on a
-                                  // _LayoutMarker OUTSIDE the entrance
-                                  // transform — the marker's render box reports
-                                  // the doorway's LAYOUT position from the
-                                  // first frame, immune to the slide-in
-                                  // transform applied to the visual doorway.
-                                  _LayoutMarker(
-                                    key: _doorwayKey,
-                                    child: _stage(
-                                      5,
-                                      RecentActivityDoorway(
-                                        onOpen: _enterActivity,
-                                        progress: t,
-                                        armed: _handoffArmedDepth,
-                                        reduceMotion: reduceMotion,
-                                      ),
-                                      reduceMotion,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-
-            // ── RESTING STATE 2: the activity surface (§11-13) ────────────
-            // §7 + PASS A5: the surface rises from below AND parks below
-            // the peek band (ActivityRestGeometry), leaving the reminder
-            // deck visible above it; the heading then sits a further
-            // structural inset into the surface, so the committed state
-            // reads as a layer pulled over Home.
-            IgnorePointer(
-              ignoring: !walletGone,
-              child: Transform.translate(
-                offset: Offset(0, (240 + peekBand) * (1 - t)),
+            // The lower tone: the card's colour family behind the whole
+            // Home (the black panel covers the top). Fades with the wallet
+            // composition during the handoff to Recent Activity.
+            Positioned.fill(
+              child: IgnorePointer(
                 child: Opacity(
-                  opacity: t,
-                  child: Padding(
-                    padding: EdgeInsets.only(top: peekBand),
-                    child: HomeActivitySurface(
-                      onClose: _collapseActivity,
-                      active: walletGone,
-                      headingProgress: t,
-                      armedCue: _handoffArmedDepth,
-                      onTopPullUpdate: _onActivityPullUpdate,
-                      onTopPullEnd: _onActivityPullEnd,
-                    ),
-                  ),
+                  opacity: (1 - t).clamp(0.0, 1.0),
+                  child: ColoredBox(color: lowerFill),
                 ),
               ),
             ),
-
-            // ── WORKSTREAM A: the pinned, Home-only header ──────────────
-            // Topmost child: the band paints over the scrolling content
-            // (translucent when scrolled), wins hit-testing for the
-            // pull-down reveal inside its 56px, and departs upward with
-            // the wallet→activity handoff so the deck peek and the
-            // activity surface's own chrome read cleanly.
+            // PR 1a — the panel colour continues under the status bar, and
+            // leaves with the wallet composition during the handoff.
             Positioned(
               top: 0,
               left: 0,
               right: 0,
-              child: HomePersistentHeader(
-                onOpenSettings: widget.onOpenSettings,
-                handoff: _handoff,
-                scrollTint: _headerTint,
+              height: MediaQuery.paddingOf(context).top,
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: (1 - t).clamp(0.0, 1.0),
+                  child: ColoredBox(color: panelFill),
+                ),
+              ),
+            ),
+            SafeArea(
+              bottom: false,
+              child: Stack(
+                children: [
+                  // ── RESTING STATE 1: the wallet composition ──────────────────
+                  // EXPERIENCE PASS §6/§7: the wallet no longer fades out. It
+                  // slides UP under a measured clip that opens from full height
+                  // down to the peek band, so the reminder deck can park above
+                  // the activity surface as visible context ("there is still a
+                  // layer above Activity"). At rest (t == 0) the clip is the
+                  // full height — zero cost, no visual change.
+                  IgnorePointer(
+                    ignoring: walletGone,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final fullH = constraints.maxHeight;
+                        _visibleBandHeight = fullH;
+                        final clipH = fullH - (fullH - peekBand) * t;
+                        return ClipRect(
+                          clipper: _TopBandClipper(height: clipH),
+                          child: Transform.translate(
+                            offset: Offset(0, -_peekPx * t),
+                            child: NotificationListener<ScrollNotification>(
+                              onNotification: _onHomeScrollNotification,
+                              child: AzPullToRefresh(
+                                color: colors.accent,
+                                backgroundColor: colors.card,
+                                onRefresh: _onRefresh,
+                                child: SingleChildScrollView(
+                                  physics: const AlwaysScrollableScrollPhysics(
+                                    parent: ClampingScrollPhysics(),
+                                  ),
+                                  padding: AzSpace.navClearance,
+                                  // QUIET DEPTH (Home pilot): the scoped
+                                  // focus/depth system lives around the Home
+                                  // content only. Controls opt in individually;
+                                  // the scope's Listener observes pointer-downs
+                                  // for the focused-region tap-outside rule and
+                                  // never competes with real gestures.
+                                  child: QuietDepthScope(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        // TWO-TONE HOME (PR 1a) — the dark upper
+                                        // panel: header band, greeting, the
+                                        // reminder deck (now ABOVE the balance
+                                        // card, per the owner brief) and the
+                                        // balance + Visa deck. Its bottom corners
+                                        // round off into the app surface below.
+                                        // The panel publishes its own colours so
+                                        // light mode draws light-on-dark here
+                                        // without touching the global theme.
+                                        _HomeUpperPanel(
+                                          fill: panelFill,
+                                          glow: homePanelGlow(
+                                            colors.isDark,
+                                            theme.cardVariant,
+                                          ),
+                                          colors: panelColors,
+                                          themeData: panelTheme,
+                                          scrollOffset: _scrollOffset,
+                                          reduceMotion: reduceMotion,
+                                          children: [
+                                            // The header is a PINNED band above
+                                            // the scroll view; the panel reserves
+                                            // its height plus the usual rhythm.
+                                            const SizedBox(
+                                              height:
+                                                  HomePersistentHeader
+                                                      .bandHeight +
+                                                  AzSpace.md,
+                                            ),
+
+                                            // Block 1 — the typewriter greeting.
+                                            _stage(
+                                              1,
+                                              const AzTypewriterHeading(),
+                                              reduceMotion,
+                                            ),
+
+                                            // 12 between the greeting and
+                                            // the reminder cards (was 12 to the
+                                            // balance deck).
+                                            const SizedBox(height: AzSpace.md),
+
+                                            // Block 2 — the balance hero + the
+                                            // pull-reveal Visa deck. OWNER
+                                            // REQUIREMENT (2026-10-30): the cards
+                                            // stay tucked in the pouch while money
+                                            // is locked; the gate lives inside the
+                                            // cards (masked figures, refused
+                                            // reveals), so the geometry is kept.
+                                            _stage(
+                                              2,
+                                              Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: AzSpace.lg,
+                                                    ),
+                                                child: _DeckHost(key: _deckKey),
+                                              ),
+                                              reduceMotion,
+                                            ),
+                                          ],
+                                        ),
+
+                                        // PR 1a: the lower, light area begins.
+                                        const SizedBox(height: AzSpace.md),
+
+                                        // Block 3 — Save / P2P / Susu modules.
+                                        _stage(
+                                          3,
+                                          KeyedSubtree(
+                                            key: _walletModulesKey,
+                                            child: lower(
+                                              const WalletModulesRow(),
+                                            ),
+                                          ),
+                                          reduceMotion,
+                                        ),
+
+                                        // The reminder deck keeps its place below the modules (owner
+                                        // direction): real susu + marketplace signals or the honest
+                                        // placeholder, in the measured §4 FILL, same inset as the cards.
+                                        const SizedBox(height: AzSpace.xxl),
+                                        _stage(
+                                          4,
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: AzSpace.lg,
+                                            ),
+                                            child: KeyedSubtree(
+                                              key: _reminderDeckKey,
+                                              child: lower(
+                                                HomeReminderDeck(
+                                                  height:
+                                                      HomeReminderDeck
+                                                          .naturalBand +
+                                                      _deckFill,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          reduceMotion,
+                                        ),
+
+                                        // UX-CORRECTION §6 + PASS B5: the
+                                        // ADAPTIVE measured spacer. The deck is a
+                                        // fixed strip; this gap is what keeps
+                                        // the doorway at the bottom of the first
+                                        // viewport (never mid-content, never a
+                                        // hard-coded giant SizedBox).
+                                        SizedBox(height: _doorwayGap),
+
+                                        // Block 4 — the Recent Activity doorway
+                                        // (§10). No transaction rows live on the
+                                        // resting Home, and (§6) the doorway is no
+                                        // longer the drag surface — the Home page's
+                                        // own bottom overscroll drives the handoff.
+                                        // The doorway stays tappable as the
+                                        // explicit fallback.
+                                        //
+                                        // TASK-B: the measurement key sits on a
+                                        // _LayoutMarker OUTSIDE the entrance
+                                        // transform — the marker's render box reports
+                                        // the doorway's LAYOUT position from the
+                                        // first frame, immune to the slide-in
+                                        // transform applied to the visual doorway.
+                                        _LayoutMarker(
+                                          key: _doorwayKey,
+                                          child: _stage(
+                                            5,
+                                            lower(
+                                              RecentActivityDoorway(
+                                                onOpen: _enterActivity,
+                                                progress: t,
+                                                armed: _handoffArmedDepth,
+                                                reduceMotion: reduceMotion,
+                                              ),
+                                            ),
+                                            reduceMotion,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+
+                  // ── RESTING STATE 2: the activity surface (§11-13) ────────────
+                  // §7 + PASS A5: the surface rises from below AND parks below
+                  // the peek band (ActivityRestGeometry), leaving the reminder
+                  // deck visible above it; the heading then sits a further
+                  // structural inset into the surface, so the committed state
+                  // reads as a layer pulled over Home.
+                  IgnorePointer(
+                    ignoring: !walletGone,
+                    child: Transform.translate(
+                      offset: Offset(0, (240 + peekBand) * (1 - t)),
+                      child: Opacity(
+                        opacity: t,
+                        child: Padding(
+                          padding: EdgeInsets.only(top: peekBand),
+                          child: HomeActivitySurface(
+                            onClose: _collapseActivity,
+                            active: walletGone,
+                            headingProgress: t,
+                            armedCue: _handoffArmedDepth,
+                            onTopPullUpdate: _onActivityPullUpdate,
+                            onTopPullEnd: _onActivityPullEnd,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // ── WORKSTREAM A: the pinned, Home-only header ──────────────
+                  // Topmost child: the band paints over the scrolling content
+                  // (translucent when scrolled), wins hit-testing for the
+                  // pull-down reveal inside its 56px, and departs upward with
+                  // the wallet→activity handoff so the deck peek and the
+                  // activity surface's own chrome read cleanly.
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: Theme(
+                      data: panelTheme,
+                      child: HomePanelScope(
+                        colors: panelColors,
+                        child: HomePersistentHeader(
+                          onOpenSettings: widget.onOpenSettings,
+                          handoff: _handoff,
+                          scrollTint: _headerTint,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// PR 1a — the upper panel of the two-tone Home.
+///
+/// Paints the panel tone (the mode: white or black) and blends it softly
+/// into the lower tone (the card's colour), with the Balance / Visa row in
+/// the middle of the blend. Publishes the panel's colours ([HomePanelScope]) and material theme to everything inside, and
+/// lets the content drift a little slower than the page as it scrolls away
+/// (capped, and off under reduced motion). The fill and the content each
+/// sit behind a [RepaintBoundary], so a scroll tick only repaints the
+/// translated layer.
+class _HomeUpperPanel extends StatelessWidget {
+  const _HomeUpperPanel({
+    required this.fill,
+    this.glow,
+    required this.colors,
+    required this.themeData,
+    required this.scrollOffset,
+    required this.reduceMotion,
+    required this.children,
+  });
+
+  /// The blend is centred on the Balance / Visa selector row (the owner's
+  /// "neutral zone" where the two tones mix): the row sits about 38dp above
+  /// the panel's end, and the 160dp blend runs 80dp either side of it.
+  static const double fadeInside = 118;
+  static const double fadeBelow = 42;
+  static const double _parallaxFactor = 0.12;
+  static const double _parallaxCap = 20;
+
+  final Color fill;
+  final Color? glow;
+  final AzamanColors colors;
+  final ThemeData themeData;
+  final ValueNotifier<double> scrollOffset;
+  final bool reduceMotion;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Padding(
+      padding: const EdgeInsets.only(bottom: AzSpace.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      ),
+    );
+    final body = reduceMotion
+        ? content
+        : ValueListenableBuilder<double>(
+            valueListenable: scrollOffset,
+            child: RepaintBoundary(child: content),
+            builder: (context, offset, child) {
+              final dy = (offset * _parallaxFactor).clamp(0.0, _parallaxCap);
+              return Transform.translate(offset: Offset(0, dy), child: child);
+            },
+          );
+    return Theme(
+      data: themeData,
+      child: HomePanelScope(
+        colors: colors,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // The panel tone, solid at the top and easing out into the
+            // lower tone: the blend starts [fadeInside] above the panel's
+            // end and runs [fadeBelow] past it, behind the modules (which
+            // paint after this panel). No hard edge, no corner radius.
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: -fadeBelow,
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: LayoutBuilder(
+                    builder: (context, c) => DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: _blend(fill, c.maxHeight),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // The card's colour glowing faintly behind it (both modes).
+            if (glow != null)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: LayoutBuilder(
+                    builder: (context, c) {
+                      // Centred on the cards (0.575 of the panel height),
+                      // and the radius is capped from the REAL panel size
+                      // so the glow reaches zero above the panel's end.
+                      // A fixed radius ran past the end on some sizes and
+                      // was cut there, which drew a visible line.
+                      const centerY = 0.15;
+                      final h = c.maxHeight;
+                      final shortest = math.min(c.maxWidth, h);
+                      final toBottom = h * (1 - centerY) / 2;
+                      final radius = shortest <= 0
+                          ? 0.0
+                          : math.min(0.62, toBottom * 0.92 / shortest);
+                      return DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: RadialGradient(
+                            center: const Alignment(0, centerY),
+                            radius: radius,
+                            colors: [glow!, glow!.withValues(alpha: 0)],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            body,
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// A long, eased vertical blend from [fill] to transparent. Smoothstep
+  /// alpha over many stops, so there is no visible band where it starts or
+  /// ends.
+  static LinearGradient _blend(Color fill, double height) {
+    const steps = 12;
+    const fadeLen = fadeInside + fadeBelow;
+    final start = height <= fadeLen ? 0.0 : (height - fadeLen) / height;
+    final colors = <Color>[fill];
+    final stops = <double>[0];
+    for (var k = 0; k <= steps; k++) {
+      final x = k / steps;
+      final eased = x * x * (3 - 2 * x);
+      colors.add(fill.withValues(alpha: fill.a * (1 - eased)));
+      stops.add(start + (1 - start) * x);
+    }
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: colors,
+      stops: stops,
     );
   }
 }
@@ -1036,6 +1239,8 @@ class _DeckHostState extends ConsumerState<_DeckHost>
               onStateChanged: _onDeckStateChanged,
               interactionLocked: moneyLocked,
               onLockedInteraction: _refuse,
+              onPouchLongPress: () =>
+                  openWalletSelectorFrom(context, ref, _deckKey.currentContext),
             ),
           ),
           // §6: sensitive card content appears ONLY after the gate passes.

@@ -41,7 +41,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
-import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -179,7 +179,7 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = homeColors(context, ref);
     final user = ref.watch(authProvider).user;
     final reduceMotion = !AzMotion.of(context).travel;
     final username = user?.username ?? '';
