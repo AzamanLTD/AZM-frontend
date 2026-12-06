@@ -28,10 +28,16 @@ class HomePanelScope extends InheritedWidget {
       oldWidget.colors != colors;
 }
 
-/// The panel fill. Light mode: a deep ink. Dark mode: one step above the
-/// true-black page, so the two tones still read as two surfaces.
-Color homePanelFill(bool appIsDark) =>
-    appIsDark ? const Color(0xFF15161A) : const Color(0xFF0F1013);
+/// The panel fill: pure black in BOTH modes. Light mode reads as two
+/// tones (black panel, light page). Dark mode stays true black like the
+/// rest of the app — no tinted or blue-ish dark; the panel edge is drawn
+/// by a neutral hairline instead ([homePanelEdge]).
+Color homePanelFill(bool appIsDark) => const Color(0xFF000000);
+
+/// The panel's edge line: only in dark mode, where fill and page are the
+/// same black. Neutral white at 8%, the dark palette's own border tone.
+Color? homePanelEdge(bool appIsDark) =>
+    appIsDark ? const Color(0x14FFFFFF) : null;
 
 /// The colour set used inside the panel: the dark palette with the user's
 /// card brand accent, surfaces re-based on [homePanelFill].
