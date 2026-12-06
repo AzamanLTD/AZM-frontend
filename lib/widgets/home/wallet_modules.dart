@@ -25,6 +25,8 @@
 // and the navigation fires as it leaves — the Hero carries it from there. A
 // second tap during that window is swallowed so one gesture cannot queue two
 // pushes.
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -32,6 +34,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/susu_provider.dart';
+import 'package:azaman/widgets/home/home_module_figures.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/navigation/bubble_morph.dart';
@@ -69,66 +72,244 @@ class WalletModulesRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final colors = homeColors(context, ref);
+    final saveFigure = ref.watch(homeSaveFigureProvider);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: BubbleMorphSource(
-              tag: BubbleMorphTag.save,
-              child: HomeActionBubble(
-                key: const ValueKey('wallet-module-save'),
-                icon: HugeIconsSolid.piggyBank,
-                label: 'Save',
-                onTap: () {
-                  AzamanHaptics.nav();
-                  if (!BubbleNavigation.allow(AzRoutes.savings)) return;
-                  context.push(AzRoutes.savings);
-                },
+          // The bracket joining the four modules to the card above. Pure
+          // ornament: hidden from screen readers and from hit testing.
+          ExcludeSemantics(
+            child: IgnorePointer(
+              child: SizedBox(
+                key: const ValueKey('wallet-modules-bracket'),
+                height: kModuleBracketHeight,
+                width: double.infinity,
+                child: CustomPaint(
+                  painter: ModuleBracketPainter(
+                    color: colors.textTertiary.withValues(alpha: 0.38),
+                    count: 4,
+                    gap: _kModuleGap,
+                  ),
+                ),
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: BubbleMorphSource(
-              tag: BubbleMorphTag.p2p,
-              child: HomeActionBubble(
-                key: const ValueKey('wallet-module-p2p'),
-                icon: HugeIconsSolid.creditCard,
-                label: 'P2P',
-                onTap: () {
-                  AzamanHaptics.nav();
-                  // UX-CORRECTION §10 — the CANONICAL USDC/P2P market page
-                  // (/marketplace → P2PMarketListScreen), not the legacy
-                  // P2PMarketplaceScreen. No second P2P page.
-                  if (!BubbleNavigation.allow(AzRoutes.marketplace)) return;
-                  context.push(AzRoutes.marketplace);
-                },
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          const Expanded(child: _SusuBubble()),
-          const SizedBox(width: 8),
-          Expanded(
-            child: BubbleMorphSource(
-              tag: BubbleMorphTag.bills,
-              child: HomeActionBubble(
-                key: const ValueKey('wallet-module-bills'),
-                icon: HugeIconsSolid.invoice01,
-                label: 'Bills',
-                onTap: () {
-                  AzamanHaptics.nav();
-                  if (!BubbleNavigation.allow(AzRoutes.bills)) return;
-                  context.push(AzRoutes.bills);
-                },
-              ),
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: _modules(context, saveFigure),
           ),
         ],
       ),
     );
   }
+
+  List<Widget> _modules(BuildContext context, ModuleFigure saveFigure) {
+    return [
+      Expanded(
+        child: _ModuleSlot(
+          figure: saveFigure,
+          child: BubbleMorphSource(
+            tag: BubbleMorphTag.save,
+            child: HomeActionBubble(
+              key: const ValueKey('wallet-module-save'),
+              icon: HugeIconsSolid.piggyBank,
+              label: 'Save',
+              figure: saveFigure,
+              onTap: () {
+                AzamanHaptics.nav();
+                if (!BubbleNavigation.allow(AzRoutes.savings)) return;
+                context.push(AzRoutes.savings);
+              },
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(width: _kModuleGap),
+      Expanded(
+        child: _ModuleSlot(
+          figure: ModuleFigure.none,
+          child: BubbleMorphSource(
+            tag: BubbleMorphTag.p2p,
+            child: HomeActionBubble(
+              key: const ValueKey('wallet-module-p2p'),
+              icon: HugeIconsSolid.creditCard,
+              label: 'P2P',
+              onTap: () {
+                AzamanHaptics.nav();
+                // UX-CORRECTION §10 — the CANONICAL USDC/P2P market page
+                // (/marketplace → P2PMarketListScreen), not the legacy
+                // P2PMarketplaceScreen. No second P2P page.
+                if (!BubbleNavigation.allow(AzRoutes.marketplace)) return;
+                context.push(AzRoutes.marketplace);
+              },
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(width: _kModuleGap),
+      const Expanded(child: _SusuBubble()),
+      const SizedBox(width: _kModuleGap),
+      Expanded(
+        child: _ModuleSlot(
+          figure: ModuleFigure.none,
+          child: BubbleMorphSource(
+            tag: BubbleMorphTag.bills,
+            child: HomeActionBubble(
+              key: const ValueKey('wallet-module-bills'),
+              icon: HugeIconsSolid.invoice01,
+              label: 'Bills',
+              onTap: () {
+                AzamanHaptics.nav();
+                if (!BubbleNavigation.allow(AzRoutes.bills)) return;
+                context.push(AzRoutes.bills);
+              },
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+}
+
+const double _kModuleGap = 8;
+
+/// Height of the bracket band above the module row.
+const double kModuleBracketHeight = 14;
+
+/// One module column: the bubble, then its live figure on a line of its own.
+/// The line is always laid out (blank when there is nothing to show) so the
+/// four bubbles keep one shared row whatever each one knows.
+class _ModuleSlot extends ConsumerWidget {
+  const _ModuleSlot({required this.figure, required this.child});
+
+  final ModuleFigure figure;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = homeColors(context, ref);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        child,
+        const SizedBox(height: 4),
+        // Read out through the bubble's own semantic value instead.
+        ExcludeSemantics(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              figure.text ?? ' ',
+              key: figure.text == null
+                  ? null
+                  : ValueKey('module-figure-${figure.text}'),
+              maxLines: 1,
+              style: AzText.caption.copyWith(
+                color: colors.textSecondary,
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+                height: 1.1,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The bracket: one hairline across the module centres with a short drop to
+/// each bubble and a single rise at the middle toward the card. Outer ends
+/// turn down on a soft radius so it reads as a bracket, not a rule.
+class ModuleBracketPainter extends CustomPainter {
+  const ModuleBracketPainter({
+    required this.color,
+    required this.count,
+    required this.gap,
+  });
+
+  final Color color;
+  final int count;
+  final double gap;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (count < 2 || size.width <= 0) return;
+    final slot = (size.width - gap * (count - 1)) / count;
+    final centres = [
+      for (var i = 0; i < count; i++) i * (slot + gap) + slot / 2,
+    ];
+    final y = size.height * 0.45;
+    final r = (size.height - y).clamp(0.0, 6.0);
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..strokeCap = StrokeCap.round;
+
+    final path = Path()
+      ..moveTo(centres.first, size.height)
+      ..lineTo(centres.first, y + r)
+      ..quadraticBezierTo(centres.first, y, centres.first + r, y)
+      ..lineTo(centres.last - r, y)
+      ..quadraticBezierTo(centres.last, y, centres.last, y + r)
+      ..lineTo(centres.last, size.height);
+    for (final c in centres.sublist(1, count - 1)) {
+      path
+        ..moveTo(c, y)
+        ..lineTo(c, size.height);
+    }
+    final mid = size.width / 2;
+    path
+      ..moveTo(mid, y)
+      ..lineTo(mid, 0);
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(ModuleBracketPainter old) =>
+      old.color != color || old.count != count || old.gap != gap;
+}
+
+/// The progress arc on a bubble's rim, from twelve o'clock clockwise.
+class ModuleProgressArcPainter extends CustomPainter {
+  const ModuleProgressArcPainter({
+    required this.progress,
+    required this.color,
+    required this.track,
+  });
+
+  final double progress;
+  final Color color;
+  final Color track;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stroke = 2.5;
+    final rect = (Offset.zero & size).deflate(stroke / 2);
+    final base = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..color = track;
+    canvas.drawArc(rect, 0, 2 * math.pi, false, base);
+    final p = progress.clamp(0.0, 1.0);
+    if (p <= 0) return;
+    canvas.drawArc(
+      rect,
+      -math.pi / 2,
+      2 * math.pi * p,
+      false,
+      base
+        ..color = color
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(ModuleProgressArcPainter old) =>
+      old.progress != progress || old.color != color || old.track != track;
 }
 
 /// Susu bubble — the destination stays data-aware: the deterministic active
@@ -142,17 +323,22 @@ class _SusuBubble extends ConsumerWidget {
         ref.watch(susuListProvider).valueOrNull ?? const <SusuSummary>[];
     final active = chooseMostRelevantSusu(groups);
     final destination = active != null ? '/susu/${active.id}' : '/susu';
-    return BubbleMorphSource(
-      tag: BubbleMorphTag.susu,
-      child: HomeActionBubble(
-        key: const ValueKey('wallet-module-susu'),
-        icon: HugeIconsSolid.userGroup,
-        label: 'Susu',
-        onTap: () {
-          AzamanHaptics.nav();
-          if (!BubbleNavigation.allow(destination)) return;
-          context.push(destination);
-        },
+    final figure = ref.watch(homeSusuFigureProvider);
+    return _ModuleSlot(
+      figure: figure,
+      child: BubbleMorphSource(
+        tag: BubbleMorphTag.susu,
+        child: HomeActionBubble(
+          key: const ValueKey('wallet-module-susu'),
+          icon: HugeIconsSolid.userGroup,
+          label: 'Susu',
+          figure: figure,
+          onTap: () {
+            AzamanHaptics.nav();
+            if (!BubbleNavigation.allow(destination)) return;
+            context.push(destination);
+          },
+        ),
       ),
     );
   }
@@ -173,11 +359,16 @@ class HomeActionBubble extends ConsumerWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.figure = ModuleFigure.none,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+
+  /// The module's live figure. Its progress draws on the rim and its words
+  /// are the bubble's semantic value; the figure text sits under the bubble.
+  final ModuleFigure figure;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -307,20 +498,38 @@ class HomeActionBubble extends ConsumerWidget {
             child: SizedBox(
               width: diameter,
               height: diameter,
-              child: BubblePress(
-                onTap: () {
-                  QuietDepthScope.maybeOf(context)?.wake();
-                  onTap();
-                },
-                child: QuietDepthSurface(
-                  content: content,
-                  backdrop: (context, recessed) => Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      bubble(recessed),
-                      underside(recessed),
-                      specular(recessed),
-                    ],
+              child: Semantics(
+                value: figure.semantics,
+                child: BubblePress(
+                  onTap: () {
+                    QuietDepthScope.maybeOf(context)?.wake();
+                    onTap();
+                  },
+                  child: QuietDepthSurface(
+                    content: content,
+                    backdrop: (context, recessed) => Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        bubble(recessed),
+                        underside(recessed),
+                        specular(recessed),
+                        if (figure.progress != null)
+                          IgnorePointer(
+                            child: CustomPaint(
+                              key: ValueKey('module-arc-$label'),
+                              painter: ModuleProgressArcPainter(
+                                progress: figure.progress!,
+                                color: colors.accent.withValues(
+                                  alpha: recessed ? 0.55 : 0.95,
+                                ),
+                                track: colors.textTertiary.withValues(
+                                  alpha: 0.18,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
