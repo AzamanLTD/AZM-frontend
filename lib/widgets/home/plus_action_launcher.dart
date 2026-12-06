@@ -15,8 +15,6 @@
 // reduced motion is honoured (actions appear immediately, no springs).
 // =============================================================================
 
-import 'dart:ui';
-
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -34,6 +32,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 
 class PlusLauncherAction {
   final IconData icon;
@@ -109,9 +108,9 @@ class PlusLauncherController extends ChangeNotifier {
 
 /// The + trigger. Structurally ADJACENT to the nav ([navigation] [+]) via
 /// PremiumBottomNav's `trailing` slot — not an unrelated FAB floating
-/// above the bar. The AZM accent identity/theme system colors it: the
-/// gradient is the theme's accent pair and the glow is the accent itself,
-/// so light/dark/accent behavior follows the user's identity.
+/// above the bar. It is an [AzGlassIconButton]: the nav's glass, washed
+/// with the theme accent, with the brand mark drawn in that accent, so
+/// light/dark/accent behavior follows the user's identity.
 class PlusLauncherTrigger extends ConsumerStatefulWidget {
   const PlusLauncherTrigger({
     super.key,
@@ -385,37 +384,30 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
               // Only after the FINAL segment completes does the menu open.
               _openFromTrigger();
             },
-            child: Container(
-              key: widget.controller.triggerKey,
+            // Phase 3 glass: the trigger is an AzGlassIconButton made of
+            // the same glass as the nav pill beside it (blur, rim, sheen,
+            // short shadow), in the theme accent (`vivid`) so it still reads
+            // as the primary control and the onAccent mark stays legible. The
+            // lock badge sits OUTSIDE the glass circle (the glass clips to
+            // its circle; the badge overhangs the corner as before).
+            child: SizedBox(
               width: widget.size,
               height: widget.size,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  // The AZM accent identity — no hard-coded marketing
-                  // colors.
-                  colors: [colors.accent, colors.accentSecondary],
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: colors.accent.withValues(alpha: 0.4),
-                    blurRadius: 18,
-                    offset: const Offset(0, 6),
-                  ),
-                ],
-              ),
-              // The plus glyph is GONE. This is the real AZM brand mark
-              // (same geometry/vocabulary as the chat send affordance),
-              // rendered as a STATIC 45° clockwise rotation so it reads like
-              // a send arrow — the same treatment as the chat send button.
-              // The rotation is applied to the mark ONLY, never the clickable
-              // container (hit geometry unchanged); it does not animate.
               child: Stack(
-                alignment: Alignment.center,
+                clipBehavior: Clip.none,
                 children: [
-                  Center(
+                  AzGlassIconButton(
+                    // The physical button the launcher overlay anchors to.
+                    anchorKey: widget.controller.triggerKey,
+                    size: widget.size,
+                    accent: colors.accent,
+                    vivid: true,
+                    // The real AZM brand mark (same geometry/vocabulary as
+                    // the chat send affordance), rendered as a STATIC 45°
+                    // clockwise rotation so it reads like a send arrow. The
+                    // rotation is applied to the mark ONLY, never the
+                    // clickable container (hit geometry unchanged); it does
+                    // not animate.
                     child: Transform.rotate(
                       angle: math.pi / 4, // fixed 45° clockwise — no animation
                       child: AzLogoMark(
@@ -647,8 +639,6 @@ class _PlusActionLauncherState extends ConsumerState<PlusActionLauncher>
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
-
     if (!widget.controller.isOpen && _open.isDismissed) {
       // Closed at rest: the overlay layer is not alive at all (the
       // trigger lives in the nav band and owns its own closed state).
@@ -670,20 +660,16 @@ class _PlusActionLauncherState extends ConsumerState<PlusActionLauncher>
             // lighter scrim de-emphasize the background while it stays
             // RECOGNIZABLE: subtle depth separation, not erasure. The scrim
             // stays; the background never goes sharp.
+            //
+            // Phase 3 glass: the scrim is the shared AzGlassScrim, so the
+            // Reduce effects / high contrast rule applies here too (solid:
+            // no blur, a slightly stronger dim).
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.controller.isOpen ? _dismiss : null,
-                child: FadeTransition(
-                  opacity: Tween(begin: 0.0, end: 1.0).animate(
-                    CurvedAnimation(parent: _open, curve: MotionTokens.enter),
-                  ),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 5 * t, sigmaY: 5 * t),
-                    child: Container(
-                      color: colors.background.withValues(alpha: 0.50 * t),
-                    ),
-                  ),
+                child: AzGlassScrim(
+                  progress: MotionTokens.enter.transform(t.clamp(0.0, 1.0)),
                 ),
               ),
             ),
@@ -791,13 +777,22 @@ class _LauncherRow extends ConsumerWidget {
       opacity: appear,
       child: Transform.translate(
         offset: Offset(0, (1 - appear) * 18),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => onPick(action),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: AzSpace.sm),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AzSpace.xs),
+          // Phase 3 glass: each action is an AzGlassButton pill hanging off
+          // the +. Frosted (a lighter blur) because several sit on screen at
+          // once over the already-blurred scrim. Primary actions (Send /
+          // Receive) are washed with the accent; the rest stay neutral, so
+          // gold keeps its meaning (PASS E).
+          child: AzGlassButton(
+            semanticLabel: action.label,
+            onTap: () => onPick(action),
+            tier: AzGlassTier.frosted,
+            accent: action.prominent ? colors.accent : null,
+            height: 52,
+            padding: const EdgeInsets.only(left: AzSpace.lg, right: 4),
             // CORRECTION G: `min` — this row claims only the width its own
-            // icon+label need. Combined with the Column's `end` cross-axis
+            // label+icon need. Combined with the Column's `end` cross-axis
             // alignment, every row's RIGHT edge lands on the same shared
             // trailing line while rows of different label length extend
             // leftward from it by different amounts — "[ action ]" blocks
@@ -812,29 +807,24 @@ class _LauncherRow extends ConsumerWidget {
               children: [
                 Text(
                   action.label,
-                  style: AzText.titleXl.copyWith(
+                  style: AzText.titleL.copyWith(
                     color: colors.textPrimary,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(width: AzSpace.md),
                 Container(
                   key: ValueKey('plus-launcher-chip-${action.label}'),
-                  width: 46,
-                  height: 46,
+                  width: 44,
+                  height: 44,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    // PASS E — the gold hierarchy: bright gold chips for
-                    // the primary actions only; secondary actions get
-                    // neutral gray chips so gold keeps its meaning.
+                    // PASS E — the gold hierarchy: an accent disc for the
+                    // primary actions only; secondary actions get a quiet
+                    // neutral disc so gold keeps its meaning.
                     color: action.prominent
-                        ? colors.accent.withValues(alpha: 0.16)
-                        : colors.card.withValues(alpha: 0.8),
-                    border: Border.all(
-                      color: action.prominent
-                          ? colors.accent.withValues(alpha: 0.45)
-                          : colors.border,
-                    ),
+                        ? colors.accent.withValues(alpha: 0.18)
+                        : colors.textPrimary.withValues(alpha: 0.06),
                   ),
                   child: Icon(
                     action.icon,

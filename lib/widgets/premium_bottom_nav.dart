@@ -5,7 +5,8 @@
 // permanent primary destination — it lives behind the Home P2P module and
 // its canonical routes.)
 // Each tab shows a live badge (unread counts, active trades, vault goals, etc.)
-// The nav is a floating glass pill that adapts to safe-area.
+// The nav is a floating AzGlassNav pill (lib/widgets/glass/) that adapts to
+// safe-area; the active tab sits in a capsule that slides between tabs.
 //
 // TASK-010 — scroll-reactive compression. `main.dart` feeds every vertical
 // scroll in the app into [navScrollCompression]; the pill shrinks 62→52, drops
@@ -23,12 +24,11 @@ import 'package:azaman/providers/marketplace_search_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/chat_provider.dart';
 import 'package:azaman/providers/notification_provider.dart';
-import 'package:azaman/theme/az_elevation.dart';
-import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/liquid/liquid_engine.dart';
 import 'package:azaman/theme/az_text.dart';
 
@@ -406,57 +406,26 @@ class PremiumBottomNav extends ConsumerWidget {
                 Expanded(
                   child: Padding(
                     padding: EdgeInsets.symmetric(horizontal: inset),
-                    child: Opacity(
-                      // Never below `compressedOpacity` (0.92): the page must not show
-                      // through a floating pill, or it reads as a rendering bug.
-                      opacity:
-                          1.0 -
-                          ((1.0 - NavScrollCompression.compressedOpacity) * t),
-                      child: AnimatedContainer(
-                        duration: AzMotion.duration(context, MotionTokens.fast),
-                        height: h,
-                        decoration: BoxDecoration(
-                          // UX-CORRECTION §1 (dark nav separation): a #0A0A0A pill
-                          // on a #000000 page is one luma step apart — the nav read
-                          // as having vanished into the background. The pill now
-                          // sits on the CARD step of the dark elevation ramp
-                          // (#161616) and carries an explicit rim + a top highlight
-                          // so the floating surface is unmistakable even before
-                          // its shadow is seen. Light keeps its existing surface +
-                          // shadow treatment (the new #F2F3F5 page already gives
-                          // it strong separation).
-                          color: colors.isDark ? colors.card : colors.surface,
-                          // `pill` (999) self-clamps to half the height, so the shape
-                          // is a true pill at 62px and at 52px without tracking two radii.
-                          borderRadius: AzRadius.brPill,
-                          border: colors.isDark
-                              ? Border.all(
-                                  color: AzElevation.rimHighlight(true),
-                                )
-                              : null,
-                          // Subtle vertical highlight over the card step in dark:
-                          // BoxDecoration paints a gradient INSTEAD of its color, so
-                          // the ramp is baked into the gradient itself.
-                          gradient: colors.isDark
-                              ? LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Color.alphaBlend(
-                                      Colors.white.withValues(alpha: 0.05),
-                                      colors.card,
-                                    ),
-                                    colors.card,
-                                    Color.alphaBlend(
-                                      Colors.white.withValues(alpha: 0.02),
-                                      colors.card,
-                                    ),
-                                  ],
-                                  stops: const [0.0, 0.55, 1.0],
-                                )
-                              : null,
-                          boxShadow: AzElevation.level3(colors.isDark),
-                        ),
+                    // PHASE 3 glass: the pill is an AzGlassNav. The sizing
+                    // container keeps the compression height; the glass owns
+                    // the surface, the sliding active capsule and the
+                    // compression opacity (applied to the content and the
+                    // tint, never as a layer over the blur).
+                    child: AnimatedContainer(
+                      duration: AzMotion.duration(context, MotionTokens.fast),
+                      height: h,
+                      child: AzGlassNav(
+                        itemCount: _kNavItems.length,
+                        // The focused Marketplace row is a search field, not
+                        // a set of items: no capsule there.
+                        selectedIndex: marketplaceFocused
+                            ? null
+                            : selectedIndex,
+                        // Never below `compressedOpacity` (0.92).
+                        opacity:
+                            1.0 -
+                            ((1.0 - NavScrollCompression.compressedOpacity) *
+                                t),
                         child: LayoutBuilder(
                           builder: (context, constraints) {
                             Widget normalRow() => Row(
@@ -475,9 +444,10 @@ class PremiumBottomNav extends ConsumerWidget {
                                 ),
                               ),
                             );
-                            // Correction G: selected state is communicated by the
-                            // accent COLOR of the active icon/label — no glow, no
-                            // translucent backdrop blob behind the selected tab.
+                            // The selected tab reads by the accent colour of its
+                            // icon AND by the glass capsule AzGlassNav slides
+                            // under it (phase 3 glass; replaces correction G's
+                            // colour-only marking). Still no glow.
                             final content = normalRow();
                             // EXPERIENCE PASS §13: normal nav → search field is a
                             // MORPH inside the SAME pill surface, never one widget
@@ -490,7 +460,21 @@ class PremiumBottomNav extends ConsumerWidget {
                             // rebuilds drive AnimatedSwitcher key changes; the
                             // fade runs on the fast token so the field is usable
                             // almost immediately.
-                            if (reduceMotion) return content;
+                            //
+                            // Reduced motion: the presentation still switches
+                            // (it used to keep the normal row here, so the
+                            // focused search row never appeared); it just
+                            // lands without the cross-fade.
+                            if (reduceMotion) {
+                              return marketplaceFocused
+                                  ? KeyedSubtree(
+                                      key: const ValueKey('nav-band-focused'),
+                                      child: _FocusedMarketplaceRow(
+                                        colors: colors,
+                                      ),
+                                    )
+                                  : content;
+                            }
                             return AnimatedSwitcher(
                               duration: AzMotion.duration(
                                 context,
