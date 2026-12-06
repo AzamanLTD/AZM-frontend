@@ -1041,21 +1041,34 @@ class _HomeUpperPanel extends StatelessWidget {
                 ),
               ),
             ),
-            // Dark mode: the card's colour glowing faintly behind it.
+            // The card's colour glowing faintly behind it (both modes).
             if (glow != null)
               Positioned.fill(
                 child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        // Centred on the cards so it halos around them,
-                        // and faded out before the panel's end, so it
-                        // never draws an edge.
-                        center: const Alignment(0, 0.15),
-                        radius: 0.62,
-                        colors: [glow!, glow!.withValues(alpha: 0)],
-                      ),
-                    ),
+                  child: LayoutBuilder(
+                    builder: (context, c) {
+                      // Centred on the cards (0.575 of the panel height),
+                      // and the radius is capped from the REAL panel size
+                      // so the glow reaches zero above the panel's end.
+                      // A fixed radius ran past the end on some sizes and
+                      // was cut there, which drew a visible line.
+                      const centerY = 0.15;
+                      final h = c.maxHeight;
+                      final shortest = math.min(c.maxWidth, h);
+                      final toBottom = h * (1 - centerY) / 2;
+                      final radius = shortest <= 0
+                          ? 0.0
+                          : math.min(0.62, toBottom * 0.92 / shortest);
+                      return DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: RadialGradient(
+                            center: const Alignment(0, centerY),
+                            radius: radius,
+                            colors: [glow!, glow!.withValues(alpha: 0)],
+                          ),
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),
