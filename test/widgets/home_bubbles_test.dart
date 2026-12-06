@@ -1,4 +1,7 @@
-// AZAMAN — HOME BUBBLES (Save / P2P / Susu / Bills)
+// AZAMAN — HOME PILLS (Save / P2P / Susu / Bills)
+//
+// 6 Dec 2026: the owner replaced the round bubbles with Opal-style stadium
+// pills carrying a progress bar when something is active, and no amount.
 //
 // The owner's requirement, in his words: four bubbles, label INSIDE the
 // bubble, not below it. These tests pin exactly that, geometrically, because
@@ -14,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/home_module_figures.dart';
 import 'package:azaman/widgets/home/wallet_modules.dart';
 
 const _keys = <String>[
@@ -87,9 +91,11 @@ Widget _host({
   Brightness brightness = Brightness.dark,
   double textScale = 1.0,
   bool reducedMotion = false,
+  List<Override> overrides = const [],
 }) {
   return ProviderScope(
     overrides: [
+      ...overrides,
       themeProvider.overrideWith(
         (ref) => ThemeProvider()
           ..setTheme(
@@ -113,8 +119,8 @@ Widget _host({
 }
 
 void main() {
-  testWidgets('there are exactly four bubbles, and every label is INSIDE its '
-      'own circle', (tester) async {
+  testWidgets('there are exactly four pills, and every label is INSIDE its '
+      'own pill, beside its icon', (tester) async {
     await tester.pumpWidget(_host(router: _router(<String>[])));
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -124,108 +130,72 @@ void main() {
     }
 
     for (var i = 0; i < _keys.length; i++) {
-      final bubble = find.byKey(ValueKey(_keys[i]));
-      final label = find.descendant(
-        of: bubble,
-        matching: find.text(_labels[i]),
-      );
+      final pill = find.byKey(ValueKey(_keys[i]));
+      final label = find.descendant(of: pill, matching: find.text(_labels[i]));
       expect(label, findsOneWidget, reason: '${_labels[i]} label missing');
 
-      // THE OWNER'S RULE, measured: the caption sits inside the bubble's box,
-      // not beneath it.
-      final bubbleRect = tester.getRect(bubble);
+      final pillRect = tester.getRect(pill);
       final labelRect = tester.getRect(label);
       expect(
-        labelRect.top >= bubbleRect.top &&
-            labelRect.bottom <= bubbleRect.bottom,
+        pillRect.contains(labelRect.topLeft) &&
+            pillRect.contains(labelRect.bottomRight - const Offset(0.01, 0.01)),
         isTrue,
-        reason:
-            '${_labels[i]} label escaped the bubble vertically '
-            '(label $labelRect vs bubble $bubbleRect)',
-      );
-      expect(
-        labelRect.left >= bubbleRect.left &&
-            labelRect.right <= bubbleRect.right,
-        isTrue,
-        reason: '${_labels[i]} label escaped the bubble horizontally',
+        reason: '${_labels[i]} label escaped its pill',
       );
 
-      // The icon is in there too, above the word.
-      final icon = find.descendant(of: bubble, matching: find.byType(Icon));
+      // Opal-style: the icon leads the word on the same line.
+      final icon = find.descendant(of: pill, matching: find.byType(Icon));
       expect(icon, findsOneWidget);
+      final iconRect = tester.getRect(icon);
+      expect(iconRect.right, lessThanOrEqualTo(labelRect.left + 0.5));
       expect(
-        tester.getRect(icon).bottom <= labelRect.top + 0.5,
-        isTrue,
-        reason: '${_labels[i]} icon should sit above the label',
+        (iconRect.center.dy - labelRect.center.dy).abs(),
+        lessThanOrEqualTo(3),
       );
     }
   });
 
-  testWidgets('each control is a ROUND bubble with a light on it', (
-    tester,
-  ) async {
+  testWidgets('each control is a STADIUM pill with a rim and a sheen, '
+      'and never shows an amount', (tester) async {
     await tester.pumpWidget(_host(router: _router(<String>[])));
     await tester.pump(const Duration(milliseconds: 300));
 
-    final bubble = find.byKey(const ValueKey('wallet-module-bills'));
-    final circles = tester
+    final pill = find.byKey(const ValueKey('wallet-module-bills'));
+    final shapes = tester
         .widgetList<DecoratedBox>(
-          find.descendant(of: bubble, matching: find.byType(DecoratedBox)),
+          find.descendant(of: pill, matching: find.byType(DecoratedBox)),
         )
         .map((d) => d.decoration)
-        .whereType<BoxDecoration>()
-        .where((d) => d.shape == BoxShape.circle)
+        .whereType<ShapeDecoration>()
+        .where((d) => d.shape is StadiumBorder)
         .toList();
-    expect(circles, isNotEmpty, reason: 'the bubble must be circular');
-    final rimmed = circles.where((d) => d.border != null).toList();
-    expect(rimmed, isNotEmpty, reason: 'a bubble has a rim');
-    expect(
-      rimmed.any((d) => d.gradient is LinearGradient),
-      isTrue,
-      reason: 'the owner asked for a light sheen on the bubble body',
-    );
-    for (final d in rimmed) {
-      // Restrained, not a glow bomb: a short soft lift at most.
-      for (final shadow in d.boxShadow ?? const <BoxShadow>[]) {
+    expect(shapes, isNotEmpty, reason: 'the module must be a pill');
+    final rimmed = shapes
+        .where((d) => (d.shape as StadiumBorder).side != BorderSide.none)
+        .toList();
+    expect(rimmed, isNotEmpty, reason: 'a pill has a rim');
+    expect(rimmed.first.gradient, isA<LinearGradient>());
+    for (final d in shapes) {
+      for (final shadow in d.shadows ?? const <BoxShadow>[]) {
         expect(shadow.blurRadius, lessThanOrEqualTo(16));
         expect(shadow.offset.dy.abs(), lessThanOrEqualTo(6));
       }
     }
 
-    // The specular highlight is what sells the bubble.
-    final specular = tester
-        .widgetList<DecoratedBox>(
-          find.descendant(of: bubble, matching: find.byType(DecoratedBox)),
-        )
-        .map((d) => d.decoration)
-        .whereType<BoxDecoration>()
-        .where((d) => d.gradient is RadialGradient)
-        .length;
-    expect(
-      specular,
-      greaterThanOrEqualTo(1),
-      reason: 'no specular highlight found',
-    );
+    // A pill, not a circle: wider than tall, and tall enough to hit.
+    final r = tester.getRect(pill);
+    expect(r.width, greaterThan(r.height * 1.15));
+    expect(r.height, greaterThanOrEqualTo(48.0));
 
-    // And it is ROUND, not an ellipse, and not blown up to the slot width:
-    // the painted circle is square and capped.
-    final circleFinder = find
-        .descendant(of: bubble, matching: find.byType(DecoratedBox))
-        .at(0);
-    final painted = tester.getRect(circleFinder);
-    expect(
-      (painted.width - painted.height).abs(),
-      lessThanOrEqualTo(1.0),
-      reason:
-          'the bubble must be a circle, not an ellipse '
-          '(${painted.width}x${painted.height})',
-    );
-    expect(
-      painted.width,
-      lessThanOrEqualTo(64.0),
-      reason: 'the bubble must not stretch to fill its slot',
-    );
-    expect(tester.getRect(bubble).height, greaterThanOrEqualTo(48.0));
+    // Owner, 6 Dec 2026: no amount on or under the pills.
+    for (final t in tester.widgetList<Text>(
+      find.descendant(
+        of: find.byType(WalletModulesRow),
+        matching: find.byType(Text),
+      ),
+    )) {
+      expect(t.data ?? '', isNot(matches(RegExp(r'd'))), reason: 'no figures');
+    }
   });
 
   for (final width in <double>[320, 360, 390]) {
@@ -371,55 +341,78 @@ void main() {
     handle.dispose();
   });
 
-  for (final brightness in Brightness.values) {
-    testWidgets('each bubble is a layered sphere, not a filled disc — '
-        '${brightness.name}', (tester) async {
-      await tester.pumpWidget(
-        _host(
-          router: _router(<String>[]),
-          brightness: brightness,
-          textScale: 1.0,
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 300));
+  testWidgets('a progress bar is drawn only where something is active', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        router: _router(<String>[]),
+        overrides: [
+          homeSaveFigureProvider.overrideWithValue(
+            const ModuleFigure(
+              progress: 0.4,
+              semantics: 'Rent 40 percent saved',
+            ),
+          ),
+          homeP2pFigureProvider.overrideWithValue(
+            const ModuleFigure(progress: 2 / 3, caution: true),
+          ),
+          homeSusuFigureProvider.overrideWithValue(ModuleFigure.none),
+        ],
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
 
-      final bubble = find.byType(HomeActionBubble).first;
-      final decorations = tester
-          .widgetList<DecoratedBox>(
-            find.descendant(of: bubble, matching: find.byType(DecoratedBox)),
+    expect(find.byKey(const ValueKey('module-arc-Save')), findsOneWidget);
+    expect(find.byKey(const ValueKey('module-arc-P2P')), findsOneWidget);
+    expect(find.byKey(const ValueKey('module-arc-Susu')), findsNothing);
+    expect(find.byKey(const ValueKey('module-arc-Bills')), findsNothing);
+
+    final painter =
+        tester
+                .widget<CustomPaint>(
+                  find.byKey(const ValueKey('module-arc-P2P')),
+                )
+                .painter
+            as ModuleProgressArcPainter;
+    expect(painter.progress, closeTo(2 / 3, 1e-9));
+    expect(
+      painter.color.toARGB32() & 0xFFFFFF,
+      0xE0A030,
+      reason: 'dispute = caution',
+    );
+  });
+
+  testWidgets('the progress is spoken with the pill', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _host(
+        router: _router(<String>[]),
+        overrides: [
+          homeSaveFigureProvider.overrideWithValue(
+            const ModuleFigure(
+              progress: 0.4,
+              semantics: 'Rent 40 percent saved',
+            ),
+          ),
+        ],
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.bySemanticsLabel(RegExp('Save')), findsWidgets);
+    expect(
+      tester
+          .getSemantics(
+            find.byWidgetPredicate(
+              (w) =>
+                  w is Semantics &&
+                  w.properties.value == 'Rent 40 percent saved',
+            ),
           )
-          .map((d) => d.decoration)
-          .whereType<BoxDecoration>()
-          .toList();
-
-      final gradients = decorations.where((d) => d.gradient != null).toList();
-      expect(
-        gradients.length,
-        greaterThanOrEqualTo(2),
-        reason:
-            'volume needs a light-facing body AND an underside turning '
-            'away; one flat gradient is a filled disc',
-      );
-      expect(
-        gradients.where((d) => d.gradient is RadialGradient).length,
-        greaterThanOrEqualTo(2),
-        reason:
-            'the specular highlight and the underside shade are both '
-            'radial',
-      );
-      expect(
-        gradients.any(
-          (d) =>
-              d.gradient!.colors.first.a > 0 && d.gradient!.colors.last.a == 0,
-        ),
-        isTrue,
-        reason: 'a light must fall away to nothing, not end at a band',
-      );
-      // And the rim still exists: the sphere is defined, not blurry.
-      expect(
-        decorations.where((d) => d.border != null).length,
-        greaterThanOrEqualTo(1),
-      );
-    });
-  }
+          .getSemanticsData()
+          .value,
+      contains('40 percent'),
+    );
+    handle.dispose();
+  });
 }

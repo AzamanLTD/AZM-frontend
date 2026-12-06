@@ -165,13 +165,7 @@ void main() {
       reason: 'backdrop blur would be a glass body',
     );
 
-    final boxes = tester
-        .widgetList<DecoratedBox>(
-          find.descendant(of: bubble, matching: find.byType(DecoratedBox)),
-        )
-        .where((d) => d.decoration is BoxDecoration)
-        .map((d) => d.decoration as BoxDecoration)
-        .toList(growable: false);
+    final boxes = surfaceDecorations(tester, bubble);
 
     final rimmed = boxes.where((b) => b.border != null).toList();
     expect(rimmed, isNotEmpty, reason: 'a bubble keeps its rim');
@@ -216,18 +210,10 @@ void main() {
 
       // The woken rim: crisp full-strength tertiary ink.
       final raisedRim =
-          tester
-                  .widgetList<DecoratedBox>(
-                    find.descendant(
-                      of: pill,
-                      matching: find.byType(DecoratedBox),
-                    ),
-                  )
-                  .where((d) => d.decoration is BoxDecoration)
-                  .map((d) => d.decoration as BoxDecoration)
-                  .where((b) => b.border != null)
-                  .first
-                  .border
+          surfaceDecorations(
+                tester,
+                pill,
+              ).where((b) => b.border != null).first.border
               as Border;
       expect(
         raisedRim.top.color.a,
@@ -247,18 +233,10 @@ void main() {
       final pill = find.byKey(ValueKey(key));
       expectBubbleSurface(tester, pill);
       final recessedRim =
-          tester
-                  .widgetList<DecoratedBox>(
-                    find.descendant(
-                      of: pill,
-                      matching: find.byType(DecoratedBox),
-                    ),
-                  )
-                  .where((d) => d.decoration is BoxDecoration)
-                  .map((d) => d.decoration as BoxDecoration)
-                  .where((b) => b.border != null)
-                  .first
-                  .border
+          surfaceDecorations(
+                tester,
+                pill,
+              ).where((b) => b.border != null).first.border
               as Border;
       expect(
         recessedRim.top.color.a,
@@ -297,3 +275,24 @@ void main() {
     }
   });
 }
+
+// Since 6 Dec 2026 the modules are stadium pills (ShapeDecoration); read
+// either kind of surface as a BoxDecoration so the contract stays one check.
+List<BoxDecoration> surfaceDecorations(WidgetTester tester, Finder of) => tester
+    .widgetList<DecoratedBox>(
+      find.descendant(of: of, matching: find.byType(DecoratedBox)),
+    )
+    .map((d) => d.decoration)
+    .map((d) {
+      if (d is! ShapeDecoration) return d;
+      final shape = d.shape;
+      final side = shape is OutlinedBorder ? shape.side : BorderSide.none;
+      return BoxDecoration(
+        color: d.color,
+        gradient: d.gradient,
+        boxShadow: d.shadows,
+        border: side == BorderSide.none ? null : Border.fromBorderSide(side),
+      );
+    })
+    .whereType<BoxDecoration>()
+    .toList(growable: false);

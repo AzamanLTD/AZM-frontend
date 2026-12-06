@@ -1,5 +1,5 @@
-// Live figures under the Home modules: real data only, "—" when unknown,
-// nothing when there is nothing to say, and the money lock always wins.
+// Progress on the Home pills: real data only, no bar when nothing is active
+// or nothing is known, no amounts, and the money lock always wins.
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/savings_overview_provider.dart';
 import 'package:azaman/widgets/home/home_module_figures.dart';
@@ -8,16 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-SavingsOverview _overview(Map<String, dynamic> data) => SavingsOverview(data);
-
-SusuSummary _susu({
-  SusuStatus status = SusuStatus.active,
-  int total = 6,
-  int? cycle = 3,
-}) => SusuSummary(
+SusuSummary _susu({int total = 6, int? cycle = 3}) => SusuSummary(
   id: 'g1',
   name: 'Family',
-  status: status,
+  status: SusuStatus.active,
   contributionUsdc: 10,
   frequency: SusuFrequency.values.first,
   totalCycles: total,
@@ -35,132 +29,147 @@ SusuSummary _susu({
         ),
 );
 
+final _goals = AsyncValue.data(
+  const SavingsOverview({
+    'totalSavedGhs': 1250,
+    'goals': [
+      {'name': 'Rent', 'currentAmountGhs': 300, 'targetAmountGhs': 400},
+    ],
+  }),
+);
+
 void main() {
-  group('Save figure', () {
-    test('never loaded on this device is unknown, not zero', () {
-      final f = saveFigure(overview: null, canViewMoney: true);
-      expect(f.text, kModuleFigureUnknown);
-      expect(f.progress, isNull);
-    });
-
-    test('a failed load is unknown, not zero', () {
-      final f = saveFigure(
-        overview: AsyncValue.error('x', StackTrace.empty),
-        canViewMoney: true,
-      );
-      expect(f.text, kModuleFigureUnknown);
-    });
-
-    test('a payload without the total is unknown, not zero', () {
-      final f = saveFigure(
-        overview: AsyncValue.data(_overview({'goals': []})),
-        canViewMoney: true,
-      );
-      expect(f.text, kModuleFigureUnknown);
-    });
-
-    test('shows the total and the closest goal progress when unlocked', () {
-      final f = saveFigure(
-        overview: AsyncValue.data(
-          _overview({
-            'totalSavedGhs': 1250,
-            'goals': [
-              {'name': 'Rent', 'currentAmountGhs': 300, 'targetAmountGhs': 400},
-            ],
-          }),
-        ),
-        canViewMoney: true,
-      );
-      expect(f.text, contains('1,250'));
+  group('Save', () {
+    test('shows the closest goal’s progress, and no amount', () {
+      final f = saveFigure(overview: _goals, canViewMoney: true);
       expect(f.progress, closeTo(0.75, 1e-9));
-      expect(f.semantics, contains('75 percent'));
+      expect(f.semantics, 'Rent 75 percent saved');
+      expect(f.semantics, isNot(contains('1,250')));
     });
-
-    test('the money lock masks the total and drops the goal arc', () {
-      final f = saveFigure(
-        overview: AsyncValue.data(
-          _overview({
-            'totalSavedGhs': 1250,
-            'goals': [
-              {'name': 'Rent', 'currentAmountGhs': 300, 'targetAmountGhs': 400},
-            ],
-          }),
+    test('no bar while money is locked', () {
+      expect(
+        saveFigure(overview: _goals, canViewMoney: false),
+        ModuleFigure.none,
+      );
+    });
+    test('no bar when unknown or failed (never an empty bar)', () {
+      expect(saveFigure(overview: null, canViewMoney: true), ModuleFigure.none);
+      expect(
+        saveFigure(
+          overview: AsyncValue.error('x', StackTrace.empty),
+          canViewMoney: true,
         ),
-        canViewMoney: false,
+        ModuleFigure.none,
       );
-      expect(f.text, kModuleFigureMasked);
-      expect(f.progress, isNull);
-      expect(f.text, isNot(contains('1,250')));
     });
-
-    test('locked and never loaded still shows the mask, not a dash', () {
+    test('no bar without a goal target', () {
+      final noTarget = AsyncValue.data(
+        const SavingsOverview({
+          'goals': [
+            {'name': 'x', 'currentAmountGhs': 3},
+          ],
+        }),
+      );
       expect(
-        saveFigure(overview: null, canViewMoney: false).text,
-        kModuleFigureMasked,
+        saveFigure(overview: noTarget, canViewMoney: true).progress,
+        isNull,
       );
     });
   });
 
-  group('Susu figure', () {
-    test('loading or failed is unknown', () {
-      expect(
-        susuFigure(const AsyncValue<List<SusuSummary>>.loading()).text,
-        kModuleFigureUnknown,
-      );
-      expect(
-        susuFigure(AsyncValue.error('x', StackTrace.empty)).text,
-        kModuleFigureUnknown,
-      );
-    });
-
-    test('no active group shows nothing', () {
-      expect(susuFigure(const AsyncValue.data([])), ModuleFigure.none);
-    });
-
-    test('the active group shows its cycle and rotation progress', () {
+  group('Susu', () {
+    test('rotation progress of the active group', () {
       final f = susuFigure(AsyncValue.data([_susu()]));
-      expect(f.text, 'Cycle 3/6');
       expect(f.progress, closeTo(2 / 6, 1e-9));
+      expect(f.semantics, 'cycle 3 of 6');
     });
-
-    test('an active group without a pending cycle is unknown', () {
+    test('nothing active, loading or failed: no bar', () {
+      expect(susuFigure(const AsyncValue.data([])), ModuleFigure.none);
       expect(
-        susuFigure(AsyncValue.data([_susu(cycle: null)])).text,
-        kModuleFigureUnknown,
+        susuFigure(const AsyncValue<List<SusuSummary>>.loading()),
+        ModuleFigure.none,
+      );
+      expect(
+        susuFigure(AsyncValue.data([_susu(cycle: null)])),
+        ModuleFigure.none,
       );
     });
   });
 
-  testWidgets('the bracket is ornament: no semantics, no hit testing', (
+  group('P2P', () {
+    test('each open stage of a trade', () {
+      expect(
+        p2pFigure([
+          {'status': 'PENDING_PAYMENT'},
+        ]).progress,
+        closeTo(1 / 3, 1e-9),
+      );
+      expect(
+        p2pFigure([
+          {'status': 'PAID'},
+        ]).progress,
+        closeTo(2 / 3, 1e-9),
+      );
+    });
+    test('a dispute holds where it stopped and is cautionary', () {
+      final f = p2pFigure([
+        {'status': 'DISPUTED'},
+      ]);
+      expect(f.progress, closeTo(2 / 3, 1e-9));
+      expect(f.caution, isTrue);
+    });
+    test('the newest trade leads and the count is spoken', () {
+      final f = p2pFigure([
+        {'status': 'PAID'},
+        {'status': 'PENDING_PAYMENT'},
+      ]);
+      expect(f.progress, closeTo(2 / 3, 1e-9));
+      expect(f.semantics, contains('2 open trades'));
+    });
+    test('no open trade, unknown, or a status we do not know: no bar', () {
+      expect(p2pFigure(null), ModuleFigure.none);
+      expect(p2pFigure(const []), ModuleFigure.none);
+      expect(
+        p2pFigure([
+          {'status': 'COMPLETED'},
+        ]),
+        ModuleFigure.none,
+      );
+    });
+  });
+
+  test('the outline starts at top centre and is closed', () {
+    final path = stadiumOutline(const Size(80, 52), 1.3);
+    final metric = path.computeMetrics().single;
+    final start = metric.getTangentForOffset(0)!.position;
+    expect(start.dx, closeTo(40, 0.01));
+    expect(start.dy, closeTo(1.3, 0.01));
+    final end = metric.getTangentForOffset(metric.length)!.position;
+    expect((end - start).distance, lessThan(0.01));
+  });
+
+  testWidgets('the feed lines are ornament and still with reduced motion', (
     tester,
   ) async {
     final handle = tester.ensureSemantics();
     await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: SizedBox(
+      const MediaQuery(
+        data: MediaQueryData(disableAnimations: true),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
             width: 360,
-            height: kModuleBracketHeight,
-            child: ExcludeSemantics(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: ModuleBracketPainter(
-                    color: Colors.black,
-                    count: 4,
-                    gap: 8,
-                  ),
-                ),
-              ),
-            ),
+            child: ModuleFeedLines(line: Colors.black, glow: Colors.blue),
           ),
         ),
       ),
     );
     expect(tester.takeException(), isNull);
+    expect(tester.hasRunningAnimations, isFalse);
     handle.dispose();
   });
 
-  test('painters repaint only when their inputs change', () {
+  test('the progress painter repaints only when its inputs change', () {
     const a = ModuleProgressArcPainter(
       progress: 0.5,
       color: Colors.red,
