@@ -33,6 +33,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:azaman/providers/theme_provider.dart';
 
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -665,7 +668,15 @@ class WalletCardDeckState extends State<WalletCardDeck>
                       // A physical surface: taps on the pocket do nothing —
                       // concealed card content can never be pressed through.
                       onTap: () {},
-                      child: WalletPocketSurface(mouthY: 8, dark: dark),
+                      child: Consumer(
+                        builder: (context, ref, _) => WalletPocketSurface(
+                          mouthY: 8,
+                          dark: dark,
+                          material: ref.watch(
+                            themeProvider.select((t) => t.walletMaterial),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],
