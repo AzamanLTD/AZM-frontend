@@ -945,10 +945,11 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
   }
 }
 
-/// PR 1a — the dark upper panel of the two-tone Home.
+/// PR 1a — the upper panel of the two-tone Home.
 ///
-/// Paints the panel fill with 44dp bottom corners, publishes the panel's
-/// colours ([HomePanelScope]) and material theme to everything inside, and
+/// Paints the panel tone (the mode: white or black) and blends it softly
+/// into the lower tone (the card's colour), with the Balance / Visa row in
+/// the middle of the blend. Publishes the panel's colours ([HomePanelScope]) and material theme to everything inside, and
 /// lets the content drift a little slower than the page as it scrolls away
 /// (capped, and off under reduced motion). The fill and the content each
 /// sit behind a [RepaintBoundary], so a scroll tick only repaints the
@@ -963,7 +964,11 @@ class _HomeUpperPanel extends StatelessWidget {
     required this.children,
   });
 
-  static const double bottomRadius = 44;
+  /// The blend is centred on the Balance / Visa selector row (the owner's
+  /// "neutral zone" where the two tones mix): the row sits about 38dp above
+  /// the panel's end, and the 160dp blend runs 80dp either side of it.
+  static const double fadeInside = 118;
+  static const double fadeBelow = 42;
   static const double _parallaxFactor = 0.12;
   static const double _parallaxCap = 20;
 
@@ -983,37 +988,71 @@ class _HomeUpperPanel extends StatelessWidget {
         children: children,
       ),
     );
+    final body = reduceMotion
+        ? content
+        : ValueListenableBuilder<double>(
+            valueListenable: scrollOffset,
+            child: RepaintBoundary(child: content),
+            builder: (context, offset, child) {
+              final dy = (offset * _parallaxFactor).clamp(0.0, _parallaxCap);
+              return Transform.translate(offset: Offset(0, dy), child: child);
+            },
+          );
     return Theme(
       data: themeData,
       child: HomePanelScope(
         colors: colors,
-        child: RepaintBoundary(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: fill,
-              borderRadius: const BorderRadius.vertical(
-                bottom: Radius.circular(bottomRadius),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            // The panel tone, solid at the top and easing out into the
+            // lower tone: the blend starts [fadeInside] above the panel's
+            // end and runs [fadeBelow] past it, behind the modules (which
+            // paint after this panel). No hard edge, no corner radius.
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: -fadeBelow,
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: LayoutBuilder(
+                    builder: (context, c) => DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: _blend(fill, c.maxHeight),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
-            child: reduceMotion
-                ? content
-                : ValueListenableBuilder<double>(
-                    valueListenable: scrollOffset,
-                    child: RepaintBoundary(child: content),
-                    builder: (context, offset, child) {
-                      final dy = (offset * _parallaxFactor).clamp(
-                        0.0,
-                        _parallaxCap,
-                      );
-                      return Transform.translate(
-                        offset: Offset(0, dy),
-                        child: child,
-                      );
-                    },
-                  ),
-          ),
+            body,
+          ],
         ),
       ),
+    );
+  }
+
+  /// A long, eased vertical blend from [fill] to transparent. Smoothstep
+  /// alpha over many stops, so there is no visible band where it starts or
+  /// ends.
+  static LinearGradient _blend(Color fill, double height) {
+    const steps = 12;
+    const fadeLen = fadeInside + fadeBelow;
+    final start = height <= fadeLen ? 0.0 : (height - fadeLen) / height;
+    final colors = <Color>[fill];
+    final stops = <double>[0];
+    for (var k = 0; k <= steps; k++) {
+      final x = k / steps;
+      final eased = x * x * (3 - 2 * x);
+      colors.add(fill.withValues(alpha: fill.a * (1 - eased)));
+      stops.add(start + (1 - start) * x);
+    }
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: colors,
+      stops: stops,
     );
   }
 }
