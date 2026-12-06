@@ -28,7 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
-import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/premium_card_surface.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -334,7 +334,7 @@ class AzmCardDetailsPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = homeColors(context, ref);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -461,7 +461,7 @@ class _CardPinGateSheetState extends ConsumerState<CardPinGateSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = homeColors(context, ref);
     final programme = ref.watch(azmCardProgrammeProvider);
     final isNewPin = !programme.hasPin;
     final confirmingPin = isNewPin && _firstEntry != null;

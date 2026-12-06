@@ -39,7 +39,7 @@ import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/services/home_summary_service.dart'
     show TransactionSummary;
-import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
@@ -523,7 +523,7 @@ class _AzTypewriterHeadingState extends ConsumerState<AzTypewriterHeading> {
 
   @override
   Widget build(BuildContext context) {
-    final azColors = ref.watch(themeProvider).colors;
+    final azColors = homeColors(context, ref);
     // Watch the real inputs so provider-driven changes (a refresh landing a
     // settled inflow, a susu cycle appearing) supersede on this build.
     ref.watch(homeSummaryProvider.select((s) => s.recentTransactions.length));

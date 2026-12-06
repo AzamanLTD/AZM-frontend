@@ -59,6 +59,7 @@ import 'package:azaman/providers/marketplace_relevance_provider.dart';
 import 'package:azaman/providers/marketplace_resume_provider.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/motion_tokens.dart';
@@ -472,7 +473,7 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
     // collapse-to-nothing and never fabricated content. Nothing drags,
     // nothing shuffles — a new user has nothing to shuffle yet.
     if (cards.isEmpty) {
-      final colors = ref.watch(themeProvider).colors;
+      final colors = homeColors(context, ref);
       return Semantics.fromProperties(
         properties: const SemanticsProperties(label: 'Reminders'),
         child: Column(
@@ -529,7 +530,7 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
             children: [
               // The small premium section separator immediately above the
               // deck — kept from the PR #142 visual pass (review-protected).
-              HomeDeckSeparator(colors: ref.watch(themeProvider).colors),
+              HomeDeckSeparator(colors: homeColors(context, ref)),
               SizedBox(
                 height: _bandH,
                 child: AnimatedBuilder(
@@ -567,7 +568,7 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
     bool swipable,
     double t,
   ) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = homeColors(context, ref);
     final n = cards.length;
     final children = <Widget>[];
 
