@@ -120,6 +120,11 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
   double get _currentGhs =>
       (_goal['currentAmountGhs'] as num?)?.toDouble() ?? 0;
   double get _targetGhs => (_goal['targetAmountGhs'] as num?)?.toDouble() ?? 0;
+  String _ghsOrDash(String key) {
+    final v = (_goal[key] as num?)?.toDouble();
+    return v == null ? '—' : v.toStringAsFixed(2);
+  }
+
   double get _frequencyAmount =>
       (_goal['frequencyAmount'] as num?)?.toDouble() ?? 0;
   String get _frequency => _goal['frequency']?.toString() ?? 'WEEKLY';
@@ -216,10 +221,7 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
       // The second factor is asked for by the API client; a refusal is the
       // server's answer, and no answer is not a failure (same key retries).
       _toast(
-        moneyOutFailureText(
-          e,
-          action: 'withdrawal',
-        ),
+        moneyOutFailureText(e, action: 'withdrawal'),
         error: e is! SecondFactorCancelled,
         notice: e is SecondFactorCancelled,
       );
@@ -360,7 +362,8 @@ class _SheetBodyState extends ConsumerState<_SheetBody> {
                 // percentage, which is the same number either way.
                 Flexible(
                   child: MoneyText(
-                    'GHS ${_currentGhs.toStringAsFixed(2)} / ${_targetGhs.toStringAsFixed(2)}',
+                    // An unknown figure is a dash, never 0.00.
+                    'GHS ${_ghsOrDash('currentAmountGhs')} / ${_ghsOrDash('targetAmountGhs')}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

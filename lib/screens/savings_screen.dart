@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/savings_overview_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/vault/vault_list_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/savings_goal_sheet.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
@@ -30,6 +32,12 @@ class _SavingsScreenState extends ConsumerState<SavingsScreen> {
       ref.watch(savingsOverviewProvider).valueOrNull?.data;
   bool get _isLoading =>
       ref.watch(savingsOverviewProvider.select((a) => a.isLoading));
+
+  /// The overview could not be loaded and there is nothing cached: every
+  /// figure is unknown, and the screen says so instead of showing 0.
+  bool get _failed =>
+      _overview == null &&
+      ref.watch(savingsOverviewProvider.select((a) => a.hasError));
 
   Future<void> _fetchOverview() =>
       ref.read(savingsOverviewProvider.notifier).reload();
@@ -107,16 +115,33 @@ class _SavingsScreenState extends ConsumerState<SavingsScreen> {
   }
 
   Widget _buildBalance(AzamanColors colors) {
-    final total = (_overview?['totalSavedGhs'] as num?)?.toDouble() ?? 0;
-    return Text(
-      _formatAmount(total),
-      style: TextStyle(
-        color: colors.textPrimary,
-        fontSize: 40,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -1.0,
-        height: 1.0,
-      ),
+    // An unknown total is a dash, never 0.00: a missing or failed overview
+    // must not tell the member they have saved nothing. MoneyText masks the
+    // figure while money is locked (this screen is reachable from search
+    // and notifications without passing Home).
+    final total = (_overview?['totalSavedGhs'] as num?)?.toDouble();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        MoneyText(
+          total == null ? '—' : _formatAmount(total),
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 40,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -1.0,
+            height: 1.0,
+          ),
+        ),
+        if (_failed) ...[
+          const SizedBox(height: 8),
+          Text(
+            "Couldn't load your savings. Pull down to try again.",
+            key: const ValueKey('savings-load-failed'),
+            style: TextStyle(color: colors.textSecondary, fontSize: 13),
+          ),
+        ],
+      ],
     );
   }
 
@@ -219,6 +244,18 @@ class _SavingsScreenState extends ConsumerState<SavingsScreen> {
 
   Widget _buildGoalsRow(AzamanColors colors) {
     final goals = (_overview?['goals'] as List?) ?? [];
+    final canViewMoney = ref.watch(
+      moneyAccessProvider.select((m) => m.canViewMoney),
+    );
+    if (_failed) {
+      // Unknown is not "no goals": say it could not load instead of
+      // showing an empty row with only Add.
+      return Text(
+        'Your goals could not be loaded.',
+        key: const ValueKey('savings-goals-failed'),
+        style: TextStyle(color: colors.textSecondary, fontSize: 13),
+      );
+    }
 
     return SizedBox(
       height: 100,
@@ -237,11 +274,15 @@ class _SavingsScreenState extends ConsumerState<SavingsScreen> {
           }
           final goal = Map<String, dynamic>.from(goals[index - 1] as Map);
           final name = goal['name']?.toString() ?? 'Goal';
-          final current = (goal["currentAmountGhs"] as num?)?.toDouble() ?? 0.0;
-          final target = (goal["targetAmountGhs"] as num?)?.toDouble() ?? 1.0;
-          final progress = target > 0
+          // Progress is a ratio of a balance: hidden while money is locked,
+          // and unknown (no ring, no percent) when either figure is missing.
+          // It is never computed against an invented target.
+          final current = (goal["currentAmountGhs"] as num?)?.toDouble();
+          final target = (goal["targetAmountGhs"] as num?)?.toDouble();
+          final progress =
+              canViewMoney && current != null && target != null && target > 0
               ? (current / target).clamp(0.0, 1.0)
-              : 0.0;
+              : null;
           return _GoalCircle(
             colors: colors,
             label: name.split(' ').first,
@@ -372,15 +413,13 @@ class _CreateGoalSheetState extends ConsumerState<_CreateGoalSheet> {
       }
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Error: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Error: $e')));
       }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
@@ -855,7 +894,10 @@ class _GoalCircle extends StatelessWidget {
   final String label;
   final String? initials;
   final bool isAdd;
-  final double progress;
+
+  /// 0..1, or null when it is unknown or hidden: the ring shows its track
+  /// only and no percent badge is drawn.
+  final double? progress;
   final VoidCallback onTap;
 
   const _GoalCircle({
@@ -864,7 +906,7 @@ class _GoalCircle extends StatelessWidget {
     required this.onTap,
     this.initials,
     this.isAdd = false,
-    this.progress = 0.0,
+    this.progress,
   });
 
   @override
@@ -887,7 +929,7 @@ class _GoalCircle extends StatelessWidget {
                       width: 68,
                       height: 68,
                       child: CircularProgressIndicator(
-                        value: progress.clamp(0.0, 1.0),
+                        value: progress?.clamp(0.0, 1.0) ?? 0.0,
                         strokeWidth: 3.5,
                         color: colors.accent,
                         backgroundColor: colors.softSurface,
@@ -914,7 +956,7 @@ class _GoalCircle extends StatelessWidget {
                             ),
                           ),
                   ),
-                  if (!isAdd)
+                  if (!isAdd && progress != null)
                     Positioned(
                       bottom: 2,
                       right: 2,
@@ -928,7 +970,7 @@ class _GoalCircle extends StatelessWidget {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          "${(progress * 100).toInt()}%",
+                          "${(progress! * 100).toInt()}%",
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 8,

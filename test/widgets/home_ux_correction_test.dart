@@ -38,6 +38,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/home/activity_doorway.dart';
 import 'package:azaman/widgets/home/az_typewriter_heading.dart';
 import 'package:azaman/widgets/home/plus_action_launcher.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 import 'package:azaman/widgets/premium_card_surface.dart';
 import 'package:azaman/widgets/home/azm_visa_card.dart';
@@ -320,37 +321,40 @@ void main() {
   });
 
   group('§1 dark nav pill separation', () {
+    // Phase 3 glass: the pill is now an AzGlassNav. The §1 contract is
+    // unchanged — the dark pill sits on the CARD step with an explicit rim
+    // and a top highlight — but it is expressed by the shared glass style
+    // instead of a hand-built BoxDecoration, so it is checked there.
     testWidgets('the pill sits on the CARD step with an explicit rim', (
       tester,
     ) async {
       await _pumpShell(tester, theme: AzamanTheme.dark);
       final dark = ThemeProvider.getColors(AzamanTheme.dark);
 
-      final pill = tester.widget<AnimatedContainer>(
-        find
-            .descendant(
-              of: find.byType(PremiumBottomNav),
-              matching: find.byType(AnimatedContainer),
-            )
-            .first,
+      final pill = find.descendant(
+        of: find.byType(PremiumBottomNav),
+        matching: find.byType(AzGlassNav),
       );
-      final decoration = pill.decoration as BoxDecoration;
+      expect(pill, findsOneWidget, reason: 'the nav pill is glass');
+      final glass = tester.widget<AzGlassSurface>(
+        find.descendant(of: pill, matching: find.byType(AzGlassSurface)).first,
+      );
+      final style = AzGlassStyle.resolve(
+        colors: dark,
+        tier: glass.tier,
+        highContrast: false,
+      );
 
       // The pill is the CARD surface, not the page-adjacent surface.
       expect(
-        decoration.color,
+        style.fill.withValues(alpha: 1),
         dark.card,
         reason: 'the nav must sit on the card step of the dark ramp',
       );
-      // An explicit rim, not a shadow alone.
-      expect(
-        decoration.border,
-        isNotNull,
-        reason: 'dark nav separation needs a rim highlight',
-      );
-      expect(decoration.border!.top.color, AzElevation.rimHighlight(true));
-      // And the subtle vertical highlight gradient.
-      expect(decoration.gradient, isNotNull);
+      // An explicit rim, lit from the top-left, not a shadow alone.
+      expect(style.rimLight, AzElevation.rimHighlight(true));
+      // And the subtle top highlight.
+      expect(style.sheen, isNotNull);
     });
   });
 

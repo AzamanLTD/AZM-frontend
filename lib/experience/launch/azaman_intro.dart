@@ -11,10 +11,13 @@
 //          from its centre carries Ghana's colours through it. Red crown,
 //          gold middle, green foundation; the water settles.
 //   0.90s  One heartbeat: the mark pulses.
-//   1.18s  The mark becomes the A of Azaman. It moves left and settles to
-//          cap height while "zaman" glides in beside it.
-//   1.98s  A light passes across the lockup.
-//   2.44s  Held until the app is ready, then it blurs away.
+//   1.50s  The water stirs again and a second wave carries the mark back
+//          from Ghana's colours to its own metal.
+//   2.20s  A light passes across the mark.
+//   2.60s  Held until the app is ready, then it blurs away.
+//
+// The mark only: the full name is never written (owner, 6 Dec 2026: the
+// name is long, and like Telegram the logo alone is the launch).
 //
 // Start-up work runs behind it; the splash leaves when both are done. It
 // plays once per app process.
@@ -46,19 +49,22 @@ abstract final class AzamanIntro {
 
   static const int pulseStart = 900;
   static const int pulseEnd = 1500;
-  static const int lockupStart = 1180;
-  static const int lockupEnd = 1760;
 
-  /// The word slides out from behind the mark while the mark is still
-  /// settling, faded in from the mark's edge so the two never cross.
-  static const int wordStart = 1440;
-  static const int wordEnd = 1980;
-  static const int glintStart = 1980;
-  static const int glintEnd = 2440;
+  /// The return: the same refraction, and a wave that carries the mark
+  /// back from Ghana's colours to its metal.
+  static const int returnRefractStart = 1500;
+  static const int returnRefractFull = 1680;
+  static const int returnRefractSettle = 1760;
+  static const int returnRefractEnd = 2200;
+  static const int returnWaveStart = 1560;
+  static const int returnWaveEnd = 2020;
+
+  static const int glintStart = 2200;
+  static const int glintEnd = 2600;
 
   /// The whole entrance, including the glint. The splash never leaves before
   /// this has played.
-  static const Duration total = Duration(milliseconds: 2440);
+  static const Duration total = Duration(milliseconds: 2600);
 
   /// The blur-out, played once the app is ready to show its first screen.
   static const Duration exit = Duration(milliseconds: 420);
@@ -487,7 +493,7 @@ class _LaunchPainter extends CustomPainter {
       final focus = size.center(Offset.zero);
       canvas.saveLayer(
         // Only the artwork and the reach of the blur, not the whole screen.
-        layout.heroInk.expandToInclude(layout.lockupBounds).inflate(90),
+        layout.heroInk.inflate(90),
         Paint()
           ..color = Color.fromRGBO(0, 0, 0, opacity)
           ..imageFilter = blur > 0.05 && !reduced
@@ -519,20 +525,17 @@ class _LaunchPainter extends CustomPainter {
     if (e > 0) canvas.restore();
   }
 
+  /// Reduced motion: no travel and no water. The mark shows Ghana's colours
+  /// briefly by cross-fade and settles back to its metal.
   void _paintReduced(Canvas canvas, LaunchLayout layout, double f) {
-    if (f < 1) metal.draw(canvas, layout.heroInk, opacity: 1 - f);
-    if (f > 0) {
-      ghana.draw(canvas, layout.lockInk, opacity: f);
-      _paintWord(canvas, layout, opacity: f, shift: 0, blur: 0);
-    }
+    final g = math.sin(math.pi * f.clamp(0.0, 1.0));
+    if (g < 1) metal.draw(canvas, layout.heroInk, opacity: 1 - g);
+    if (g > 0) ghana.draw(canvas, layout.heroInk, opacity: g);
   }
 
   void _paintEntrance(Canvas canvas, LaunchLayout layout, double t) {
-    // Travel into the lockup.
-    final travel = Curves.easeInOutCubic.transform(
-      _seg(t, AzamanIntro.lockupStart, AzamanIntro.lockupEnd),
-    );
-    var ink = Rect.lerp(layout.heroInk, layout.lockInk, travel)!;
+    // The mark stays centred, at its launch size, the whole time.
+    var ink = layout.heroInk;
 
     // The heartbeat: a quick swell and a slower settle.
     final beat = _seg(t, AzamanIntro.pulseStart, AzamanIntro.pulseEnd);
@@ -553,72 +556,71 @@ class _LaunchPainter extends CustomPainter {
     final glint = _seg(t, AzamanIntro.glintStart, AzamanIntro.glintEnd);
     final glinting = glint > 0 && glint < 1;
     if (glinting) {
-      canvas.saveLayer(layout.lockupBounds.inflate(24), Paint());
+      canvas.saveLayer(ink.inflate(24), Paint());
     }
 
-    // The mark turns to liquid and Ghana's colours pass through it.
     if (t <= AzamanIntro.refractStart) {
       // Still the native launch frame: drawn as the vector, exactly as the
       // native images were rendered.
       paintAzamanMark(canvas, ink, chrome.metal);
-    } else if (t >= AzamanIntro.refractEnd) {
+    } else if (t < AzamanIntro.refractEnd) {
+      // To Ghana's colours.
+      _paintRefraction(canvas, ink, t, toGhana: true);
+    } else if (t <= AzamanIntro.returnRefractStart) {
       ghana.draw(canvas, ink);
+    } else if (t < AzamanIntro.returnRefractEnd) {
+      // And back to the metal.
+      _paintRefraction(canvas, ink, t, toGhana: false);
     } else {
-      _paintRefraction(canvas, ink, t);
-    }
-
-    // "zaman" glides in from the right as the mark settles into the A.
-    final w = Curves.easeOutCubic.transform(
-      _seg(t, AzamanIntro.wordStart, AzamanIntro.wordEnd),
-    );
-    if (w > 0) {
-      _paintWord(
-        canvas,
-        layout,
-        opacity: w,
-        shift: (1 - w) * 0.5 * layout.fontSize,
-        blur: (1 - w) * 7,
-        // Invisible at the mark's moving edge, so a letter never lies over
-        // the mark; the word seems to come out from behind it. The fade
-        // withdraws behind the mark as the word arrives, so the finished
-        // lockup is fully solid.
-        emergeFrom: ink.right - 0.3 * layout.fontSize * w,
-      );
+      paintAzamanMark(canvas, ink, chrome.metal);
     }
 
     if (glinting) {
-      _paintGlint(canvas, layout.lockupBounds, glint);
+      _paintGlint(canvas, ink, glint);
       canvas.restore();
     }
   }
 
   /// How strongly the mark is refracted: builds, holds while the colour
   /// passes, settles to nothing.
-  static double _refractAmount(double t) {
-    double smooth(double a, double b) {
+  static double _refractAmount(double t, {required bool toGhana}) {
+    double smooth(int a, int b) {
       final x = ((t - a) / (b - a)).clamp(0.0, 1.0);
       return x * x * (3 - 2 * x);
     }
 
-    return smooth(
-          AzamanIntro.refractStart.toDouble(),
-          AzamanIntro.refractFull.toDouble(),
-        ) *
-        (1 -
-            smooth(
-              AzamanIntro.refractSettle.toDouble(),
-              AzamanIntro.refractEnd.toDouble(),
-            ));
+    return toGhana
+        ? smooth(AzamanIntro.refractStart, AzamanIntro.refractFull) *
+              (1 - smooth(AzamanIntro.refractSettle, AzamanIntro.refractEnd))
+        : smooth(
+                AzamanIntro.returnRefractStart,
+                AzamanIntro.returnRefractFull,
+              ) *
+              (1 -
+                  smooth(
+                    AzamanIntro.returnRefractSettle,
+                    AzamanIntro.returnRefractEnd,
+                  ));
   }
 
   /// The mark seen through moving water: refracted, with red and cyan
   /// fringes, while a wave from its centre turns the metal to Ghana's colours
   /// behind it.
-  void _paintRefraction(Canvas canvas, Rect ink, double t) {
-    final amount = _refractAmount(t);
+  void _paintRefraction(
+    Canvas canvas,
+    Rect ink,
+    double t, {
+    required bool toGhana,
+  }) {
+    final amount = _refractAmount(t, toGhana: toGhana);
     final wave = Curves.easeInOutCubic.transform(
-      _seg(t, AzamanIntro.waveStart, AzamanIntro.waveEnd),
+      toGhana
+          ? _seg(t, AzamanIntro.waveStart, AzamanIntro.waveEnd)
+          : _seg(t, AzamanIntro.returnWaveStart, AzamanIntro.returnWaveEnd),
     );
+    // What the wave carries out from the centre, and what it replaces.
+    final from = toGhana ? metal : ghana;
+    final to = toGhana ? ghana : metal;
     final out = metal.placement(ink);
     final front = _Refraction.frontRadius(wave);
     refraction.update(
@@ -653,11 +655,11 @@ class _LaunchPainter extends CustomPainter {
     }
 
     if (wave <= 0) {
-      refraction.draw(canvas, metal.image, refraction.uv);
+      refraction.draw(canvas, from.image, refraction.uv);
       return;
     }
     if (wave >= 1) {
-      refraction.draw(canvas, ghana.image, refraction.uv);
+      refraction.draw(canvas, to.image, refraction.uv);
       return;
     }
 
@@ -689,7 +691,7 @@ class _LaunchPainter extends CustomPainter {
 
     canvas.saveLayer(out, Paint());
     canvas.saveLayer(out, Paint());
-    refraction.draw(canvas, metal.image, refraction.uv);
+    refraction.draw(canvas, from.image, refraction.uv);
     canvas.drawRect(
       out,
       Paint()
@@ -698,7 +700,7 @@ class _LaunchPainter extends CustomPainter {
     );
     canvas.restore();
     canvas.saveLayer(out, Paint()..blendMode = BlendMode.plus);
-    refraction.draw(canvas, ghana.image, refraction.uv);
+    refraction.draw(canvas, to.image, refraction.uv);
     canvas.drawRect(
       out,
       Paint()
@@ -709,59 +711,8 @@ class _LaunchPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _paintWord(
-    Canvas canvas,
-    LaunchLayout layout, {
-    required double opacity,
-    required double shift,
-    required double blur,
-    double? emergeFrom,
-  }) {
-    final painter = word.painter(layout.fontSize, chrome);
-    final baseline = painter.computeDistanceToActualBaseline(
-      TextBaseline.alphabetic,
-    );
-    final origin = Offset(layout.wordLeft + shift, layout.baseline - baseline);
-    final area = (origin & painter.size).inflate(blur * 3 + 4);
-    // The fade from the mark's edge only matters while the word could still
-    // reach it.
-    final ramp = 0.3 * layout.fontSize;
-    final masked = emergeFrom != null && emergeFrom + ramp > origin.dx;
-    final layered = opacity < 1 || blur > 0.05 || masked;
-    if (layered) {
-      canvas.saveLayer(
-        area,
-        Paint()
-          ..color = Color.fromRGBO(0, 0, 0, opacity)
-          ..imageFilter = blur > 0.05
-              ? ui.ImageFilter.blur(
-                  sigmaX: blur,
-                  sigmaY: blur,
-                  tileMode: TileMode.decal,
-                )
-              : null,
-      );
-    }
-    if (masked) canvas.saveLayer(area, Paint());
-    painter.paint(canvas, origin);
-    if (masked) {
-      canvas.drawRect(
-        area,
-        Paint()
-          ..blendMode = BlendMode.dstIn
-          ..shader = ui.Gradient.linear(
-            Offset(emergeFrom, 0),
-            Offset(emergeFrom + ramp, 0),
-            const <Color>[Color(0x00000000), Color(0xFF000000)],
-          ),
-      );
-      canvas.restore();
-    }
-    if (layered) canvas.restore();
-  }
-
-  /// A band of light crossing the lockup, drawn only on what is already
-  /// there (the caller holds the lockup in a layer).
+  /// A band of light crossing the mark, drawn only on what is already
+  /// there (the caller holds the mark in a layer).
   void _paintGlint(Canvas canvas, Rect bounds, double g) {
     final p = Curves.easeInOutSine.transform(g);
     final band = bounds.height * 1.1;
