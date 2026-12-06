@@ -33,15 +33,28 @@ class HomePanelScope extends InheritedWidget {
       oldWidget.colors != colors;
 }
 
-/// The upper panel follows the mode: white in light mode, pure black in
-/// dark mode.
+/// The upper panel follows the mode: white in light mode, a deep neutral
+/// near-black in dark mode (no blue cast).
 Color homePanelFill(bool appIsDark) =>
-    appIsDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+    appIsDark ? _kDarkPanel : const Color(0xFFFFFFFF);
+
+const Color _kDarkPanel = Color(0xFF121212);
+
+/// Dark mode only: a faint glow of the card's own colour behind the card,
+/// as if light comes off it, so the dark top has depth instead of reading
+/// as a void. Null in light mode.
+Color? homePanelGlow(bool appIsDark, BalanceCardVariant variant) {
+  if (!appIsDark || _kGlowStrength == 0) return null;
+  final bright = kCardPalettes[variant]!.bright;
+  return bright.withValues(alpha: _kGlowStrength);
+}
+
+const double _kGlowStrength = 0.22;
 
 /// The lower area follows the balance card's colour family, per mode:
 ///   * light mode: a clear, soft tone of the card's colour (dark ink stays
 ///     readable on it);
-///   * dark mode: a deep tone of the same family under the black panel.
+///   * dark mode: a deep tone of the same family under the dark grey panel.
 Color homeLowerFill(bool appIsDark, BalanceCardVariant variant) {
   switch (variant) {
     case BalanceCardVariant.blue:

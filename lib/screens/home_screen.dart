@@ -755,6 +755,10 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                         // without touching the global theme.
                                         _HomeUpperPanel(
                                           fill: panelFill,
+                                          glow: homePanelGlow(
+                                            colors.isDark,
+                                            theme.cardVariant,
+                                          ),
                                           colors: panelColors,
                                           themeData: panelTheme,
                                           scrollOffset: _scrollOffset,
@@ -957,6 +961,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
 class _HomeUpperPanel extends StatelessWidget {
   const _HomeUpperPanel({
     required this.fill,
+    this.glow,
     required this.colors,
     required this.themeData,
     required this.scrollOffset,
@@ -973,6 +978,7 @@ class _HomeUpperPanel extends StatelessWidget {
   static const double _parallaxCap = 20;
 
   final Color fill;
+  final Color? glow;
   final AzamanColors colors;
   final ThemeData themeData;
   final ValueNotifier<double> scrollOffset;
@@ -1026,6 +1032,23 @@ class _HomeUpperPanel extends StatelessWidget {
                 ),
               ),
             ),
+            // Dark mode: the card's colour glowing faintly behind it.
+            if (glow != null)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        // Kept inside the panel: it fades out above
+                        // the panel's end, so it never draws an edge.
+                        center: const Alignment(0, -0.1),
+                        radius: 0.6,
+                        colors: [glow!, glow!.withValues(alpha: 0)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             body,
           ],
         ),
