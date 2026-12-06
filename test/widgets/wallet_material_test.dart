@@ -137,7 +137,7 @@ void main() {
       // Swipe the wallet row to the next material.
       await tester.drag(
         find.byKey(const ValueKey('wallet-material-pager')),
-        const Offset(-140, 0),
+        const Offset(-260, 0),
       );
       await tester.pumpAndSettle();
       expect(find.text('Apply wallet'), findsOneWidget);

@@ -37,17 +37,27 @@ import 'package:azaman/widgets/home/azaman_card_face.dart';
 import 'package:azaman/widgets/home/balance_card_pair.dart'
     show BalanceCardGeometry;
 
-/// Where the selector's card sits: horizontally centred, optically slightly
-/// above the middle so the Apply action has room beneath it.
+/// The wallet pouch as it is on Home (the tucked pouch, mouth to base), so
+/// the selector shows the wallet at its real size, never as a thumbnail.
+const double kSelectorPouchHeight = 150;
+
+/// Gap between the card pager and the wallet pager.
+const double kSelectorStackGap = 14;
+
+/// Height kept for the label, state line and the Cancel/Apply row.
+const double kSelectorActionsHeight = 132;
+
+/// Where the selector's card sits: horizontally centred, with the wallet
+/// pager directly under it and the actions below, the whole stack centred
+/// in the space above the actions.
 Rect balanceCardSelectorTargetRect(
   Size viewport,
   double cardWidth,
   double cardHeight,
 ) {
-  final top = (viewport.height * 0.5 - cardHeight * 0.72).clamp(
-    viewport.height * 0.10,
-    viewport.height * 0.42,
-  );
+  final stack = cardHeight + kSelectorStackGap + kSelectorPouchHeight;
+  final free = viewport.height - kSelectorActionsHeight - stack;
+  final top = (free * 0.5).clamp(viewport.height * 0.05, viewport.height * 0.4);
   return Rect.fromLTWH(
     (viewport.width - cardWidth) / 2,
     top,
@@ -116,7 +126,7 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
     _material = _currentMaterial;
     _materials = PageController(
       initialPage: WalletMaterial.values.indexOf(_currentMaterial),
-      viewportFraction: 0.34,
+      viewportFraction: 0.90,
     );
     _ctrl = AnimationController(vsync: this, duration: MotionTokens.spatial);
     _lift = CurvedAnimation(parent: _ctrl, curve: MotionTokens.symmetric);
@@ -269,19 +279,20 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
                         ),
                       ),
                     ),
-                    // The second swipe: what the wallet is made of. Each
-                    // swatch is the real pouch painter, so the preview is
-                    // exactly what Home will draw.
+                    // The second swipe: the wallet itself, at the size it has
+                    // on Home, directly under the card. Each page is the real
+                    // pouch painter, so the preview is exactly what Home draws.
                     Positioned(
                       left: 0,
                       right: 0,
-                      top: target.bottom + 14,
-                      height: _kMaterialRowHeight,
+                      top: target.bottom + kSelectorStackGap + (1 - t) * 36,
+                      height: kSelectorPouchHeight,
                       child: Opacity(
                         opacity: t,
                         child: Semantics(
-                          label: 'Wallet material',
+                          label: 'Wallet',
                           value: _material.label,
+                          hint: 'Swipe to change what the wallet is made of',
                           child: PageView.builder(
                             key: const ValueKey('wallet-material-pager'),
                             controller: _materials,
@@ -292,15 +303,24 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
                                 : const PageScrollPhysics(),
                             itemBuilder: (context, index) {
                               final m = WalletMaterial.values[index];
-                              return _MaterialSwatch(
-                                key: ValueKey('wallet-material-${m.name}'),
-                                material: m,
-                                selected: m == _material,
-                                dark: dark,
-                                onTap: () => _materials.animateToPage(
-                                  index,
-                                  duration: MotionTokens.spatial,
-                                  curve: MotionTokens.symmetric,
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: rect.width * 0.9,
+                                    height: kSelectorPouchHeight,
+                                    child: _WalletPage(
+                                      key: ValueKey(
+                                        'wallet-material-${m.name}',
+                                      ),
+                                      material: m,
+                                      dark: dark,
+                                      isPreview: m == _material,
+                                      isApplied: m == _currentMaterial,
+                                    ),
+                                  ),
                                 ),
                               );
                             },
@@ -347,51 +367,69 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
                         height: 1.4,
                       ),
                     ),
-                    const SizedBox(height: 18),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 52,
-                      child: FilledButton(
-                        key: const ValueKey('balance-card-apply'),
-                        onPressed: _applying ? null : _apply,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: kCardPalettes[_preview]!.bright
-                              .withValues(alpha: 1),
-                          foregroundColor: const Color(0xFFF7FAFF),
-                          disabledBackgroundColor: Colors.white24,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 52,
+                            child: TextButton(
+                              key: const ValueKey('balance-card-cancel'),
+                              onPressed: _applying ? null : _cancel,
+                              style: TextButton.styleFrom(
+                                foregroundColor: Colors.white.withValues(
+                                  alpha: 0.86,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  side: BorderSide(
+                                    color: Colors.white.withValues(alpha: 0.22),
+                                  ),
+                                ),
+                              ),
+                              child: const Text(
+                                'Cancel',
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                        child: Text(
-                          _applying ? 'Applying…' : _applyLabel,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: SizedBox(
+                            height: 52,
+                            child: FilledButton(
+                              key: const ValueKey('balance-card-apply'),
+                              onPressed: _applying ? null : _apply,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: kCardPalettes[_preview]!.bright
+                                    .withValues(alpha: 1),
+                                foregroundColor: const Color(0xFFF7FAFF),
+                                disabledBackgroundColor: Colors.white24,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  _applying ? 'Applying…' : _applyLabel,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 46,
-                      child: TextButton(
-                        key: const ValueKey('balance-card-cancel'),
-                        onPressed: _applying ? null : _cancel,
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.white.withValues(alpha: 0.82),
-                        ),
-                        child: const Text(
-                          'Cancel',
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 12),
                   ],
                 ),
               ),
@@ -420,82 +458,77 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
   }
 }
 
-const double _kMaterialRowHeight = 64;
-
-/// One wallet material: a small slice of the real pouch, with its name.
-/// At least 48dp tall to tap; the selected one gets a bright rim.
-class _MaterialSwatch extends StatelessWidget {
-  const _MaterialSwatch({
+/// One wallet on the selector's lower pager: the real pouch at full size, the
+/// way the card above it is shown, with a quiet name tag on the leather and
+/// an "Applied" tag on the one in use.
+class _WalletPage extends StatelessWidget {
+  const _WalletPage({
     super.key,
     required this.material,
-    required this.selected,
     required this.dark,
-    required this.onTap,
+    required this.isPreview,
+    required this.isApplied,
   });
 
   final WalletMaterial material;
-  final bool selected;
   final bool dark;
-  final VoidCallback onTap;
+  final bool isPreview;
+  final bool isApplied;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 5),
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: material.label,
-        child: GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: Column(
-            children: [
-              Expanded(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: Colors.white.withValues(
-                        alpha: selected ? 0.9 : 0.18,
-                      ),
-                      width: selected ? 2 : 1,
-                    ),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: ExcludeSemantics(
-                      child: WalletPocketSurface(
-                        mouthY: 6,
-                        dark: dark,
-                        material: material,
-                        geometry: const WalletPocketGeometry(
-                          corner: 10,
-                          concavity: 3,
-                          seamInset: 6,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              ExcludeSemantics(
-                child: Text(
-                  material.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white.withValues(
-                      alpha: selected ? 0.95 : 0.6,
-                    ),
-                    fontSize: 11,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 180),
+      opacity: isPreview ? 1 : 0.62,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ExcludeSemantics(
+            child: WalletPocketSurface(
+              mouthY: 8,
+              dark: dark,
+              material: material,
+            ),
+          ),
+          Positioned(
+            left: 18,
+            bottom: 16,
+            child: _PouchTag(text: material.label),
+          ),
+          if (isApplied)
+            const Positioned(
+              right: 18,
+              bottom: 16,
+              child: _PouchTag(text: 'Applied'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PouchTag extends StatelessWidget {
+  const _PouchTag({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.32),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        child: Text(
+          text,
+          style: const TextStyle(
+            color: Color(0xFFF5F6F8),
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0.2,
           ),
         ),
       ),
