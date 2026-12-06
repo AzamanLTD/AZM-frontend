@@ -1,30 +1,30 @@
-// AZAMAN — SAVE / P2P / SUSU / BILLS BUBBLES
+// AZAMAN — SAVE / P2P / SUSU / BILLS PILLS
 //
-// Home block 3. Four circular controls, one row, at every supported width:
+// Home block 3. Four glass pills in one row, fed by curved lines from the
+// card selector above:
 //
 //   SAVE  → /savings                          (unchanged destination)
 //   P2P   → the canonical /marketplace screen (unchanged destination)
 //   SUSU  → the deterministic active group, else the susu hub (unchanged)
-//   BILLS → the canonical /bills destination  (new)
+//   BILLS → the canonical /bills destination
 //
-// OWNER DECISION (2026-10-30): the caption lives INSIDE the bubble, not under
-// it. So the circle carries BOTH the symbol and the word — icon above, label
-// below it, the pair centred inside one rim. An earlier brief asked for the
-// label below the circle; the owner overrode that while sending the brief, and
-// this file implements the override.
+// OWNER DECISION (6 Dec 2026): the round bubbles become PILLS (stadium
+// shape, after the reference the owner sent). Icon and word sit inside the
+// pill, side by side. When something is active, a progress bar runs around
+// the pill's outline from twelve o'clock (see home_module_figures.dart for
+// what each pill measures). No amount is ever shown under a pill.
 //
-// Material language (owner, 2026-10-30): DIMENSIONAL. The circle is a sphere,
-// not a disc — a light-facing tint falling to almost nothing at the bottom
-// right, a shaded lower edge, a rim, a specular highlight and a short shadow to
-// lift it off the row. Everything stays measured: no blur, no glow bloom, no
-// particles. The quiet-depth cycle still animates the rim alone, which is why
-// the content subtree is never inside the backdrop.
+// The lines: four soft curves leave one point under the Balance/Visa
+// selector and land on each pill's top centre, so the pills read as fed by
+// the card. Now and then a short light travels down them. One small painter
+// in its own RepaintBoundary, paused by TickerMode when Home is covered, and
+// still when the platform asks for reduced motion.
 //
-// FEEL: press and pop are one gesture, not two (lib/widgets/home/bubble_press
-// .dart). The bubble compresses under the finger, rebounds past its own size,
-// and the navigation fires as it leaves — the Hero carries it from there. A
-// second tap during that window is swallowed so one gesture cannot queue two
-// pushes.
+// FEEL: press and pop are one gesture (bubble_press.dart). A second tap
+// during the pop is swallowed so one gesture cannot queue two pushes.
+import 'dart:math' as math;
+import 'dart:ui' show PathMetric;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -32,6 +32,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/susu_provider.dart';
+import 'package:azaman/widgets/home/home_module_figures.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/navigation/bubble_morph.dart';
@@ -63,67 +64,85 @@ SusuSummary? chooseMostRelevantSusu(List<SusuSummary> groups) {
   return best;
 }
 
-/// The Home resting row: four circular controls, no descriptions.
+/// The Home resting row: the feed lines, then four pills.
 class WalletModulesRow extends ConsumerWidget {
   const WalletModulesRow({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final colors = homeColors(context, ref);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: BubbleMorphSource(
-              tag: BubbleMorphTag.save,
-              child: HomeActionBubble(
-                key: const ValueKey('wallet-module-save'),
-                icon: HugeIconsSolid.piggyBank,
-                label: 'Save',
-                onTap: () {
-                  AzamanHaptics.nav();
-                  if (!BubbleNavigation.allow(AzRoutes.savings)) return;
-                  context.push(AzRoutes.savings);
-                },
-              ),
-            ),
+          ModuleFeedLines(
+            key: const ValueKey('wallet-modules-bracket'),
+            line: colors.textTertiary.withValues(alpha: 0.42),
+            // The travelling light: the accent on dark, a white glint on
+            // the light page (a dark accent there reads as dashes).
+            glow:
+                colors.textPrimary.computeLuminance() >
+                    0.5 // dark page
+                ? colors.accent
+                : Colors.white,
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: BubbleMorphSource(
-              tag: BubbleMorphTag.p2p,
-              child: HomeActionBubble(
-                key: const ValueKey('wallet-module-p2p'),
-                icon: HugeIconsSolid.creditCard,
-                label: 'P2P',
-                onTap: () {
-                  AzamanHaptics.nav();
-                  // UX-CORRECTION §10 — the CANONICAL USDC/P2P market page
-                  // (/marketplace → P2PMarketListScreen), not the legacy
-                  // P2PMarketplaceScreen. No second P2P page.
-                  if (!BubbleNavigation.allow(AzRoutes.marketplace)) return;
-                  context.push(AzRoutes.marketplace);
-                },
+          Row(
+            children: [
+              Expanded(
+                child: BubbleMorphSource(
+                  tag: BubbleMorphTag.save,
+                  child: HomeActionBubble(
+                    key: const ValueKey('wallet-module-save'),
+                    icon: HugeIconsSolid.piggyBank,
+                    label: 'Save',
+                    figure: ref.watch(homeSaveFigureProvider),
+                    onTap: () {
+                      AzamanHaptics.nav();
+                      if (!BubbleNavigation.allow(AzRoutes.savings)) return;
+                      context.push(AzRoutes.savings);
+                    },
+                  ),
+                ),
               ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          const Expanded(child: _SusuBubble()),
-          const SizedBox(width: 8),
-          Expanded(
-            child: BubbleMorphSource(
-              tag: BubbleMorphTag.bills,
-              child: HomeActionBubble(
-                key: const ValueKey('wallet-module-bills'),
-                icon: HugeIconsSolid.invoice01,
-                label: 'Bills',
-                onTap: () {
-                  AzamanHaptics.nav();
-                  if (!BubbleNavigation.allow(AzRoutes.bills)) return;
-                  context.push(AzRoutes.bills);
-                },
+              const SizedBox(width: kModuleGap),
+              Expanded(
+                child: BubbleMorphSource(
+                  tag: BubbleMorphTag.p2p,
+                  child: HomeActionBubble(
+                    key: const ValueKey('wallet-module-p2p'),
+                    icon: HugeIconsSolid.creditCard,
+                    label: 'P2P',
+                    figure: ref.watch(homeP2pFigureProvider),
+                    onTap: () {
+                      AzamanHaptics.nav();
+                      // UX-CORRECTION §10 — the CANONICAL USDC/P2P market page
+                      // (/marketplace → P2PMarketListScreen). No second page.
+                      if (!BubbleNavigation.allow(AzRoutes.marketplace)) return;
+                      context.push(AzRoutes.marketplace);
+                    },
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: kModuleGap),
+              const Expanded(child: _SusuBubble()),
+              const SizedBox(width: kModuleGap),
+              Expanded(
+                child: BubbleMorphSource(
+                  tag: BubbleMorphTag.bills,
+                  child: HomeActionBubble(
+                    key: const ValueKey('wallet-module-bills'),
+                    icon: HugeIconsSolid.invoice01,
+                    label: 'Bills',
+                    onTap: () {
+                      AzamanHaptics.nav();
+                      if (!BubbleNavigation.allow(AzRoutes.bills)) return;
+                      context.push(AzRoutes.bills);
+                    },
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -131,7 +150,16 @@ class WalletModulesRow extends ConsumerWidget {
   }
 }
 
-/// Susu bubble — the destination stays data-aware: the deterministic active
+/// Gap between pills.
+const double kModuleGap = 8;
+
+/// Height of the band the feed lines are drawn in.
+const double kModuleBracketHeight = 30;
+
+/// Pill height: also the hit target (at least 48).
+const double kModulePillHeight = 52;
+
+/// Susu pill: the destination stays data-aware — the deterministic active
 /// group's detail when one exists, the susu hub otherwise.
 class _SusuBubble extends ConsumerWidget {
   const _SusuBubble();
@@ -148,6 +176,7 @@ class _SusuBubble extends ConsumerWidget {
         key: const ValueKey('wallet-module-susu'),
         icon: HugeIconsSolid.userGroup,
         label: 'Susu',
+        figure: ref.watch(homeSusuFigureProvider),
         onTap: () {
           AzamanHaptics.nav();
           if (!BubbleNavigation.allow(destination)) return;
@@ -158,169 +187,177 @@ class _SusuBubble extends ConsumerWidget {
   }
 }
 
-/// One circular control: symbol AND caption inside a single dimensional
-/// bubble.
-///
-/// Sizing is derived from the width the row actually gives each item, so four
-/// bubbles fit 320dp without a second row and without clipping a word:
-///   • the visual circle is clamped to [52, 60] logical px;
-///   • the tap target is never smaller than 48dp (the circle already is);
-///   • label type scales down with the circle instead of being ellipsised, so
-///     a 1.6x text scale shrinks the pair rather than losing the word.
+/// One module pill: a glass stadium with the icon and word inside, and a
+/// progress bar around its outline when [figure] has progress.
 class HomeActionBubble extends ConsumerWidget {
   const HomeActionBubble({
     super.key,
     required this.icon,
     required this.label,
     required this.onTap,
+    this.figure = ModuleFigure.none,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
 
+  /// What is active behind this pill: its progress draws on the outline and
+  /// its words are the pill's semantic value.
+  final ModuleFigure figure;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = homeColors(context, ref);
+    final accent = colors.accent;
 
-    // THE BUBBLE (owner, 2026-10-30): a genuinely ROUND bubble carrying a soft
-    // light, not a tall capsule. Owner direction supersedes the earlier
-    // flat-only treatment: a restrained glassy sheen and a gentle lift are
-    // wanted, still nothing loud — no blur, no big glow, no particles.
-    //
-    // Volume is three layers on one circle: the body gradient (light top-left,
-    // nothing bottom-right), a lower-edge shade so the underside turns away,
-    // and the specular highlight below.
-    Widget bubble(bool recessed) {
-      final accent = colors.accent;
-      final rim = colors.textTertiary.withValues(alpha: recessed ? 0.42 : 0.78);
-      return DecoratedBox(
-        key: ValueKey<bool>(recessed),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          // Reads as a sphere: light-facing tint at the top-left falling away
-          // to almost nothing at the bottom-right.
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              accent.withValues(alpha: recessed ? 0.09 : 0.17),
-              accent.withValues(alpha: recessed ? 0.03 : 0.06),
-              accent.withValues(alpha: recessed ? 0.01 : 0.02),
-            ],
-            stops: const [0.0, 0.55, 1.0],
-          ),
-          border: Border.all(color: rim, width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: accent.withValues(alpha: recessed ? 0.06 : 0.11),
-              blurRadius: 12,
-              spreadRadius: -2,
-              offset: const Offset(0, 3),
+    // Glass: a light-facing tint, a bright top sheen, a rim and a soft lift.
+    Widget body(bool recessed) => DecoratedBox(
+      key: ValueKey<bool>(recessed),
+      decoration: ShapeDecoration(
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: colors.textTertiary.withValues(
+              alpha: recessed ? 0.36 : 0.78,
             ),
+          ),
+        ),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            accent.withValues(alpha: recessed ? 0.10 : 0.18),
+            accent.withValues(alpha: recessed ? 0.03 : 0.07),
           ],
         ),
-        child: const SizedBox.expand(),
-      );
-    }
-
-    // The underside turning away from the light. A tint at the bottom-right is
-    // what makes the circle read as a sphere rather than a filled disc; it is
-    // deliberately weak, because a strong one turns into a drop shadow inside
-    // the bubble.
-    Widget underside(bool recessed) => IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(
-            center: const Alignment(0.55, 0.75),
-            radius: 0.95,
-            colors: [
-              Colors.black.withValues(alpha: recessed ? 0.10 : 0.16),
-              Colors.black.withValues(alpha: 0.0),
-            ],
-            stops: const [0.0, 0.72],
+        shadows: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: recessed ? 0.06 : 0.12),
+            blurRadius: 12,
+            spreadRadius: -3,
+            offset: const Offset(0, 4),
           ),
-        ),
+        ],
       ),
+      child: const SizedBox.expand(),
     );
 
-    Widget specular(bool recessed) => Align(
-      alignment: const Alignment(-0.42, -0.55),
-      child: FractionallySizedBox(
-        widthFactor: 0.42,
-        heightFactor: 0.26,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: RadialGradient(
-              colors: [
-                Colors.white.withValues(alpha: recessed ? 0.16 : 0.26),
-                Colors.white.withValues(alpha: 0.0),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // A circle, always. The diameter is CAPPED so a wide slot cannot
-        // stretch it, and the box is SQUARE and fixed so nothing below can
-        // inflate it vertically (that is what made them look tall).
-        final diameter = constraints.maxWidth.clamp(52.0, 60.0);
-
-        final content = Center(
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: diameter * 0.14),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: diameter * 0.30, color: colors.mutedAccent),
-                  SizedBox(height: diameter * 0.04),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    style: AzText.caption.copyWith(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w800,
-                      height: 1.05,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
+    Widget sheen(bool recessed) => IgnorePointer(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: FractionallySizedBox(
+          widthFactor: 0.78,
+          heightFactor: 0.46,
+          child: DecoratedBox(
+            decoration: ShapeDecoration(
+              shape: const StadiumBorder(),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.white.withValues(alpha: recessed ? 0.10 : 0.20),
+                  Colors.white.withValues(alpha: 0.0),
                 ],
               ),
             ),
           ),
-        );
+        ),
+      ),
+    );
 
-        // The widget must CLAIM only the circle's height. A bare Center
-        // fills its slot (a Column gives it the viewport height), which is
-        // exactly what made the row tall and the bubbles look stretched.
+    final content = Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 17, color: colors.mutedAccent),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                maxLines: 1,
+                style: AzText.caption.copyWith(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                  height: 1.05,
+                  letterSpacing: 0.2,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    final progressColor = figure.caution ? const Color(0xFFE0A030) : accent;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.clamp(64.0, 112.0);
         return SizedBox(
-          height: diameter,
+          height: kModulePillHeight,
           child: Center(
             child: SizedBox(
-              width: diameter,
-              height: diameter,
-              child: BubblePress(
-                onTap: () {
-                  QuietDepthScope.maybeOf(context)?.wake();
-                  onTap();
-                },
-                child: QuietDepthSurface(
-                  content: content,
-                  backdrop: (context, recessed) => Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      bubble(recessed),
-                      underside(recessed),
-                      specular(recessed),
-                    ],
+              width: width,
+              height: kModulePillHeight,
+              child: Semantics(
+                value: figure.semantics,
+                child: BubblePress(
+                  onTap: () {
+                    QuietDepthScope.maybeOf(context)?.wake();
+                    onTap();
+                  },
+                  child: QuietDepthSurface(
+                    content: content,
+                    backdrop: (context, recessed) => Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        body(recessed),
+                        sheen(recessed),
+                        // The bar itself: a soft fill from the leading
+                        // edge up to the progress, clipped to the pill, so
+                        // it reads as a bar at a glance; the outline arc
+                        // below sharpens its end.
+                        if (figure.progress != null)
+                          IgnorePointer(
+                            child: ClipPath(
+                              key: ValueKey('module-fill-$label'),
+                              clipper: const ShapeBorderClipper(
+                                shape: StadiumBorder(),
+                              ),
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: FractionallySizedBox(
+                                  widthFactor: figure.progress!.clamp(0.0, 1.0),
+                                  heightFactor: 1,
+                                  child: ColoredBox(
+                                    color: progressColor.withValues(
+                                      alpha: recessed ? 0.14 : 0.24,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (figure.progress != null)
+                          IgnorePointer(
+                            child: CustomPaint(
+                              key: ValueKey('module-arc-$label'),
+                              painter: ModuleProgressArcPainter(
+                                progress: figure.progress!,
+                                color: progressColor.withValues(
+                                  alpha: recessed ? 0.6 : 1.0,
+                                ),
+                                track: colors.textTertiary.withValues(
+                                  alpha: 0.16,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -330,4 +367,208 @@ class HomeActionBubble extends ConsumerWidget {
       },
     );
   }
+}
+
+/// The stadium outline, starting at top centre and running clockwise.
+Path stadiumOutline(Size size, double inset) {
+  final r = (size.height / 2) - inset;
+  final left = inset + r;
+  final right = size.width - inset - r;
+  final top = inset;
+  final bottom = size.height - inset;
+  final mid = size.width / 2;
+  return Path()
+    ..moveTo(mid, top)
+    ..lineTo(right, top)
+    ..arcToPoint(Offset(right, bottom), radius: Radius.circular(r))
+    ..lineTo(left, bottom)
+    ..arcToPoint(Offset(left, top), radius: Radius.circular(r))
+    ..lineTo(mid, top);
+}
+
+/// The progress bar around a pill's outline, from twelve o'clock clockwise.
+class ModuleProgressArcPainter extends CustomPainter {
+  const ModuleProgressArcPainter({
+    required this.progress,
+    required this.color,
+    required this.track,
+  });
+
+  final double progress;
+  final Color color;
+  final Color track;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stroke = 2.6;
+    final outline = stadiumOutline(size, stroke / 2);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round
+      ..color = track;
+    canvas.drawPath(outline, paint);
+    final p = progress.clamp(0.0, 1.0);
+    if (p <= 0) return;
+    for (final PathMetric m in outline.computeMetrics()) {
+      canvas.drawPath(m.extractPath(0, m.length * p), paint..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(ModuleProgressArcPainter old) =>
+      old.progress != progress || old.color != color || old.track != track;
+}
+
+/// The feed lines: four soft curves from one point under the card selector
+/// to each pill's top centre, with an occasional light travelling down them.
+class ModuleFeedLines extends StatefulWidget {
+  const ModuleFeedLines({super.key, required this.line, required this.glow});
+
+  final Color line;
+  final Color glow;
+
+  @override
+  State<ModuleFeedLines> createState() => _ModuleFeedLinesState();
+}
+
+class _ModuleFeedLinesState extends State<ModuleFeedLines>
+    with SingleTickerProviderStateMixin {
+  // One cycle: the light travels for the first 40%, then the lines rest.
+  // It plays [_kPasses] times when Home appears and then stops for good, so
+  // an idle Home draws nothing and costs nothing.
+  static const int _kPasses = 3;
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 4200),
+  );
+  bool _played = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _ctrl.stop();
+      _ctrl.value = 1;
+    } else if (!_played) {
+      _played = true;
+      _ctrl.repeat(count: _kPasses);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: IgnorePointer(
+        child: RepaintBoundary(
+          child: SizedBox(
+            height: kModuleBracketHeight,
+            width: double.infinity,
+            child: CustomPaint(
+              painter: ModuleBracketPainter(
+                color: widget.line,
+                glow: widget.glow,
+                count: 4,
+                gap: kModuleGap,
+                phase: _ctrl,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ModuleBracketPainter extends CustomPainter {
+  ModuleBracketPainter({
+    required this.color,
+    required this.count,
+    required this.gap,
+    this.glow,
+    this.phase,
+  }) : super(repaint: phase);
+
+  final Color color;
+  final Color? glow;
+  final int count;
+  final double gap;
+
+  /// 0..1 through one cycle; null draws the lines still.
+  final Animation<double>? phase;
+
+  static const double _travel = 0.40;
+
+  List<Path> curves(Size size) {
+    final slot = (size.width - gap * (count - 1)) / count;
+    final origin = Offset(size.width / 2, 0);
+    return [
+      for (var i = 0; i < count; i++)
+        () {
+          final x = i * (slot + gap) + slot / 2;
+          final end = Offset(x, size.height);
+          return Path()
+            ..moveTo(origin.dx, origin.dy)
+            ..cubicTo(
+              origin.dx,
+              size.height * 0.62,
+              x,
+              size.height * 0.30,
+              end.dx,
+              end.dy,
+            );
+        }(),
+    ];
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (count < 1 || size.width <= 0) return;
+    final paths = curves(size);
+    final base = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..strokeCap = StrokeCap.round;
+    for (final p in paths) {
+      canvas.drawPath(p, base);
+    }
+    // The root: a small node where the four lines leave the card.
+    canvas.drawCircle(
+      Offset(size.width / 2, 1.5),
+      2.2,
+      Paint()..color = color.withValues(alpha: math.min(1, color.a * 1.6)),
+    );
+
+    final t = phase?.value;
+    final g = glow;
+    if (t == null || g == null || t >= _travel) return;
+    final k = Curves.easeInOut.transform(t / _travel);
+    final light = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round
+      ..color = g.withValues(alpha: 0.85 * math.sin(math.pi * k));
+    for (final p in paths) {
+      for (final m in p.computeMetrics()) {
+        final head = m.length * k;
+        final tail = math.max(0.0, head - m.length * 0.22);
+        canvas.drawPath(m.extractPath(tail, head), light);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(ModuleBracketPainter old) =>
+      old.color != color ||
+      old.glow != glow ||
+      old.count != count ||
+      old.gap != gap ||
+      old.phase != phase;
 }

@@ -1239,6 +1239,8 @@ class _DeckHostState extends ConsumerState<_DeckHost>
               onStateChanged: _onDeckStateChanged,
               interactionLocked: moneyLocked,
               onLockedInteraction: _refuse,
+              onPouchLongPress: () =>
+                  openWalletSelectorFrom(context, ref, _deckKey.currentContext),
             ),
           ),
           // §6: sensitive card content appears ONLY after the gate passes.

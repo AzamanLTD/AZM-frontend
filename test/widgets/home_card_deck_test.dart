@@ -406,28 +406,32 @@ void main() {
       // a marker below it.
       const markerKey = Key('below-deck-marker');
       await tester.binding.setSurfaceSize(const Size(400, 900));
+      // The pouch reads its wallet material from the theme provider, so
+      // the deck lives under a ProviderScope like everywhere in the app.
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ListView(
-              children: [
-                const SizedBox(height: 300, child: Text('TOP')),
-                WalletCardDeck(
-                  key: _deckKey,
-                  cardHeight: 165,
-                  balanceCard: _fakeBalanceCard(),
-                  visaCard: _fakeCard(
-                    _visaKey,
-                    'FAKE-VISA-FACE',
-                    const Color(0xFF23262B),
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: ListView(
+                children: [
+                  const SizedBox(height: 300, child: Text('TOP')),
+                  WalletCardDeck(
+                    key: _deckKey,
+                    cardHeight: 165,
+                    balanceCard: _fakeBalanceCard(),
+                    visaCard: _fakeCard(
+                      _visaKey,
+                      'FAKE-VISA-FACE',
+                      const Color(0xFF23262B),
+                    ),
                   ),
-                ),
-                const SizedBox(
-                  key: markerKey,
-                  height: 700,
-                  child: Text('MARKER'),
-                ),
-              ],
+                  const SizedBox(
+                    key: markerKey,
+                    height: 700,
+                    child: Text('MARKER'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
