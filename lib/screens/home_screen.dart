@@ -652,8 +652,10 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     final theme = ref.watch(themeProvider);
     final colors = theme.colors;
     final panelColors = homePanelColors(theme);
-    final panelTheme = homePanelThemeData(theme);
+    // The panel follows the mode, so it uses the app's own theme.
+    final panelTheme = Theme.of(context);
     final panelFill = panelColors.background;
+    final lowerFill = homeLowerFill(colors.isDark, theme.cardVariant);
     final reduceMotion = _reduceMotion;
     final t = _handoff.value;
     final walletGone = t > 0.999;
@@ -662,14 +664,10 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
         ? ActivityRestGeometry.peekBand
         : 0.0;
 
-    // PR 1a — the status bar sits over the dark panel while the wallet
-    // composition is showing, so its icons go light; once the activity
-    // surface has taken over they follow the app theme again.
-    final overlay = walletGone
-        ? (colors.isDark
-              ? SystemUiOverlayStyle.light
-              : SystemUiOverlayStyle.dark)
-        : SystemUiOverlayStyle.light;
+    // PR 1a — the status bar follows the mode, like the upper panel.
+    final overlay = colors.isDark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlay.copyWith(statusBarColor: Colors.transparent),
@@ -677,6 +675,17 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
         backgroundColor: Colors.transparent,
         body: Stack(
           children: [
+            // The lower tone: the card's colour family behind the whole
+            // Home (the black panel covers the top). Fades with the wallet
+            // composition during the handoff to Recent Activity.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: (1 - t).clamp(0.0, 1.0),
+                  child: ColoredBox(color: lowerFill),
+                ),
+              ),
+            ),
             // PR 1a — the panel colour continues under the status bar, and
             // leaves with the wallet composition during the handoff.
             Positioned(
@@ -746,7 +755,6 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                         // without touching the global theme.
                                         _HomeUpperPanel(
                                           fill: panelFill,
-                                          edge: homePanelEdge(colors.isDark),
                                           colors: panelColors,
                                           themeData: panelTheme,
                                           scrollOffset: _scrollOffset,
@@ -948,7 +956,6 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
 class _HomeUpperPanel extends StatelessWidget {
   const _HomeUpperPanel({
     required this.fill,
-    this.edge,
     required this.colors,
     required this.themeData,
     required this.scrollOffset,
@@ -961,42 +968,11 @@ class _HomeUpperPanel extends StatelessWidget {
   static const double _parallaxCap = 20;
 
   final Color fill;
-  final Color? edge;
   final AzamanColors colors;
   final ThemeData themeData;
   final ValueNotifier<double> scrollOffset;
   final bool reduceMotion;
   final List<Widget> children;
-
-  /// Dark mode only: a neutral hairline on the sides and rounded bottom,
-  /// so the pure-black panel still reads against the pure-black page. The
-  /// border's top edge is pushed above the clip, so no line crosses the top.
-  Widget _withEdge(Widget panel) {
-    final line = edge;
-    if (line == null) return panel;
-    return Stack(
-      clipBehavior: Clip.hardEdge,
-      children: [
-        panel,
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          top: -2,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border.all(color: line),
-                borderRadius: const BorderRadius.vertical(
-                  bottom: Radius.circular(bottomRadius),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1011,32 +987,30 @@ class _HomeUpperPanel extends StatelessWidget {
       data: themeData,
       child: HomePanelScope(
         colors: colors,
-        child: _withEdge(
-          RepaintBoundary(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: fill,
-                borderRadius: const BorderRadius.vertical(
-                  bottom: Radius.circular(bottomRadius),
-                ),
+        child: RepaintBoundary(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: const BorderRadius.vertical(
+                bottom: Radius.circular(bottomRadius),
               ),
-              child: reduceMotion
-                  ? content
-                  : ValueListenableBuilder<double>(
-                      valueListenable: scrollOffset,
-                      child: RepaintBoundary(child: content),
-                      builder: (context, offset, child) {
-                        final dy = (offset * _parallaxFactor).clamp(
-                          0.0,
-                          _parallaxCap,
-                        );
-                        return Transform.translate(
-                          offset: Offset(0, dy),
-                          child: child,
-                        );
-                      },
-                    ),
             ),
+            child: reduceMotion
+                ? content
+                : ValueListenableBuilder<double>(
+                    valueListenable: scrollOffset,
+                    child: RepaintBoundary(child: content),
+                    builder: (context, offset, child) {
+                      final dy = (offset * _parallaxFactor).clamp(
+                        0.0,
+                        _parallaxCap,
+                      );
+                      return Transform.translate(
+                        offset: Offset(0, dy),
+                        child: child,
+                      );
+                    },
+                  ),
           ),
         ),
       ),

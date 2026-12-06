@@ -4,15 +4,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/theme_provider.dart';
 import '../../theme/balance_card_brand.dart';
 
-/// TWO-TONE HOME (PR 1a) — the dark upper panel.
+/// TWO-TONE HOME (PR 1a).
 ///
-/// Home is split into a dark upper panel (header, greeting, reminder deck,
-/// balance and Visa deck) and the app's normal surface below it. In light
-/// mode the widgets inside the panel must draw light-on-dark, but the global
-/// theme stays light for everything else (and the theme selector keeps
-/// writing the global provider). So the panel publishes its own colour set
-/// through this scope, and the Home widgets that live inside it read
-/// [homeColors] instead of the global provider directly.
+/// Home has two tones:
+///   * the UPPER panel (header, greeting, balance and Visa deck) follows
+///     the MODE: white in light mode so the balance card stands out, pure
+///     black in dark mode;
+///   * the LOWER area (modules, reminders, Recent) follows the user's
+///     COLOUR CHOICE: today the balance card variant, later the wallet
+///     skins.
+///
+/// The panel publishes its colour set through this scope, and the Home
+/// widgets inside it read [homeColors] instead of the global provider, so
+/// the panel can differ from the app's page colour without touching the
+/// global theme (which the theme selector also writes).
 ///
 /// Outside the panel [homeColors] is exactly `ref.watch(themeProvider).colors`.
 class HomePanelScope extends InheritedWidget {
@@ -28,57 +33,45 @@ class HomePanelScope extends InheritedWidget {
       oldWidget.colors != colors;
 }
 
-/// The panel fill: pure black in BOTH modes. Light mode reads as two
-/// tones (black panel, light page). Dark mode stays true black like the
-/// rest of the app — no tinted or blue-ish dark; the panel edge is drawn
-/// by a neutral hairline instead ([homePanelEdge]).
-Color homePanelFill(bool appIsDark) => const Color(0xFF000000);
+/// The upper panel follows the mode: white in light mode, pure black in
+/// dark mode.
+Color homePanelFill(bool appIsDark) =>
+    appIsDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
 
-/// The panel's edge line: only in dark mode, where fill and page are the
-/// same black. Neutral white at 8%, the dark palette's own border tone.
-Color? homePanelEdge(bool appIsDark) =>
-    appIsDark ? const Color(0x14FFFFFF) : null;
+/// The lower area follows the balance card's colour family, per mode:
+///   * light mode: a clear, soft tone of the card's colour (dark ink stays
+///     readable on it);
+///   * dark mode: a deep tone of the same family under the black panel.
+Color homeLowerFill(bool appIsDark, BalanceCardVariant variant) {
+  switch (variant) {
+    case BalanceCardVariant.blue:
+      return appIsDark ? const Color(0xFF0E1D33) : const Color(0xFFD4E2F7);
+    case BalanceCardVariant.green:
+      return appIsDark ? const Color(0xFF1C2116) : const Color(0xFFDDE1CE);
+    case BalanceCardVariant.dark:
+      return appIsDark ? const Color(0xFF1A1D22) : const Color(0xFFDCDFE4);
+    case BalanceCardVariant.red:
+      return appIsDark ? const Color(0xFF26090F) : const Color(0xFFEDD3D7);
+  }
+}
 
-/// The colour set used inside the panel: the dark palette with the user's
-/// card brand accent, surfaces re-based on [homePanelFill].
+/// The colour set used inside the panel: the app's own colours for the
+/// mode, with the page surfaces re-based on [homePanelFill].
 AzamanColors homePanelColors(ThemeProvider theme) {
-  final appIsDark = theme.colors.isDark;
-  final key = (appIsDark, theme.cardVariant);
+  final base = theme.colors;
+  final key = (base.isDark, theme.cardVariant);
   final cached = _panelCache;
   if (cached != null && cached.$1 == key) return cached.$2;
-  final fill = homePanelFill(appIsDark);
-  final colors = ThemeProvider.getColors(AzamanTheme.dark)
-      .withBrand(brandAccentFor(theme.cardVariant, true))
-      .copyWith(
-        background: fill,
-        scaffoldBackground: fill,
-        surface: Color.alphaBlend(const Color(0x0DFFFFFF), fill),
-        softSurface: Color.alphaBlend(const Color(0x08FFFFFF), fill),
-        card: Color.alphaBlend(const Color(0x14FFFFFF), fill),
-      );
+  final fill = homePanelFill(base.isDark);
+  final colors = base.copyWith(background: fill, scaffoldBackground: fill);
   _panelCache = (key, colors);
   return colors;
 }
 
-// One entry is enough: the key only changes when the theme or the card
+// One entry is enough: the key only changes when the mode or the card
 // variant changes, and reusing the instance keeps [HomePanelScope] from
 // notifying its dependents on every Home rebuild.
 ((bool, BalanceCardVariant), AzamanColors)? _panelCache;
-
-/// The material theme used inside the panel, for widgets that read
-/// `Theme.of(context)` (the wallet deck, the Visa sheet).
-ThemeData homePanelThemeData(ThemeProvider theme) {
-  final cached = _panelThemeCache;
-  if (cached != null && cached.$1 == theme.cardVariant) return cached.$2;
-  final data = ThemeProvider.getThemeData(
-    AzamanTheme.dark,
-    variant: theme.cardVariant,
-  );
-  _panelThemeCache = (theme.cardVariant, data);
-  return data;
-}
-
-(BalanceCardVariant, ThemeData)? _panelThemeCache;
 
 /// Colours for a Home widget: the panel's set inside the panel, the app's
 /// set everywhere else. Always watches the theme so a theme change rebuilds.
