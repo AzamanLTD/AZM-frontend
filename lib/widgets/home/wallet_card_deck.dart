@@ -33,6 +33,9 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:azaman/providers/theme_provider.dart';
 
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -132,6 +135,7 @@ class WalletCardDeck extends StatefulWidget {
     this.onStateChanged,
     this.interactionLocked = false,
     this.onLockedInteraction,
+    this.onPouchLongPress,
   });
 
   final Widget balanceCard;
@@ -151,6 +155,11 @@ class WalletCardDeck extends StatefulWidget {
   /// The refusal the host renders (haptic + shake + hint) when a locked member
   /// reaches for a card.
   final VoidCallback? onLockedInteraction;
+
+  /// Long-pressing the pouch itself opens the card and wallet selector (the
+  /// owner's brief: the wallet area opens it too, not only the card). While
+  /// money is locked the press is refused through [onLockedInteraction].
+  final VoidCallback? onPouchLongPress;
 
   @override
   State<WalletCardDeck> createState() => WalletCardDeckState();
@@ -665,7 +674,20 @@ class WalletCardDeckState extends State<WalletCardDeck>
                       // A physical surface: taps on the pocket do nothing —
                       // concealed card content can never be pressed through.
                       onTap: () {},
-                      child: WalletPocketSurface(mouthY: 8, dark: dark),
+                      onLongPress: widget.onPouchLongPress == null
+                          ? null
+                          : (widget.interactionLocked
+                                ? widget.onLockedInteraction
+                                : widget.onPouchLongPress),
+                      child: Consumer(
+                        builder: (context, ref, _) => WalletPocketSurface(
+                          mouthY: 8,
+                          dark: dark,
+                          material: ref.watch(
+                            themeProvider.select((t) => t.walletMaterial),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ],

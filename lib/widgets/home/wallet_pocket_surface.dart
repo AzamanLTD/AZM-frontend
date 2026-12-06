@@ -24,7 +24,11 @@
 // not repaint the pouch pixels, and vice versa.
 // =============================================================================
 
+import 'dart:ui' show PathMetric;
+
 import 'package:flutter/material.dart';
+
+import 'package:azaman/theme/wallet_material.dart';
 
 /// The pocket geometry: pure, unit-testable.
 ///
@@ -97,10 +101,14 @@ class WalletPocketSurface extends StatelessWidget {
     this.dark = true,
     this.geometry = const WalletPocketGeometry(),
     this.seed = 20261016,
+    this.material = WalletMaterial.carbonLeather,
   });
 
   /// The pocket mouth's top position (stack coordinates).
   final double mouthY;
+
+  /// What the pouch is made of. Changes the pouch only.
+  final WalletMaterial material;
 
   /// Theme luminance — the pocket is a physical object, so it keeps its
   /// carbon identity in both themes; the light theme only softens the
@@ -121,6 +129,7 @@ class WalletPocketSurface extends StatelessWidget {
           dark: dark,
           geometry: geometry,
           seed: seed,
+          material: material,
         ),
         child: const SizedBox.expand(),
       ),
@@ -134,21 +143,18 @@ class _WalletPocketPainter extends CustomPainter {
     required this.dark,
     required this.geometry,
     required this.seed,
+    required this.material,
   });
 
   final double mouthY;
   final bool dark;
   final WalletPocketGeometry geometry;
   final int seed;
-
-  static const _bodyTop = Color(0xFF33363B);
-  static const _bodyMid = Color(0xFF232629);
-  static const _bodyBottom = Color(0xFF17181B);
-  static const _stitch = Color(0xFF78797D);
-  static const _tack = Color(0xFF101114);
+  final WalletMaterial material;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final spec = material.spec;
     final w = size.width;
     final h = size.height;
     final g = geometry;
@@ -169,11 +175,11 @@ class _WalletPocketPainter extends CustomPainter {
     // deepening to near-black at the base — leather reads as lit material.
     final bodyPaint = Paint()
       ..isAntiAlias = true
-      ..shader = const LinearGradient(
+      ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [_bodyTop, _bodyMid, _bodyBottom],
-        stops: [0.0, 0.45, 1.0],
+        colors: [spec.top, spec.mid, spec.bottom],
+        stops: const [0.0, 0.45, 1.0],
       ).createShader(Rect.fromLTWH(0, mouthTop, w, h - mouthTop));
     canvas.save();
     canvas.clipPath(body);
@@ -183,26 +189,32 @@ class _WalletPocketPainter extends CustomPainter {
     // Low-contrast procedural speckle from a fixed-seed LCG: a sparse dot
     // lattice that never blurs, never loads an asset, and renders
     // identically on every width.
+    // Carbon keeps its original theme-following speckle ink exactly.
+    final grainInk = material == WalletMaterial.carbonLeather
+        ? (dark ? Colors.white : Colors.black)
+        : spec.grainInk;
     final grain = Paint()
-      ..color = (dark ? Colors.white : Colors.black).withValues(alpha: 0.028);
-    var v = seed;
-    double next() {
-      // xorshift-ish deterministic 0..1
-      v = (v * 1103515245 + 12345) & 0x7fffffff;
-      return v / 0x7fffffff;
-    }
+      ..color = grainInk.withValues(alpha: spec.grainAlpha)
+      ..isAntiAlias = true;
+    _paintGrain(canvas, spec.grain, grain, w, h, mouthTop + concavity);
 
-    const cell = 7.0;
-    for (var y = mouthTop + concavity; y < h; y += cell) {
-      for (var x = 0.0; x < w; x += cell) {
-        if (next() > 0.72) {
-          canvas.drawCircle(
-            Offset(x + next() * cell, y + next() * cell * 0.5),
-            0.6 + next() * 0.5,
-            grain,
-          );
-        }
-      }
+    // Metal catches the light as a soft diagonal band across the body.
+    if (spec.sheen > 0) {
+      final band = Rect.fromLTWH(0, mouthTop, w, h - mouthTop);
+      canvas.drawRect(
+        band,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Colors.white.withValues(alpha: 0.0),
+              Colors.white.withValues(alpha: spec.sheen),
+              Colors.white.withValues(alpha: 0.0),
+            ],
+            stops: const [0.25, 0.45, 0.65],
+          ).createShader(band),
+      );
     }
 
     // ── Recessed seam + stitching along the curve ────────────────────────
@@ -221,12 +233,16 @@ class _WalletPocketPainter extends CustomPainter {
     // Stitches: evenly spaced short segments, each rotated to its local
     // path tangent (PathMetrics + getTangentForOffset — §3 suggestion).
     final stitchPaint = Paint()
-      ..color = _stitch.withValues(alpha: dark ? 0.55 : 0.75)
+      ..color = spec.stitch.withValues(
+        alpha: spec.stitched ? (dark ? 0.55 : 0.75) : 0.0,
+      )
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.4
       ..strokeCap = StrokeCap.round
       ..isAntiAlias = true;
-    final metrics = seam.computeMetrics();
+    final metrics = spec.stitched
+        ? seam.computeMetrics()
+        : const <PathMetric>[];
     for (final metric in metrics) {
       final total = metric.length;
       final step = g.stitchLength + g.stitchGap;
@@ -248,7 +264,10 @@ class _WalletPocketPainter extends CustomPainter {
     // Side rails: the stitching continues briefly down each side edge of
     // the pocket (the reference's stitching runs along the top and sides).
     final railStep = g.stitchLength + g.stitchGap;
-    for (final x in [g.seamInset + 1.0, w - g.seamInset - 1.0]) {
+    for (final x
+        in spec.stitched
+            ? [g.seamInset + 1.0, w - g.seamInset - 1.0]
+            : const <double>[]) {
       var y = mouthTop + concavity + g.seamInset + railStep;
       while (y < h - g.corner - 4) {
         canvas.drawLine(
@@ -275,7 +294,7 @@ class _WalletPocketPainter extends CustomPainter {
         Offset(tx, cy),
         2.2,
         Paint()
-          ..color = _tack
+          ..color = spec.tack
           ..isAntiAlias = true,
       );
       canvas.drawCircle(
@@ -334,9 +353,89 @@ class _WalletPocketPainter extends CustomPainter {
     canvas.drawPath(shadowPath, shadow);
   }
 
+  /// Draws the material's texture below [top]. Deterministic (fixed seed),
+  /// asset-free and cheap: the deck repaints the pouch only on geometry,
+  /// theme or material changes.
+  void _paintGrain(
+    Canvas canvas,
+    WalletGrain kind,
+    Paint ink,
+    double w,
+    double h,
+    double top,
+  ) {
+    switch (kind) {
+      case WalletGrain.speckle:
+        var v = seed;
+        double next() {
+          // xorshift-ish deterministic 0..1
+          v = (v * 1103515245 + 12345) & 0x7fffffff;
+          return v / 0x7fffffff;
+        }
+
+        const cell = 7.0;
+        for (var y = top; y < h; y += cell) {
+          for (var x = 0.0; x < w; x += cell) {
+            if (next() > 0.72) {
+              canvas.drawCircle(
+                Offset(x + next() * cell, y + next() * cell * 0.5),
+                0.6 + next() * 0.5,
+                ink,
+              );
+            }
+          }
+        }
+      case WalletGrain.twill:
+        final line = Paint()
+          ..color = ink.color
+          ..strokeWidth = 0.8
+          ..isAntiAlias = true;
+        const step = 3.5;
+        final span = h - top;
+        for (var x = -span; x < w; x += step) {
+          canvas.drawLine(Offset(x, h), Offset(x + span, top), line);
+        }
+      case WalletGrain.brushed:
+        var v = seed;
+        double next() {
+          v = (v * 1103515245 + 12345) & 0x7fffffff;
+          return v / 0x7fffffff;
+        }
+
+        final line = Paint()
+          ..strokeWidth = 0.6
+          ..isAntiAlias = true;
+        for (var y = top; y < h; y += 1.6) {
+          line.color = ink.color.withValues(
+            alpha: ink.color.a * (0.3 + next() * 0.7),
+          );
+          final x0 = next() * w * 0.3;
+          canvas.drawLine(
+            Offset(x0, y),
+            Offset(x0 + w * (0.5 + next()), y),
+            line,
+          );
+        }
+      case WalletGrain.weave:
+        const cell = 6.0;
+        var row = 0;
+        for (var y = top; y < h; y += cell, row++) {
+          var col = 0;
+          for (var x = 0.0; x < w; x += cell, col++) {
+            if ((row + col).isEven) {
+              canvas.drawRect(Rect.fromLTWH(x, y, cell, cell * 0.5), ink);
+            } else {
+              canvas.drawRect(Rect.fromLTWH(x, y, cell * 0.5, cell), ink);
+            }
+          }
+        }
+    }
+  }
+
   @override
   bool shouldRepaint(_WalletPocketPainter old) =>
       old.mouthY != mouthY ||
+      old.material != material ||
       old.dark != dark ||
       old.seed != seed ||
       old.geometry != geometry;
