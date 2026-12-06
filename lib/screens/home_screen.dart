@@ -656,6 +656,9 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     final panelTheme = Theme.of(context);
     final panelFill = panelColors.background;
     final lowerFill = homeLowerFill(colors.isDark, theme.cardVariant);
+    final lowerColors = homeLowerColors(theme);
+    Widget lower(Widget child) =>
+        HomePanelScope(colors: lowerColors, child: child);
     final reduceMotion = _reduceMotion;
     final t = _handoff.value;
     final walletGone = t > 0.999;
@@ -815,7 +818,9 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           3,
                                           KeyedSubtree(
                                             key: _walletModulesKey,
-                                            child: const WalletModulesRow(),
+                                            child: lower(
+                                              const WalletModulesRow(),
+                                            ),
                                           ),
                                           reduceMotion,
                                         ),
@@ -832,11 +837,13 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                             ),
                                             child: KeyedSubtree(
                                               key: _reminderDeckKey,
-                                              child: HomeReminderDeck(
-                                                height:
-                                                    HomeReminderDeck
-                                                        .naturalBand +
-                                                    _deckFill,
+                                              child: lower(
+                                                HomeReminderDeck(
+                                                  height:
+                                                      HomeReminderDeck
+                                                          .naturalBand +
+                                                      _deckFill,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -869,11 +876,13 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           key: _doorwayKey,
                                           child: _stage(
                                             5,
-                                            RecentActivityDoorway(
-                                              onOpen: _enterActivity,
-                                              progress: t,
-                                              armed: _handoffArmedDepth,
-                                              reduceMotion: reduceMotion,
+                                            lower(
+                                              RecentActivityDoorway(
+                                                onOpen: _enterActivity,
+                                                progress: t,
+                                                armed: _handoffArmedDepth,
+                                                reduceMotion: reduceMotion,
+                                              ),
                                             ),
                                             reduceMotion,
                                           ),

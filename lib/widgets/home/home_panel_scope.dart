@@ -51,22 +51,61 @@ Color? homePanelGlow(bool appIsDark, BalanceCardVariant variant) {
 
 const double _kGlowStrength = 0.22;
 
-/// The lower area follows the balance card's colour family, per mode:
-///   * light mode: a clear, soft tone of the card's colour (dark ink stays
-///     readable on it);
-///   * dark mode: a deep tone of the same family under the dark grey panel.
+/// The lower area follows the balance card's colour family, per mode, and
+/// stays clearly coloured (owner, 6 Dec 2026: pale tones washed the colour
+/// out, but not so dark that the text has to turn white):
+///   * light mode: a medium tone of the card's colour, with dark ink on it
+///     ([homeLowerColors]);
+///   * dark mode: a deep tone of the same family under the dark top.
 Color homeLowerFill(bool appIsDark, BalanceCardVariant variant) {
   switch (variant) {
     case BalanceCardVariant.blue:
-      return appIsDark ? const Color(0xFF0E1D33) : const Color(0xFFD4E2F7);
+      return appIsDark ? const Color(0xFF0E1D33) : const Color(0xFF6E9BE0);
     case BalanceCardVariant.green:
-      return appIsDark ? const Color(0xFF1C2116) : const Color(0xFFDDE1CE);
+      return appIsDark ? const Color(0xFF1C2116) : const Color(0xFF9AA66E);
     case BalanceCardVariant.dark:
-      return appIsDark ? const Color(0xFF1A1D22) : const Color(0xFFDCDFE4);
+      return appIsDark ? const Color(0xFF1A1D22) : const Color(0xFF8A929E);
     case BalanceCardVariant.red:
-      return appIsDark ? const Color(0xFF26090F) : const Color(0xFFEDD3D7);
+      return appIsDark ? const Color(0xFF26090F) : const Color(0xFFE2666F);
   }
 }
+
+/// The colour set for the widgets in the lower area (modules, reminder
+/// deck, Recent). Dark mode: the app's own colours already read on the
+/// deep tones. Light mode: the bottom is a medium colour, so every ink
+/// role is a near-black (the usual grey secondary text would fade into
+/// it), the module buttons use that ink as their tint, and the soft
+/// surfaces become white veils. The reminder tickets keep their light
+/// shades, like paper cards on the coloured ground.
+AzamanColors homeLowerColors(ThemeProvider theme) {
+  final base = theme.colors;
+  if (base.isDark) return base;
+  final key = theme.cardVariant;
+  final cached = _lowerCache;
+  if (cached != null && cached.$1 == key) return cached.$2;
+  final fill = homeLowerFill(false, key);
+  final colors = base.copyWith(
+    background: fill,
+    scaffoldBackground: fill,
+    surface: Color.alphaBlend(const Color(0x40FFFFFF), fill),
+    softSurface: Color.alphaBlend(const Color(0x59FFFFFF), fill),
+    card: Color.alphaBlend(const Color(0x66FFFFFF), fill),
+    divider: const Color(0x2915181C),
+    border: const Color(0x3315181C),
+    accent: kHomeLowerInk,
+    accentSurface: const Color(0x1A15181C),
+    textPrimary: kHomeLowerInk,
+    textSecondary: const Color(0xFF1B1F24),
+    textTertiary: const Color(0xFF20242A),
+  );
+  _lowerCache = (key, colors);
+  return colors;
+}
+
+/// The near-black ink used on the light-mode lower tones.
+const Color kHomeLowerInk = Color(0xFF15181C);
+
+(BalanceCardVariant, AzamanColors)? _lowerCache;
 
 /// The colour set used inside the panel: the app's own colours for the
 /// mode, with the page surfaces re-based on [homePanelFill].

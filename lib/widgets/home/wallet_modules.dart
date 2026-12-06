@@ -32,7 +32,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/susu_provider.dart';
-import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/navigation/bubble_morph.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -181,7 +181,7 @@ class HomeActionBubble extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = homeColors(context, ref);
 
     // THE BUBBLE (owner, 2026-10-30): a genuinely ROUND bubble carrying a soft
     // light, not a tall capsule. Owner direction supersedes the earlier

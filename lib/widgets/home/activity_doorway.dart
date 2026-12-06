@@ -29,6 +29,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/theme/az_elevation.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/providers/transaction_history_provider.dart';
@@ -146,7 +147,7 @@ class RecentActivityDoorway extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final colors = homeColors(context, ref);
     final t = progress.clamp(0.0, 1.0).toDouble();
     final scale = reduceMotion ? 1.0 : 1.0 + 0.14 * t + 0.045 * armed;
     final wobble = reduceMotion ? 0.0 : ActivityHandoffPhysics.wobbleFor(armed);

@@ -16,6 +16,25 @@ double _contrast(Color a, Color b) {
 }
 
 void main() {
+  // Light mode: the lower area is a medium card colour with dark ink
+  // (homeLowerColors). Every fill must keep that ink readable.
+  for (final variant in BalanceCardVariant.values) {
+    test('${variant.name} / light — dark ink on the lower tone', () {
+      final fill = homeLowerFill(false, variant);
+      for (final ink in const [
+        kHomeLowerInk,
+        Color(0xFF1B1F24),
+        Color(0xFF20242A),
+      ]) {
+        expect(
+          _contrast(ink, fill),
+          greaterThanOrEqualTo(4.5),
+          reason: '$ink on $fill',
+        );
+      }
+    });
+  }
+
   for (final variant in BalanceCardVariant.values) {
     for (final isDark in const [false, true]) {
       final mode = isDark ? 'dark' : 'light';
