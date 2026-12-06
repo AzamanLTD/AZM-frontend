@@ -5,8 +5,8 @@
 //   1. the physical card face the Home wallet renders (card palette below);
 //   2. the app's brand accent everywhere (BrandAccent below).
 //
-// The FOUR variants (azablue / azagreen / azadark / azared) are four
-// COLOURWAYS of ONE design: identical geometry, logo block, chip, contour work
+// The SIX variants (azablue / azagreen / azadark / azared / azaplum /
+// azacopper) are six COLOURWAYS of ONE design: identical geometry, logo block, chip, contour work
 // and content placement. Only the palette differs. Nothing in this file knows about
 // widgets; the painter reads [AzamanCardPalette], the theme reads
 // [BrandAccent]. A future brand redesign changes these two records, not the
@@ -19,6 +19,10 @@
 //   azadark  graphite gradient #30343E -> #161D26 -> #111821; chip #B8AFAA
 //   azared   (no reference supplied) built to the same construction as a
 //            premium oxide red: #8E1B2C bright -> #6B1220 mid -> #4A0E17 deep
+//   azaplum  (6 Dec 2026, same construction) #6A3A8C -> #4D2669 -> #331846
+//   azacopper (6 Dec 2026, same construction) #A2582F -> #8A4A28 -> #5E3018
+//            Gold and teal are deliberately NOT used: they were the retired
+//            independent accents and must not come back as identities.
 //
 // Accent tones are deliberate ACCESSIBLE companions of each card, not raw
 // copies of card pixels: a card face is a large flat surface, an accent is
@@ -40,7 +44,9 @@ enum BalanceCardVariant {
   blue,
   green,
   dark,
-  red;
+  red,
+  plum,
+  copper;
 
   /// Persisted value. Stable strings, never indices, so enum order can never
   /// silently remap a user's saved card.
@@ -49,6 +55,8 @@ enum BalanceCardVariant {
     BalanceCardVariant.green => 'azagreen',
     BalanceCardVariant.dark => 'azadark',
     BalanceCardVariant.red => 'azared',
+    BalanceCardVariant.plum => 'azaplum',
+    BalanceCardVariant.copper => 'azacopper',
   };
 
   /// Human label for the selector and settings.
@@ -57,6 +65,8 @@ enum BalanceCardVariant {
     BalanceCardVariant.green => 'Green',
     BalanceCardVariant.dark => 'Dark',
     BalanceCardVariant.red => 'Red',
+    BalanceCardVariant.plum => 'Plum',
+    BalanceCardVariant.copper => 'Copper',
   };
 }
 
@@ -201,6 +211,38 @@ const Map<BalanceCardVariant, AzamanCardPalette> kCardPalettes = {
     inkDivider: Color(0x33FFE1E6),
     inkAccent: Color(0xFFFFC9D2),
   ),
+  BalanceCardVariant.plum: AzamanCardPalette(
+    bright: Color(0xFF6A3A8C),
+    mid: Color(0xFF4D2669),
+    deep: Color(0xFF331846),
+    contourLight: Color(0x14F4E6FF),
+    contourDark: Color(0x220C0414),
+    chipHigh: Color(0xFFE9E7E4),
+    chipBase: Color(0xFFCFCDCC),
+    chipLow: Color(0xFFA7A29C),
+    chipLine: Color(0xFF8A857F),
+    inkPrimary: Color(0xFFFBF6FF),
+    inkSecondary: Color(0xB8F0E4FA),
+    inkTertiary: Color(0x85DCC8EE),
+    inkDivider: Color(0x33EEDFFA),
+    inkAccent: Color(0xFFE2C8F6),
+  ),
+  BalanceCardVariant.copper: AzamanCardPalette(
+    bright: Color(0xFFA2582F),
+    mid: Color(0xFF8A4A28),
+    deep: Color(0xFF5E3018),
+    contourLight: Color(0x14FFEDE0),
+    contourDark: Color(0x22140703),
+    chipHigh: Color(0xFFE7E1D9),
+    chipBase: Color(0xFFC9C0B5),
+    chipLow: Color(0xFFA0968B),
+    chipLine: Color(0xFF83786D),
+    inkPrimary: Color(0xFFFFF7F2),
+    inkSecondary: Color(0xB8FFEADF),
+    inkTertiary: Color(0x85F5D3C0),
+    inkDivider: Color(0x33FFE6D8),
+    inkAccent: Color(0xFFFFD2B8),
+  ),
 };
 
 /// The accent family the app theme uses for an applied card, per brightness.
@@ -255,6 +297,30 @@ BrandAccent brandAccentFor(BalanceCardVariant variant, bool isDark) {
               accent: Color(0xFF9E1B2E),
               onAccent: Color(0xFFFFF5F6),
               secondary: Color(0xFFC22B41),
+            );
+    case BalanceCardVariant.plum:
+      return isDark
+          ? const BrandAccent(
+              accent: Color(0xFFC29BE8),
+              onAccent: Color(0xFF160A20),
+              secondary: Color(0xFFDCC2F4),
+            )
+          : const BrandAccent(
+              accent: Color(0xFF5A2B7E),
+              onAccent: Color(0xFFFBF6FF),
+              secondary: Color(0xFF7440A0),
+            );
+    case BalanceCardVariant.copper:
+      return isDark
+          ? const BrandAccent(
+              accent: Color(0xFFF0A070),
+              onAccent: Color(0xFF1E0E05),
+              secondary: Color(0xFFF8C3A0),
+            )
+          : const BrandAccent(
+              accent: Color(0xFF8A4220),
+              onAccent: Color(0xFFFFF7F2),
+              secondary: Color(0xFFA85A30),
             );
   }
 }

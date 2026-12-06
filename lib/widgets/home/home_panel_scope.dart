@@ -69,6 +69,10 @@ Color homeLowerFill(bool appIsDark, BalanceCardVariant variant) {
       return appIsDark ? const Color(0xFF1A1D22) : const Color(0xFF8A929E);
     case BalanceCardVariant.red:
       return appIsDark ? const Color(0xFF26090F) : const Color(0xFFE2666F);
+    case BalanceCardVariant.plum:
+      return appIsDark ? const Color(0xFF1F1229) : const Color(0xFFA88BC9);
+    case BalanceCardVariant.copper:
+      return appIsDark ? const Color(0xFF2A160C) : const Color(0xFFD99068);
   }
 }
 

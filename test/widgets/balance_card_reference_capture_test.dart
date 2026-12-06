@@ -179,11 +179,11 @@ void main() {
         );
       }
 
-      // Four colourways, four distinct bright tones.
+      // Every colourway has its own distinct bright tone.
       final brights = BalanceCardVariant.values
           .map((v) => kCardPalettes[v]!.bright.toARGB32())
           .toSet();
-      expect(brights, hasLength(4));
+      expect(brights, hasLength(BalanceCardVariant.values.length));
 
       // Nothing here paints a picture: the painter takes a palette only.
       expect(math.max(1, 1), 1);

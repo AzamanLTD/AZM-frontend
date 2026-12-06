@@ -74,6 +74,18 @@ const Map<BalanceCardVariant, List<HomeTicketTone>> kHomeTicketFamilyTones = {
     HomeTicketTone(light: Color(0xFFDDBDC2), dark: Color(0xFF401D22)),
     HomeTicketTone(light: Color(0xFFD2A9B0), dark: Color(0xFF5E2C34)),
   ],
+  BalanceCardVariant.plum: [
+    HomeTicketTone(light: Color(0xFFD4C6E3), dark: Color(0xFF33213F)),
+    HomeTicketTone(light: Color(0xFFCBB9DE), dark: Color(0xFF3A2648)),
+    HomeTicketTone(light: Color(0xFFDCD0E8), dark: Color(0xFF2C1C37)),
+    HomeTicketTone(light: Color(0xFFC2AEDA), dark: Color(0xFF422C52)),
+  ],
+  BalanceCardVariant.copper: [
+    HomeTicketTone(light: Color(0xFFE8CDBE), dark: Color(0xFF47281A)),
+    HomeTicketTone(light: Color(0xFFE2C1AE), dark: Color(0xFF52301F)),
+    HomeTicketTone(light: Color(0xFFEDD7CA), dark: Color(0xFF3E2216)),
+    HomeTicketTone(light: Color(0xFFDCB59F), dark: Color(0xFF5C3624)),
+  ],
 };
 
 /// Number of shades per family (every family has the same count).
