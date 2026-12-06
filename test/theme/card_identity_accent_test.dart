@@ -33,15 +33,14 @@ double _contrast(Color a, Color b) {
 
 void main() {
   group('identity table', () {
-    test('1. exactly six card identities, in frozen order', () {
-      expect(BalanceCardVariant.values, hasLength(6));
+    test('1. exactly five card identities, in frozen order', () {
+      expect(BalanceCardVariant.values, hasLength(5));
       expect(BalanceCardVariant.values, [
         BalanceCardVariant.blue,
         BalanceCardVariant.green,
         BalanceCardVariant.dark,
         BalanceCardVariant.red,
         BalanceCardVariant.plum,
-        BalanceCardVariant.copper,
       ]);
     });
 
@@ -51,7 +50,6 @@ void main() {
       expect(BalanceCardVariant.dark.storageValue, 'azadark');
       expect(BalanceCardVariant.red.storageValue, 'azared');
       expect(BalanceCardVariant.plum.storageValue, 'azaplum');
-      expect(BalanceCardVariant.copper.storageValue, 'azacopper');
       for (final v in BalanceCardVariant.values) {
         expect(v.label, isNotEmpty);
         // Storage is never an index: renaming/reordering must not remap.
