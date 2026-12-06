@@ -1048,10 +1048,11 @@ class _HomeUpperPanel extends StatelessWidget {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: RadialGradient(
-                        // Kept inside the panel: it fades out above
-                        // the panel's end, so it never draws an edge.
-                        center: const Alignment(0, -0.1),
-                        radius: 0.6,
+                        // Centred on the cards so it halos around them,
+                        // and faded out before the panel's end, so it
+                        // never draws an edge.
+                        center: const Alignment(0, 0.15),
+                        radius: 0.62,
                         colors: [glow!, glow!.withValues(alpha: 0)],
                       ),
                     ),

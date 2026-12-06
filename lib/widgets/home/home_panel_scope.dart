@@ -40,16 +40,18 @@ Color homePanelFill(bool appIsDark) =>
 
 const Color _kDarkPanel = Color(0xFF121212);
 
-/// Dark mode only: a faint glow of the card's own colour behind the card,
-/// as if light comes off it, so the dark top has depth instead of reading
-/// as a void. Null in light mode.
-Color? homePanelGlow(bool appIsDark, BalanceCardVariant variant) {
-  if (!appIsDark || _kGlowStrength == 0) return null;
+/// A faint glow of the card's own colour behind the card, as if light comes
+/// off it. In dark mode it gives the dark top depth; in light mode (owner,
+/// 6 Dec 2026) it is gentler, because colour reads stronger on white.
+Color homePanelGlow(bool appIsDark, BalanceCardVariant variant) {
   final bright = kCardPalettes[variant]!.bright;
-  return bright.withValues(alpha: _kGlowStrength);
+  return bright.withValues(
+    alpha: appIsDark ? _kGlowStrengthDark : _kGlowStrengthLight,
+  );
 }
 
-const double _kGlowStrength = 0.22;
+const double _kGlowStrengthDark = 0.30;
+const double _kGlowStrengthLight = 0.26;
 
 /// The lower area follows the balance card's colour family, per mode, and
 /// stays clearly coloured (owner, 6 Dec 2026: pale tones washed the colour
