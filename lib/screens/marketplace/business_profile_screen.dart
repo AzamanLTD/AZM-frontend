@@ -7,7 +7,12 @@
 // loyalty, and hands them to StorefrontFrame (the compact two-tone page).
 //
 // What fills the page is the store's OWN experience, chosen by
-// [storefrontExperienceFor]:
+// [storefrontExperienceFor] from the vertical the server names
+// (`GET /business/:bizId/experience`, AZM-backend #448: the merchant's
+// choice among its own categories, else its category), or from the
+// business's category when that read has no answer (404, an older server,
+// a network error, a null vertical). The read runs alongside the business
+// read and never holds the page:
 //   • restaurants → the menu book (BusinessBookTab → the vertical stage →
 //     RestaurantNativeMenuJourney): pages you turn, the dish dossier, the
 //     paper-rip commit, and the order tray floating above the nav band;
@@ -83,6 +88,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   BusinessProfile? _business;
   List<BusinessLocation> _locations = const [];
 
+  /// The server's answer on which experience this store opens into, or
+  /// null (not answered yet, or no answer: the category decides).
+  StoreExperience? _storeExperience;
+
   // Marketplace v2: Follow state
   bool _isFollowing = false;
   bool _followLoading = false;
@@ -146,6 +155,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       _error = null;
     });
     final service = _service;
+    // Alongside the business read, never awaited by it: the page opens on
+    // the category's experience if this has not answered yet.
+    final experience = service.getStoreExperience(widget.bizId);
     try {
       final business = await service.getBusinessByBizId(widget.bizId);
       if (business == null) {
@@ -167,6 +179,12 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         _locations = locations;
         _loading = false;
       });
+      unawaited(
+        experience.then((answer) {
+          if (!mounted || answer == null) return;
+          setState(() => _storeExperience = answer);
+        }),
+      );
       // Overhaul 02 §4.2 — while this store is open, marketplace search is
       // scoped to it (placeholders: `Search for food in "<store>"`).
       final search = ref.read(marketplaceSearchProvider.notifier);
@@ -496,14 +514,28 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   // ── The store's experience (the lower area of the store page) ─────────────
 
   /// Which experience this store opens into.
-  StorefrontExperience get _experience =>
-      storefrontExperienceFor(_business!, hasMenu: _hasCatalog);
+  StorefrontExperience get _experience => storefrontExperienceFor(
+    _business!,
+    hasMenu: _hasCatalog,
+    vertical: _storeExperience?.vertical,
+  );
+
+  /// The business as its experience reads it: when the server names a
+  /// vertical other than the primary category (a declared offering the
+  /// merchant chose), the stage takes its preset from that vertical.
+  BusinessProfile get _experienceBusiness {
+    final business = _business!;
+    final vertical = _storeExperience?.vertical;
+    return vertical == null || vertical == business.category.toUpperCase()
+        ? business
+        : business.withExperienceCategory(vertical);
+  }
 
   /// Restaurants open into the menu book: pages you turn, a dish dossier
   /// with its options, the paper-rip commit and the order tray (the frame
   /// floats the tray above the nav band; the cart is the tray).
   Widget _restaurantBody(BuildContext context, AzamanColors colors) {
-    final business = _business!;
+    final business = _experienceBusiness;
     // The book is a fixed object at its natural proportion (FlipBookFrame:
     // 0.68, at most 460 wide); the page scrolls to it rather than squeezing
     // it under the header. Room for the order-mode switch and page controls.
@@ -539,7 +571,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   /// shelf, each opening a dossier with its swatches and "Add to bag" (the
   /// bag floats above the nav band), then the whole catalogue and bills.
   Widget _retailBody(BuildContext context, AzamanColors colors) {
-    final business = _business!;
+    final business = _experienceBusiness;
     // The stage reads `business.products`; hand it the catalogue this page
     // loaded (with the server's cedi prices carried on).
     final shelf = business.withProducts([
@@ -1533,14 +1565,19 @@ enum StorefrontExperience {
   generic,
 }
 
-/// Picks a store's experience from its category and whether it has a menu
-/// or catalogue to show. A restaurant with no menu yet gets the generic page
-/// (with its honest "Menu not yet available"), not an empty book.
+/// Picks a store's experience from [vertical] (the store experience
+/// endpoint's answer, a BusinessCategory value) or, when that is null, the
+/// business's category; and from whether it has a menu or catalogue to
+/// show. A restaurant with no menu yet gets the generic page (with its
+/// honest "Menu not yet available"), not an empty book.
 StorefrontExperience storefrontExperienceFor(
   BusinessProfile business, {
   required bool hasMenu,
+  String? vertical,
 }) {
-  switch (business.category.trim().toUpperCase()) {
+  final named = vertical?.trim();
+  final key = named == null || named.isEmpty ? business.category : named;
+  switch (key.trim().toUpperCase()) {
     case 'FOOD_BEVERAGE':
     case 'RESTAURANT':
       return hasMenu
