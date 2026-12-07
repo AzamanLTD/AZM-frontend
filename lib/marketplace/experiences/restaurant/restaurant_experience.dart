@@ -307,11 +307,11 @@ class RestaurantTray {
 /// product + selection.
 double? restaurantEffectiveUnitPrice({
   required RestaurantDish dish,
-  required double fallbackPrice,
+  required double? fallbackPrice,
   Map<String, String> selections = const {},
 }) {
   final basePrice = dish.price ?? fallbackPrice;
-  if (!basePrice.isFinite || basePrice <= 0) return null;
+  if (basePrice == null || !basePrice.isFinite || basePrice <= 0) return null;
   var total = basePrice;
   final size = selections['size'];
   if (size != null && size.isNotEmpty) {
@@ -350,7 +350,7 @@ double? restaurantEffectiveUnitPrice({
 String? restaurantEffectiveUnitPriceGhs({
   required RestaurantDish dish,
   required String? productPriceGhs,
-  required double productPriceUsdc,
+  required double? productPriceUsdc,
   Map<String, String> selections = const {},
 }) {
   if (dish.price != null && dish.price != productPriceUsdc) return null;

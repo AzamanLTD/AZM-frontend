@@ -95,7 +95,11 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
       _groups,
       _selection,
     );
-    final problem = optionSelectionProblem(_groups, _selection);
+    // A product with no USDC price cannot be added to the USDC cart: the
+    // sheet says so rather than pricing it at its options alone or 0.
+    final problem =
+        optionSelectionProblem(_groups, _selection) ??
+        (unit == null ? 'Price unavailable' : null);
     // Cedi leads when it is known exactly: the server's cedi price plus the
     // chosen options' stored cedi deltas. Otherwise USDC, as before.
     final unitGhs = configuredUnitPriceGhs(
@@ -127,7 +131,11 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'From ${baseGhs ?? storeUsdcLabel(widget.product.priceUsdc)}',
+                  baseGhs != null
+                      ? 'From $baseGhs'
+                      : widget.product.priceUsdc != null
+                      ? 'From ${storeUsdcLabel(widget.product.priceUsdc!)}'
+                      : 'Price unavailable',
                   style: AzText.bodyS.copyWith(color: colors.textSecondary),
                 ),
                 for (final g in _groups) ...[
@@ -207,7 +215,7 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                         onPressed: problem == null
                             ? () => Navigator.of(context).pop(
                                 ProductChoice(
-                                  unitPrice: unit,
+                                  unitPrice: unit!,
                                   unitPriceGhs: unitGhs,
                                   variants: selectionAsVariants(_selection),
                                   quantity: _quantity,
@@ -216,7 +224,7 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                             : null,
                         child: Text(
                           problem ??
-                              'Add · ${AzMoney.ghsExact(cediTimes(unitGhs, _quantity)) ?? storeUsdcLabel(double.parse((unit * _quantity).toStringAsFixed(6)))}',
+                              'Add · ${AzMoney.ghsExact(cediTimes(unitGhs, _quantity)) ?? storeUsdcLabel(double.parse((unit! * _quantity).toStringAsFixed(6)))}',
                           style: AzText.button,
                         ),
                       ),

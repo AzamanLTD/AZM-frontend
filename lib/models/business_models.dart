@@ -838,7 +838,11 @@ class BusinessProduct {
   final String? locationId;
   final String? deliveryTerms;
   final String? estimatedDelivery;
-  final double priceUsdc;
+
+  /// The product's USDC price, or null when the server sent none. Since
+  /// merchants price in cedis (backend #450) a cedi-only product has no USDC
+  /// price: unknown, never 0.
+  final double? priceUsdc;
   // Authoritative server-confirmed merchant GHS price (exact 2dp string from
   // the product's eligible current BusinessPrice row — BE PR #359). Null when
   // no authoritative GHS price exists; NEVER a converted priceUsdc.
@@ -869,7 +873,7 @@ class BusinessProduct {
     required this.businessProfileId,
     required this.name,
     required this.slug,
-    required this.priceUsdc,
+    this.priceUsdc,
     this.priceGhs,
     required this.totalRevenue,
     required this.imageUrls,
@@ -901,6 +905,14 @@ class BusinessProduct {
 
   bool get hasOptions => optionGroups.isNotEmpty;
 
+  /// [priceUsdc] when it is a real price (finite, above zero), else null.
+  /// The parser already maps a missing price to null; this also covers a
+  /// product built in code with 0.
+  double? get knownPriceUsdc {
+    final p = priceUsdc;
+    return p != null && p.isFinite && p > 0 ? p : null;
+  }
+
   factory BusinessProduct.fromJson(Map<String, dynamic> json) {
     return BusinessProduct(
       id: json['id'].toString(),
@@ -912,7 +924,7 @@ class BusinessProduct {
       locationId: json['locationId']?.toString(),
       deliveryTerms: json['deliveryTerms']?.toString(),
       estimatedDelivery: json['estimatedDelivery']?.toString(),
-      priceUsdc: _toDouble(json['priceUsdc']),
+      priceUsdc: _positivePriceOrNull(json['priceUsdc']),
       // Strict parse: only a non-empty String matching the canonical exact
       // 2dp GHS contract is accepted. Numbers, malformed values and blank
       // strings are treated as absent (null) — never stringified, never
@@ -931,6 +943,13 @@ class BusinessProduct {
       soldOut: json['soldOut'] == true,
       preparationMins: _positiveIntOrNull(json['preparationMins']),
     );
+  }
+
+  /// A USDC price the server sent: a finite number above zero. Absent,
+  /// null, blank, zero or garbage is unknown (null), never 0.
+  static double? _positivePriceOrNull(Object? v) {
+    final d = _toDoubleOrNull(v);
+    return d != null && d.isFinite && d > 0 ? d : null;
   }
 
   static int? _positiveIntOrNull(Object? v) {

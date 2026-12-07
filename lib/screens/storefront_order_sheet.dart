@@ -16,6 +16,7 @@ import '../storefront/services/storefront_service.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_client.dart';
 import '../utils/azaman_haptics.dart';
+import 'package:azaman/marketplace/store_price.dart' show storeUsdcPriceOf;
 import 'package:azaman/widgets/azaman_network_image.dart';
 
 class StorefrontOrderSheet extends ConsumerStatefulWidget {
@@ -48,9 +49,12 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
     super.dispose();
   }
 
-  double get _unitPrice =>
-      (widget.product['priceUsdc'] as num?)?.toDouble() ?? 0.0;
-  double get _total => _unitPrice * _quantity;
+  /// The USDC price, or null when the product has none (a cedi-only
+  /// product): shown as unavailable and not orderable here, never 0.
+  double? get _unitPrice => storeUsdcPriceOf(widget.product['priceUsdc']);
+  double? get _total => _unitPrice == null ? null : _unitPrice! * _quantity;
+  String _usdc(double? v) =>
+      v == null ? 'Price unavailable' : '${v.toStringAsFixed(2)} USDC';
 
   /// Strict exact-2dp GHS listing price (canonical contract: only a
   /// non-empty String matching ^\d+\.\d{2}$ — everything else is absent).
@@ -225,7 +229,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                         Row(
                           children: [
                             Text(
-                              '${_unitPrice.toStringAsFixed(2)} USDC',
+                              _usdc(_unitPrice),
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
@@ -351,7 +355,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                           ),
                         ),
                         Text(
-                          '${_total.toStringAsFixed(2)} USDC',
+                          _usdc(_total),
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -405,7 +409,9 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton(
-                  onPressed: _submitting ? null : _placeOrder,
+                  onPressed: _submitting || _unitPrice == null
+                      ? null
+                      : _placeOrder,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: colors.accent,
                     foregroundColor: Colors.white,
@@ -429,7 +435,9 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                             const Icon(Icons.shopping_bag, size: 18),
                             const SizedBox(width: 8),
                             Text(
-                              'Place Order · ${_total.toStringAsFixed(2)} USDC',
+                              _total == null
+                                  ? 'Price unavailable'
+                                  : 'Place Order · ${_usdc(_total)}',
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,

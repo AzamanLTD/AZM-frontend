@@ -27,11 +27,18 @@ Future<bool> addStoreProductToCart(
   int quantity = 1,
 }) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
-  if (!(product.priceUsdc > 0)) {
+  // The cart is paid in USDC (POST /storefront/:id/checkout prices each line
+  // from the product's USDC price and refuses a cedi-only product with
+  // USDC_PRICE_UNAVAILABLE). A product with no USDC price is not added: never
+  // at 0, never at a converted figure.
+  final usdcPrice = product.knownPriceUsdc;
+  if (usdcPrice == null) {
     messenger?.showSnackBar(
       SnackBar(
         content: Text(
-          '${product.name} has no price yet, so it cannot be ordered.',
+          product.priceGhs != null
+              ? '${product.name} is priced in cedis only and cannot be ordered in the app yet.'
+              : '${product.name} has no price yet, so it cannot be ordered.',
         ),
       ),
     );
@@ -40,7 +47,7 @@ Future<bool> addStoreProductToCart(
   // A product with options (size, add-ons) is configured first; the cart
   // line carries the choice and its price, and checkout sends the choice
   // (the server validates and prices it the same way).
-  var unitPrice = product.priceUsdc;
+  var unitPrice = usdcPrice;
   // Shown on the cart line; checkout charges unitPrice in USDC.
   var unitPriceGhs = product.priceGhs;
   var variants = const <String, String>{};

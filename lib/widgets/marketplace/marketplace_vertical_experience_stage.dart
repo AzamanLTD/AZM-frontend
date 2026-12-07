@@ -298,9 +298,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
           // unavailable state, never a 0.00 substitute.
           final dish = restaurantDishesById[product.id];
           final effectiveUnit = dish == null
-              ? (product.priceUsdc.isFinite && product.priceUsdc > 0
-                    ? product.priceUsdc
-                    : null)
+              ? product.knownPriceUsdc
               : restaurantEffectiveUnitPrice(
                   dish: dish,
                   fallbackPrice: product.priceUsdc,
@@ -360,9 +358,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
           final ghs = product.priceGhs;
           final ghsValue = ghs != null ? double.tryParse(ghs) : null;
           final hasGhs = ghsValue != null && ghsValue > 0;
-          final usdc = product.priceUsdc.isFinite && product.priceUsdc > 0
-              ? product.priceUsdc
-              : null;
+          final usdc = product.knownPriceUsdc;
           return RetailProduct(
             id: product.id,
             name: product.name,

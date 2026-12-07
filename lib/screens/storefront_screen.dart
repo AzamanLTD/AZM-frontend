@@ -31,6 +31,8 @@ import '../utils/azaman_haptics.dart';
 import '../providers/cart_provider.dart';
 import '../widgets/floating_cart_bar.dart';
 import 'marketplace/cart_screen.dart';
+import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/marketplace/store_price.dart' show storeUsdcPriceOf;
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -84,8 +86,7 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       'share_click',
       {'widgetType': 'app_bar'},
     );
-    final shareUrl =
-        '$kAzamanLinkBase/storefront/${widget.businessProfileId}';
+    final shareUrl = '$kAzamanLinkBase/storefront/${widget.businessProfileId}';
     Share.share(
       'Check out ${widget.businessName ?? 'this business'} on AZAMAN! $shareUrl',
       subject: '${widget.businessName ?? 'Storefront'} on AZAMAN',
@@ -143,6 +144,22 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       {'ctaType': 'add_to_cart', 'productId': product['id']},
     );
 
+    // The cart is paid in USDC: a product with no USDC price (a cedi-only
+    // product) is not added, never at 0.
+    if (storeUsdcPriceOf(product['priceUsdc']) == null) {
+      final ghs = AzMoney.ghsExact(product['priceGhs'] as String?);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            ghs != null
+                ? '${product['name'] ?? 'This item'} is priced in cedis only and cannot be ordered in the app yet.'
+                : '${product['name'] ?? 'This item'} has no price yet, so it cannot be ordered.',
+          ),
+        ),
+      );
+      return;
+    }
+
     final cart = ref.read(cartProvider);
     final bizName = widget.businessName ?? 'Business';
     final bizId = widget.businessProfileId;
@@ -197,7 +214,7 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
           businessName: bizName,
           productId: product['id'] as String,
           name: product['name'] as String? ?? 'Product',
-          unitPrice: (product['priceUsdc'] as num?)?.toDouble() ?? 0.0,
+          unitPrice: storeUsdcPriceOf(product['priceUsdc'])!,
           imageUrl: imageUrls.isNotEmpty ? imageUrls.first : null,
           category: product['category'] as String?,
         );

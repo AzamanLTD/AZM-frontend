@@ -175,9 +175,13 @@ class _HotelFloorPlanPreviewState extends State<HotelFloorPlanPreview> {
       button: available,
       enabled: available,
       selected: selected,
-      label: available
-          ? '${room.name}, ${room.priceUsdc.toStringAsFixed(0)} USDC per night'
-          : '${room.name}, unavailable',
+      label: !available
+          ? '${room.name}, unavailable'
+          : room.knownPriceUsdc != null
+          ? '${room.name}, ${room.knownPriceUsdc!.toStringAsFixed(0)} USDC per night'
+          : room.priceGhs != null
+          ? '${room.name}, GH₵${room.priceGhs} per night'
+          : '${room.name}, price unavailable',
       child: GestureDetector(
         onTap: available ? () => widget.onRoomSelected(room.id) : null,
         child: AnimatedOpacity(
@@ -212,9 +216,13 @@ class _HotelFloorPlanPreviewState extends State<HotelFloorPlanPreview> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  available
-                      ? '\$${room.priceUsdc.toStringAsFixed(0)}'
-                      : 'Unavailable',
+                  !available
+                      ? 'Unavailable'
+                      : room.knownPriceUsdc != null
+                      ? '\$${room.knownPriceUsdc!.toStringAsFixed(0)}'
+                      : room.priceGhs != null
+                      ? 'GH₵${room.priceGhs}'
+                      : 'No price',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: selected ? accent : widget.colors.textTertiary,
