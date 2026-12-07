@@ -207,11 +207,14 @@ String? optionSelectionProblem(
 }
 
 /// Base price plus the chosen options' price, as the backend charges it.
-double configuredUnitPrice(
-  double base,
+/// Null when the product has no USDC price ([base] null or not above zero):
+/// the options alone are not a price.
+double? configuredUnitPrice(
+  double? base,
   List<ProductOptionGroup> groups,
   OptionSelection selection,
 ) {
+  if (base == null || !base.isFinite || base <= 0) return null;
   var total = base;
   for (final g in groups) {
     final chosen = (selection[g.name] ?? const []).toSet();

@@ -65,6 +65,18 @@ class StorePrice {
   }
 }
 
+/// A product's USDC price from a raw server map (`priceUsdc`, a number or a
+/// Decimal string): a finite figure above zero, else null. A cedi-only
+/// product (backend #450) has no USDC price; that is unknown, never 0.
+double? storeUsdcPriceOf(Object? value) {
+  final d = value is num
+      ? value.toDouble()
+      : value is String
+      ? double.tryParse(value.trim())
+      : null;
+  return d != null && d.isFinite && d > 0 ? d : null;
+}
+
 /// The menu read (`GET /business/:bizId/menu`) does not carry cedi prices;
 /// the storefront product read does. Copies each product's server cedi price
 /// onto the menu's copy of it, by id. A product with no cedi price, or one

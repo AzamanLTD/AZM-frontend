@@ -105,9 +105,7 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
   /// configuration: a non-finite or non-positive catalog price is unknown,
   /// not 0.00, and must not create a payable line.
   double? _catalogUnitPrice(BusinessProduct product) {
-    return product.priceUsdc.isFinite && product.priceUsdc > 0
-        ? product.priceUsdc
-        : null;
+    return product.knownPriceUsdc;
   }
 
   Widget _stage(
