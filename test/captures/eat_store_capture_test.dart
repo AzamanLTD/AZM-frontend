@@ -21,7 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:azaman/marketplace/experiences/restaurant/eat_store_header.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_serving_state.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/screens/marketplace/business_profile_screen.dart';
 import 'package:azaman/services/api_client.dart';
@@ -47,6 +47,7 @@ Map<String, dynamic> _dish(
   List<String> tags = const [],
   int? prep,
   bool soldOut = false,
+  int orders = 4,
 }) => {
   'id': id,
   'businessProfileId': 'biz-1',
@@ -59,7 +60,7 @@ Map<String, dynamic> _dish(
   'imageUrls': const [],
   'isActive': true,
   'soldOut': soldOut,
-  'totalOrders': 12,
+  'totalOrders': orders,
   'tags': tags,
   'preparationMins': prep,
 };
@@ -104,6 +105,7 @@ final _sections = [
         description: 'Gari, shito, wele, boiled egg, spaghetti',
         tags: ['Spicy'],
         prep: 15,
+        orders: 280,
       ),
       _dish(
         'd4',
@@ -111,6 +113,7 @@ final _sections = [
         '85.00',
         tags: ['Spicy', 'Chef\'s pick'],
         prep: 20,
+        orders: 340,
       ),
       _dish(
         'd5',
@@ -119,7 +122,7 @@ final _sections = [
         prep: 25,
         soldOut: true,
       ),
-      _dish('d6', 'Banku & tilapia', '110.00', prep: 30),
+      _dish('d6', 'Banku & tilapia', '110.00', prep: 30, orders: 190),
     ],
   ),
   _section('s-grills', 'Grills', 3, from: '17:00', to: '22:30', [
@@ -133,6 +136,10 @@ final _sections = [
 ];
 
 class _Client extends ApiClient {
+  _Client({this.withTab = false});
+
+  final bool withTab;
+
   @override
   Future<http.Response> get(
     String endpoint, {
@@ -158,23 +165,24 @@ class _Client extends ApiClient {
       return _json(200, {
         'success': true,
         'tabs': [
-          {
-            'id': 'tab-1',
-            'status': 'OPEN',
-            'openedAt': '2026-12-08T12:05:00Z',
-            'currency': 'GHS',
-            'subtotalGhs': '150.00',
-            'taxTotalGhs': '0.00',
-            'tipGhs': '0.00',
-            'grandTotalGhs': '150.00',
-            'businessProfile': {
-              'id': 'biz-1',
-              'bizId': 'BIZ-EAT01',
-              'businessName': 'Auntie Muni\'s Kitchen',
+          if (withTab)
+            {
+              'id': 'tab-1',
+              'status': 'OPEN',
+              'openedAt': '2026-12-08T12:05:00Z',
+              'currency': 'GHS',
+              'subtotalGhs': '150.00',
+              'taxTotalGhs': '0.00',
+              'tipGhs': '0.00',
+              'grandTotalGhs': '150.00',
+              'businessProfile': {
+                'id': 'biz-1',
+                'bizId': 'BIZ-EAT01',
+                'businessName': 'Auntie Muni\'s Kitchen',
+              },
+              'table': {'id': 't-4', 'label': '4'},
+              'items': const [],
             },
-            'table': {'id': 't-4', 'label': '4'},
-            'items': const [],
-          },
         ],
       });
     }
@@ -231,7 +239,11 @@ class _Service extends BusinessService {
   }) async => (invoices: <BusinessInvoice>[], hasMore: false, nextCursor: null);
 }
 
-Future<void> _capturePage(WidgetTester tester, {required bool dark}) async {
+Future<void> _capturePage(
+  WidgetTester tester, {
+  required bool dark,
+  required String shot,
+}) async {
   SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
   // A Monday at 12:40 in Accra: lunch is being served.
   eatStoreClock = () => DateTime(2026, 12, 7, 12, 40);
@@ -262,7 +274,7 @@ Future<void> _capturePage(WidgetTester tester, {required bool dark}) async {
           .load();
     }
   });
-  final client = _Client();
+  final client = _Client(withTab: shot == 'table');
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -271,36 +283,56 @@ Future<void> _capturePage(WidgetTester tester, {required bool dark}) async {
           StorefrontService(apiClient: client),
         ),
       ],
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(fontFamily: kGoldenFontFamily, useMaterial3: true),
-        home: BusinessProfileScreen(
-          bizId: 'BIZ-EAT01',
-          service: _Service(client),
+      child: RepaintBoundary(
+        key: const Key('capture-root'),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: ThemeData(fontFamily: kGoldenFontFamily, useMaterial3: true),
+          home: BusinessProfileScreen(
+            bizId: 'BIZ-EAT01',
+            service: _Service(client),
+          ),
         ),
       ),
     ),
   );
-  for (var i = 0; i < 30; i++) {
-    await tester.pump(const Duration(milliseconds: 50));
+  Future<void> settle() async {
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  await settle();
+  if (shot == 'scrolled') {
+    await tester.drag(
+      find.byKey(const Key('storefront-scroll')),
+      const Offset(0, -420),
+    );
+    await settle();
+  }
+  if (shot == 'section') {
+    final header = find.byKey(const Key('eat-section-s-lunch'));
+    await tester.ensureVisible(header);
+    await settle();
+    await tester.tap(header);
+    await settle();
   }
   await expectLater(
-    find.byType(BusinessProfileScreen),
+    find.byKey(const Key('capture-root')),
     matchesGoldenFile(
-      '../../docs/screenshots/eat/store_${dark ? 'dark' : 'light'}.png',
+      '../../docs/screenshots/eat/${shot}_${dark ? 'dark' : 'light'}.png',
     ),
   );
 }
 
 void main() {
-  testWidgets(
-    'Eat store page, light',
-    (tester) => _capturePage(tester, dark: false),
-    skip: !_capture,
-  );
-  testWidgets(
-    'Eat store page, dark',
-    (tester) => _capturePage(tester, dark: true),
-    skip: !_capture,
-  );
+  for (final shot in ['top', 'scrolled', 'section', 'table']) {
+    for (final dark in [false, true]) {
+      testWidgets(
+        'Eat store page, $shot, ${dark ? 'dark' : 'light'}',
+        (tester) => _capturePage(tester, dark: dark, shot: shot),
+        skip: !_capture,
+      );
+    }
+  }
 }

@@ -22,6 +22,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/providers/saved_carts_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -381,6 +382,28 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
   }
 
+  /// Sets the basket aside for later (it comes back from the store's page or
+  /// from here once the cart is empty) and leaves the cart.
+  void _keepForLater() {
+    final name = ref.read(cartProvider).businessName;
+    if (!saveCartForLater(ref)) return;
+    AzamanHaptics.confirm();
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.pop(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            name == null
+                ? 'Kept for later.'
+                : 'Your $name basket is kept for later.',
+          ),
+          duration: const Duration(milliseconds: 1800),
+        ),
+      );
+  }
+
   void _confirmClearCart() {
     AzamanHaptics.nav();
     final colors = ref.read(themeProvider).colors;
@@ -435,6 +458,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         actions: [
           if (!cart.isEmpty)
             IconButton(
+              key: const Key('cart-keep-for-later'),
+              tooltip: 'Keep for later',
+              icon: Icon(HugeIconsStroke.bookmark01, color: colors.textPrimary),
+              onPressed: _keepForLater,
+            ),
+          if (!cart.isEmpty)
+            IconButton(
               tooltip: 'Clear ${presentation.itemWord.toLowerCase()}',
               icon: Icon(HugeIconsStroke.delete01, color: colors.danger),
               onPressed: _confirmClearCart,
@@ -452,10 +482,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   Widget _buildEmptyState(AzamanColors colors, _CartPresentation presentation) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               width: 88,
@@ -485,6 +515,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 color: colors.textTertiary,
               ),
             ),
+            _SavedBaskets(colors: colors),
           ],
         ),
       ),
@@ -1021,6 +1052,129 @@ class _CartTile extends StatelessWidget {
         HugeIconsStroke.shoppingBag01,
         size: 24,
         color: colors.textTertiary,
+      ),
+    );
+  }
+}
+
+/// Baskets kept for later, shown when the cart is empty. A tap brings one
+/// back as the cart.
+class _SavedBaskets extends ConsumerWidget {
+  const _SavedBaskets({required this.colors});
+
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final baskets = ref.watch(savedBasketsProvider);
+    if (baskets.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Kept for later',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: colors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (final basket in baskets.take(4))
+            _SavedBasketTile(basket: basket, colors: colors),
+        ],
+      ),
+    );
+  }
+}
+
+class _SavedBasketTile extends ConsumerWidget {
+  const _SavedBasketTile({required this.basket, required this.colors});
+
+  final SavedBasket basket;
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cart = basket.cart;
+    final count = cart.items.fold<int>(0, (n, i) => n + i.quantity);
+    final name = cart.businessName ?? 'A store';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          key: Key('cart-saved-${basket.businessProfileId}'),
+          borderRadius: BorderRadius.circular(16),
+          onTap: () {
+            if (restoreSavedBasket(ref, basket.businessProfileId)) {
+              AzamanHaptics.confirm();
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Icon(
+                  HugeIconsStroke.bookmark01,
+                  size: 18,
+                  color: colors.textSecondary,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        '$count ${count == 1 ? 'item' : 'items'}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  'Bring back',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: colors.accent,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Remove $name basket',
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    HugeIconsStroke.cancel01,
+                    size: 16,
+                    color: colors.textTertiary,
+                  ),
+                  onPressed: () {
+                    AzamanHaptics.selection();
+                    ref
+                        .read(savedBasketsProvider.notifier)
+                        .discard(basket.businessProfileId);
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

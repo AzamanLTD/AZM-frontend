@@ -612,6 +612,11 @@ class BusinessProfile {
   /// rhythm instead of guessing.
   final bool? featured;
 
+  /// Whether the restaurant lets a customer open their own table bill by
+  /// scanning the code on the table (the owner switches it on). False when
+  /// the server doesn't say.
+  final bool selfServiceDineIn;
+
   List<String> get showcaseUrls {
     if (businessMeta == null || !businessMeta!.containsKey('showcaseUrls'))
       return [];
@@ -668,6 +673,7 @@ class BusinessProfile {
     this.adAccentColor,
     this.storyState,
     this.featured,
+    this.selfServiceDineIn = false,
     required this.username,
     this.description,
     this.website,
@@ -721,6 +727,7 @@ class BusinessProfile {
         adAccentColor: adAccentColor,
         storyState: storyState,
         featured: featured,
+        selfServiceDineIn: selfServiceDineIn,
         username: username,
         description: description,
         website: website,
@@ -803,6 +810,7 @@ class BusinessProfile {
       businessMeta: json['businessMeta'] as Map<String, dynamic>?,
       adAccentColor: json['adAccentColor'] as String?,
       featured: json['featured'] is bool ? json['featured'] as bool : null,
+      selfServiceDineIn: json['selfServiceDineIn'] == true,
       storyState: json['storyState'] is Map<String, dynamic>
           ? BusinessStoryState.fromJson(
               json['storyState'] as Map<String, dynamic>,

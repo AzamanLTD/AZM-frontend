@@ -904,7 +904,7 @@ class _RestaurantNativeMenuJourneyState
         dish: dish,
         productPriceGhs: product.priceGhs,
         productPriceUsdc: product.priceUsdc,
-        selections: _selectionsFor(dish, _size, _options),
+        selections: restaurantSelectionsFor(dish, _size, _options),
       );
 
   Widget _buildSheetLauncher(RestaurantDish dish) {
@@ -1026,7 +1026,7 @@ class _RestaurantNativeMenuJourneyState
     AzamanHaptics.nav();
     AzamanSheet.showPanel<void>(
       context,
-      builder: (sheetContext, scrollController) => _RestaurantBuildSheet(
+      builder: (sheetContext, scrollController) => RestaurantBuildSheet(
         dish: dish,
         basePrice: _product?.priceUsdc,
         basePriceGhs: _product?.priceGhs,
@@ -1127,7 +1127,7 @@ class _RestaurantNativeMenuJourneyState
     final product = _product;
     final dish = _dish;
     if (product == null || dish == null) return;
-    final selections = _selectionsFor(dish, _size, _options);
+    final selections = restaurantSelectionsFor(dish, _size, _options);
     final duration = MotionTokens.accessibleDuration(
       context,
       MotionTokens.microInteraction,
@@ -1345,7 +1345,7 @@ class _CompletionRingPainter extends CustomPainter {
 
 /// The wire form of a dish choice: `size` and each group's chosen option
 /// names (sorted, comma-joined), as the backend reads it.
-Map<String, String> _selectionsFor(
+Map<String, String> restaurantSelectionsFor(
   RestaurantDish dish,
   String? size,
   SelectedOptionIdsForGroup options,
@@ -1379,7 +1379,7 @@ String? _optionDeltaLabel({
   return '+${usdcDelta.toStringAsFixed(2)}';
 }
 
-class _RestaurantBuildSheet extends StatefulWidget {
+class RestaurantBuildSheet extends StatefulWidget {
   final RestaurantDish dish;
   final double? basePrice;
 
@@ -1391,7 +1391,7 @@ class _RestaurantBuildSheet extends StatefulWidget {
   final SelectedOptionIdsForGroup initialOptions;
   final void Function(String? size, SelectedOptionIdsForGroup options) onDone;
 
-  const _RestaurantBuildSheet({
+  const RestaurantBuildSheet({
     required this.dish,
     required this.basePrice,
     this.basePriceGhs,
@@ -1403,10 +1403,10 @@ class _RestaurantBuildSheet extends StatefulWidget {
   });
 
   @override
-  State<_RestaurantBuildSheet> createState() => _RestaurantBuildSheetState();
+  State<RestaurantBuildSheet> createState() => RestaurantBuildSheetState();
 }
 
-class _RestaurantBuildSheetState extends State<_RestaurantBuildSheet> {
+class RestaurantBuildSheetState extends State<RestaurantBuildSheet> {
   late String? _size = widget.initialSize;
   late final SelectedOptionIdsForGroup _options = {
     for (final entry in widget.initialOptions.entries)
@@ -1435,7 +1435,7 @@ class _RestaurantBuildSheetState extends State<_RestaurantBuildSheet> {
     dish: widget.dish,
     productPriceGhs: widget.basePriceGhs,
     productPriceUsdc: widget.basePrice ?? 0,
-    selections: _selectionsFor(widget.dish, _size, _options),
+    selections: restaurantSelectionsFor(widget.dish, _size, _options),
   );
 
   /// Whether option chips show cedi deltas: the dish has a cedi price.

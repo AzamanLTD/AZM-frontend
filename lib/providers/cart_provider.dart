@@ -365,6 +365,18 @@ class CartNotifier extends StateNotifier<CartState> {
     _persist();
   }
 
+  /// Puts a saved basket back as the current cart (the caller has already
+  /// saved or cleared whatever was here).
+  void restore(CartState saved) {
+    state = CartState(
+      businessProfileId: saved.businessProfileId,
+      businessName: saved.businessName,
+      experiencePreset: saved.experiencePreset,
+      items: List<CartItem>.unmodifiable(saved.items),
+    );
+    _persist();
+  }
+
   void setCheckingOut(bool value) =>
       state = state.copyWith(isCheckingOut: value);
 
