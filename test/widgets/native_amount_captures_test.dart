@@ -68,6 +68,7 @@ import 'package:azaman/screens/vault/vault_create_screen.dart';
 import 'package:azaman/screens/vault/vault_detail_screen.dart';
 import 'package:azaman/widgets/escrow_status_panel.dart';
 import 'package:azaman/widgets/escrow_vault_rail.dart';
+import 'package:azaman/utils/merchant_cedi.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/smart_route/smart_route_card.dart';
 import 'package:azaman/widgets/vault/vault_progress_card.dart';
@@ -847,10 +848,15 @@ void main() {
             ),
           ],
           afterPump: (t) async {
-            // Meaning: verified-USDC aggregates render grouped with an
-            // explicit denomination, never bare digits.
-            expect(find.text('12,345.67 USDC'), findsOneWidget);
-            expect(find.text('617.28 USDC'), findsOneWidget);
+            // Meaning: the owner sees cedis only. The USDC-kept revenue and
+            // average are their cedi values at the pinned rate, marked ≈.
+            final revenue = MerchantCedi.of(usdc: 12345.67, rate: 15.38);
+            expect(find.text(revenue.text), findsOneWidget);
+            expect(
+              find.text(MerchantCedi.average(revenue, 20).text),
+              findsOneWidget,
+            );
+            expect(find.text('12,345.67 USDC'), findsNothing);
             // Scroll the product rows into the built window, then pin the
             // truthful mixed state: one authoritative GHS price, one
             // product with NO GHS price (no invented conversion).
