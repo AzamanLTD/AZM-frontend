@@ -15,6 +15,8 @@
 //     RetailCollectionBox): a parallax shelf of the store's products, a
 //     product dossier with size/colour swatches and "Add to bag", the bag
 //     floating above the nav band, then the rest of the catalogue;
+//   • hotels → the stay (StorefrontHotelStay): the hotel's real room
+//     inventory by type with nightly prices, opening the booking flow;
 //   • everything else → popular picks and the catalogue as product tiles.
 //
 // Everything the store can DO (cart/tray, hotel/transit booking routes, the
@@ -42,6 +44,7 @@ import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/screens/marketplace/business_book_tab.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart';
+import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/services/api_client.dart';
@@ -558,6 +561,30 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         ),
         const SizedBox(height: 20),
         _catalogContent(business, colors, firstHeader: 'Everything here'),
+      ],
+    );
+  }
+
+  /// Hotels open onto the stay: the rooms the booking flow books, by type,
+  /// and the way into that flow; then bills.
+  Widget _hotelBody(BuildContext context, AzamanColors colors) {
+    final business = _business!;
+    final route = storePrimaryRoute(business);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StorefrontHotelStay(
+          bizId: business.bizId,
+          colors: colors,
+          onBook: () {
+            if (route != null) context.push(route);
+          },
+        ),
+        const SizedBox(height: 16),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: _unpaidInvoicesSection(business, colors),
+        ),
       ],
     );
   }
@@ -1445,6 +1472,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           lowerColors,
         ),
         StorefrontExperience.retail => _retailBody(context, lowerColors),
+        StorefrontExperience.hotel => _hotelBody(context, lowerColors),
         StorefrontExperience.generic => _genericBody(context, lowerColors),
       },
       actions: _headerActions(business),
@@ -1457,6 +1485,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       trayLabel: switch (experience) {
         StorefrontExperience.restaurant => 'Order tray',
         StorefrontExperience.retail => 'Bag',
+        StorefrontExperience.hotel => 'Cart',
         StorefrontExperience.generic => 'Cart',
       },
       trayIcon: experience == StorefrontExperience.restaurant
@@ -1497,6 +1526,9 @@ enum StorefrontExperience {
   /// The shelf, the product dossier with its swatches, and the bag.
   retail,
 
+  /// The stay: room types from the hotel's inventory, into booking.
+  hotel,
+
   /// Popular picks and the catalogue as product tiles.
   generic,
 }
@@ -1514,6 +1546,9 @@ StorefrontExperience storefrontExperienceFor(
       return hasMenu
           ? StorefrontExperience.restaurant
           : StorefrontExperience.generic;
+    case 'HOSPITALITY':
+      // The rooms come from the hotel inventory, not the catalogue.
+      return StorefrontExperience.hotel;
     case 'RETAIL':
       return hasMenu
           ? StorefrontExperience.retail
