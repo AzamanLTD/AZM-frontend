@@ -1,0 +1,52 @@
+name: Regenerate goldens on Linux (temporary)
+
+# TEMPORARY, removed in the commit that brings the rendered captures in.
+# Renders every screen capture on the Linux runner with the same pinned
+# Flutter as Flutter Quality, and uploads only the PNGs that changed, for
+# review and a deliberate commit. Read-only; it pushes nothing.
+
+on:
+  push:
+    branches: [feat/marketplace-nav-mode]
+    paths: ['.github/workflows/regenerate-goldens-temp.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Render the captures
+        # Failures other than captures must not stop the upload; the
+        # changed PNGs are what this job is for.
+        run: flutter test --update-goldens || true
+
+      - name: Collect the changed captures
+        run: |
+          git status --porcelain -- test | awk '{print $2}' | grep '\.png$' > changed.txt || true
+          echo "changed: $(wc -l < changed.txt)"
+          cat changed.txt
+          tar -czf linux-goldens.tgz -T changed.txt changed.txt
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-goldens
+          path: linux-goldens.tgz
+          if-no-files-found: error
+          retention-days: 3
