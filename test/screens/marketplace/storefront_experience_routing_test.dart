@@ -24,6 +24,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/screens/marketplace/business_book_tab.dart';
 import 'package:azaman/screens/marketplace/business_profile_screen.dart';
+import 'package:azaman/screens/marketplace/storefront_frame.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
@@ -203,7 +204,21 @@ void main() {
       expect(find.byType(BusinessBookTab), findsOneWidget);
       expect(find.byType(RestaurantNativeMenuJourney), findsOneWidget);
       expect(find.byKey(const Key('storefront-generic')), findsNothing);
-      expect(find.text('Restaurants'), findsOneWidget);
+      // The category is an icon beside the name, not a word pill.
+      expect(find.text('Restaurants'), findsNothing);
+      expect(find.byTooltip('Restaurants'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Hero && w.tag == storefrontCoverHeroTag('biz-1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is Hero && w.tag == storefrontLogoHeroTag('biz-1'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('another store gets the generic page', (tester) async {

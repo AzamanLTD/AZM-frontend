@@ -324,9 +324,12 @@ class _Header extends ConsumerWidget {
               clipBehavior: Clip.none,
               fit: StackFit.expand,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AzRadius.xxl),
-                  child: _cover(colors),
+                Hero(
+                  tag: storefrontCoverHeroTag(business.id),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(AzRadius.xxl),
+                    child: _cover(colors),
+                  ),
                 ),
                 Positioned(
                   top: AzSpace.sm,
@@ -517,7 +520,7 @@ class _Header extends ConsumerWidget {
         ),
       ),
       onLongPress: onOpenInfo,
-      child: face,
+      child: Hero(tag: storefrontLogoHeroTag(business.id), child: face),
     );
   }
 
@@ -547,6 +550,19 @@ class _Header extends ConsumerWidget {
                 ),
               ),
             ),
+            const SizedBox(width: AzSpace.xs),
+            // The category as its icon only — the same glyph the
+            // marketplace card carries, no word pill.
+            Tooltip(
+              key: const Key('storefront-category-tag'),
+              message: BusinessCategories.labelFor(business.category),
+              child: Icon(
+                _verticalGlyph(business.category),
+                size: 18,
+                color: colors.textSecondary,
+                semanticLabel: BusinessCategories.labelFor(business.category),
+              ),
+            ),
             if (business.isVerified) ...[
               const SizedBox(width: AzSpace.xs),
               Icon(Icons.verified_rounded, size: 16, color: colors.accent),
@@ -559,24 +575,6 @@ class _Header extends ConsumerWidget {
           runSpacing: AzSpace.xs,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Container(
-              key: const Key('storefront-category-tag'),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AzSpace.sm,
-                vertical: 3,
-              ),
-              decoration: BoxDecoration(
-                color: colors.accentSurface,
-                borderRadius: AzRadius.brPill,
-              ),
-              child: Text(
-                BusinessCategories.labelFor(business.category),
-                style: AzText.label.copyWith(
-                  color: colors.accent,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
             if (business.reviewCount > 0)
               Text(
                 '★ ${business.averageRating.toStringAsFixed(1)} '
@@ -589,9 +587,10 @@ class _Header extends ConsumerWidget {
             if (status != null)
               Text(
                 status.$1,
+                // Plain words, no green dot: the hours speak for themselves.
                 style: AzText.label.copyWith(
-                  color: status.$2 ? colors.success : colors.textTertiary,
-                  fontWeight: FontWeight.w700,
+                  color: colors.textSecondary,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
           ],
@@ -639,6 +638,13 @@ class _Header extends ConsumerWidget {
     return '$first$second'.toUpperCase();
   }
 }
+
+/// Hero tag of a store's cover photo. The marketplace card that opens the
+/// store uses the same tag, so the card's cover flies into this header.
+String storefrontCoverHeroTag(String businessId) => 'biz-cover-$businessId';
+
+/// Hero tag of a store's squircle logo (see [storefrontCoverHeroTag]).
+String storefrontLogoHeroTag(String businessId) => 'biz-logo-$businessId';
 
 IconData _verticalGlyph(String? category) => switch (category) {
   'FOOD_BEVERAGE' || 'RESTAURANT' => Icons.restaurant_rounded,
