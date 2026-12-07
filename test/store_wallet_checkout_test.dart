@@ -20,6 +20,7 @@ import 'package:azaman/screens/storefront_order_history_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/services/storefront_service.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
@@ -467,6 +468,51 @@ void main() {
       await tester.pumpAndSettle();
       return svc;
     }
+
+    testWidgets('a cedi order shows GH₵, on the card and in its details', (
+      tester,
+    ) async {
+      await pumpOrders(tester, [
+        {
+          ..._order(status: 'PAID', escrowStatus: 'NONE'),
+          'escrow': null,
+          'currency': 'GHS',
+          'amountGhs': '120.5',
+          'amountUsdc': null,
+        },
+      ]);
+      final ghs = AzMoney.ghsExact('120.50')!;
+      expect(find.text(ghs), findsOneWidget);
+      expect(find.textContaining('USDC'), findsNothing);
+      expect(find.textContaining('0.00'), findsNothing);
+      await tester.tap(find.text(ghs));
+      await tester.pumpAndSettle();
+      expect(find.text('Order Details'), findsOneWidget);
+      expect(find.text(ghs), findsNWidgets(2));
+    });
+
+    testWidgets('a USDC order keeps its USDC line', (tester) async {
+      await pumpOrders(tester, [
+        {..._order(status: 'PAID', escrowStatus: 'NONE'), 'escrow': null},
+      ]);
+      expect(find.text('\$12.50 USDC'), findsOneWidget);
+    });
+
+    testWidgets('an order whose amount cannot be read shows a dash, not 0', (
+      tester,
+    ) async {
+      await pumpOrders(tester, [
+        {
+          ..._order(status: 'PAID', escrowStatus: 'NONE'),
+          'escrow': null,
+          'currency': 'GHS',
+          'amountGhs': null,
+          'amountUsdc': null,
+        },
+      ]);
+      expect(find.text('—'), findsOneWidget);
+      expect(find.textContaining('0.00'), findsNothing);
+    });
 
     testWidgets('a saved order can be paid', (tester) async {
       final svc = await pumpOrders(tester, [_order()]);

@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/marketplace/store_order_amount.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import '../storefront/providers/storefront_provider.dart';
@@ -20,8 +21,10 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:go_router/go_router.dart';
 import 'package:azaman/router/route_registry.dart';
 
-double _orderNum(Object? v) =>
-    v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0);
+/// The order's amount in its own currency (GH₵ for a cedi order, the USDC
+/// line otherwise), or a dash when it cannot be read: never a made-up 0.
+String _orderAmountLabel(Map<String, dynamic> order) =>
+    StoreOrderAmount.labelFor(order, (usdc) => '${storeUsdcLabel(usdc)} USDC');
 
 /// What the buyer can do with an order's held payment now.
 enum StoreOrderStage { pay, heldUntilHandover, confirm, reported, none }
@@ -486,7 +489,7 @@ class _OrderCard extends ConsumerWidget {
     final business = order['businessProfile'] as Map<String, dynamic>?;
     final product = order['product'] as Map<String, dynamic>?;
     final status = order['status'] as String? ?? 'PENDING';
-    final amount = _orderNum(order['amountUsdc']);
+    final amountLabel = _orderAmountLabel(order);
     final orderRef = order['orderRef'] as String? ?? '';
     final createdAt = order['createdAt'] as String?;
 
@@ -580,7 +583,7 @@ class _OrderCard extends ConsumerWidget {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          '${storeUsdcLabel(amount)} USDC',
+                          amountLabel,
                           style: Theme.of(context).textTheme.bodyMedium
                               ?.copyWith(
                                 color: Theme.of(context).colorScheme.primary,
@@ -745,7 +748,7 @@ class _OrderDetailSheet extends StatelessWidget {
     final business = order['businessProfile'] as Map<String, dynamic>?;
     final product = order['product'] as Map<String, dynamic>?;
     final status = order['status'] as String? ?? 'PENDING';
-    final amount = _orderNum(order['amountUsdc']);
+    final amountLabel = _orderAmountLabel(order);
     final orderRef = order['orderRef'] as String? ?? '';
     final customerNotes = order['customerNotes'] as String?;
     final deliveryNotes = order['deliveryNotes'] as String?;
@@ -774,7 +777,7 @@ class _OrderDetailSheet extends StatelessWidget {
             'Product',
             product?['name'] ?? order['title'] ?? '—',
           ),
-          _section(context, 'Amount', '${storeUsdcLabel(amount)} USDC'),
+          _section(context, 'Amount', amountLabel),
           if (customerNotes != null && customerNotes.isNotEmpty)
             _section(context, 'Customer Notes', customerNotes),
           if (deliveryNotes != null && deliveryNotes.isNotEmpty)

@@ -18,6 +18,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:azaman/models/product_options.dart';
+import 'package:azaman/marketplace/store_order_amount.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared parse helpers
@@ -1436,7 +1437,31 @@ class BusinessOrder {
   final String? escrowId;
   final String? ticketId;
   final BusinessOrderStatus status;
+
+  /// The USDC amount, read as-is. A cedi order has none (0 here): show
+  /// [amount] instead, which reads the order's own currency.
   final double amountUsdc;
+
+  /// 'GHS', 'USDC', or null for a legacy (USDC) order.
+  final String? currency;
+
+  /// The exact cedi amount of a GHS order, as the server sent it.
+  final String? amountGhs;
+
+  /// The amount as read from the server JSON (see [amount]).
+  final StoreOrderAmount? _jsonAmount;
+  final bool _fromJson;
+
+  /// The amount in the order's own currency, or null when it cannot be read.
+  /// From JSON it is read from the raw fields (a missing USDC amount is not
+  /// 0); an order built in code reads its own fields.
+  StoreOrderAmount? get amount => _fromJson
+      ? _jsonAmount
+      : StoreOrderAmount.fromParts(
+          currency: currency,
+          amountGhs: amountGhs,
+          amountUsdc: amountUsdc,
+        );
   final String? description;
   final String? customerNotes;
   final String? deliveryNotes;
@@ -1454,6 +1479,8 @@ class BusinessOrder {
     required this.status,
     required this.amountUsdc,
     required this.createdAt,
+    this.currency,
+    this.amountGhs,
     this.productId,
     this.escrowId,
     this.ticketId,
@@ -1463,10 +1490,35 @@ class BusinessOrder {
     this.deliveredAt,
     this.completedAt,
     this.cancelledAt,
-  });
+  }) : _jsonAmount = null,
+       _fromJson = false;
+
+  const BusinessOrder._json({
+    required this.id,
+    required this.businessProfileId,
+    required this.orderRef,
+    required this.title,
+    required this.customerId,
+    required this.status,
+    required this.amountUsdc,
+    required this.createdAt,
+    required StoreOrderAmount? jsonAmount,
+    this.currency,
+    this.amountGhs,
+    this.productId,
+    this.escrowId,
+    this.ticketId,
+    this.description,
+    this.customerNotes,
+    this.deliveryNotes,
+    this.deliveredAt,
+    this.completedAt,
+    this.cancelledAt,
+  }) : _jsonAmount = jsonAmount,
+       _fromJson = true;
 
   factory BusinessOrder.fromJson(Map<String, dynamic> json) {
-    return BusinessOrder(
+    return BusinessOrder._json(
       id: json['id'].toString(),
       businessProfileId: (json['businessProfileId'] ?? '').toString(),
       orderRef: (json['orderRef'] ?? '').toString(),
@@ -1477,6 +1529,9 @@ class BusinessOrder {
       ticketId: json['ticketId']?.toString(),
       status: BusinessOrderStatus.fromString(json['status']),
       amountUsdc: _toDouble(json['amountUsdc']),
+      currency: json['currency']?.toString(),
+      amountGhs: json['amountGhs']?.toString(),
+      jsonAmount: StoreOrderAmount.fromOrder(json),
       description: json['description']?.toString(),
       customerNotes: json['customerNotes']?.toString(),
       deliveryNotes: json['deliveryNotes']?.toString(),

@@ -18,6 +18,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/marketplace/store_order_amount.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -530,7 +531,10 @@ class _BusinessDashboardScreenState
                         ),
                       ),
                       Text(
-                        '${AzMoney.amount(o.amountUsdc)} USDC',
+                        // The order's own currency: a cedi order is not
+                        // "0.00 USDC". Unreadable: a dash, never 0.
+                        o.amount?.label((v) => '${AzMoney.amount(v)} USDC') ??
+                            StoreOrderAmount.unknown,
                         style: TextStyle(
                           color: colors.accent,
                           fontSize: 13,
@@ -1025,7 +1029,9 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
                 Center(
                   child: Semantics(
                     button: true,
-                    label: _imageUrl == null ? 'Add a product photo' : 'Change the product photo',
+                    label: _imageUrl == null
+                        ? 'Add a product photo'
+                        : 'Change the product photo',
                     child: GestureDetector(
                       key: const ValueKey('product-editor-photo'),
                       onTap: _saving ? null : _pickImage,
