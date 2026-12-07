@@ -56,12 +56,17 @@ class AudioRecorderButton extends ConsumerStatefulWidget {
 
   final ValueChanged<bool>? onRecordingStateChanged;
 
+  /// A solid accent circle with the mic in the accent's ink (the chat
+  /// composer's separate mic button) instead of the soft accent tint.
+  final bool solid;
+
   const AudioRecorderButton({
     super.key,
     required this.onRecorded,
     this.disabled = false,
     this.size = 36,
     this.onRecordingStateChanged,
+    this.solid = false,
   });
 
   @override
@@ -331,8 +336,10 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton> {
             width: _recording && !_locked ? widget.size * 1.5 : widget.size,
             height: _recording && !_locked ? widget.size * 1.5 : widget.size,
             decoration: BoxDecoration(
-              color: _locked
-                  ? colors.accent
+              color: _locked || widget.solid
+                  ? colors.accent.withValues(
+                      alpha: widget.solid && widget.disabled ? 0.4 : 1,
+                    )
                   : colors.accent.withValues(
                       alpha: widget.disabled ? 0.05 : 0.12,
                     ),
@@ -348,6 +355,8 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton> {
                 key: ValueKey(_locked),
                 color: _locked
                     ? Colors.white
+                    : widget.solid
+                    ? colors.onAccent
                     : colors.accent.withValues(
                         alpha: widget.disabled ? 0.4 : 1.0,
                       ),

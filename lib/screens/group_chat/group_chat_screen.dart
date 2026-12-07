@@ -6,7 +6,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
-import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/screens/group_chat/group_profile_screen.dart';
 import 'package:azaman/screens/susu/susu_dashboard_screen.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
@@ -18,6 +17,9 @@ import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/disappearing_message_timer_sheet.dart';
 import 'package:azaman/screens/chat/message_search_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/chat/chat_conversation_header.dart';
+import 'package:azaman/widgets/chat/chat_tone.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
   final String groupId;
@@ -159,378 +161,396 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
     final colors = ref.watch(themeProvider).colors;
     final groupAsync = ref.watch(groupDetailProvider(widget.groupId));
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(
-            HugeIconsSolid.arrowLeft01,
-            color: colors.textPrimary,
-            size: 20,
-          ),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: groupAsync.when(
-          loading: () => const SizedBox(),
-          error: (_, __) => const SizedBox(),
-          data: (g) {
-            if (g == null) return const SizedBox();
-            return GestureDetector(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                pushWithVerticalTransition(
-                  context,
-                  GroupProfileScreen(groupId: widget.groupId),
-                );
-              },
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 17,
-                    backgroundColor: colors.softSurface,
-                    backgroundImage: g.avatarUrl != null
-                        ? NetworkImage(g.avatarUrl!)
-                        : null,
-                    child: g.avatarUrl == null
-                        ? Text(
-                            g.name.substring(0, 1).toUpperCase(),
+    final tone = ChatTone.of(ref.watch(themeProvider));
+    final params = ChatContextParams(
+      context: ChatContext.group,
+      contextId: widget.groupId,
+    );
+    final headerState = ref.watch(premiumChatProvider(params));
+    final group = groupAsync.valueOrNull;
+    final activeMembers = group == null
+        ? 0
+        : group.members.where((m) => m.removedAt == null).length;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value:
+          (colors.isDark
+                  ? SystemUiOverlayStyle.light
+                  : SystemUiOverlayStyle.dark)
+              .copyWith(statusBarColor: Colors.transparent),
+      child: Scaffold(
+        backgroundColor: tone.groundFill,
+        body: ChatToneScope(
+          tone: tone,
+          child: Column(
+            children: [
+              ChatConversationHeader(
+                tone: tone,
+                onBack: () => Navigator.pop(context),
+                onTitleTap: group == null
+                    ? null
+                    : () {
+                        HapticFeedback.selectionClick();
+                        pushWithVerticalTransition(
+                          context,
+                          GroupProfileScreen(groupId: widget.groupId),
+                        );
+                      },
+                avatar: group == null
+                    ? const SizedBox(width: 40, height: 40)
+                    : ChatAvatar(
+                        imageUrl: group.avatarUrl,
+                        name: group.name,
+                        size: 40,
+                      ),
+                title: group == null
+                    ? const SizedBox()
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            group.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
+                              color: tone.header.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
                             ),
-                          )
-                        : null,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          g.name,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
                           ),
-                        ),
-                        const SizedBox(height: 1.5),
-                        Text(
-                          '${g.members.length} members',
-                          style: TextStyle(
-                            color: colors.textTertiary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
+                          const SizedBox(height: 1),
+                          Text(
+                            activeMembers == 1
+                                ? '1 member'
+                                : '$activeMembers members',
+                            style: TextStyle(
+                              color: tone.header.textSecondary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
+                actions: [
+                  ChatHeaderAction(
+                    icon: Icons.search_rounded,
+                    tooltip: 'Search messages',
+                    onTap: () => pushWithVerticalTransition(
+                      context,
+                      MessageSearchScreen(
+                        conversationId: widget.groupId,
+                        conversationContext: 'group',
+                      ),
                     ),
+                  ),
+                  ChatHeaderAction(
+                    icon: Icons.timer_outlined,
+                    tooltip: headerState.disappearAfterSeconds != null
+                        ? 'Disappearing: ${headerState.disappearLabel}'
+                        : 'Disappearing messages',
+                    color: headerState.disappearAfterSeconds != null
+                        ? colors.accent
+                        : null,
+                    onTap: () => showDisappearTimerSheet(context, params),
                   ),
                 ],
               ),
-            );
-          },
-        ),
-        actions: [
-          IconButton(
-            icon: Icon(Icons.search, size: 20, color: colors.textSecondary),
-            tooltip: 'Search messages',
-            onPressed: () => pushWithVerticalTransition(
-              context,
-              MessageSearchScreen(
-                conversationId: widget.groupId,
-                conversationContext: 'group',
-              ),
-            ),
-          ),
-          Builder(
-            builder: (ctx) {
-              final params = ChatContextParams(
-                context: ChatContext.group,
-                contextId: widget.groupId,
-              );
-              final chatState = ref.watch(premiumChatProvider(params));
-              return IconButton(
-                icon: Icon(
-                  Icons.timer_outlined,
-                  size: 20,
-                  color: chatState.disappearAfterSeconds != null
-                      ? colors.accent
-                      : colors.textSecondary,
-                ),
-                tooltip: chatState.disappearAfterSeconds != null
-                    ? 'Disappearing: ${chatState.disappearLabel}'
-                    : 'Disappearing messages',
-                onPressed: () => showDisappearTimerSheet(context, params),
-              );
-            },
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          _SusuBanner(groupId: widget.groupId),
-          Expanded(
-            child: Builder(
-              builder: (ctx) {
-                final params = ChatContextParams(
-                  context: ChatContext.group,
-                  contextId: widget.groupId,
-                );
-                final chatState = ref.watch(premiumChatProvider(params));
+              _SusuBanner(groupId: widget.groupId),
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: Builder(
+                        builder: (ctx) {
+                          final params = ChatContextParams(
+                            context: ChatContext.group,
+                            contextId: widget.groupId,
+                          );
+                          final chatState = ref.watch(
+                            premiumChatProvider(params),
+                          );
 
-                if (chatState.isLoading && chatState.messages.isEmpty) {
-                  return Center(
-                    child: CircularProgressIndicator(
-                      color: colors.accent,
-                      strokeWidth: 2,
-                    ),
-                  );
-                }
-
-                if (chatState.messages.isEmpty) {
-                  return Center(
-                    child: Text(
-                      'No messages here yet.',
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 13,
-                      ),
-                    ),
-                  );
-                }
-
-                return ListView.builder(
-                  controller: _scrollController,
-                  reverse: true,
-                  physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.only(top: 12, bottom: 20),
-                  itemCount:
-                      chatState.messages.length + (chatState.hasMore ? 1 : 0),
-                  itemBuilder: (context, i) {
-                    if (i == chatState.messages.length) {
-                      return const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Center(
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      );
-                    }
-                    final msg = chatState.messages[i];
-                    if (msg.kind == MessageKind.susuEvent) {
-                      return _SusuEventCard(message: msg, colors: colors);
-                    }
-                    final msgDate = msg.timestamp;
-                    final prevMsg = i < chatState.messages.length - 1
-                        ? chatState.messages[i + 1]
-                        : null;
-                    final showDateHeader =
-                        prevMsg == null ||
-                        msgDate.day != prevMsg.timestamp.day ||
-                        msgDate.month != prevMsg.timestamp.month;
-
-                    return Column(
-                      children: [
-                        if (showDateHeader) ChatDateHeader(date: msgDate),
-                        PremiumMessageBubble(
-                          key: ValueKey(msg.localId),
-                          message: msg,
-                          myUserId: int.tryParse(_myUserId ?? '0') ?? 0,
-                          showAvatar: true,
-                          showSenderName: true,
-                          onReply: (m) => setState(() => _replyToMessage = m),
-                          onReact: (id, emoji) => ref
-                              .read(premiumChatProvider(params).notifier)
-                              .reactToMessage(id, emoji),
-                          onEdit: (m) =>
-                              _showEditDialog(context, colors, m, params),
-                          onDelete: (id) => ref
-                              .read(premiumChatProvider(params).notifier)
-                              .deleteMessage(id),
-                          onRetry: () => ref
-                              .read(premiumChatProvider(params).notifier)
-                              .retryMessage(msg.localId),
-                        ),
-                      ],
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-
-          Builder(
-            builder: (ctx) {
-              final chatState = ref.watch(
-                premiumChatProvider(
-                  ChatContextParams(
-                    context: ChatContext.group,
-                    contextId: widget.groupId,
-                  ),
-                ),
-              );
-              if (chatState.typingUserIds.isNotEmpty)
-                return TypingBubble(colors: colors);
-              return const SizedBox();
-            },
-          ),
-
-          if (_showMentionPicker)
-            groupAsync.when(
-              loading: () => const SizedBox(),
-              error: (_, __) => const SizedBox(),
-              data: (g) {
-                if (g == null) return const SizedBox();
-                final filtered = g.members
-                    .where(
-                      (m) => (m.username ?? '').toLowerCase().contains(
-                        _mentionFilter,
-                      ),
-                    )
-                    .take(5)
-                    .toList();
-                if (filtered.isEmpty) return const SizedBox();
-                return Container(
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 4,
-                  ),
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  decoration: BoxDecoration(
-                    color: colors.card,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: colors.divider, width: 0.7),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: filtered
-                        .map(
-                          (m) => InkWell(
-                            onTap: () => _insertMention(m.username ?? ''),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 8,
+                          if (chatState.isLoading &&
+                              chatState.messages.isEmpty) {
+                            return Center(
+                              child: CircularProgressIndicator(
+                                color: tone.groundInk,
+                                strokeWidth: 2,
                               ),
-                              child: Row(
+                            );
+                          }
+
+                          if (chatState.messages.isEmpty) {
+                            return Center(
+                              child: Text(
+                                'No messages here yet.',
+                                style: TextStyle(
+                                  color: tone.groundSoftInk,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            );
+                          }
+
+                          return ListView.builder(
+                            controller: _scrollController,
+                            reverse: true,
+                            physics: const BouncingScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
+                            itemCount:
+                                chatState.messages.length +
+                                (chatState.hasMore ? 1 : 0),
+                            itemBuilder: (context, i) {
+                              if (i == chatState.messages.length) {
+                                return const Padding(
+                                  padding: EdgeInsets.all(12),
+                                  child: Center(
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                );
+                              }
+                              final msg = chatState.messages[i];
+                              if (msg.kind == MessageKind.susuEvent) {
+                                return _SusuEventCard(
+                                  message: msg,
+                                  colors: colors,
+                                );
+                              }
+                              final msgDate = msg.timestamp;
+                              final prevMsg = i < chatState.messages.length - 1
+                                  ? chatState.messages[i + 1]
+                                  : null;
+                              final showDateHeader =
+                                  prevMsg == null ||
+                                  msgDate.day != prevMsg.timestamp.day ||
+                                  msgDate.month != prevMsg.timestamp.month;
+
+                              return Column(
                                 children: [
-                                  CircleAvatar(
-                                    radius: 13,
-                                    backgroundColor: colors.accent.withValues(
-                                      alpha: 0.15,
+                                  if (showDateHeader)
+                                    ChatDateHeader(date: msgDate),
+                                  PremiumMessageBubble(
+                                    key: ValueKey(msg.localId),
+                                    message: msg,
+                                    myUserId:
+                                        int.tryParse(_myUserId ?? '0') ?? 0,
+                                    showAvatar: true,
+                                    showSenderName: true,
+                                    onReply: (m) =>
+                                        setState(() => _replyToMessage = m),
+                                    onReact: (id, emoji) => ref
+                                        .read(
+                                          premiumChatProvider(params).notifier,
+                                        )
+                                        .reactToMessage(id, emoji),
+                                    onEdit: (m) => _showEditDialog(
+                                      context,
+                                      colors,
+                                      m,
+                                      params,
                                     ),
-                                    child: Text(
-                                      (m.username ?? '?')
-                                          .substring(0, 1)
-                                          .toUpperCase(),
-                                      style: TextStyle(
-                                        color: colors.accent,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
+                                    onDelete: (id) => ref
+                                        .read(
+                                          premiumChatProvider(params).notifier,
+                                        )
+                                        .deleteMessage(id),
+                                    onRetry: () => ref
+                                        .read(
+                                          premiumChatProvider(params).notifier,
+                                        )
+                                        .retryMessage(msg.localId),
                                   ),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    '@${m.username ?? 'unknown'}',
-                                    style: TextStyle(
-                                      color: colors.textPrimary,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const Spacer(),
-                                  if (m.role == 'ADMIN')
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colors.warning.withValues(
-                                          alpha: 0.10,
-                                        ),
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
-                                      child: Text(
-                                        'ADMIN',
-                                        style: TextStyle(
-                                          color: colors.warning,
-                                          fontSize: 8,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 0.8,
-                                        ),
-                                      ),
-                                    ),
                                 ],
-                              ),
-                            ),
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: ChatToneBlend(tone: tone),
+                    ),
+                  ],
+                ),
+              ),
+
+              Builder(
+                builder: (ctx) {
+                  final chatState = ref.watch(
+                    premiumChatProvider(
+                      ChatContextParams(
+                        context: ChatContext.group,
+                        contextId: widget.groupId,
+                      ),
+                    ),
+                  );
+                  if (chatState.typingUserIds.isNotEmpty)
+                    return TypingBubble(colors: colors);
+                  return const SizedBox();
+                },
+              ),
+
+              if (_showMentionPicker)
+                groupAsync.when(
+                  loading: () => const SizedBox(),
+                  error: (_, __) => const SizedBox(),
+                  data: (g) {
+                    if (g == null) return const SizedBox();
+                    final filtered = g.members
+                        .where(
+                          (m) => (m.username ?? '').toLowerCase().contains(
+                            _mentionFilter,
                           ),
                         )
-                        .toList(),
-                  ),
-                );
-              },
-            ),
+                        .take(5)
+                        .toList();
+                    if (filtered.isEmpty) return const SizedBox();
+                    return Container(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      decoration: BoxDecoration(
+                        color: tone.incomingFill,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: filtered
+                            .map(
+                              (m) => InkWell(
+                                onTap: () => _insertMention(m.username ?? ''),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 13,
+                                        backgroundColor: colors.accent
+                                            .withValues(alpha: 0.15),
+                                        child: Text(
+                                          (m.username ?? '?')
+                                              .substring(0, 1)
+                                              .toUpperCase(),
+                                          style: TextStyle(
+                                            color: colors.accent,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Text(
+                                        '@${m.username ?? 'unknown'}',
+                                        style: TextStyle(
+                                          color: colors.textPrimary,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      if (m.role == 'ADMIN')
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 5,
+                                            vertical: 1.5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: colors.warning.withValues(
+                                              alpha: 0.10,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            'ADMIN',
+                                            style: TextStyle(
+                                              color: colors.warning,
+                                              fontSize: 8,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.8,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    );
+                  },
+                ),
 
-          Builder(
-            builder: (ctx) {
-              final params = ChatContextParams(
-                context: ChatContext.group,
-                contextId: widget.groupId,
-              );
-              return PremiumChatInput(
-                controller: _input,
-                focusNode: _focusNode,
-                replyTo: _replyToMessage,
-                onClearReply: () => setState(() => _replyToMessage = null),
-                onSendText: (text) {
-                  ref
-                      .read(premiumChatProvider(params).notifier)
-                      .sendTextMessage(
-                        text,
-                        replyToId: _replyToMessage?.id,
-                        replyToText: _replyToMessage?.text,
-                        replyToSenderName: _replyToMessage?.senderUsername,
-                      );
-                  setState(() => _replyToMessage = null);
-                },
-                onSendMedia:
-                    ({
-                      required mediaUrl,
-                      required mediaType,
-                      required messageType,
-                      mimeType,
-                      size,
-                      duration,
-                      waveformPeaks,
-                      linkPreview,
-                      caption,
-                    }) {
+              Builder(
+                builder: (ctx) {
+                  final params = ChatContextParams(
+                    context: ChatContext.group,
+                    contextId: widget.groupId,
+                  );
+                  return PremiumChatInput(
+                    controller: _input,
+                    focusNode: _focusNode,
+                    replyTo: _replyToMessage,
+                    onClearReply: () => setState(() => _replyToMessage = null),
+                    onSendText: (text) {
                       ref
                           .read(premiumChatProvider(params).notifier)
-                          .sendMediaMessage(
-                            mediaUrl: mediaUrl,
-                            mediaType: mediaType,
-                            messageType: messageType,
-                            mimeType: mimeType,
-                            size: size,
-                            duration: duration,
-                            waveformPeaks: waveformPeaks,
-                            linkPreview: linkPreview,
-                            caption: caption,
+                          .sendTextMessage(
+                            text,
+                            replyToId: _replyToMessage?.id,
+                            replyToText: _replyToMessage?.text,
+                            replyToSenderName: _replyToMessage?.senderUsername,
                           );
+                      setState(() => _replyToMessage = null);
                     },
-                onTypingChanged: (isTyping) => ref
-                    .read(premiumChatProvider(params).notifier)
-                    .sendTyping(isTyping),
-              );
-            },
+                    onSendMedia:
+                        ({
+                          required mediaUrl,
+                          required mediaType,
+                          required messageType,
+                          mimeType,
+                          size,
+                          duration,
+                          waveformPeaks,
+                          linkPreview,
+                          caption,
+                        }) {
+                          ref
+                              .read(premiumChatProvider(params).notifier)
+                              .sendMediaMessage(
+                                mediaUrl: mediaUrl,
+                                mediaType: mediaType,
+                                messageType: messageType,
+                                mimeType: mimeType,
+                                size: size,
+                                duration: duration,
+                                waveformPeaks: waveformPeaks,
+                                linkPreview: linkPreview,
+                                caption: caption,
+                              );
+                        },
+                    onTypingChanged: (isTyping) => ref
+                        .read(premiumChatProvider(params).notifier)
+                        .sendTyping(isTyping),
+                  );
+                },
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -601,9 +621,10 @@ class _SusuEventCard extends StatelessWidget {
         margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 32),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: colors.accent.withValues(alpha: 0.08),
+          color:
+              ChatToneScope.maybeOf(context)?.systemFill ??
+              colors.accent.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: colors.accent.withValues(alpha: 0.2)),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -613,7 +634,8 @@ class _SusuEventCard extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                color: colors.accent,
+                color:
+                    ChatToneScope.maybeOf(context)?.groundInk ?? colors.accent,
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
               ),

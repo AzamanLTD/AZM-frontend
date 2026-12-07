@@ -1,0 +1,388 @@
+// Chat clean-up pass: the conversation screens.
+//
+//   * the composer is three separate shapes (+ circle, field, mic circle),
+//     not one shared pill;
+//   * a reply is shown without a coloured side bar, both above the
+//     composer and quoted inside the bubble;
+//   * the friend and group chats carry Home's two tones: the header on the
+//     mode's panel colour, the message area on the lower tone that follows
+//     the chosen card.
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/config.dart';
+import 'package:azaman/data/demo_seed_data.dart';
+import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/providers/premium_chat_provider.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/friends/friend_chat_screen.dart';
+import 'package:azaman/screens/group_chat/group_chat_screen.dart';
+import 'package:azaman/theme/balance_card_brand.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/premium_chat_input.dart';
+import 'package:azaman/widgets/premium_message_bubble.dart';
+
+ChatMessage _msg({
+  required String id,
+  required String text,
+  required bool me,
+  String? replyText,
+  String? replySender,
+}) => ChatMessage(
+  id: id,
+  localId: id,
+  senderId: me ? '1' : '2',
+  senderUsername: me ? 'me' : 'ama',
+  isMe: me,
+  text: text,
+  kind: MessageKind.text,
+  timestamp: DateTime(2026, 12, 7, 10),
+  status: MessageStatus.read,
+  replyToId: replyText == null ? null : 'r$id',
+  replyToText: replyText,
+  replyToSenderName: replySender,
+);
+
+Widget _host(Widget child) => ProviderScope(
+  child: MaterialApp(
+    home: Scaffold(
+      body: Align(alignment: Alignment.bottomCenter, child: child),
+    ),
+  ),
+);
+
+PremiumChatInput _composer({ChatMessage? replyTo}) => PremiumChatInput(
+  replyTo: replyTo,
+  onClearReply: () {},
+  onSendText: (_) {},
+  onSendMedia:
+      ({
+        required mediaUrl,
+        required mediaType,
+        required messageType,
+        mimeType,
+        size,
+        duration,
+        waveformPeaks,
+        linkPreview,
+        caption,
+      }) {},
+  onTypingChanged: (_) {},
+);
+
+/// Every box decoration under [root] — none may draw a one-sided bar.
+void _expectNoSideBar(WidgetTester tester, Finder root) {
+  final decorations = <Decoration>[
+    for (final w in tester.widgetList<Container>(
+      find.descendant(of: root, matching: find.byType(Container)),
+    ))
+      if (w.decoration != null) w.decoration!,
+    for (final w in tester.widgetList<DecoratedBox>(
+      find.descendant(of: root, matching: find.byType(DecoratedBox)),
+    ))
+      w.decoration,
+  ];
+  if (tester.widget(root) case final Container c when c.decoration != null) {
+    decorations.add(c.decoration!);
+  }
+  for (final d in decorations) {
+    if (d is! BoxDecoration || d.border == null) continue;
+    final b = d.border! as Border;
+    expect(
+      b.isUniform,
+      isTrue,
+      reason: 'a reply must not draw a one-sided (side bar) border',
+    );
+  }
+}
+
+class _SeededChat extends PremiumChatNotifier {
+  _SeededChat(super.ref, super.params);
+  @override
+  Future<void> loadMessages({bool loadMore = false}) async {
+    state = state.copyWith(
+      messages: [_msg(id: 'm1', text: 'Good morning', me: false)],
+      isLoading: false,
+      hasMore: false,
+    );
+  }
+}
+
+Future<ProviderContainer> _pumpScreen(
+  WidgetTester tester, {
+  required Widget page,
+  required bool dark,
+  required BalanceCardVariant variant,
+}) async {
+  SharedPreferences.setMockInitialValues({
+    'azaman_theme': dark ? 1 : 0,
+    kBalanceCardVariantPrefKey: variant.storageValue,
+  });
+  AppConfig.enableDemoMode();
+  final container = ProviderContainer(
+    overrides: [
+      premiumChatProvider.overrideWith((ref, p) => _SeededChat(ref, p)),
+      groupDetailProvider.overrideWith(
+        (ref, id) async => GroupSummary(
+          id: id,
+          name: 'Market Mamas',
+          status: 'ACTIVE',
+          members: const [],
+          updatedAt: DateTime(2026, 12, 1),
+        ),
+      ),
+      susuInitiationStatusProvider.overrideWith((ref, id) async => null),
+    ],
+  );
+  container
+      .read(authProvider)
+      .setUser(
+        User(
+          id: DemoSeedData.demoUserId,
+          username: DemoSeedData.demoUsername,
+          email: 'x@demo.azaman.app',
+          token: DemoSeedData.demoToken,
+          role: 'USER',
+          azmBalance: 0,
+          availableBalance: 0,
+        ),
+      );
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(home: page),
+    ),
+  );
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  return container;
+}
+
+Future<void> _teardown(WidgetTester tester, ProviderContainer c) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump(const Duration(seconds: 1));
+  c.dispose();
+}
+
+void main() {
+  testWidgets('the composer is three separate shapes, not one pill', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_host(_composer()));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final plus = tester.getRect(
+      find.byKey(const ValueKey('chat_composer_plus')),
+    );
+    final field = tester.getRect(
+      find.byKey(const ValueKey('chat_composer_field')),
+    );
+    final mic = tester.getRect(find.byKey(const ValueKey('chat_composer_mic')));
+
+    // Left to right, with real gaps between them.
+    expect(plus.right, lessThan(field.left));
+    expect(field.right, lessThan(mic.left));
+    expect(plus.overlaps(field), isFalse);
+    expect(field.overlaps(mic), isFalse);
+
+    // The + and the mic are circles of the same size.
+    expect(plus.width, closeTo(plus.height, 0.5));
+    expect(mic.width, closeTo(mic.height, 0.5));
+    expect(mic.height, closeTo(plus.height, 0.5));
+
+    // Nothing paints one shared pill behind all three.
+    final all = plus.expandToInclude(mic);
+    for (final el
+        in find
+            .descendant(
+              of: find.byType(PremiumChatInput),
+              matching: find.byType(Container),
+            )
+            .evaluate()) {
+      final c = el.widget as Container;
+      if (c.decoration == null) continue;
+      final r = tester.getRect(find.byWidget(c));
+      expect(
+        r.contains(all.topLeft) &&
+            r.contains(all.bottomRight - const Offset(1, 1)),
+        isFalse,
+        reason: 'a decorated box wraps the whole composer row',
+      );
+    }
+  });
+
+  testWidgets('the reply preview above the composer has no side bar', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        _composer(
+          replyTo: _msg(
+            id: 'q1',
+            text: 'Can we meet at 4 by the main gate?',
+            me: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final preview = find.byKey(const ValueKey('chat_reply_preview'));
+    expect(preview, findsOneWidget);
+    expect(
+      find.descendant(of: preview, matching: find.text('Replying to ama')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: preview,
+        matching: find.text('Can we meet at 4 by the main gate?'),
+      ),
+      findsOneWidget,
+    );
+    _expectNoSideBar(tester, preview);
+    // The preview sits above the composer row, clear of the shapes.
+    expect(
+      tester.getRect(preview).bottom,
+      lessThanOrEqualTo(
+        tester.getRect(find.byKey(const ValueKey('chat_composer_field'))).top,
+      ),
+    );
+  });
+
+  testWidgets('the quote inside a reply bubble has no side bar', (
+    tester,
+  ) async {
+    for (final me in [true, false]) {
+      await tester.pumpWidget(
+        _host(
+          PremiumMessageBubble(
+            message: _msg(
+              id: 'b$me',
+              text: 'Perfect, see you then',
+              me: me,
+              replyText: 'Can we meet at 4?',
+              replySender: 'ama',
+            ),
+            myUserId: 1,
+          ),
+        ),
+      );
+      await tester.pump();
+      final quote = find.byKey(const ValueKey('bubble_reply_quote'));
+      expect(quote, findsOneWidget);
+      final box = tester.widget<Container>(quote).decoration! as BoxDecoration;
+      expect(box.border, isNull);
+      expect(box.borderRadius, isNotNull);
+      _expectNoSideBar(tester, quote);
+
+      // The bubble itself is fully rounded: no tail corner.
+      final body = tester.widget<AnimatedContainer>(
+        find.byKey(const ValueKey('message_bubble_body')),
+      );
+      final r =
+          (body.decoration! as BoxDecoration).borderRadius! as BorderRadius;
+      expect(r.bottomLeft, r.topLeft);
+      expect(r.bottomRight, r.topRight);
+      expect((body.decoration! as BoxDecoration).boxShadow, isNull);
+    }
+  });
+
+  testWidgets('with no presence data the header hides the status line', (
+    tester,
+  ) async {
+    final c = await _pumpScreen(
+      tester,
+      dark: false,
+      variant: BalanceCardVariant.blue,
+      page: const FriendChatScreen(
+        friendshipId: 'demo-friendship-2',
+        friendUsername: 'Bella',
+        friendId: 2,
+      ),
+    );
+    final header = find.byKey(const ValueKey('chat_header_tone'));
+    // Never a dash or a placeholder under the name.
+    expect(find.descendant(of: header, matching: find.text('—')), findsNothing);
+    expect(
+      find.descendant(of: header, matching: find.textContaining('Loading')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('chat_header_status')), findsNothing);
+    // The name sits vertically centred with the back button.
+    final name = tester.getCenter(
+      find.descendant(of: header, matching: find.text('Bella')),
+    );
+    final back = tester.getCenter(
+      find.byKey(const ValueKey('chat_header_back')),
+    );
+    expect(name.dy, closeTo(back.dy, 1));
+    await _teardown(tester, c);
+  });
+
+  for (final dark in [false, true]) {
+    final mode = dark ? 'dark' : 'light';
+    testWidgets('$mode: friend chat header follows the mode, messages the '
+        'card', (tester) async {
+      final c = await _pumpScreen(
+        tester,
+        dark: dark,
+        variant: BalanceCardVariant.red,
+        page: const FriendChatScreen(
+          friendshipId: 'demo-friendship-2',
+          friendUsername: 'Bella',
+          friendId: 2,
+        ),
+      );
+      final header = tester.widget<ColoredBox>(
+        find.byKey(const ValueKey('chat_header_tone')),
+      );
+      expect(header.color, homePanelFill(dark));
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+      expect(
+        scaffold.backgroundColor,
+        homeLowerFill(dark, BalanceCardVariant.red),
+      );
+
+      // A new card re-tones the message area.
+      await c.read(themeProvider).setCardVariant(BalanceCardVariant.green);
+      await tester.pump();
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
+        homeLowerFill(dark, BalanceCardVariant.green),
+      );
+      await _teardown(tester, c);
+    });
+
+    testWidgets('$mode: group chat header follows the mode, messages the '
+        'card', (tester) async {
+      final c = await _pumpScreen(
+        tester,
+        dark: dark,
+        variant: BalanceCardVariant.plum,
+        page: const GroupChatScreen(groupId: 'g1'),
+      );
+      expect(
+        tester
+            .widget<ColoredBox>(find.byKey(const ValueKey('chat_header_tone')))
+            .color,
+        homePanelFill(dark),
+      );
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
+        homeLowerFill(dark, BalanceCardVariant.plum),
+      );
+      // The group chat uses the same separate composer shapes.
+      expect(find.byKey(const ValueKey('chat_composer_plus')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat_composer_field')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat_composer_mic')), findsOneWidget);
+      await _teardown(tester, c);
+    });
+  }
+}

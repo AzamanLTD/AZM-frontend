@@ -39,6 +39,9 @@ import 'package:azaman/widgets/typing_indicator_bubble.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/chat/chat_conversation_header.dart';
+import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:flutter/services.dart';
 
 class FriendChatScreen extends ConsumerStatefulWidget {
   final String friendshipId;
@@ -685,227 +688,264 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
     final myUserId =
         int.tryParse(ref.read(authProvider).user?.id.toString() ?? '0') ?? 0;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: c.surface,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: c.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: GestureDetector(
-          onTap: _openChatProfile,
-          behavior: HitTestBehavior.opaque,
-          child: Row(
+    final tone = ChatTone.of(ref.watch(themeProvider));
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: (c.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+          .copyWith(statusBarColor: Colors.transparent),
+      child: Scaffold(
+        backgroundColor: tone.groundFill,
+        body: ChatToneScope(
+          tone: tone,
+          child: Column(
             children: [
-              ChatAvatar(
-                imageUrl: _friendProfilePic,
-                name: widget.friendUsername,
-                size: 38,
-                showOnlineDot: true,
-                isOnline: _isFriendOnline,
-                heroTag: 'avatar-${widget.friendId}',
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _ChatHeaderTitle(
+              ChatConversationHeader(
+                tone: tone,
+                onBack: () => Navigator.pop(context),
+                onTitleTap: _openChatProfile,
+                avatar: ChatAvatar(
+                  imageUrl: _friendProfilePic,
+                  name: widget.friendUsername,
+                  size: 40,
+                  showOnlineDot: _isFriendOnline,
+                  isOnline: _isFriendOnline,
+                  heroTag: 'avatar-${widget.friendId}',
+                ),
+                title: _ChatHeaderTitle(
                   friendshipId: widget.friendshipId,
                   username: widget.friendUsername,
                   isFriendTyping:
                       _friendTyping || chatState.typingUserIds.isNotEmpty,
                   onTrustTapped: _showTrustBreakdown,
                 ),
+                // The profile opens from the name and avatar.
+                actions: [
+                  ChatHeaderAction(
+                    icon: Icons.search_rounded,
+                    tooltip: 'Search messages',
+                    onTap: _openSearch,
+                  ),
+                  ChatHeaderAction(
+                    icon: Icons.timer_outlined,
+                    tooltip: chatState.disappearAfterSeconds != null
+                        ? 'Disappearing: ${chatState.disappearLabel}'
+                        : 'Disappearing messages',
+                    color: chatState.disappearAfterSeconds != null
+                        ? c.accent
+                        : null,
+                    onTap: () => showDisappearTimerSheet(context, params),
+                  ),
+                ],
+              ),
+              // Banner for ticket presence
+              if (_ticketPresenceTicketId != null)
+                Container(
+                  margin: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                  decoration: BoxDecoration(
+                    color: tone.incomingFill,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 8,
+                    horizontal: 14,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.visibility, color: c.accent, size: 16),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${widget.friendUsername} is viewing a ticket workspace',
+                          style: TextStyle(color: c.accent, fontSize: 12),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => pushWithVerticalTransition(
+                          context,
+                          TicketWorkspaceScreen(
+                            ticketId: _ticketPresenceTicketId!,
+                            friendUsername: widget.friendUsername,
+                          ),
+                        ),
+                        style: TextButton.styleFrom(
+                          minimumSize: Size.zero,
+                          padding: EdgeInsets.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          'Join',
+                          style: TextStyle(
+                            color: c.accent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: chatState.isLoading && chatState.messages.isEmpty
+                          ? Center(
+                              child: CircularProgressIndicator(
+                                color: tone.groundInk,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : ListView.builder(
+                              controller: _scrollController,
+                              reverse: true,
+                              padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
+                              itemCount:
+                                  chatState.messages.length +
+                                  (chatState.hasMore ? 1 : 0),
+                              itemBuilder: (ctx, i) {
+                                if (i == chatState.messages.length) {
+                                  return const Padding(
+                                    padding: EdgeInsets.all(12),
+                                    child: Center(
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                  );
+                                }
+                                final msg = chatState.messages[i];
+                                final msgDate = msg.timestamp;
+                                final prevMsg =
+                                    i < chatState.messages.length - 1
+                                    ? chatState.messages[i + 1]
+                                    : null;
+                                final showDateHeader =
+                                    prevMsg == null ||
+                                    msgDate.day != prevMsg.timestamp.day ||
+                                    msgDate.month != prevMsg.timestamp.month;
+
+                                return Column(
+                                  children: [
+                                    if (showDateHeader)
+                                      ChatDateHeader(date: msgDate),
+                                    PremiumMessageBubble(
+                                      key: ValueKey(msg.localId),
+                                      isHighlighted:
+                                          _highlightedMessageId ==
+                                              msg.localId ||
+                                          _highlightedMessageId == msg.id,
+                                      message: msg,
+                                      myUserId: myUserId,
+                                      showAvatar: false,
+                                      showSenderName: false,
+                                      onReply: (m) =>
+                                          setState(() => _replyTo = m),
+                                      onReact: (id, emoji) => ref
+                                          .read(
+                                            premiumChatProvider(
+                                              params,
+                                            ).notifier,
+                                          )
+                                          .reactToMessage(id, emoji),
+                                      onEdit: (m) => _showEditDialog(
+                                        context,
+                                        c,
+                                        m,
+                                        params,
+                                      ),
+                                      onDelete: (id) => ref
+                                          .read(
+                                            premiumChatProvider(
+                                              params,
+                                            ).notifier,
+                                          )
+                                          .deleteMessage(id),
+                                      onRetry: () => ref
+                                          .read(
+                                            premiumChatProvider(
+                                              params,
+                                            ).notifier,
+                                          )
+                                          .retryMessage(msg.localId),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: ChatToneBlend(tone: tone),
+                    ),
+                  ],
+                ),
+              ),
+
+              if (chatState.typingUserIds.isNotEmpty) TypingBubble(colors: c),
+
+              PremiumChatInput(
+                replyTo: _replyTo,
+                onClearReply: () => setState(() => _replyTo = null),
+                onSendMoney: () => _openSendComposer(),
+                onRequestMoney: _openRequestModal,
+                onTickets: () {
+                  showModalBottomSheet(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (_) => TicketCreateSheet(
+                      friendshipId: widget.friendshipId,
+                      peerName: widget.friendUsername,
+                    ),
+                  );
+                },
+                onSendText: (text) {
+                  ref
+                      .read(premiumChatProvider(params).notifier)
+                      .sendTextMessage(
+                        text,
+                        replyToId: _replyTo?.id,
+                        replyToText: _replyTo?.text,
+                        replyToSenderName: _replyTo?.senderUsername,
+                      );
+                  setState(() => _replyTo = null);
+                },
+                onSendMedia:
+                    ({
+                      required mediaUrl,
+                      required mediaType,
+                      required messageType,
+                      mimeType,
+                      size,
+                      duration,
+                      waveformPeaks,
+                      linkPreview,
+                      caption,
+                    }) {
+                      ref
+                          .read(premiumChatProvider(params).notifier)
+                          .sendMediaMessage(
+                            mediaUrl: mediaUrl,
+                            mediaType: mediaType,
+                            messageType: messageType,
+                            mimeType: mimeType,
+                            size: size,
+                            duration: duration,
+                            waveformPeaks: waveformPeaks,
+                            linkPreview: linkPreview,
+                            caption: caption,
+                          );
+                    },
+                onTypingChanged: (isTyping) => ref
+                    .read(premiumChatProvider(params).notifier)
+                    .sendTyping(isTyping),
               ),
             ],
           ),
         ),
-        actions: [
-          IconButton(
-            icon: Icon(Icons.search, color: c.textPrimary, size: 20),
-            tooltip: 'Search messages',
-            onPressed: _openSearch,
-          ),
-          IconButton(
-            icon: Icon(
-              Icons.timer_outlined,
-              size: 20,
-              color: chatState.disappearAfterSeconds != null
-                  ? c.accent
-                  : c.textSecondary,
-            ),
-            tooltip: chatState.disappearAfterSeconds != null
-                ? 'Disappearing: ${chatState.disappearLabel}'
-                : 'Disappearing messages',
-            onPressed: () => showDisappearTimerSheet(context, params),
-          ),
-          IconButton(
-            icon: Icon(Icons.more_vert, color: c.textPrimary),
-            onPressed: _openChatProfile,
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // Banner for ticket presence
-          if (_ticketPresenceTicketId != null)
-            Container(
-              color: c.accent.withValues(alpha: 0.1),
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-              child: Row(
-                children: [
-                  Icon(Icons.visibility, color: c.accent, size: 16),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '${widget.friendUsername} is viewing a ticket workspace',
-                      style: TextStyle(color: c.accent, fontSize: 12),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => pushWithVerticalTransition(
-                      context,
-                      TicketWorkspaceScreen(
-                        ticketId: _ticketPresenceTicketId!,
-                        friendUsername: widget.friendUsername,
-                      ),
-                    ),
-                    style: TextButton.styleFrom(
-                      minimumSize: Size.zero,
-                      padding: EdgeInsets.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      'Join',
-                      style: TextStyle(
-                        color: c.accent,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          Expanded(
-            child: chatState.isLoading && chatState.messages.isEmpty
-                ? const Center(child: CircularProgressIndicator())
-                : ListView.builder(
-                    controller: _scrollController,
-                    reverse: true,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    itemCount:
-                        chatState.messages.length + (chatState.hasMore ? 1 : 0),
-                    itemBuilder: (ctx, i) {
-                      if (i == chatState.messages.length) {
-                        return const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: Center(
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        );
-                      }
-                      final msg = chatState.messages[i];
-                      final msgDate = msg.timestamp;
-                      final prevMsg = i < chatState.messages.length - 1
-                          ? chatState.messages[i + 1]
-                          : null;
-                      final showDateHeader =
-                          prevMsg == null ||
-                          msgDate.day != prevMsg.timestamp.day ||
-                          msgDate.month != prevMsg.timestamp.month;
-
-                      return Column(
-                        children: [
-                          if (showDateHeader) ChatDateHeader(date: msgDate),
-                          PremiumMessageBubble(
-                            key: ValueKey(msg.localId),
-                            isHighlighted:
-                                _highlightedMessageId == msg.localId ||
-                                _highlightedMessageId == msg.id,
-                            message: msg,
-                            myUserId: myUserId,
-                            showAvatar: false,
-                            showSenderName: false,
-                            onReply: (m) => setState(() => _replyTo = m),
-                            onReact: (id, emoji) => ref
-                                .read(premiumChatProvider(params).notifier)
-                                .reactToMessage(id, emoji),
-                            onEdit: (m) =>
-                                _showEditDialog(context, c, m, params),
-                            onDelete: (id) => ref
-                                .read(premiumChatProvider(params).notifier)
-                                .deleteMessage(id),
-                            onRetry: () => ref
-                                .read(premiumChatProvider(params).notifier)
-                                .retryMessage(msg.localId),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-          ),
-
-          if (chatState.typingUserIds.isNotEmpty) TypingBubble(colors: c),
-
-          PremiumChatInput(
-            replyTo: _replyTo,
-            onClearReply: () => setState(() => _replyTo = null),
-            onSendMoney: () => _openSendComposer(),
-            onRequestMoney: _openRequestModal,
-            onTickets: () {
-              showModalBottomSheet(
-                context: context,
-                isScrollControlled: true,
-                backgroundColor: Colors.transparent,
-                builder: (_) => TicketCreateSheet(
-                  friendshipId: widget.friendshipId,
-                  peerName: widget.friendUsername,
-                ),
-              );
-            },
-            onSendText: (text) {
-              ref
-                  .read(premiumChatProvider(params).notifier)
-                  .sendTextMessage(
-                    text,
-                    replyToId: _replyTo?.id,
-                    replyToText: _replyTo?.text,
-                    replyToSenderName: _replyTo?.senderUsername,
-                  );
-              setState(() => _replyTo = null);
-            },
-            onSendMedia:
-                ({
-                  required mediaUrl,
-                  required mediaType,
-                  required messageType,
-                  mimeType,
-                  size,
-                  duration,
-                  waveformPeaks,
-                  linkPreview,
-                  caption,
-                }) {
-                  ref
-                      .read(premiumChatProvider(params).notifier)
-                      .sendMediaMessage(
-                        mediaUrl: mediaUrl,
-                        mediaType: mediaType,
-                        messageType: messageType,
-                        mimeType: mimeType,
-                        size: size,
-                        duration: duration,
-                        waveformPeaks: waveformPeaks,
-                        linkPreview: linkPreview,
-                        caption: caption,
-                      );
-                },
-            onTypingChanged: (isTyping) => ref
-                .read(premiumChatProvider(params).notifier)
-                .sendTyping(isTyping),
-          ),
-        ],
       ),
     );
   }
@@ -1055,50 +1095,51 @@ class _ChatHeaderTitle extends ConsumerWidget {
             ],
           ],
         ),
-        const SizedBox(height: 1),
-        // Phase UI-7: trust line is tappable when onTrustTapped is set.
-        // We consume the tap with HitTestBehavior.opaque so it doesn't
-        // bubble up to the AppBar title's parent GestureDetector (which
-        // routes to the full Chat Profile vault screen).
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTrustTapped,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            transitionBuilder: (child, anim) =>
-                FadeTransition(opacity: anim, child: child),
-            child: isFriendTyping
-                ? Text(
-                    'typing…',
-                    key: const ValueKey('typing'),
-                    style: TextStyle(
-                      color: colors.accent,
-                      fontSize: 11,
-                      fontStyle: FontStyle.italic,
+        // The status line shows only when there is something real to say
+        // (typing, or the trust line once it has loaded). With no data it
+        // is hidden, never a dash or a placeholder, and the name sits
+        // vertically centred beside the avatar.
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topLeft,
+          child: !isFriendTyping && metrics == null
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  // Phase UI-7: trust line is tappable when onTrustTapped
+                  // is set. We consume the tap with HitTestBehavior.opaque
+                  // so it doesn't bubble up to the title's parent
+                  // GestureDetector (which routes to the full Chat Profile
+                  // vault screen).
+                  child: GestureDetector(
+                    key: const ValueKey('chat_header_status'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onTrustTapped,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (child, anim) =>
+                          FadeTransition(opacity: anim, child: child),
+                      child: isFriendTyping
+                          ? Text(
+                              'typing…',
+                              key: const ValueKey('typing'),
+                              style: TextStyle(
+                                color: colors.accent,
+                                fontSize: 11,
+                                fontStyle: FontStyle.italic,
+                              ),
+                            )
+                          : _buildTrustLine(metrics!, colors),
                     ),
-                  )
-                : _buildTrustLine(state, metrics, colors),
-          ),
+                  ),
+                ),
         ),
       ],
     );
   }
 
-  Widget _buildTrustLine(
-    ChatTrustMetricsState state,
-    ChatTrustMetrics? metrics,
-    AzamanColors colors,
-  ) {
-    // First-load placeholder — keeps the row height stable so the AppBar
-    // doesn't bounce vertically when the data lands.
-    if (metrics == null) {
-      return Text(
-        state.error != null ? '—' : 'Loading reputation…',
-        key: ValueKey('placeholder-${state.error != null}'),
-        style: TextStyle(color: colors.textTertiary, fontSize: 11),
-      );
-    }
-
+  Widget _buildTrustLine(ChatTrustMetrics metrics, AzamanColors colors) {
     final children = <Widget>[];
 
     if (metrics.rating != null) {

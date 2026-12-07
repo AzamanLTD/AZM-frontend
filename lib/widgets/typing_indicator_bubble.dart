@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/widgets/chat/chat_tone.dart';
 
 class TypingBubble extends ConsumerStatefulWidget {
   final AzamanColors colors;
@@ -33,19 +34,23 @@ class _TypingState extends ConsumerState<TypingBubble>
   @override
   Widget build(BuildContext context) {
     final c = widget.colors;
+    // In a conversation it matches an incoming bubble on the ground.
+    final tone = ChatToneScope.maybeOf(context);
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: c.card,
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(18),
-            topRight: Radius.circular(18),
-            bottomLeft: Radius.circular(4),
-            bottomRight: Radius.circular(18),
-          ),
+          color: tone?.incomingFill ?? c.card,
+          borderRadius: tone != null
+              ? BorderRadius.circular(20)
+              : const BorderRadius.only(
+                  topLeft: Radius.circular(18),
+                  topRight: Radius.circular(18),
+                  bottomLeft: Radius.circular(4),
+                  bottomRight: Radius.circular(18),
+                ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -62,7 +67,9 @@ class _TypingState extends ConsumerState<TypingBubble>
                     width: 7,
                     height: 7,
                     decoration: BoxDecoration(
-                      color: c.textTertiary.withValues(alpha: 0.5),
+                      color: (tone?.incomingInk ?? c.textTertiary).withValues(
+                        alpha: 0.5,
+                      ),
                       shape: BoxShape.circle,
                     ),
                   ),

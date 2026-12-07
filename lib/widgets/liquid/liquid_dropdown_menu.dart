@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart'; // AzamanHaptics
+import 'package:azaman/widgets/glass/az_glass.dart';
 import 'liquid_engine.dart';
 import 'liquid_placement.dart';
 
@@ -27,12 +28,18 @@ class LiquidDropdownMenu extends StatefulWidget {
   final AzamanColors colors;
   final double size;
   final String semanticLabel;
+
+  /// Draws the + trigger as a round glass button (the chat composer's own
+  /// shape) instead of the outlined circle. Off by default.
+  final bool glass;
+
   const LiquidDropdownMenu({
     super.key,
     required this.items,
     required this.colors,
     this.size = kLiquidMinTapTarget, // 44, was 36
     this.semanticLabel = 'Attachments',
+    this.glass = false,
   });
 
   @override
@@ -97,6 +104,7 @@ class _LiquidDropdownMenuState extends State<LiquidDropdownMenu>
           placement: placement,
           reduced: liquidReducedMotion(context),
           onClose: _close,
+          glass: widget.glass,
         ),
       ),
     );
@@ -145,19 +153,8 @@ class _LiquidDropdownMenuState extends State<LiquidDropdownMenu>
             child: Center(
               child: AnimatedBuilder(
                 animation: _c,
-                builder: (_, __) => Transform.rotate(
-                  angle: _c.value * 0.785398,
-                  child: Container(
-                    width: side - 4,
-                    height: side - 4,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: Color.lerp(c.surface, c.accentSurface, _c.value),
-                      border: Border.all(color: c.textPrimary, width: 1.5),
-                    ),
-                    child: Icon(Icons.add, color: c.textPrimary, size: 22),
-                  ),
-                ),
+                builder: (_, __) =>
+                    _triggerFace(c, side, _c.value, glass: widget.glass),
               ),
             ),
           ),
@@ -165,6 +162,38 @@ class _LiquidDropdownMenuState extends State<LiquidDropdownMenu>
       ),
     );
   }
+}
+
+/// The + trigger, rotating to an x as the menu opens. [t] is the open
+/// progress. Shared by the trigger and its copy in the overlay so both
+/// always match.
+Widget _triggerFace(
+  AzamanColors c,
+  double side,
+  double t, {
+  required bool glass,
+}) {
+  final icon = Icon(Icons.add, color: c.textPrimary, size: 22);
+  return Transform.rotate(
+    angle: t * 0.785398,
+    child: glass
+        ? AzGlassIconButton(
+            size: side - 4,
+            tier: AzGlassTier.frosted,
+            accent: t > 0.5 ? c.accent : null,
+            child: icon,
+          )
+        : Container(
+            width: side - 4,
+            height: side - 4,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Color.lerp(c.surface, c.accentSurface, t),
+              border: Border.all(color: c.textPrimary, width: 1.5),
+            ),
+            child: icon,
+          ),
+  );
 }
 
 class _LiquidPanelOverlay extends StatelessWidget {
@@ -176,6 +205,7 @@ class _LiquidPanelOverlay extends StatelessWidget {
   final PanelPlacement placement;
   final bool reduced;
   final VoidCallback onClose;
+  final bool glass;
 
   const _LiquidPanelOverlay({
     required this.controller,
@@ -186,6 +216,7 @@ class _LiquidPanelOverlay extends StatelessWidget {
     required this.placement,
     required this.reduced,
     required this.onClose,
+    this.glass = false,
   });
 
   @override
@@ -301,30 +332,7 @@ class _LiquidPanelOverlay extends StatelessWidget {
                 final t = reduced ? 1.0 : controller.value;
                 final side = anchor.width;
                 return Center(
-                  child: Transform.rotate(
-                    angle: t * 0.785398,
-                    child: Container(
-                      width: side - 4,
-                      height: side - 4,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Color.lerp(
-                          colors.surface,
-                          colors.accentSurface,
-                          t,
-                        ),
-                        border: Border.all(
-                          color: colors.textPrimary,
-                          width: 1.5,
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.add,
-                        color: colors.textPrimary,
-                        size: 22,
-                      ),
-                    ),
-                  ),
+                  child: _triggerFace(colors, side, t, glass: glass),
                 );
               },
             ),

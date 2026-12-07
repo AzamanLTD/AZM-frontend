@@ -11,9 +11,10 @@
 //   1. The composer rides the IME: with a simulated keyboard open,
 //      the input bar sits at/above the IME's top edge — never behind
 //      it — and stays hit-testable where it renders.
-//   2. The composer keeps the pill geometry while riding (same
-//      rounded-pill silhouette, not a floating detached strip): its
-//      height stays constant between IME-closed and IME-open states.
+//   2. The composer keeps its geometry while riding: the field (one of
+//      the three separate shapes: + circle, field, mic circle, since the
+//      chat clean-up pass) keeps the same height between IME-closed and
+//      IME-open states.
 import 'package:azaman/config.dart';
 import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/models/user_model.dart';
@@ -21,8 +22,6 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
-import 'package:azaman/widgets/premium_bottom_nav.dart'
-    show NavScrollCompression;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -69,18 +68,13 @@ void main() {
 
     final composerFinder = find.byType(PremiumChatInput);
     expect(composerFinder, findsOneWidget);
-    // §15 — ONE SYSTEM: the composer PILL (the floating surface, not the
-    // SafeArea wrapper) carries the SAME band height token as the nav
-    // pill (NavScrollCompression.expandedHeight), so the contextual
-    // morph reads as the band continuing, not as two unrelated
-    // surfaces.
-    final pillFinder = find.byWidgetPredicate(
-      (w) =>
-          w is Container &&
-          (w.constraints?.maxHeight ?? double.infinity) ==
-              NavScrollCompression.expandedHeight,
-    );
+    // Chat clean-up pass: the composer is no longer one pill carrying the
+    // band height token; it is three separate shapes. The field is the
+    // surface that rides the IME.
+    final pillFinder = find.byKey(const ValueKey('chat_composer_field'));
     expect(pillFinder, findsOneWidget);
+    expect(find.byKey(const ValueKey('chat_composer_plus')), findsOneWidget);
+    expect(find.byKey(const ValueKey('chat_composer_mic')), findsOneWidget);
     final restingHeight = tester.getRect(pillFinder).height;
 
     // Focus the composer's field, then open a 300px keyboard.
@@ -97,7 +91,7 @@ void main() {
     );
     // The field is still hit-testable where it renders.
     expect(find.byType(TextField).first.hitTestable(), findsOneWidget);
-    // Same pill geometry while riding — the surface is attached to the
+    // Same field geometry while riding — the surface is attached to the
     // IME movement, not a shrunken/floating strip.
     expect(tester.getRect(pillFinder).height, restingHeight);
 
