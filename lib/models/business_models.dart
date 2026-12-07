@@ -849,6 +849,13 @@ class BusinessProduct {
   /// in the Photo Studio. Lets a card float the product over its own colour.
   final String? cutoutUrl;
 
+  /// The kitchen has run out of it today (the server's `soldOut`, set by the
+  /// 86 toggle). It stays on the menu, marked, and cannot be ordered.
+  final bool soldOut;
+
+  /// Minutes the kitchen takes to make it, when the business set it.
+  final int? preparationMins;
+
   const BusinessProduct({
     required this.id,
     required this.businessProfileId,
@@ -868,7 +875,13 @@ class BusinessProduct {
     this.estimatedDelivery,
     this.optionGroups = const [],
     this.cutoutUrl,
+    this.soldOut = false,
+    this.preparationMins,
   });
+
+  /// Orderable right now as far as the product itself goes (a section's
+  /// serving window is checked by the menu).
+  bool get orderable => isActive && !soldOut;
 
   String? get primaryImage => imageUrls.isNotEmpty ? imageUrls.first : null;
 
@@ -907,7 +920,14 @@ class BusinessProduct {
         json['modifierGroups'],
       ),
       cutoutUrl: _cutoutOf(json['media']),
+      soldOut: json['soldOut'] == true,
+      preparationMins: _positiveIntOrNull(json['preparationMins']),
     );
+  }
+
+  static int? _positiveIntOrNull(Object? v) {
+    final n = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    return n != null && n > 0 ? n : null;
   }
 
   /// This product with the server's cedi price [ghs] (an exact 2dp string
@@ -931,6 +951,8 @@ class BusinessProduct {
     estimatedDelivery: estimatedDelivery,
     optionGroups: optionGroups,
     cutoutUrl: cutoutUrl,
+    soldOut: soldOut,
+    preparationMins: preparationMins,
   );
 }
 

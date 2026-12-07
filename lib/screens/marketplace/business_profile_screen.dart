@@ -42,6 +42,11 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/marketplace/store_price.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_store_header.dart';
+import 'package:azaman/marketplace/menu/menu_chapter_jump.dart';
+import 'package:azaman/marketplace/menu/menu_document.dart';
+import 'package:azaman/models/marketplace_extensions_models.dart';
+import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -83,6 +88,8 @@ class BusinessProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
+  /// The Eat header's section rail asks the menu book to open at a section.
+  final _chapterJump = MenuChapterJumpController();
   bool _loading = true;
   String? _error;
   BusinessProfile? _business;
@@ -126,6 +133,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
   @override
   void dispose() {
+    _chapterJump.dispose();
     // Leaving the store hands search scope back to its world (or the whole
     // marketplace when the category is unknown). The notifier was captured
     // when the scope was claimed; when the whole ProviderScope is being torn
@@ -564,6 +572,44 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       uncategorisedProducts: _uncategorisedProducts,
       onOrderProduct: (p) => _openOrderSheet(product: p),
       hostsTrayRail: false,
+    );
+  }
+
+  /// A restaurant's upper panel: what the kitchen is serving now and until
+  /// when, the menu's sections to jump to, and the customer's table bill
+  /// when staff have opened one for them here.
+  Widget _eatPanel(BuildContext context, AzamanColors colors) {
+    final business = _business!;
+    final now = eatStoreClock();
+    final menu = MenuDocument.build(
+      sections: _menuSections,
+      uncategorised: _uncategorisedProducts,
+      dishesById: const {},
+      now: now,
+    );
+    final location = _locations.isEmpty
+        ? null
+        : _locations.firstWhere(
+            (l) => l.isPrimary,
+            orElse: () => _locations.first,
+          );
+    final tabs = ref.watch(myDineInTabsProvider).valueOrNull ?? const [];
+    DineInTab? tab;
+    for (final t in tabs) {
+      if (t.businessProfileId == business.id ||
+          (t.businessBizId != null && t.businessBizId == business.bizId)) {
+        tab = t;
+        break;
+      }
+    }
+    return EatStoreHeader(
+      menu: menu,
+      location: location,
+      colors: colors,
+      now: now,
+      activeTab: tab,
+      onJumpToChapter: (chapter) => _chapterJump.request(chapter.id),
+      onOpenTab: (t) => context.push('/business-market/dine-in/${t.id}'),
     );
   }
 
@@ -1484,7 +1530,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
     final experience = _experience;
     final loyalty = _loyaltyCard;
-    return StorefrontFrame(
+    final frame = StorefrontFrame(
+      upperPanel: experience == StorefrontExperience.restaurant
+          ? _eatPanel
+          : null,
       business: business,
       bannerUrl: _bannerUrl,
       locations: _locations,
@@ -1532,6 +1581,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       onOpenLocations: _locations.length > 1 ? _openLocations : null,
       onLaunch: _launch,
     );
+    return MenuChapterJump(controller: _chapterJump, child: frame);
   }
 }
 

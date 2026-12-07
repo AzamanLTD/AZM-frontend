@@ -237,8 +237,11 @@ void main() {
         find.byWidgetPredicate(
           (w) => w is Hero && w.tag == storefrontCoverHeroTag('biz-1'),
         ),
-        findsOneWidget,
+        // A restaurant's header leads with what the kitchen is serving, not a
+        // cover photo; the logo still flies in from the market card.
+        findsNothing,
       );
+      expect(find.byKey(const Key('eat-store-header')), findsOneWidget);
       expect(
         find.byWidgetPredicate(
           (w) => w is Hero && w.tag == storefrontLogoHeroTag('biz-1'),
@@ -447,13 +450,24 @@ void main() {
     });
 
     testWidgets('Info opens the store information sheet', (tester) async {
-      await _pump(tester, category: 'FOOD_BEVERAGE');
+      await _pump(tester, category: 'RETAIL');
       await tester.tap(find.byKey(const Key('storefront-action-Info')));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 60));
       }
       expect(find.byKey(const Key('storefront-info-sheet')), findsOneWidget);
       expect(find.text('Show less of this store'), findsOneWidget);
+    });
+
+    testWidgets('a restaurant opens its information from its name', (
+      tester,
+    ) async {
+      await _pump(tester, category: 'FOOD_BEVERAGE');
+      await tester.tap(find.byKey(const Key('storefront-identity-tap')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(find.byKey(const Key('storefront-info-sheet')), findsOneWidget);
     });
   });
 }

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart';
@@ -14,6 +15,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/marketplace/marketplace_detail_surface.dart';
 import 'package:azaman/widgets/marketplace/restaurant_order_mode_switch.dart';
+import 'package:azaman/marketplace/menu/menu_chapter_jump.dart';
 import 'package:azaman/marketplace/menu/menu_document.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/utils/az_money.dart';
@@ -57,9 +59,14 @@ class RestaurantNativeMenuJourney extends StatefulWidget {
   /// `uncategorisedProducts`/`dishesById` inputs are ignored.
   final MenuDocument? document;
 
+  /// A chapter id to open the book at (the store header's serving rail).
+  /// Each new value jumps once.
+  final ValueListenable<String?>? chapterRequest;
+
   const RestaurantNativeMenuJourney({
     super.key,
     this.document,
+    this.chapterRequest,
     required this.businessName,
     required this.sections,
     required this.uncategorisedProducts,
@@ -100,9 +107,11 @@ class RestaurantNativeMenuJourney extends StatefulWidget {
     bool dineInAvailable = true,
     MarketplaceDetailPresentation detailPresentation =
         MarketplaceDetailPresentation.dishDossier,
+    ValueListenable<String?>? chapterRequest,
   }) => RestaurantNativeMenuJourney(
     key: key,
     document: document,
+    chapterRequest: chapterRequest,
     businessName: businessName,
     sections: const [],
     uncategorisedProducts: const [],
@@ -137,7 +146,11 @@ class _MenuPage {
   final String title;
   final String? description;
   final List<BusinessProduct> products;
-  const _MenuPage(this.title, this.description, this.products);
+
+  /// The chapter this page belongs to, and its serving facts (document-built
+  /// pages only).
+  final MenuChapter? chapter;
+  const _MenuPage(this.title, this.description, this.products, {this.chapter});
 }
 
 class _RestaurantNativeMenuJourneyState
@@ -161,8 +174,34 @@ class _RestaurantNativeMenuJourneyState
     _pages = _buildPages();
   }
 
+  ValueListenable<String?>? _jumpSource;
+
+  /// Listens to the widget's own request, else the store header's
+  /// [MenuChapterJump] above it.
+  void _rewireJump() {
+    final source = widget.chapterRequest ?? MenuChapterJump.maybeOf(context);
+    if (identical(source, _jumpSource)) return;
+    _jumpSource?.removeListener(_onChapterRequest);
+    _jumpSource = source?..addListener(_onChapterRequest);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _rewireJump();
+  }
+
+  void _onChapterRequest() {
+    final id = _jumpSource?.value;
+    if (id == null) return;
+    final index = _pages.indexWhere((p) => p.chapter?.id == id);
+    // Page 0 is the cover, so chapter page i is book page i + 1.
+    if (index >= 0) _bookController.jumpTo(index + 1);
+  }
+
   @override
   void dispose() {
+    _jumpSource?.removeListener(_onChapterRequest);
     _bookController.dispose();
     super.dispose();
   }
@@ -170,6 +209,7 @@ class _RestaurantNativeMenuJourneyState
   @override
   void didUpdateWidget(covariant RestaurantNativeMenuJourney oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.chapterRequest != widget.chapterRequest) _rewireJump();
     if (!identical(oldWidget.document, widget.document) ||
         !identical(oldWidget.sections, widget.sections) ||
         !identical(
@@ -185,8 +225,9 @@ class _RestaurantNativeMenuJourneyState
     void addSection(
       String title,
       String? description,
-      List<BusinessProduct> products,
-    ) {
+      List<BusinessProduct> products, {
+      MenuChapter? chapter,
+    }) {
       for (var start = 0; start < products.length; start += _pageSize) {
         final end = start + _pageSize < products.length
             ? start + _pageSize
@@ -196,6 +237,7 @@ class _RestaurantNativeMenuJourneyState
             title,
             start == 0 ? description : null,
             products.sublist(start, end),
+            chapter: chapter,
           ),
         );
       }
@@ -208,6 +250,7 @@ class _RestaurantNativeMenuJourneyState
           chapter.title,
           chapter.description,
           chapter.items.map((i) => i.product).toList(growable: false),
+          chapter: chapter,
         );
       }
       return pages;
@@ -394,15 +437,50 @@ class _RestaurantNativeMenuJourneyState
             children: [
               Padding(
                 padding: const EdgeInsets.only(right: 92),
-                child: Text(
-                  page.title,
-                  style: const TextStyle(
-                    color: Color(0xFF2D2416),
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
+                child: Row(
+                  children: [
+                    if (page.chapter?.imageUrl != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: AzamanNetworkImage(
+                          imageUrl: page.chapter!.imageUrl!,
+                          width: 30,
+                          height: 30,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Flexible(
+                      child: Text(
+                        page.title,
+                        style: const TextStyle(
+                          color: Color(0xFF2D2416),
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
+              if (page.chapter?.availabilityLabel != null)
+                Padding(
+                  key: Key('menu-chapter-window-${page.chapter!.id}'),
+                  padding: const EdgeInsets.only(top: 4, right: 92),
+                  child: Text(
+                    page.chapter!.servingNow
+                        ? 'Serving now · ${page.chapter!.availabilityLabel}'
+                        : 'Served ${page.chapter!.availabilityLabel}',
+                    style: TextStyle(
+                      color: page.chapter!.servingNow
+                          ? const Color(0xFF5B6B2E)
+                          : const Color(0xFF9A5B2E),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
               if (page.description != null && page.description!.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 4, right: 92),
@@ -425,7 +503,7 @@ class _RestaurantNativeMenuJourneyState
                   separatorBuilder: (_, __) =>
                       const Divider(color: Color(0xFFE8DCC4), height: 16),
                   itemBuilder: (_, itemIndex) =>
-                      _dishRow(page.products[itemIndex]),
+                      _dishRow(page.products[itemIndex], chapter: page.chapter),
                 ),
               ),
               Align(
@@ -454,10 +532,14 @@ class _RestaurantNativeMenuJourneyState
     );
   }
 
-  Widget _dishRow(BusinessProduct product) {
+  Widget _dishRow(BusinessProduct product, {MenuChapter? chapter}) {
     final dish = _dishFor(product);
     final configurable =
         dish.variants.isNotEmpty || dish.optionGroups.isNotEmpty;
+    final reason = widget.document
+        ?.byId(product.id)
+        ?.unavailableReason(chapter?.availabilityLabel);
+    final tags = product.tags.where((t) => t.trim().isNotEmpty).take(3);
     // The row shows the price the server sent: cedi first, else USDC, else
     // "Price unavailable" (store_price.dart). The detail surface, build
     // sheet, paper rip and cart keep resolving restaurantEffectiveUnitPrice
@@ -473,80 +555,103 @@ class _RestaurantNativeMenuJourneyState
           _options.clear();
           _quantity = 1;
         }),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: product.primaryImage == null
-                    ? Container(
-                        width: 48,
-                        height: 48,
-                        color: widget.colors.softSurface,
-                        child: Icon(
-                          Icons.restaurant_rounded,
-                          color: widget.colors.textTertiary,
-                          size: 20,
+        child: Opacity(
+          opacity: reason == null ? 1 : 0.55,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: product.primaryImage == null
+                      ? Container(
+                          width: 48,
+                          height: 48,
+                          color: widget.colors.softSurface,
+                          child: Icon(
+                            Icons.restaurant_rounded,
+                            color: widget.colors.textTertiary,
+                            size: 20,
+                          ),
+                        )
+                      : AzamanNetworkImage(
+                          imageUrl: product.primaryImage!,
+                          width: 48,
+                          height: 48,
+                          fit: BoxFit.cover,
                         ),
-                      )
-                    : AzamanNetworkImage(
-                        imageUrl: product.primaryImage!,
-                        width: 48,
-                        height: 48,
-                        fit: BoxFit.cover,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        product.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFF2D2416),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      product.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF2D2416),
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (product.description != null &&
-                        product.description!.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          product.description!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFF8B7A5A),
-                            fontSize: 10.5,
+                      if (product.description != null &&
+                          product.description!.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            product.description!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFF8B7A5A),
+                              fontSize: 10.5,
+                            ),
                           ),
                         ),
+                      if (tags.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            tags.join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Color(0xFF6E7B3A),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 3),
+                      Text(
+                        reason ??
+                            StorePrice.fromParts(
+                              priceGhs: product.priceGhs,
+                              priceUsdc: dish.price ?? product.priceUsdc,
+                            ).label(from: configurable),
+                        key: reason == null
+                            ? null
+                            : Key('menu-dish-unavailable-${product.id}'),
+                        style: TextStyle(
+                          color: reason == null
+                              ? const Color(0xFFB8860B)
+                              : const Color(0xFF9A5B2E),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
-                    const SizedBox(height: 3),
-                    Text(
-                      StorePrice.fromParts(
-                        priceGhs: product.priceGhs,
-                        priceUsdc: dish.price ?? product.priceUsdc,
-                      ).label(from: configurable),
-                      style: const TextStyle(
-                        color: Color(0xFFB8860B),
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const Icon(
-                Icons.chevron_right_rounded,
-                color: Color(0xFFB8A88A),
-                size: 18,
-              ),
-            ],
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: Color(0xFFB8A88A),
+                  size: 18,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -775,6 +880,8 @@ class _RestaurantNativeMenuJourneyState
   /// explicit unavailable state — never a misleading 0.00 total.
   String _addLabel(BusinessProduct product, bool canAdd, double? unit) {
     if (!product.isActive) return 'Unavailable';
+    final reason = widget.document?.byId(product.id)?.unavailableReason(null);
+    if (reason != null) return reason;
     if (unit == null) return 'Price unavailable';
     if (!canAdd) return 'Choose required options';
     return 'Add to tray · ${AzMoney.amount(unit * _quantity)} USDC';
@@ -947,7 +1054,10 @@ class _RestaurantNativeMenuJourneyState
   }
 
   bool _canAdd(BusinessProduct product, RestaurantDish dish) {
-    if (!product.isActive || !dish.available) return false;
+    if (!product.orderable || !dish.available) return false;
+    // A dish outside its section's serving window can be read, not ordered.
+    final view = widget.document?.byId(product.id);
+    if (view != null && !view.availableNow) return false;
     if (!widget.showOptions) return true;
     if (dish.variants.isNotEmpty && (_size == null || _size!.isEmpty))
       return false;

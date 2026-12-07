@@ -22,14 +22,32 @@ class MenuItemView {
   /// Modifier/option source when the business exposes one; null otherwise.
   final RestaurantDish? dish;
 
-  /// `product.isActive` ∧ the chapter's availability window contains `now`.
+  /// `product.isActive` ∧ not sold out ∧ the chapter's window contains `now`.
   final bool availableNow;
+
+  /// False when the chapter's serving window has passed or not begun.
+  final bool chapterServing;
 
   const MenuItemView({
     required this.product,
     required this.dish,
     required this.availableNow,
+    this.chapterServing = true,
   });
+
+  /// Why the dish can't be ordered right now, in the customer's words, or
+  /// null when it can.
+  String? unavailableReason(String? chapterWindow) {
+    if (availableNow) return null;
+    if (!product.isActive) return 'Not available';
+    if (product.soldOut) return 'Sold out today';
+    if (!chapterServing) {
+      return chapterWindow == null
+          ? 'Not serving now'
+          : 'Served $chapterWindow';
+    }
+    return 'Not available';
+  }
 
   String get id => product.id;
   List<String> get tags => product.tags;
@@ -45,6 +63,15 @@ class MenuChapter {
   final String? availabilityLabel;
   final List<MenuItemView> items;
 
+  /// The chapter's window contains now (true when it has no window).
+  final bool servingNow;
+
+  /// The window's end, `"HH:mm"`, when it has one.
+  final String? servingUntil;
+
+  /// The window's start, `"HH:mm"`, when it has one.
+  final String? servingFrom;
+
   const MenuChapter({
     required this.id,
     required this.title,
@@ -52,7 +79,13 @@ class MenuChapter {
     required this.imageUrl,
     required this.availabilityLabel,
     required this.items,
+    this.servingNow = true,
+    this.servingFrom,
+    this.servingUntil,
   });
+
+  bool get hasWindow => servingFrom != null && servingUntil != null;
+  int get soldOutCount => items.where((i) => i.product.soldOut).length;
 
   /// Identifier used for the synthesised chapter holding uncategorised items.
   static const moreId = '__more';
@@ -102,6 +135,9 @@ class MenuDocument {
             imageUrl: c.imageUrl,
             availabilityLabel: c.availabilityLabel,
             items: kept,
+            servingNow: c.servingNow,
+            servingFrom: c.servingFrom,
+            servingUntil: c.servingUntil,
           ),
         );
       }
@@ -125,7 +161,8 @@ class MenuDocument {
     MenuItemView view(BusinessProduct p, bool sectionOpen) => MenuItemView(
       product: p,
       dish: dishesById[p.id],
-      availableNow: p.isActive && sectionOpen,
+      availableNow: p.orderable && sectionOpen,
+      chapterServing: sectionOpen,
     );
 
     bool sectionOpen(CatalogSection s) {
@@ -152,6 +189,9 @@ class MenuDocument {
           items: s.products
               .map((p) => view(p, sectionOpen(s)))
               .toList(growable: false),
+          servingNow: sectionOpen(s),
+          servingFrom: s.availableFrom,
+          servingUntil: s.availableTo,
         ),
       if (uncategorised.isNotEmpty)
         MenuChapter(

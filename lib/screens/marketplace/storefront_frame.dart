@@ -113,6 +113,15 @@ class StorefrontFrame extends ConsumerWidget {
   /// reviews …). The Info action is added by the frame.
   final List<StorefrontAction> actions;
 
+  /// A vertical's own upper panel, built with the UPPER area's colours.
+  ///
+  /// When set, the store opens on what its customer came to do: the frame
+  /// keeps only a compact identity line (back, logo, name, rating, follow,
+  /// share — tap the name for store info) and puts this panel under it, in
+  /// place of the shared cover photo and action pills. Verticals without
+  /// one keep the cover header.
+  final Widget Function(BuildContext context, AzamanColors colors)? upperPanel;
+
   /// Shown inside the Info sheet when the store has a loyalty programme.
   final Widget? loyalty;
 
@@ -144,6 +153,7 @@ class StorefrontFrame extends ConsumerWidget {
     this.hasCatalog = false,
     this.catalogLabel = 'Products',
     this.actions = const [],
+    this.upperPanel,
     this.loyalty,
     this.showTray = true,
     this.trayLabel = 'Cart',
@@ -306,6 +316,9 @@ class _Header extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = tones.upper;
     final safeTop = MediaQuery.paddingOf(context).top;
+    if (frame.upperPanel != null) {
+      return _compact(context, ref, colors, safeTop);
+    }
     final actions = [
       ...frame.actions,
       StorefrontAction(
@@ -408,6 +421,82 @@ class _Header extends ConsumerWidget {
     );
   }
 
+  static const double _compactLogoSize = 48;
+
+  /// The identity as one line over a vertical's own panel.
+  Widget _compact(
+    BuildContext context,
+    WidgetRef ref,
+    AzamanColors colors,
+    double safeTop,
+  ) {
+    return Padding(
+      key: const Key('storefront-header'),
+      padding: EdgeInsets.fromLTRB(
+        AzSpace.md,
+        safeTop + AzSpace.xs,
+        AzSpace.md,
+        AzSpace.xl,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              _GlassButton(
+                key: const Key('storefront-back'),
+                icon: Icons.arrow_back_rounded,
+                label: 'Back',
+                colors: colors,
+                onTap: frame.onBack ?? () => Navigator.maybePop(context),
+              ),
+              const SizedBox(width: AzSpace.md),
+              _logo(context, ref, colors, size: _compactLogoSize),
+              const SizedBox(width: AzSpace.md),
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  label: 'Store info',
+                  child: GestureDetector(
+                    key: const Key('storefront-identity-tap'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onOpenInfo,
+                    child: _identity(ref, colors, compact: true),
+                  ),
+                ),
+              ),
+              if (frame.onToggleFollow != null) ...[
+                const SizedBox(width: AzSpace.sm),
+                _GlassButton(
+                  key: const Key('storefront-follow'),
+                  icon: frame.isFollowing
+                      ? Icons.check_rounded
+                      : Icons.person_add_alt_1_rounded,
+                  label: frame.isFollowing ? 'Following' : 'Follow',
+                  colors: colors,
+                  onTap: frame.onToggleFollow!,
+                ),
+              ],
+              if (frame.onShare != null) ...[
+                const SizedBox(width: AzSpace.sm),
+                _GlassButton(
+                  key: const Key('storefront-share'),
+                  icon: Icons.ios_share_rounded,
+                  label: 'Share',
+                  colors: colors,
+                  onTap: frame.onShare!,
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: AzSpace.lg),
+          frame.upperPanel!(context, colors),
+        ],
+      ),
+    );
+  }
+
   Widget _cover(AzamanColors colors) {
     final url = frame.bannerUrl;
     final fallback = DecoratedBox(
@@ -452,19 +541,24 @@ class _Header extends ConsumerWidget {
     );
   }
 
-  Widget _logo(BuildContext context, WidgetRef ref, AzamanColors colors) {
+  Widget _logo(
+    BuildContext context,
+    WidgetRef ref,
+    AzamanColors colors, {
+    double size = _logoSize,
+  }) {
     final shape = ContinuousRectangleBorder(
-      borderRadius: BorderRadius.circular(_logoSize * 0.55),
+      borderRadius: BorderRadius.circular(size * 0.55),
     );
     final logoUrl = business.logoUrl;
     final face = Container(
-      width: _logoSize,
-      height: _logoSize,
+      width: size,
+      height: size,
       // No under-shadow and no thick ring: a hairline cut-out in the page
       // colour separates the logo from the cover where they overlap.
       decoration: ShapeDecoration(
         shape: ContinuousRectangleBorder(
-          borderRadius: BorderRadius.circular(_logoSize * 0.55),
+          borderRadius: BorderRadius.circular(size * 0.55),
           side: BorderSide(
             color: tones.upperFill,
             width: StorefrontFrame.logoHairline,
@@ -531,7 +625,7 @@ class _Header extends ConsumerWidget {
     );
   }
 
-  Widget _identity(WidgetRef ref, AzamanColors colors) {
+  Widget _identity(WidgetRef ref, AzamanColors colors, {bool compact = false}) {
     final status = _openStatus();
     final proof = ref.watch(serverSocialProofProvider(business.id));
     final proofLine = proof.maybeWhen(
@@ -548,9 +642,11 @@ class _Header extends ConsumerWidget {
             Flexible(
               child: Text(
                 business.businessName,
-                maxLines: 1,
+                // The compact header has room for a second line, and a
+                // restaurant's name is worth more than a cut-off.
+                maxLines: compact ? 2 : 1,
                 overflow: TextOverflow.ellipsis,
-                style: AzText.titleL.copyWith(
+                style: (compact ? AzText.title : AzText.titleL).copyWith(
                   color: colors.textPrimary,
                   fontWeight: FontWeight.w900,
                   letterSpacing: -0.3,
@@ -602,7 +698,7 @@ class _Header extends ConsumerWidget {
               ),
           ],
         ),
-        if (proofLine != null) ...[
+        if (proofLine != null && !compact) ...[
           const SizedBox(height: AzSpace.xs),
           Text(
             proofLine,
@@ -667,11 +763,16 @@ class _GlassButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.colors,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+
+  /// The panel's tone, when the button sits on a plain panel rather than a
+  /// photo: a quiet card-coloured circle instead of dark glass.
+  final AzamanColors? colors;
 
   @override
   Widget build(BuildContext context) {
@@ -689,10 +790,16 @@ class _GlassButton extends StatelessWidget {
           height: 38,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: Colors.black.withValues(alpha: 0.32),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
+            color: colors?.card ?? Colors.black.withValues(alpha: 0.32),
+            border: Border.all(
+              color: colors?.divider ?? Colors.white.withValues(alpha: 0.22),
+            ),
           ),
-          child: Icon(icon, size: 19, color: Colors.white),
+          child: Icon(
+            icon,
+            size: 19,
+            color: colors?.textPrimary ?? Colors.white,
+          ),
         ),
       ),
     );
