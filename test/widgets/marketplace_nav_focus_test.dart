@@ -1,61 +1,148 @@
-// CORRECTION I — the focused Marketplace navigation state.
+// Marketplace nav mode.
 //
-// At the Marketplace ROOT the bottom navigation reorganises itself around
-// Shopping: [ back (marketplace icon) (search field) ] — UX-CORRECTION §3:
-// icon + search only, the word "Marketplace" and the "…" glyph are gone.
-//   * Entering the Marketplace tab turns the focus ON (shell wiring).
+// In the Marketplace tab the bottom nav shows exactly two things: the
+// Marketplace item in its own glass pill in the bottom middle, and to its
+// left a back button in its own separate circle. There is no search in the
+// band (the marketplace screen has its own at the top).
+//   * Entering the Marketplace tab turns the mode ON (shell wiring).
 //   * The + control exits the composition horizontally.
-//   * The back-arrow control restores the normal bar — Marketplace STAYS
-//     selected; it is a presentation change, never a navigation.
-//   * The search field binds to the AUTHORITATIVE marketplace search
-//     provider through the same binding seam the screen uses.
-//   * The normal Home/Chat/Marketplace tabs are not visible while focused.
+//   * ONE tap on back brings the full nav row AND the + launcher back —
+//     Marketplace stays selected; it is a presentation change, never a
+//     navigation.
+//   * Leaving Marketplace for another tab also brings the + back.
+//   * Reduced motion lands every switch on the next frame; Reduce effects
+//     makes the band's glass solid.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/marketplace_nav_focus.dart';
-import 'package:azaman/providers/marketplace_search_provider.dart';
+import 'package:azaman/providers/reduce_effects_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 
-const _surface = Size(400, 900);
+const _surface = Size(390, 844);
 
-Future<void> _pumpNav(
+const _plus = ValueKey('plus-stand-in');
+const _back = ValueKey('marketplace-nav-back');
+const _pill = ValueKey('marketplace-nav-pill');
+
+class _NavHost extends StatefulWidget {
+  const _NavHost({required this.initialIndex, this.onRetap, this.onLongPress});
+
+  final int initialIndex;
+  final VoidCallback? onRetap;
+  final ValueChanged<int>? onLongPress;
+
+  @override
+  State<_NavHost> createState() => _NavHostState();
+}
+
+/// The shell's wiring in miniature: selecting a tab updates the index and
+/// sets the Marketplace mode flag exactly as MainWrapper does.
+class _NavHostState extends State<_NavHost> {
+  late int index = widget.initialIndex;
+  int plusTaps = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Consumer(
+      builder: (context, ref, _) => Scaffold(
+        body: const SizedBox.shrink(),
+        bottomNavigationBar: PremiumBottomNav(
+          key: const ValueKey('nav-under-test'),
+          selectedIndex: index,
+          onItemSelected: (i) {
+            ref.read(marketplaceNavFocusProvider.notifier).state = i == 2;
+            setState(() => index = i);
+          },
+          onActiveTabRetap: widget.onRetap,
+          onTabLongPress: widget.onLongPress,
+          // A tappable stand-in for the + launcher trigger.
+          trailing: GestureDetector(
+            key: _plus,
+            behavior: HitTestBehavior.opaque,
+            onTap: () => plusTaps++,
+            child: const SizedBox(width: 54, height: 54),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<ProviderContainer> _pumpNav(
   WidgetTester tester, {
   required int selectedIndex,
   bool focused = false,
+  bool reduceMotion = false,
+  bool reduceEffects = false,
+  VoidCallback? onRetap,
+  ValueChanged<int>? onLongPress,
 }) async {
   tester.view.physicalSize = _surface;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
+  final container = ProviderContainer(
+    overrides: [
+      reduceEffectsProvider.overrideWith(
+        () => _FixedReduceEffects(reduceEffects),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  container.read(marketplaceNavFocusProvider.notifier).state = focused;
   await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        // Direct state control: the shell sets this on tab selection.
-        marketplaceNavFocusProvider.overrideWith((ref) => focused),
-      ],
+    UncontrolledProviderScope(
+      container: container,
       child: MaterialApp(
         theme: ThemeProvider.getThemeData(AzamanTheme.light),
-        home: Scaffold(
-          body: const SizedBox.shrink(),
-          bottomNavigationBar: PremiumBottomNav(
-            key: const ValueKey('nav-under-test'),
-            selectedIndex: selectedIndex,
-            onItemSelected: (_) {},
-            trailing: const SizedBox(
-              key: ValueKey('plus-stand-in'),
-              width: 54,
-              height: 54,
-            ),
+        home: MediaQuery(
+          data: MediaQueryData(size: _surface, disableAnimations: reduceMotion),
+          child: _NavHost(
+            initialIndex: selectedIndex,
+            onRetap: onRetap,
+            onLongPress: onLongPress,
           ),
         ),
       ),
     ),
   );
   await tester.pump();
+  return container;
+}
+
+class _FixedReduceEffects extends ReduceEffectsNotifier {
+  _FixedReduceEffects(this.value);
+  final bool value;
+  @override
+  bool build() => value;
+}
+
+/// The product of every Opacity above [finder]: what actually reaches the
+/// screen. 0 = invisible.
+double _paintedOpacity(WidgetTester tester, Finder finder) {
+  var opacity = 1.0;
+  for (final o in tester.widgetList<Opacity>(
+    find.ancestor(of: finder, matching: find.byType(Opacity)),
+  )) {
+    opacity *= o.opacity;
+  }
+  return opacity;
+}
+
+/// The + is really back: on screen at full opacity, and a tap reaches it.
+Future<void> _expectPlusBack(WidgetTester tester) async {
+  expect(find.byKey(_plus), findsOneWidget);
+  expect(_paintedOpacity(tester, find.byKey(_plus)), 1.0);
+  expect(find.byKey(_plus).hitTestable(), findsOneWidget);
+  final host = tester.state<_NavHostState>(find.byType(_NavHost));
+  final before = host.plusTaps;
+  await tester.tap(find.byKey(_plus));
+  await tester.pump();
+  expect(host.plusTaps, before + 1, reason: 'the + launcher takes the tap');
 }
 
 void main() {
@@ -71,149 +158,229 @@ void main() {
     expect(find.bySemanticsLabel('Home'), findsOneWidget);
     expect(find.bySemanticsLabel('Chat'), findsOneWidget);
     expect(find.bySemanticsLabel('Marketplace'), findsOneWidget);
-    expect(find.byKey(const ValueKey('plus-stand-in')), findsOneWidget);
-    // No focused row.
-    expect(find.byKey(const ValueKey('marketplace-nav-back')), findsNothing);
-    expect(find.byKey(const ValueKey('marketplace-nav-search')), findsNothing);
+    await _expectPlusBack(tester);
+    // No Marketplace mode controls.
+    expect(find.byKey(_back), findsNothing);
+    expect(find.byKey(_pill), findsNothing);
   });
 
-  testWidgets('focused Marketplace state: [ back icon (search) ], the word '
-      'gone, normal tabs hidden, + gone', (tester) async {
+  testWidgets('Marketplace mode: just a back circle and the Marketplace pill, '
+      'no search, no tabs, no +', (tester) async {
     await _pumpNav(tester, selectedIndex: 2, focused: true);
     await tester.pumpAndSettle();
 
-    // UX-CORRECTION §3 — back arrow replaces "…"; icon-only identity.
-    expect(find.byKey(const ValueKey('marketplace-nav-back')), findsOneWidget);
-    expect(find.byIcon(Icons.arrow_back_ios_new_rounded), findsOneWidget);
-    expect(find.byIcon(HugeIconsSolid.store01), findsOneWidget);
+    expect(find.byKey(_back).hitTestable(), findsOneWidget);
+    expect(find.byKey(_pill).hitTestable(), findsOneWidget);
     expect(
-      find.byKey(const ValueKey('marketplace-nav-search')),
+      find.descendant(
+        of: find.byKey(_pill),
+        matching: find.text('Marketplace'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(_pill),
+        matching: find.byIcon(HugeIconsSolid.store01),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(_back),
+        matching: find.byIcon(HugeIconsStroke.arrowLeft01),
+      ),
       findsOneWidget,
     );
 
-    // The word "Marketplace" DISAPPEARS from the focused band.
-    expect(find.byKey(const ValueKey('marketplace-nav-title')), findsNothing);
-    expect(find.text('Marketplace'), findsNothing);
+    // The search left the band.
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byKey(const ValueKey('marketplace-nav-search')), findsNothing);
 
-    // The normal tab bar is NOT visible in the focused state.
+    // The full row is neither painted, tappable nor announced.
     expect(find.bySemanticsLabel('Home'), findsNothing);
     expect(find.bySemanticsLabel('Chat'), findsNothing);
-
-    // The + control has exited the composition — its layout space is
-    // released, so the search field owns the remaining width.
-    expect(find.byKey(const ValueKey('plus-stand-in')), findsNothing);
-
-    // The search field genuinely gets the extra width: it must be wider
-    // than half the pill.
     expect(
-      tester
-          .getSize(find.byKey(const ValueKey('marketplace-nav-search')))
-          .width,
-      greaterThan(_surface.width / 2),
+      find.byKey(const ValueKey('nav-item-0')).hitTestable(),
+      findsNothing,
     );
+    expect(find.byKey(_plus).hitTestable(), findsNothing);
   });
 
-  testWidgets('the back arrow restores the normal bar and Marketplace stays '
-      'selected', (tester) async {
+  testWidgets('Marketplace mode geometry: pill in the bottom middle, the back '
+      'circle a separate circle to its left', (tester) async {
     await _pumpNav(tester, selectedIndex: 2, focused: true);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('marketplace-nav-back')));
+    final pill = tester.getRect(find.byKey(_pill));
+    final back = tester.getRect(find.byKey(_back));
+
+    expect(
+      pill.center.dx,
+      moreOrLessEquals(_surface.width / 2, epsilon: 0.5),
+      reason: 'the Marketplace pill sits in the bottom middle',
+    );
+    expect(back.width, back.height, reason: 'the back button is a circle');
+    expect(back.height, pill.height, reason: 'one band height');
+    expect(back.center.dy, moreOrLessEquals(pill.center.dy, epsilon: 0.5));
+    expect(back.right, lessThan(pill.left), reason: 'detached from the pill');
+    expect(pill.left - back.right, lessThanOrEqualTo(16), reason: 'but close');
+    expect(pill.width, greaterThan(back.width * 2));
+  });
+
+  testWidgets('ONE tap on back brings the full row AND the + launcher back; '
+      'Marketplace stays selected', (tester) async {
+    final container = await _pumpNav(tester, selectedIndex: 2, focused: true);
     await tester.pumpAndSettle();
 
-    // Normal navigation restored (icon-only identities on Semantics).
+    await tester.tap(find.byKey(_back));
+    await tester.pumpAndSettle();
+
+    expect(container.read(marketplaceNavFocusProvider), isFalse);
     expect(find.bySemanticsLabel('Home'), findsOneWidget);
     expect(find.bySemanticsLabel('Chat'), findsOneWidget);
     expect(find.bySemanticsLabel('Marketplace'), findsOneWidget);
-    // Marketplace is STILL the selected tab (accent identity), and the +
-    // glides back in.
-    expect(find.byKey(const ValueKey('plus-stand-in')), findsOneWidget);
-    // Focused row gone.
-    expect(find.byKey(const ValueKey('marketplace-nav-back')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('nav-item-0')).hitTestable(),
+      findsOneWidget,
+    );
+    // Regression: the + used to come back invisible and untappable.
+    await _expectPlusBack(tester);
+    // Marketplace is still the selected tab (its solid icon is the one in
+    // the row).
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('nav-item-2')),
+        matching: find.byIcon(HugeIconsSolid.store01),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(_back).hitTestable(), findsNothing);
+    expect(find.byKey(_pill).hitTestable(), findsNothing);
   });
 
-  testWidgets('the nav search field writes to the AUTHORITATIVE provider', (
+  testWidgets('leaving Marketplace for Home brings the + back too', (
     tester,
   ) async {
     await _pumpNav(tester, selectedIndex: 2, focused: true);
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_back));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-item-0')));
+    await tester.pumpAndSettle();
+    await _expectPlusBack(tester);
 
-    await tester.enterText(
-      find.byKey(const ValueKey('marketplace-nav-search')),
-      'kenkey',
-    );
-    await tester.pump();
-
-    // The provider is the single owner of search state — the same
-    // provider the marketplace screen reacts to. No second provider.
-    expect(marketplaceSearchProvider, isNotNull);
-    final container = ProviderScope.containerOf(
-      tester.element(find.byKey(const ValueKey('marketplace-nav-search'))),
-    );
-    expect(container.read(marketplaceSearchProvider).text, 'kenkey');
-    expect(container.read(marketplaceSearchProvider).isActive, isTrue);
+    // And a round trip through Marketplace again.
+    await tester.tap(find.byKey(const ValueKey('nav-item-2')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_back).hitTestable(), findsOneWidget);
+    expect(find.byKey(_plus).hitTestable(), findsNothing);
+    await tester.tap(find.byKey(_back));
+    await tester.pumpAndSettle();
+    await _expectPlusBack(tester);
   });
 
-  // ── EXPERIENCE PASS §13 ──────────────────────────────────────────────────
+  testWidgets('the Marketplace pill is the active tab: tap = retap, '
+      'long-press = vertical launcher', (tester) async {
+    var retaps = 0;
+    final longPresses = <int>[];
+    await _pumpNav(
+      tester,
+      selectedIndex: 2,
+      focused: true,
+      onRetap: () => retaps++,
+      onLongPress: longPresses.add,
+    );
+    await tester.pumpAndSettle();
 
-  testWidgets('§13: normal → search is a MORPH inside the same pill, not a '
-      'pop-swap', (tester) async {
-    await _pumpNav(tester, selectedIndex: 2);
+    await tester.tap(find.byKey(_pill));
+    await tester.pump();
+    expect(retaps, 1);
 
-    // Flip the focused presentation on WITHOUT rebuilding the harness —
-    // exactly the way the shell does. (The icon-only nav has no label
-    // Text to hook any more — the band key is the stable hook.)
-    final container = ProviderScope.containerOf(
-      tester.element(find.byKey(const ValueKey('nav-under-test'))),
+    await tester.longPress(find.byKey(_pill));
+    await tester.pumpAndSettle();
+    expect(longPresses, [2]);
+  });
+
+  testWidgets('the switch is a short cross-fade inside the band slot', (
+    tester,
+  ) async {
+    final container = await _pumpNav(tester, selectedIndex: 2);
+    final bandBefore = tester.getRect(
+      find.byKey(const ValueKey('nav-under-test')),
     );
     container.read(marketplaceNavFocusProvider.notifier).state = true;
 
-    // Mid-transition: BOTH presentations live inside the SAME pill
-    // surface (the outgoing nav row is fading out while the focused row
-    // fades in) — the band never unmounts.
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
+    // Mid-switch both presentations are in the band.
     expect(find.byKey(const ValueKey('nav-band-normal')), findsOneWidget);
     expect(find.byKey(const ValueKey('nav-band-focused')), findsOneWidget);
 
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('nav-band-normal')), findsNothing);
-    expect(find.byKey(const ValueKey('nav-band-focused')), findsOneWidget);
+    expect(find.byKey(_back).hitTestable(), findsOneWidget);
+    expect(
+      tester.getRect(find.byKey(const ValueKey('nav-under-test'))),
+      bandBefore,
+      reason: 'the band keeps its slot: nothing above it jumps',
+    );
   });
 
-  testWidgets('§13: the band sits directly above the IME — never behind it', (
+  testWidgets('reduced motion: both directions land on the next frame', (
+    tester,
+  ) async {
+    final container = await _pumpNav(
+      tester,
+      selectedIndex: 2,
+      reduceMotion: true,
+    );
+    container.read(marketplaceNavFocusProvider.notifier).state = true;
+    await tester.pump();
+    expect(find.byKey(_back).hitTestable(), findsOneWidget);
+    expect(find.byKey(_plus).hitTestable(), findsNothing);
+
+    await tester.tap(find.byKey(_back));
+    await tester.pump();
+    await _expectPlusBack(tester);
+    expect(find.byKey(_back), findsNothing);
+  });
+
+  testWidgets('Reduce effects: the back circle and the pill are solid glass '
+      '(no blur)', (tester) async {
+    await _pumpNav(
+      tester,
+      selectedIndex: 2,
+      focused: true,
+      reduceEffects: true,
+    );
+    await tester.pumpAndSettle();
+    for (final key in [_back, _pill]) {
+      expect(
+        find.descendant(
+          of: find.byKey(key),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsNothing,
+      );
+    }
+  });
+
+  testWidgets('without Reduce effects the back circle and the pill are glass', (
     tester,
   ) async {
     await _pumpNav(tester, selectedIndex: 2, focused: true);
     await tester.pumpAndSettle();
-
-    // Focus the in-band search field, then open a 300px keyboard.
-    await tester.tap(find.byKey(const ValueKey('marketplace-nav-search')));
-    await tester.pump();
-    tester.view.viewInsets = FakeViewPadding(
-      bottom: 300 * tester.view.devicePixelRatio,
-    );
-    await tester.pumpAndSettle();
-
-    // The band's CONTENT (the padded pill surface, not the nav's outer
-    // slot) must sit at or above the IME's top edge — never behind it.
-    // The search field and the "…" control both live inside the pill.
-    expect(
-      tester
-          .getRect(find.byKey(const ValueKey('marketplace-nav-search')))
-          .bottom,
-      lessThanOrEqualTo(_surface.height - 300),
-    );
-    expect(
-      tester.getRect(find.byKey(const ValueKey('marketplace-nav-back'))).bottom,
-      lessThanOrEqualTo(_surface.height - 300),
-    );
-
-    // The field is still hit-testable where it renders.
-    expect(
-      find.byKey(const ValueKey('marketplace-nav-search')).hitTestable(),
-      findsOneWidget,
-    );
+    for (final key in [_back, _pill]) {
+      expect(
+        find.descendant(
+          of: find.byKey(key),
+          matching: find.byType(BackdropFilter),
+        ),
+        findsWidgets,
+      );
+    }
   });
+
   testWidgets('selected state is color-only — no glow backdrop widget', (
     tester,
   ) async {

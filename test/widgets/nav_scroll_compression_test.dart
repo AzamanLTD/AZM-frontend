@@ -31,6 +31,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/providers/chat_provider.dart';
 import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/providers/trade_provider.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 
 FixedScrollMetrics _metrics(
@@ -111,7 +112,12 @@ double _navHeight(WidgetTester tester) => tester
 double _pillOpacity(WidgetTester tester) =>
     (tester.widget(
               find
-                  .descendant(of: _navFinder, matching: find.byType(Opacity))
+                  // The pill's own compression opacity (the band's mode
+                  // switch sits above it at 1.0).
+                  .descendant(
+                    of: find.byType(AzGlassNav),
+                    matching: find.byType(Opacity),
+                  )
                   .first,
             )
             as Opacity)

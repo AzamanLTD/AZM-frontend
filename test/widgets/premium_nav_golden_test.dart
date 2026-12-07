@@ -5,11 +5,12 @@
 //
 //   1. REST — three tabs + the + beside the pill, the selected tab marked
 //      by colour only (the glow backdrop was removed in correction G).
-//   2. FOCUSED — the Marketplace root composition: [ … Marketplace
-//      (search field) ], the + handed off horizontally by the shell.
+//   2. FOCUSED — Marketplace mode: [ (back) ( Marketplace ) ], a back
+//      circle beside the Marketplace pill in the bottom middle, the +
+//      handed off horizontally.
 //
 // in BOTH brightnesses, so any change to the rim hairline, the dark-surface
-// tint, the search field chrome or the pill geometry shows up as an
+// tint, the back circle or the pill geometry shows up as an
 // intentional, reviewable pixel diff rather than a silent visual
 // regression on device.
 //
