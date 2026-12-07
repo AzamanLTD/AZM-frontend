@@ -24,10 +24,11 @@ import 'package:azaman/providers/cart_provider.dart';
 /// the tray holds another business's items. Returns true when the item is in
 /// the tray at the end.
 ///
-/// A product whose price is unknown ([RetailProduct.price] == null) never
-/// enters the tray: an unknown monetary value is not zero, and letting it
-/// through would let the cart display a made-up subtotal. A genuine
-/// zero-priced product (price == 0) is a real price and commits normally.
+/// A product whose USDC price is unknown
+/// ([RetailProduct.trayUnitPriceUsdc] == null) never enters the tray: an
+/// unknown monetary value is not zero, and a cedi figure is not a USDC one —
+/// letting either through would let the cart display a made-up subtotal. A
+/// genuine zero price is a real price and commits normally.
 Future<bool> retailCommitToTray(
   BuildContext context,
   WidgetRef ref, {
@@ -37,7 +38,8 @@ Future<bool> retailCommitToTray(
   Map<String, String> variants = const {},
   int quantity = 1,
 }) async {
-  if (!product.available || product.price == null || quantity <= 0) {
+  final unitPrice = product.trayUnitPriceUsdc;
+  if (!product.available || unitPrice == null || quantity <= 0) {
     return false;
   }
 
@@ -86,9 +88,8 @@ Future<bool> retailCommitToTray(
         businessName: businessName,
         productId: product.id,
         name: product.name,
-        // Guarded above: a null price never reaches here, so this is the
-        // real price — including a genuine 0.
-        unitPrice: product.price!,
+        // Guarded above: the server's USDC price — including a genuine 0.
+        unitPrice: unitPrice,
         imageUrl: imageUrls.isNotEmpty ? imageUrls.first : null,
         experiencePreset: 'SHOP_FLOOR',
         quantity: quantity,

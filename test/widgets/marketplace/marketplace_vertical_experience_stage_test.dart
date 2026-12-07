@@ -114,9 +114,10 @@ void main() {
     // The vertical no longer claims an authoritative bestseller ordering;
     // this shelf is a general store collection unless backend popularity data
     // is explicitly provided.
-    expect(find.text('Shop this store'), findsOneWidget);
+    // One header: the shelf's own.
+    expect(find.text('Shop this store'), findsNothing);
     expect(find.text('Bestsellers'), findsNothing);
-    expect(find.text('Shop the shelf'), findsOneWidget);
+    expect(find.text('Shelf'), findsOneWidget);
     expect(find.byType(RetailCollectionBox), findsOneWidget);
     await tester.tap(find.text('Open full catalog'));
     expect(catalogOpened, isTrue);

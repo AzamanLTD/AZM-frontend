@@ -11,6 +11,10 @@
 //   • restaurants → the menu book (BusinessBookTab → the vertical stage →
 //     RestaurantNativeMenuJourney): pages you turn, the dish dossier, the
 //     paper-rip commit, and the order tray floating above the nav band;
+//   • retail stores → the shelf (BusinessBookTab → the vertical stage →
+//     RetailCollectionBox): a parallax shelf of the store's products, a
+//     product dossier with size/colour swatches and "Add to bag", the bag
+//     floating above the nav band, then the rest of the catalogue;
 //   • everything else → popular picks and the catalogue as product tiles.
 //
 // Everything the store can DO (cart/tray, hotel/transit booking routes, the
@@ -528,18 +532,62 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     );
   }
 
+  /// Retail stores open onto the shelf: the store's products on a parallax
+  /// shelf, each opening a dossier with its swatches and "Add to bag" (the
+  /// bag floats above the nav band), then the whole catalogue and bills.
+  Widget _retailBody(BuildContext context, AzamanColors colors) {
+    final business = _business!;
+    // The stage reads `business.products`; hand it the catalogue this page
+    // loaded (with the server's cedi prices carried on).
+    final shelf = business.withProducts([
+      for (final section in _menuSections) ...section.products,
+      ..._uncategorisedProducts,
+    ]);
+    return Column(
+      key: const Key('storefront-retail'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        BusinessBookTab(
+          business: shelf,
+          colors: colors,
+          onNavigate: (route) => context.push(route),
+          onOpenOrderSheet: _openCatalogView,
+          onOpenCatalogView: _openCatalogView,
+          onOrderProduct: (p) => _openOrderSheet(product: p),
+          hostsTrayRail: false,
+        ),
+        const SizedBox(height: 20),
+        _catalogContent(business, colors, firstHeader: 'Everything here'),
+      ],
+    );
+  }
+
   /// Every store without an experience of its own: popular picks, the
   /// catalogue as product tiles, bills.
   Widget _genericBody(BuildContext context, AzamanColors colors) {
     final business = _business!;
-    final children = <Widget>[
-      FeaturedProductsSection(
-        bizId: widget.bizId,
-        onOrder: (p) => _openOrderSheet(product: p),
-        productLoader: (bizId) => _service.getBusinessProducts(bizId, limit: 6),
-      ),
-    ];
+    return Column(
+      key: const Key('storefront-generic'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FeaturedProductsSection(
+          bizId: widget.bizId,
+          onOrder: (p) => _openOrderSheet(product: p),
+          productLoader: (bizId) =>
+              _service.getBusinessProducts(bizId, limit: 6),
+        ),
+        _catalogContent(business, colors),
+      ],
+    );
+  }
 
+  /// The catalogue as tiles (sections, then the rest), the full-catalogue
+  /// card and bills. [firstHeader] names an unsectioned catalogue.
+  Widget _catalogContent(
+    BusinessProfile business,
+    AzamanColors colors, {
+    String? firstHeader,
+  }) {
     final content = <Widget>[];
     if (_menuLoading && !_hasCatalog) {
       content.addAll(
@@ -566,7 +614,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         content.add(
           _sectionHeader(
             _menuSections.isEmpty
-                ? _catalogTabLabel(business.category)
+                ? firstHeader ?? _catalogTabLabel(business.category)
                 : 'More',
             colors,
           ),
@@ -588,20 +636,12 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     content.add(const SizedBox(height: 16));
     content.add(bills);
 
-    children.add(
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: content,
-        ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: content,
       ),
-    );
-
-    return Column(
-      key: const Key('storefront-generic'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: children,
     );
   }
 
@@ -1404,6 +1444,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           context,
           lowerColors,
         ),
+        StorefrontExperience.retail => _retailBody(context, lowerColors),
         StorefrontExperience.generic => _genericBody(context, lowerColors),
       },
       actions: _headerActions(business),
@@ -1413,9 +1454,14 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               card: loyalty,
               onTap: () => context.push('/loyalty-cards'),
             ),
-      trayLabel: experience == StorefrontExperience.restaurant
-          ? 'Order tray'
-          : 'Cart',
+      trayLabel: switch (experience) {
+        StorefrontExperience.restaurant => 'Order tray',
+        StorefrontExperience.retail => 'Bag',
+        StorefrontExperience.generic => 'Cart',
+      },
+      trayIcon: experience == StorefrontExperience.restaurant
+          ? Icons.restaurant_rounded
+          : Icons.shopping_bag_rounded,
       onOpenCart: () => context.push(AzRoutes.cart),
       onBack: () => Navigator.maybePop(context),
       onToggleFollow: _toggleFollow,
@@ -1448,6 +1494,9 @@ enum StorefrontExperience {
   /// The menu book, the dish dossier and the order tray.
   restaurant,
 
+  /// The shelf, the product dossier with its swatches, and the bag.
+  retail,
+
   /// Popular picks and the catalogue as product tiles.
   generic,
 }
@@ -1464,6 +1513,10 @@ StorefrontExperience storefrontExperienceFor(
     case 'RESTAURANT':
       return hasMenu
           ? StorefrontExperience.restaurant
+          : StorefrontExperience.generic;
+    case 'RETAIL':
+      return hasMenu
+          ? StorefrontExperience.retail
           : StorefrontExperience.generic;
     default:
       return StorefrontExperience.generic;

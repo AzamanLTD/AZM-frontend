@@ -561,7 +561,8 @@ class BusinessProfile {
   final String? description;
   final String? website;
   final String? logoUrl;
-  final String? coverImageUrl; // Banner shown at top of StorefrontScreen AND marketplace accordion drop-down
+  final String?
+  coverImageUrl; // Banner shown at top of StorefrontScreen AND marketplace accordion drop-down
   final String? contactEmail;
   final String? phoneNumber;
   final String? address;
@@ -672,6 +673,48 @@ class BusinessProfile {
     this.products = const [],
     this.locations = const [],
   });
+
+  /// The same business holding [products] instead — the store page hands
+  /// its loaded catalogue (with server cedi prices) to the vertical stage,
+  /// which reads `business.products`.
+  BusinessProfile withProducts(List<BusinessProduct> products) =>
+      BusinessProfile(
+        id: id,
+        bizId: bizId,
+        businessName: businessName,
+        category: category,
+        isVerified: isVerified,
+        isSuspended: isSuspended,
+        kybStatus: kybStatus,
+        totalEscrows: totalEscrows,
+        completedEscrows: completedEscrows,
+        userId: userId,
+        totalVolume: totalVolume,
+        averageRating: averageRating,
+        createdAt: createdAt,
+        reviewCount: reviewCount,
+        reviews: reviews,
+        subcategory: subcategory,
+        priceRange: priceRange,
+        amenities: amenities,
+        cuisineTypes: cuisineTypes,
+        offeredCategories: offeredCategories,
+        businessMeta: businessMeta,
+        adAccentColor: adAccentColor,
+        storyState: storyState,
+        username: username,
+        description: description,
+        website: website,
+        logoUrl: logoUrl,
+        coverImageUrl: coverImageUrl,
+        contactEmail: contactEmail,
+        phoneNumber: phoneNumber,
+        address: address,
+        country: country,
+        userProfilePictureUrl: userProfilePictureUrl,
+        products: products,
+        locations: locations,
+      );
 
   /// Sort key for the discovery list's honest "Newest" ordering: the
   /// backend row time, epoch only for legacy payloads that omit it.

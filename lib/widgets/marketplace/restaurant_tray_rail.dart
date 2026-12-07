@@ -27,11 +27,15 @@ class RestaurantTrayRail extends ConsumerStatefulWidget {
   /// never sits across centred content.
   final bool compact;
 
+  /// The tray's glyph — a plate for a restaurant, a bag for a shop.
+  final IconData icon;
+
   const RestaurantTrayRail({
     super.key,
     required this.onOpen,
     this.label = 'Order tray',
     this.compact = false,
+    this.icon = Icons.restaurant_rounded,
   });
 
   @override
@@ -126,7 +130,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
 
   List<Widget> _pillContent(CartState cart, AzamanColors colors) {
     return [
-      Icon(Icons.restaurant_rounded, size: 17, color: colors.accent),
+      Icon(widget.icon, size: 17, color: colors.accent),
       const SizedBox(width: AzSpace.sm),
       Container(
         constraints: const BoxConstraints(minWidth: 26),
@@ -269,7 +273,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
                   ? ColoredBox(
                       color: colors.softSurface,
                       child: Icon(
-                        Icons.restaurant_rounded,
+                        widget.icon,
                         size: 17,
                         color: colors.textTertiary,
                       ),

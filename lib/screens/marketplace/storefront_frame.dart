@@ -120,6 +120,9 @@ class StorefrontFrame extends ConsumerWidget {
   final bool showTray;
   final String trayLabel;
 
+  /// The floating tray's glyph.
+  final IconData trayIcon;
+
   final VoidCallback? onBack;
   final VoidCallback? onToggleFollow;
   final VoidCallback? onToggleBookmark;
@@ -144,6 +147,7 @@ class StorefrontFrame extends ConsumerWidget {
     this.loyalty,
     this.showTray = true,
     this.trayLabel = 'Cart',
+    this.trayIcon = Icons.shopping_bag_rounded,
     this.onBack,
     this.onToggleFollow,
     this.onToggleBookmark,
@@ -244,6 +248,7 @@ class StorefrontFrame extends ConsumerWidget {
                         key: const Key('storefront-tray'),
                         label: trayLabel,
                         compact: true,
+                        icon: trayIcon,
                         onOpen: onOpenCart!,
                       )
                     : const SizedBox.shrink(),
