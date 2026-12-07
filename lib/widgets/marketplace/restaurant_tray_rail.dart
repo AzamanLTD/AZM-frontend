@@ -149,8 +149,11 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
         ),
       ),
       const SizedBox(width: AzSpace.sm),
+      // Cedi leads when every line has a cedi price; the USDC figure beside
+      // it is what checkout charges. Otherwise the USDC total, as before.
       Text(
-        '${AzMoney.amount(cart.subtotal)} USDC',
+        AzMoney.ghsExact(cart.subtotalGhs) ??
+            '${AzMoney.amount(cart.subtotal)} USDC',
         key: const ValueKey('tray-rail-subtotal'),
         // Normal tracking: the money style's display tracking (-1)
         // collapses small figures.
@@ -161,6 +164,14 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
           tracking: 0,
         ),
       ),
+      if (cart.subtotalGhs != null) ...[
+        const SizedBox(width: AzSpace.xs),
+        Text(
+          'pay ${AzMoney.amount(cart.subtotal)} USDC',
+          key: const ValueKey('tray-rail-subtotal-usdc'),
+          style: AzText.caption.copyWith(color: colors.textTertiary),
+        ),
+      ],
       const SizedBox(width: AzSpace.sm),
       Icon(
         Icons.keyboard_arrow_up_rounded,

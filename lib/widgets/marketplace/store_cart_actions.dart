@@ -41,11 +41,14 @@ Future<bool> addStoreProductToCart(
   // line carries the choice and its price, and checkout sends the choice
   // (the server validates and prices it the same way).
   var unitPrice = product.priceUsdc;
+  // Shown on the cart line; checkout charges unitPrice in USDC.
+  var unitPriceGhs = product.priceGhs;
   var variants = const <String, String>{};
   if (product.hasOptions) {
     final choice = await ProductOptionsSheet.show(context, product: product);
     if (choice == null) return false;
     unitPrice = choice.unitPrice;
+    unitPriceGhs = choice.unitPriceGhs;
     variants = choice.variants;
     quantity = choice.quantity;
   }
@@ -57,6 +60,7 @@ Future<bool> addStoreProductToCart(
     productId: product.id,
     name: product.name,
     unitPrice: unitPrice,
+    unitPriceGhs: unitPriceGhs,
     imageUrl: product.imageUrls.isNotEmpty ? product.imageUrls.first : null,
     category: product.category,
     quantity: quantity,

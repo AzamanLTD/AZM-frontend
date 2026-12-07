@@ -812,7 +812,9 @@ class _RestaurantNativeMenuJourneyState
                           ? Icons.add_shopping_cart_rounded
                           : Icons.info_outline_rounded,
                     ),
-                    label: Text(_addLabel(product, canAdd, unit)),
+                    label: Text(
+                      _addLabel(product, canAdd, unit, _unitGhs(dish, product)),
+                    ),
                   ),
                 ),
               ],
@@ -823,18 +825,20 @@ class _RestaurantNativeMenuJourneyState
     );
   }
 
-  /// The detail's price. The cedi price leads when the server sent one and
-  /// no choice has moved the price off it (choices are priced in USDC); the
-  /// USDC figure is what the tray and checkout charge, so it is always shown.
+  /// The detail's price. The cedi price leads when it is known exactly: the
+  /// server's cedi price plus the chosen options' stored cedi deltas
+  /// (restaurantEffectiveUnitPriceGhs). A choice with no cedi delta that
+  /// moves the price leaves only the USDC figure. The USDC figure is what
+  /// the tray and checkout charge, so it is always shown.
   Widget _detailPrice(
     BusinessProduct product,
     RestaurantDish dish,
     double unit,
   ) {
-    final base = dish.price ?? product.priceUsdc;
-    final listed = unit == base
-        ? StorePrice.fromParts(priceGhs: product.priceGhs, priceUsdc: unit)
-        : StorePrice.fromParts(priceUsdc: unit);
+    final listed = StorePrice.fromParts(
+      priceGhs: _unitGhs(dish, product),
+      priceUsdc: unit,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -878,14 +882,30 @@ class _RestaurantNativeMenuJourneyState
 
   /// Fail-closed Add label: a missing/invalid effective price renders an
   /// explicit unavailable state — never a misleading 0.00 total.
-  String _addLabel(BusinessProduct product, bool canAdd, double? unit) {
+  String _addLabel(
+    BusinessProduct product,
+    bool canAdd,
+    double? unit,
+    String? unitGhs,
+  ) {
     if (!product.isActive) return 'Unavailable';
     final reason = widget.document?.byId(product.id)?.unavailableReason(null);
     if (reason != null) return reason;
     if (unit == null) return 'Price unavailable';
     if (!canAdd) return 'Choose required options';
+    final ghs = AzMoney.ghsExact(cediTimes(unitGhs, _quantity));
+    if (ghs != null) return 'Add to tray · $ghs';
     return 'Add to tray · ${AzMoney.amount(unit * _quantity)} USDC';
   }
+
+  /// The exact cedi unit price of the dish as chosen, or null.
+  String? _unitGhs(RestaurantDish dish, BusinessProduct product) =>
+      restaurantEffectiveUnitPriceGhs(
+        dish: dish,
+        productPriceGhs: product.priceGhs,
+        productPriceUsdc: product.priceUsdc,
+        selections: _selectionsFor(dish, _size, _options),
+      );
 
   Widget _buildSheetLauncher(RestaurantDish dish) {
     final progress = restaurantBuildProgress(
@@ -1009,6 +1029,7 @@ class _RestaurantNativeMenuJourneyState
       builder: (sheetContext, scrollController) => _RestaurantBuildSheet(
         dish: dish,
         basePrice: _product?.priceUsdc,
+        basePriceGhs: _product?.priceGhs,
         colors: widget.colors,
         scrollController: scrollController,
         initialSize: _size,
@@ -1106,18 +1127,7 @@ class _RestaurantNativeMenuJourneyState
     final product = _product;
     final dish = _dish;
     if (product == null || dish == null) return;
-    final selections = <String, String>{};
-    if (_size != null && _size!.isNotEmpty) selections['size'] = _size!;
-    for (final group in dish.optionGroups) {
-      final chosen = _options[group.id] ?? const <String>{};
-      final names =
-          group.options
-              .where((option) => chosen.contains(option.id))
-              .map((option) => option.name)
-              .toList()
-            ..sort();
-      if (names.isNotEmpty) selections[group.name] = names.join(', ');
-    }
+    final selections = _selectionsFor(dish, _size, _options);
     final duration = MotionTokens.accessibleDuration(
       context,
       MotionTokens.microInteraction,
@@ -1333,9 +1343,48 @@ class _CompletionRingPainter extends CustomPainter {
       oldDelegate.accent != accent;
 }
 
+/// The wire form of a dish choice: `size` and each group's chosen option
+/// names (sorted, comma-joined), as the backend reads it.
+Map<String, String> _selectionsFor(
+  RestaurantDish dish,
+  String? size,
+  SelectedOptionIdsForGroup options,
+) {
+  final selections = <String, String>{};
+  if (size != null && size.isNotEmpty) selections['size'] = size;
+  for (final group in dish.optionGroups) {
+    final chosen = options[group.id] ?? const <String>{};
+    final names =
+        group.options
+            .where((option) => chosen.contains(option.id))
+            .map((option) => option.name)
+            .toList()
+          ..sort();
+    if (names.isNotEmpty) selections[group.name] = names.join(', ');
+  }
+  return selections;
+}
+
+/// An option's price on its chip: its stored cedi delta when the dish has a
+/// cedi price, else its USDC delta as before; nothing when it is free.
+String? _optionDeltaLabel({
+  required double usdcDelta,
+  required int? ghsDeltaPesewas,
+  required bool cedi,
+}) {
+  if (cedi && ghsDeltaPesewas != null) {
+    return ghsDeltaPesewas == 0 ? null : cediDeltaLabel(ghsDeltaPesewas);
+  }
+  if (usdcDelta == 0) return null;
+  return '+${usdcDelta.toStringAsFixed(2)}';
+}
+
 class _RestaurantBuildSheet extends StatefulWidget {
   final RestaurantDish dish;
   final double? basePrice;
+
+  /// The product's server cedi price (exact 2dp), or null.
+  final String? basePriceGhs;
   final AzamanColors colors;
   final ScrollController scrollController;
   final String? initialSize;
@@ -1345,6 +1394,7 @@ class _RestaurantBuildSheet extends StatefulWidget {
   const _RestaurantBuildSheet({
     required this.dish,
     required this.basePrice,
+    this.basePriceGhs,
     required this.colors,
     required this.scrollController,
     required this.initialSize,
@@ -1380,10 +1430,24 @@ class _RestaurantBuildSheetState extends State<_RestaurantBuildSheet> {
     return total;
   }
 
+  /// The cedi unit price as chosen, exact, or null.
+  String? _unitGhs() => restaurantEffectiveUnitPriceGhs(
+    dish: widget.dish,
+    productPriceGhs: widget.basePriceGhs,
+    productPriceUsdc: widget.basePrice ?? 0,
+    selections: _selectionsFor(widget.dish, _size, _options),
+  );
+
+  /// Whether option chips show cedi deltas: the dish has a cedi price.
+  bool get _cedi =>
+      widget.basePriceGhs != null &&
+      (widget.dish.price == null || widget.dish.price == widget.basePrice);
+
   @override
   Widget build(BuildContext context) {
     final dish = widget.dish;
     final unitPrice = _unitPrice();
+    final unitGhs = AzMoney.ghsExact(_unitGhs());
     final canClose =
         unitPrice != null &&
         !dish.optionGroups.any(
@@ -1450,7 +1514,9 @@ class _RestaurantBuildSheetState extends State<_RestaurantBuildSheet> {
                 unitPrice == null
                     ? 'Price unavailable'
                     : canClose
-                    ? 'Done · ${unitPrice.toStringAsFixed(2)} USDC'
+                    ? (unitGhs != null
+                          ? 'Done · $unitGhs'
+                          : 'Done · ${unitPrice.toStringAsFixed(2)} USDC')
                     : 'Choose required options',
               ),
             ),
@@ -1480,11 +1546,14 @@ class _RestaurantBuildSheetState extends State<_RestaurantBuildSheet> {
           children: widget.dish.variants
               .map(
                 (variant) => ChoiceChip(
-                  label: Text(
-                    variant.priceDelta == 0
-                        ? variant.name
-                        : '${variant.name} +${variant.priceDelta.toStringAsFixed(2)}',
-                  ),
+                  label: Text(switch (_optionDeltaLabel(
+                    usdcDelta: variant.priceDelta,
+                    ghsDeltaPesewas: variant.priceDeltaGhsPesewas,
+                    cedi: _cedi,
+                  )) {
+                    null => variant.name,
+                    final delta => '${variant.name} $delta',
+                  }),
                   selected: _size == variant.name,
                   onSelected: (_) => setState(() => _size = variant.name),
                 ),
@@ -1559,15 +1628,20 @@ class _RestaurantBuildSheetState extends State<_RestaurantBuildSheet> {
                     fontSize: 12,
                   ),
                 ),
-                secondary: option.priceDelta == 0
-                    ? null
-                    : Text(
-                        '+${option.priceDelta.toStringAsFixed(2)}',
-                        style: TextStyle(
-                          color: widget.colors.textSecondary,
-                          fontSize: 10,
-                        ),
-                      ),
+                secondary: switch (_optionDeltaLabel(
+                  usdcDelta: option.priceDelta,
+                  ghsDeltaPesewas: option.priceDeltaGhsPesewas,
+                  cedi: _cedi,
+                )) {
+                  null => null,
+                  final delta => Text(
+                    delta,
+                    style: TextStyle(
+                      color: widget.colors.textSecondary,
+                      fontSize: 10,
+                    ),
+                  ),
+                },
               ),
             );
           }),

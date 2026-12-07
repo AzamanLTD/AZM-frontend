@@ -1,12 +1,19 @@
+import 'package:azaman/marketplace/store_price.dart'
+    show ChosenOptionPrice, cediPesewas, cediUnitPrice;
+
 class RestaurantProductVariant {
   final String id;
   final String name;
   final double priceDelta;
 
+  /// Stored cedi delta in pesewas (`priceDeltaGhs`), or null when none.
+  final int? priceDeltaGhsPesewas;
+
   const RestaurantProductVariant({
     required this.id,
     required this.name,
     this.priceDelta = 0,
+    this.priceDeltaGhsPesewas,
   });
 
   factory RestaurantProductVariant.fromJson(
@@ -21,6 +28,7 @@ class RestaurantProductVariant {
       priceDelta: json['priceDelta'] is num
           ? (json['priceDelta'] as num).toDouble()
           : double.tryParse('${json['priceDelta'] ?? 0}') ?? 0,
+      priceDeltaGhsPesewas: cediPesewas(json['priceDeltaGhs']),
     );
   }
 }
@@ -74,10 +82,14 @@ class RestaurantOption {
   final String name;
   final double priceDelta;
 
+  /// Stored cedi delta in pesewas (`priceDeltaGhs`), or null when none.
+  final int? priceDeltaGhsPesewas;
+
   const RestaurantOption({
     required this.id,
     required this.name,
     this.priceDelta = 0,
+    this.priceDeltaGhsPesewas,
   });
 
   factory RestaurantOption.fromJson(Map<String, dynamic> json, int index) =>
@@ -89,6 +101,7 @@ class RestaurantOption {
         priceDelta: json['priceDelta'] is num
             ? (json['priceDelta'] as num).toDouble()
             : double.tryParse('${json['priceDelta'] ?? 0}') ?? 0,
+        priceDeltaGhsPesewas: cediPesewas(json['priceDeltaGhs']),
       );
 }
 
@@ -161,6 +174,7 @@ class RestaurantDish {
               priceDelta: option['priceDelta'] is num
                   ? (option['priceDelta'] as num).toDouble()
                   : double.tryParse('${option['priceDelta'] ?? 0}') ?? 0,
+              priceDeltaGhsPesewas: cediPesewas(option['priceDeltaGhs']),
             ),
           );
         }
@@ -324,4 +338,51 @@ double? restaurantEffectiveUnitPrice({
   }
   if (!total.isFinite || total <= 0) return null;
   return total;
+}
+
+/// The cedi form of [restaurantEffectiveUnitPrice]: the product's server
+/// cedi price plus the selected size's and options' stored cedi deltas
+/// (`priceDeltaGhs`), exact. [productPriceGhs] counts only when the dish is
+/// priced at the catalogue's USDC price ([dish] has no price of its own, or
+/// the same one): a dish repriced in its storefront configuration has no
+/// cedi price. Null whenever any part is unknown; the caller then shows the
+/// USDC figure. Never a conversion.
+String? restaurantEffectiveUnitPriceGhs({
+  required RestaurantDish dish,
+  required String? productPriceGhs,
+  required double productPriceUsdc,
+  Map<String, String> selections = const {},
+}) {
+  if (dish.price != null && dish.price != productPriceUsdc) return null;
+  final chosen = <ChosenOptionPrice>[];
+  final size = selections['size'];
+  if (size != null && size.isNotEmpty) {
+    for (final variant in dish.variants) {
+      if (variant.name == size) {
+        chosen.add((
+          usdcDelta: variant.priceDelta,
+          ghsDeltaPesewas: variant.priceDeltaGhsPesewas,
+        ));
+        break;
+      }
+    }
+  }
+  for (final group in dish.optionGroups) {
+    final raw = selections[group.name];
+    if (raw == null || raw.isEmpty) continue;
+    final selected = raw
+        .split(',')
+        .map((item) => item.trim())
+        .where((item) => item.isNotEmpty)
+        .toSet();
+    for (final option in group.options) {
+      if (selected.contains(option.name)) {
+        chosen.add((
+          usdcDelta: option.priceDelta,
+          ghsDeltaPesewas: option.priceDeltaGhsPesewas,
+        ));
+      }
+    }
+  }
+  return cediUnitPrice(productPriceGhs, chosen);
 }

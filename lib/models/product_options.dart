@@ -10,18 +10,31 @@
 //   • modifier groups: optional unless `required: true`; at most
 //     maxSelection (or max, at least 1) choices;
 //   • an option's name is its name, label or value; its price is priceDelta;
-//   • the unit price is the base price plus the chosen options' priceDelta.
+//   • the unit price is the base price plus the chosen options' priceDelta;
+//   • an option's cedi delta is its stored priceDeltaGhs when the business
+//     set one (backend #447 passes it through as stored); never converted.
 // The cart sends the choice as {group: name} (several modifier choices
 // comma-joined), which the backend reads.
 // =============================================================================
 
 import 'dart:convert';
 
+import 'package:azaman/marketplace/store_price.dart'
+    show ChosenOptionPrice, cediPesewas, cediUnitPrice;
+
 class ProductOption {
   final String name;
   final double priceDelta;
 
-  const ProductOption({required this.name, this.priceDelta = 0});
+  /// The option's stored cedi delta in pesewas (`priceDeltaGhs`), or null
+  /// when the business stored none.
+  final int? priceDeltaGhsPesewas;
+
+  const ProductOption({
+    required this.name,
+    this.priceDelta = 0,
+    this.priceDeltaGhsPesewas,
+  });
 }
 
 class ProductOptionGroup {
@@ -65,6 +78,9 @@ List<ProductOption> _options(Object? raw) {
         (o) => ProductOption(
           name: _optionName(o),
           priceDelta: o is Map ? _num(o['priceDelta']) : 0,
+          priceDeltaGhsPesewas: o is Map
+              ? cediPesewas(o['priceDeltaGhs'])
+              : null,
         ),
       )
       .where((o) => o.name.isNotEmpty)
@@ -207,6 +223,30 @@ double configuredUnitPrice(
     }
   }
   return double.parse(total.toStringAsFixed(6));
+}
+
+/// The cedi unit price of the choice: [baseGhs] plus the chosen options'
+/// stored cedi deltas (store_price.dart [cediUnitPrice]); null when any of
+/// it is unknown.
+String? configuredUnitPriceGhs(
+  String? baseGhs,
+  List<ProductOptionGroup> groups,
+  OptionSelection selection,
+) {
+  final chosen = <ChosenOptionPrice>[];
+  for (final g in groups) {
+    final names = (selection[g.name] ?? const []).toSet();
+    for (final o in g.options) {
+      if (names.contains(o.name)) {
+        chosen.add((
+          usdcDelta: o.priceDelta,
+          ghsDeltaPesewas: o.priceDeltaGhsPesewas,
+        ));
+        if (g.single) break;
+      }
+    }
+  }
+  return cediUnitPrice(baseGhs, chosen);
 }
 
 /// The cart's form of the choice: {group: name}, several names comma-joined

@@ -11,6 +11,13 @@
 // checks in with their QR, and the stay is confirmed at once (its QR is
 // ready). A server without in-app pay answers payAt HOTEL: the stay is then a
 // request the hotel confirms, paid at the hotel.
+//
+// Opened on a room type (the store page's room-type cards pass `roomType`,
+// the hotel's own label): the stay quote is asked for that type only, rooms
+// of other types are greyed, and the guest books the room they pick by its
+// id. A type the hotel no longer has (400 ROOM_TYPE_UNKNOWN) or one the
+// server cannot read (400 ROOM_TYPE_INVALID) says so plainly and offers all
+// rooms.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -21,7 +28,7 @@ import 'package:azaman/marketplace/experiences/marketplace_experience_blueprint.
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/hotel_marketplace_service.dart'
-    show HotelBookingFailureClass;
+    show HotelBookingFailureClass, stayQuoteErrorMessage;
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
@@ -52,6 +59,10 @@ double _reservationAmount(dynamic value) {
 class HotelBookingScreen extends ConsumerStatefulWidget {
   final String bizId;
 
+  /// The room type the guest picked on the store page (the hotel's exact
+  /// `roomType` label), or null for every room.
+  final String? roomType;
+
   /// Replaces the second-factor sheet (tests).
   final Future<SecondFactor?> Function({
     required SecondFactorKind kind,
@@ -62,6 +73,7 @@ class HotelBookingScreen extends ConsumerStatefulWidget {
   const HotelBookingScreen({
     super.key,
     required this.bizId,
+    this.roomType,
     this.secondFactorPrompt,
   });
 
@@ -74,6 +86,14 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
   DateTime? _checkOut;
   String? _selectedRoomId;
   int _guests = 1;
+
+  /// The room type the quote is limited to; cleared by "Show all rooms".
+  late String? _roomType = _cleanRoomType(widget.roomType);
+
+  static String? _cleanRoomType(String? t) {
+    final v = t?.trim();
+    return v == null || v.isEmpty ? null : v;
+  }
 
   /// ONE logical booking intent for the life of this screen (deep-dive
   /// step 6, parity with TransitSeatSelectionScreen._bookingRef): the
@@ -139,8 +159,19 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
   }
 
   String? get _quoteKey => _nights > 0
-      ? stayQuoteKey(widget.bizId, _checkIn!, _checkOut!, _guests)
+      ? stayQuoteKey(
+          widget.bizId,
+          _checkIn!,
+          _checkOut!,
+          _guests,
+          roomType: _roomType,
+        )
       : null;
+
+  void _showAllRooms() {
+    AzamanHaptics.selection();
+    setState(() => _roomType = null);
+  }
 
   HotelRoom? _selectedRoom(List<HotelRoom> rooms) {
     if (_selectedRoomId == null) return null;
@@ -362,22 +393,28 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     final quote = quoteAsync?.valueOrNull;
     final pricing = quoteAsync != null && quoteAsync.isLoading;
 
-    // Rooms as the guest can book them for these dates and this group.
-    final rooms = quote == null
-        ? state.rooms
-        : [
-            for (final r in state.rooms)
-              (quote.rooms[r.id]?.bookable ?? r.isBookable)
-                  ? r
-                  : r.unavailableForStay(),
-          ];
+    // Rooms as the guest can book them for these dates and this group. On a
+    // room type, rooms of other types are greyed (the quote leaves them out).
+    bool openForStay(HotelRoom r) {
+      if (_roomType != null && r.roomType != _roomType) return false;
+      if (quote == null) return true;
+      final q = quote.rooms[r.id];
+      if (q != null) return q.bookable;
+      return quote.roomType == null;
+    }
+
+    final rooms = [
+      for (final r in state.rooms)
+        !r.isBookable || openForStay(r) ? r : r.unavailableForStay(),
+    ];
+    final roomTypeError = stayQuoteErrorMessage(quoteAsync?.error);
     final selectedRoom = _selectedRoom(state.rooms);
     final roomQuote = selectedRoom == null
         ? null
         : quote?.rooms[selectedRoom.id];
     final payInApp = quote?.payInApp == true;
     final unavailable = quoteAsync?.hasError == true
-        ? 'Could not price these dates'
+        ? (roomTypeError ?? 'Could not price these dates')
         : (roomQuote != null && !roomQuote.bookable
               ? roomQuote.reasonLabel ?? 'Not available for these dates'
               : null);
@@ -595,15 +632,48 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    _nights == 0
-                        ? 'Pick your dates first to see which rooms are free.'
-                        : pricing
-                        ? 'Checking which rooms are free…'
-                        : 'Greyed rooms are taken, closed or too small for '
-                              '$_guests ${_guests == 1 ? 'guest' : 'guests'}.',
+                    roomTypeError ??
+                        (_nights == 0
+                            ? 'Pick your dates first to see which rooms are free.'
+                            : pricing
+                            ? 'Checking which rooms are free…'
+                            : 'Greyed rooms are taken, closed or too small for '
+                                  '$_guests ${_guests == 1 ? 'guest' : 'guests'}.'),
                     key: const ValueKey('hotel-rooms-hint'),
-                    style: AzText.caption.copyWith(color: colors.textTertiary),
+                    style: AzText.caption.copyWith(
+                      color: roomTypeError != null
+                          ? colors.textSecondary
+                          : colors.textTertiary,
+                    ),
                   ),
+                  if (_roomType != null)
+                    Row(
+                      key: const ValueKey('hotel-room-type-filter'),
+                      children: [
+                        Expanded(
+                          child: Text(
+                            roomTypeError != null
+                                ? ''
+                                : 'Showing ${_roomTypeLabel(_roomType!)} rooms',
+                            style: AzText.caption.copyWith(
+                              color: colors.textSecondary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          key: const ValueKey('hotel-show-all-rooms'),
+                          onPressed: _showAllRooms,
+                          child: Text(
+                            'Show all rooms',
+                            style: AzText.caption.copyWith(
+                              color: colors.accent,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: AzSpace.sm),
                   BuildingCrossSection(
                     rooms: rooms,
@@ -792,3 +862,13 @@ class _ShowcaseSliderState extends State<_ShowcaseSlider> {
     );
   }
 }
+
+/// "DELUXE_SUITE" → "Deluxe Suite" (the room's own display rule).
+String _roomTypeLabel(String type) => type
+    .toLowerCase()
+    .split('_')
+    .map(
+      (part) =>
+          part.isEmpty ? part : '${part[0].toUpperCase()}${part.substring(1)}',
+    )
+    .join(' ');
