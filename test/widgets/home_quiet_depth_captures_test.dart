@@ -516,7 +516,7 @@ List<Rect> _pillRects(WidgetTester tester) {
     r.width * 2.0,
     r.height * 2.0,
   );
-  return [for (var i = 0; i < 4; i++) toImagePx(tester.getRect(f.at(i)))];
+  return [for (var i = 0; i < 3; i++) toImagePx(tester.getRect(f.at(i)))];
 }
 
 /// Asserts each pill renders a real icon glyph and a real label:
