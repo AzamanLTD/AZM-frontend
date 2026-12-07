@@ -111,7 +111,8 @@ void main() {
     expect(find.text('Backpack'), findsOneWidget);
     expect(find.text('Sneakers'), findsNothing);
     expect(find.text('Bestsellers'), findsNothing);
-    expect(find.text('Shop this store'), findsOneWidget);
+    // One header: the shelf's own.
+    expect(find.text('Shelf'), findsOneWidget);
   });
 
   testWidgets('retail shelf fails closed on an invalid carried price', (
