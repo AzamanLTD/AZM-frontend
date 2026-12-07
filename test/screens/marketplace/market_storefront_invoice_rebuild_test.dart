@@ -1,16 +1,17 @@
 // =============================================================================
 // MARKET STOREFRONT — invoice rebuild regression (PR #135 review, blocker 1)
 //
-// Invariant under test: sheet-extent changes must NEVER initiate network
-// work. The storefront shell rebuilds its product subtree on every
-// draggable-sheet extent tick, so the "Outstanding Bills" section must be a
-// pure render projection of invoice details cached ONCE in stable parent
-// state by BusinessProfileScreen._loadUnpaidInvoices().
+// Invariant under test: moving around the store page must NEVER initiate
+// network work. The "Outstanding Bills" section is a pure render projection
+// of invoice details cached ONCE in stable parent state by
+// BusinessProfileScreen._loadUnpaidInvoices().
 //
-// The test pumps the REAL screen (not the shell in isolation) with a
-// counter-based fake BusinessService, drives the sheet through repeated
-// extent changes, and proves the invoice request was fired exactly once
-// for the whole session. Against the pre-fix implementation (a FutureBuilder
+// (Written for the old draggable-sheet shell; the store page is now the
+// scrolling StorefrontFrame, and the same invariant is pinned on it.)
+//
+// The test pumps the REAL screen with a counter-based fake BusinessService,
+// scrolls the page up and down repeatedly, and proves the invoice request
+// was fired exactly once for the whole session. Against the pre-fix implementation (a FutureBuilder
 // creating a NEW future per rebuild) this test fails: every drag re-fires
 // BusinessService.getMyInvoices and the counter grows.
 //
@@ -155,7 +156,7 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 150));
 }
 
-Finder _handle() => find.byKey(const Key('market-storefront-handle'));
+Finder _page() => find.byKey(const Key('storefront-scroll'));
 
 void main() {
   setUpAll(() {
@@ -167,18 +168,14 @@ void main() {
   });
 
   testWidgets(
-    'sheet-extent changes never re-fire the invoice request (details are '
-    'cached once in stable parent state)',
+    'scrolling the store page never re-fires the invoice request (details '
+    'are cached once in stable parent state)',
     (tester) async {
-      // Taller-than-default surface: the screen's loading skeleton lays out
-      // fixed-height blocks that need ~740px (a pre-existing cosmetic quirk,
-      // not part of this patch).
       await tester.binding.setSurfaceSize(const Size(800, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
       final service = _CountingInvoiceService();
 
-      // Initial load: business resolves, the single invoice load fires once.
       await _pumpScreen(tester, service);
       await tester.pump();
       await _settle(tester);
@@ -190,73 +187,35 @@ void main() {
         reason: 'exactly ONE invoice load for the whole screen session',
       );
 
-      // Bring the "Outstanding Bills" section into the built viewport: lock
-      // shopping, then scroll the product list down.
-      await tester.drag(_handle(), const Offset(0, -320), warnIfMissed: false);
-      await tester.pump(const Duration(milliseconds: 120));
-      await tester.pump(const Duration(milliseconds: 120));
-      await tester.drag(
-        find.byType(ListView).last,
-        const Offset(0, -900),
-        warnIfMissed: false,
-      );
-      await tester.pump(const Duration(milliseconds: 120));
-      await tester.pump(const Duration(milliseconds: 120));
-      for (var i = 0; i < 6; i++) {
-        await tester.drag(
-          find.byType(ListView).last,
-          const Offset(0, -500),
-          warnIfMissed: false,
-        );
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      await tester.pump(const Duration(milliseconds: 120));
-      await tester.pump(const Duration(milliseconds: 120));
-
       // Invoice access preserved: the section renders from the cached state,
       // and the OTHER market's invoice was filtered out client-side.
+      await tester.scrollUntilVisible(
+        find.text('Outstanding Bills'),
+        300,
+        scrollable: find
+            .descendant(of: _page(), matching: find.byType(Scrollable))
+            .first,
+      );
       expect(find.text('Outstanding Bills'), findsOneWidget);
       expect(find.text('AZ-INV-001'), findsOneWidget);
-      expect(
-        service.invoiceCalls,
-        1,
-        reason: 'list scrolling must not initiate network work either',
-      );
 
-      // Drive the sheet through repeated EXTENT changes via the grab handle —
-      // the deterministic snap control. Each drag ticks _onExtentChanged and
-      // rebuilds the product subtree many times.
-      for (var i = 0; i < 3; i++) {
-        await tester.drag(_handle(), const Offset(0, 400), warnIfMissed: false);
+      for (var i = 0; i < 4; i++) {
+        await tester.drag(_page(), const Offset(0, 600), warnIfMissed: false);
         await tester.pump(const Duration(milliseconds: 120));
-        await tester.pump(const Duration(milliseconds: 120));
-        expect(
-          find.text('About this market'),
-          findsOneWidget,
-          reason: 'drag $i: sheet receded to the info snap',
-        );
-        await tester.drag(
-          _handle(),
-          const Offset(0, -400),
-          warnIfMissed: false,
-        );
-        await tester.pump(const Duration(milliseconds: 120));
+        await tester.drag(_page(), const Offset(0, -600), warnIfMissed: false);
         await tester.pump(const Duration(milliseconds: 120));
       }
 
-      // THE INVARIANT: dragging the sheet around did not initiate any network
-      // work — the counter never moved past the single initial load.
       expect(
         service.invoiceCalls,
         1,
-        reason: 'sheet extent changes must never initiate network work',
+        reason: 'page scrolling must never initiate network work',
       );
     },
   );
 
   testWidgets(
-    'the redundant in-storefront "Storefront" action is gone; primary CTA '
-    '+ catalog shortcut + More remain',
+    'bills to pay are one tap from the header; no second storefront entry',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(800, 1200));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -266,13 +225,9 @@ void main() {
       await tester.pump();
       await _settle(tester);
 
-      // The market surface no longer offers a second storefront entry.
       expect(find.text('Storefront'), findsNothing);
-      // The action hierarchy is intact: primary CTA + More. (The catalog
-      // shortcut is data-driven — it only appears once menu data loads, which
-      // the blocked network prevents here.)
-      expect(find.byKey(const Key('market-primary-cta')), findsOneWidget);
-      expect(find.byTooltip('More'), findsOneWidget);
+      expect(find.text('1 bill to pay'), findsOneWidget);
+      expect(find.byKey(const Key('storefront-action-Info')), findsOneWidget);
     },
   );
 }

@@ -8,6 +8,7 @@ import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
@@ -21,10 +22,16 @@ class RestaurantTrayRail extends ConsumerStatefulWidget {
   final String label;
   final VoidCallback onOpen;
 
+  /// Collapsed, the pill hugs its content at the trailing edge instead of
+  /// spanning the width — over a full-width page (the menu book) it then
+  /// never sits across centred content.
+  final bool compact;
+
   const RestaurantTrayRail({
     super.key,
     required this.onOpen,
     this.label = 'Order tray',
+    this.compact = false,
   });
 
   @override
@@ -85,7 +92,11 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
     CartState cart,
     AzamanColors colors,
   ) {
-    return GestureDetector(
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: _pillContent(cart, colors),
+    );
+    final pill = GestureDetector(
       key: const ValueKey('restaurant-tray-rail-collapsed'),
       behavior: HitTestBehavior.opaque,
       onVerticalDragUpdate: _onVerticalDragUpdate,
@@ -99,60 +110,60 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
           horizontal: AzSpace.md,
           vertical: 10,
         ),
+        // A hairline edge, no under-shadow.
         decoration: BoxDecoration(
-          color: colors.surface.withValues(alpha: 0.94),
-          borderRadius: AzRadius.brLg,
-          border: Border.all(
-            color: colors.isDark
-                ? Colors.white.withValues(alpha: 0.10)
-                : Colors.white.withValues(alpha: 0.55),
-          ),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x33000000),
-              blurRadius: 16,
-              offset: Offset(0, 6),
-            ),
-          ],
+          color: colors.surface,
+          borderRadius: AzRadius.brPill,
+          border: Border.all(color: colors.border, width: 1),
         ),
-        child: Center(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.restaurant_rounded, size: 17, color: colors.accent),
-              const SizedBox(width: AzSpace.sm),
-              Container(
-                constraints: const BoxConstraints(minWidth: 26),
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: colors.accent,
-                  borderRadius: AzRadius.brPill,
-                ),
-                child: Text(
-                  '${cart.itemCount}',
-                  textAlign: TextAlign.center,
-                  style: AzText.label.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              const SizedBox(width: AzSpace.sm),
-              Text(
-                '${cart.subtotal.toStringAsFixed(2)} USDC',
-                style: AzText.money(colors.textPrimary, size: AzText.sizeBodyS),
-              ),
-              const SizedBox(width: AzSpace.sm),
-              Icon(
-                Icons.keyboard_arrow_up_rounded,
-                size: 18,
-                color: colors.textTertiary,
-              ),
-            ],
+        child: widget.compact ? row : Center(child: row),
+      ),
+    );
+    return widget.compact
+        ? Align(alignment: Alignment.centerRight, child: pill)
+        : pill;
+  }
+
+  List<Widget> _pillContent(CartState cart, AzamanColors colors) {
+    return [
+      Icon(Icons.restaurant_rounded, size: 17, color: colors.accent),
+      const SizedBox(width: AzSpace.sm),
+      Container(
+        constraints: const BoxConstraints(minWidth: 26),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: colors.accent,
+          borderRadius: AzRadius.brPill,
+        ),
+        child: Text(
+          '${cart.itemCount}',
+          textAlign: TextAlign.center,
+          style: AzText.label.copyWith(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
           ),
         ),
       ),
-    );
+      const SizedBox(width: AzSpace.sm),
+      Text(
+        '${AzMoney.amount(cart.subtotal)} USDC',
+        key: const ValueKey('tray-rail-subtotal'),
+        // Normal tracking: the money style's display tracking (-1)
+        // collapses small figures.
+        style: AzText.money(
+          colors.textPrimary,
+          size: AzText.sizeBody,
+          weight: FontWeight.w700,
+          tracking: 0,
+        ),
+      ),
+      const SizedBox(width: AzSpace.sm),
+      Icon(
+        Icons.keyboard_arrow_up_rounded,
+        size: 18,
+        color: colors.textTertiary,
+      ),
+    ];
   }
 
   Widget _expandedRail(
