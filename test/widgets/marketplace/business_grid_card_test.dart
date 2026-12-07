@@ -434,7 +434,22 @@ void main() {
       );
       final d = logo.decoration! as BoxDecoration;
       expect(d.boxShadow, isNull);
-      expect(d.border, isNull, reason: 'no ring without an active story');
+      expect(logo.padding, isNull, reason: 'no band around the logo');
+      final edge = (d.border! as Border).top;
+      expect(edge.width, lessThanOrEqualTo(1.5), reason: 'a hairline only');
+      expect(
+        edge.color,
+        d.color,
+        reason: 'the hairline is the card colour without an active story',
+      );
+      final rect = tester.getRect(
+        find.byKey(const ValueKey('business-grid-logo-BIZ-1')),
+      );
+      expect(
+        rect.width,
+        lessThanOrEqualTo(BusinessGridCard.logoSize + 3),
+        reason: 'the logo is not wrapped in a thick page-coloured band',
+      );
       expect(d.borderRadius, isNotNull);
       expect(
         find.descendant(
@@ -443,6 +458,116 @@ void main() {
         ),
         findsNothing,
       );
+    });
+
+    test('open stat: real times only, from the business hours', () {
+      final now = DateTime(2026, 12, 7, 15, 0);
+      final keys = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+      final today = keys[now.weekday - 1];
+      final tomorrow = keys[now.weekday % 7];
+      BusinessGridOpenStat? stat(Map<String, dynamic> hours, DateTime at) =>
+          businessGridOpenStat(_biz(1, hours: hours), now: at);
+
+      final open = stat({today: '08:00-22:00'}, now)!;
+      expect(open.value, 'Open');
+      expect(open.caption, 'Until 22:00');
+
+      final soon = stat({today: '08:00-15:45'}, now)!;
+      expect(soon.value, 'Open');
+      expect(soon.caption, 'Closes soon');
+
+      final notYet = stat({today: '16:30-22:00'}, now)!;
+      expect(notYet.value, 'Closed');
+      expect(notYet.caption, 'Opens 16:30');
+
+      final after = stat({today: '08:00-14:00', tomorrow: '09:00-17:00'}, now)!;
+      expect(after.value, 'Closed');
+      expect(after.caption, 'Opens 09:00 tomorrow');
+
+      final afterUnknown = stat({today: '08:00-14:00'}, now)!;
+      expect(afterUnknown.value, 'Closed');
+      expect(afterUnknown.caption, 'Today', reason: 'never an invented time');
+
+      final pm = stat({today: '8:00 AM-10:00 PM'}, now)!;
+      expect(pm.caption, 'Until 22:00');
+
+      expect(stat({tomorrow: '08:00-22:00'}, now), isNull);
+      expect(stat({today: 'all day'}, now), isNull);
+      expect(businessGridOpenStat(_biz(1), now: now), isNull);
+    });
+
+    test('subtitle is the shortest true line', () {
+      expect(businessGridSubtitle(_biz(1), follows: true), 'Following');
+      expect(businessGridSubtitle(_biz(1), follows: false), 'See the menu');
+      expect(
+        businessGridSubtitle(_biz(1, category: 'RETAIL'), follows: false),
+        'No products yet',
+      );
+      for (final s in [
+        businessGridSubtitle(_biz(1), follows: true),
+        businessGridSubtitle(_biz(1, category: 'HOSPITALITY'), follows: false),
+        businessGridSubtitle(_biz(1, category: 'LOGISTICS'), follows: false),
+      ]) {
+        expect(s.length, lessThanOrEqualTo(16), reason: s);
+      }
+    });
+
+    _testCard('no rating and no hours: no stats box, the name block is '
+        'centred instead of leaving a blank gap', (tester) async {
+      await _pumpWidget(
+        tester,
+        SizedBox(
+          width: 170,
+          height: 300,
+          child: BusinessGridCard(
+            business: _biz(1, category: 'RETAIL'),
+            shopBuilder: _shop,
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('business-grid-stats-BIZ-1')),
+        findsNothing,
+      );
+      final logo = tester.getRect(
+        find.byKey(const ValueKey('business-grid-logo-BIZ-1')),
+      );
+      final name = tester.getRect(find.text('Business 1'));
+      final subtitle = tester.getRect(find.text('No products yet'));
+      final button = tester.getRect(
+        find.byKey(const ValueKey('business-grid-open-button-BIZ-1')),
+      );
+      final above = name.top - logo.bottom;
+      final below = button.top - subtitle.bottom;
+      expect(above, greaterThan(20), reason: 'the block moved off the cover');
+      expect((above - below).abs(), lessThan(12), reason: 'centred');
+    });
+
+    _testCard('hours alone: the open stat shows by itself', (tester) async {
+      await _pumpWidget(
+        tester,
+        SizedBox(
+          width: 170,
+          height: 320,
+          child: BusinessGridCard(
+            business: _biz(1, hours: _allDay),
+            shopBuilder: _shop,
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('business-grid-stats-BIZ-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('business-grid-rating-BIZ-1')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('business-grid-open-BIZ-1')),
+        findsOneWidget,
+      );
+      expect(find.text('Now'), findsNothing);
     });
   });
 

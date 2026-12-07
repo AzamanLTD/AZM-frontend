@@ -49,7 +49,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/glass/az_glass_surface.dart';
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
 import 'package:azaman/widgets/marketplace/business_result_card.dart'
-    show OpenStatus, currentOpenStatus, kBusinessAvatarCornerRatio;
+    show kBusinessAvatarCornerRatio;
 
 // ── Layout rhythm ────────────────────────────────────────────────────────────
 
@@ -96,24 +96,26 @@ List<MarketplaceGridRow> marketplaceGridRows(List<BusinessProfile> businesses) {
 
 // ── Shared facts ─────────────────────────────────────────────────────────────
 
-/// The grounded one-line subtitle (follow status, real inventory counts).
+/// The shortest true one-line subtitle: "Following" for a followed
+/// business, otherwise a real inventory count or what the shop offers.
+/// Short enough to fit a compact card at 360 wide without truncating.
 String businessGridSubtitle(BusinessProfile business, {required bool follows}) {
-  if (follows) return 'You follow this business';
+  if (follows) return 'Following';
   final products = business.products;
   switch (business.category) {
     case 'FOOD_BEVERAGE':
       return products.isNotEmpty
-          ? '${products.length} item${products.length == 1 ? '' : 's'} on the menu'
-          : 'Tap to browse the menu';
+          ? '${products.length} on the menu'
+          : 'See the menu';
     case 'REAL_ESTATE':
     case 'HOSPITALITY':
-      return 'Rooms & pricing';
+      return 'Rooms & prices';
     case 'LOGISTICS':
       return 'Trips & seats';
     default:
       return products.isNotEmpty
           ? '${products.length} product${products.length == 1 ? '' : 's'}'
-          : 'No products listed yet';
+          : 'No products yet';
   }
 }
 
@@ -123,20 +125,90 @@ String? businessGridRating(BusinessProfile business) {
   return business.averageRating.toStringAsFixed(1);
 }
 
-/// "Open" / "Closed" / "Closing soon" from known hours; null when unknown.
-String? businessGridOpenLabel(BusinessProfile business) {
-  if (business.locations.isEmpty) return null;
-  switch (currentOpenStatus(business.locations.first.operatingHours)) {
-    case OpenStatus.open:
-      return 'Open';
-    case OpenStatus.closingSoon:
-      return 'Closing soon';
-    case OpenStatus.closed:
-      return 'Closed';
-    case OpenStatus.unknown:
-      return null;
-  }
+/// The open-status stat: a value ("Open" / "Closed") over a caption.
+class BusinessGridOpenStat {
+  const BusinessGridOpenStat(this.value, this.caption);
+
+  final String value;
+  final String caption;
 }
+
+const _kDayKeys = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+/// Parses one "HH:mm" / "h:mm AM" time; null when it cannot be read.
+({int hour, int minute})? _parseClock(String raw) {
+  var t = raw.toUpperCase().trim();
+  final pm = t.contains('PM');
+  final am = t.contains('AM');
+  t = t.replaceAll(RegExp(r'[AP]M'), '').trim();
+  final m = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(t);
+  if (m == null) return null;
+  var hour = int.parse(m.group(1)!);
+  final minute = int.parse(m.group(2)!);
+  if (pm && hour < 12) hour += 12;
+  if (am && hour == 12) hour = 0;
+  if (hour > 23 || minute > 59) return null;
+  return (hour: hour, minute: minute);
+}
+
+/// A day's "open-close" range from the hours map; null when unknown.
+({DateTime open, DateTime close})? _dayRange(
+  Map<String, dynamic> hours,
+  DateTime day,
+) {
+  final range = hours[_kDayKeys[day.weekday - 1]]?.toString();
+  if (range == null || range.isEmpty) return null;
+  final parts = range.split('-');
+  if (parts.length != 2) return null;
+  final o = _parseClock(parts[0]);
+  final c = _parseClock(parts[1]);
+  if (o == null || c == null) return null;
+  return (
+    open: DateTime(day.year, day.month, day.day, o.hour, o.minute),
+    close: DateTime(day.year, day.month, day.day, c.hour, c.minute),
+  );
+}
+
+String _clock(DateTime t) =>
+    '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+/// The open-status stat from the business's own operating hours; null when
+/// today's hours are unknown. Times come only from those hours, never
+/// invented:
+///   • open: "Open" / "Until 22:00", or "Closes soon" within the hour;
+///   • closed before opening: "Closed" / "Opens 08:00";
+///   • closed after closing: "Closed" / "Opens 08:00 tomorrow" when
+///     tomorrow's hours are known, otherwise "Today".
+BusinessGridOpenStat? businessGridOpenStat(
+  BusinessProfile business, {
+  DateTime? now,
+}) {
+  if (business.locations.isEmpty) return null;
+  final hours = business.locations.first.operatingHours;
+  if (hours == null || hours.isEmpty) return null;
+  final at = now ?? DateTime.now();
+  final today = _dayRange(hours, at);
+  if (today == null) return null;
+  if (at.isBefore(today.open)) {
+    return BusinessGridOpenStat('Closed', 'Opens ${_clock(today.open)}');
+  }
+  if (at.isAfter(today.close)) {
+    final tomorrow = _dayRange(hours, at.add(const Duration(days: 1)));
+    return BusinessGridOpenStat(
+      'Closed',
+      tomorrow == null ? 'Today' : 'Opens ${_clock(tomorrow.open)} tomorrow',
+    );
+  }
+  if (today.close.difference(at).inMinutes <= 60) {
+    return const BusinessGridOpenStat('Open', 'Closes soon');
+  }
+  return BusinessGridOpenStat('Open', 'Until ${_clock(today.close)}');
+}
+
+/// True when the card has at least one real stat to show.
+bool businessGridHasStats(BusinessProfile business) =>
+    businessGridRating(business) != null ||
+    businessGridOpenStat(business) != null;
 
 String? _coverUrl(BusinessProfile b) {
   final cover = b.coverImageUrl;
@@ -282,14 +354,17 @@ class _Logo extends StatelessWidget {
     );
     final story = business.storyState;
     final hasStory = story != null && story.hasActiveStory;
+    // No band: the logo sits on the cover edge with a 1.5dp hairline in
+    // the card colour, which turns into the accent while a story is active.
     return Container(
       key: ValueKey('business-grid-logo-${business.bizId}'),
-      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: edge,
-        borderRadius: BorderRadius.circular(radius + 2),
-        // The only ring: a 1dp hairline while a story is active.
-        border: hasStory ? Border.all(color: ringColor, width: 1) : null,
+        borderRadius: BorderRadius.circular(radius + kGridLogoHairline),
+        border: Border.all(
+          color: hasStory ? ringColor : edge,
+          width: kGridLogoHairline,
+        ),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
@@ -309,6 +384,9 @@ class _Logo extends StatelessWidget {
     );
   }
 }
+
+/// The logo's only edge: a hairline, never a band.
+const double kGridLogoHairline = 1.5;
 
 /// The name with the icon-only category mark right after it.
 class _NameLine extends StatelessWidget {
@@ -435,7 +513,7 @@ class _Stats extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rating = businessGridRating(business);
-    final open = businessGridOpenLabel(business);
+    final open = businessGridOpenStat(business);
     final items = <Widget>[
       if (rating != null)
         _StatItem(
@@ -454,8 +532,8 @@ class _Stats extends StatelessWidget {
           key: ValueKey('business-grid-open-${business.bizId}'),
           icon: Icons.schedule_rounded,
           iconColor: muted,
-          value: open,
-          caption: 'Now',
+          value: open.value,
+          caption: open.caption,
           ink: ink,
           muted: muted,
         ),
@@ -624,6 +702,7 @@ class BusinessGridCard extends ConsumerWidget {
     final muted = dark ? const Color(0x99FFFFFF) : const Color(0xFF6B7280);
     final outline = dark ? const Color(0x1FFFFFFF) : const Color(0xFFE6E8EC);
     final cat = BusinessCategories.fromWire(business.category);
+    final hasStats = businessGridHasStats(business);
 
     return _ShopOpener(
       business: business,
@@ -674,6 +753,9 @@ class BusinessGridCard extends ConsumerWidget {
                     ],
                   ),
                 ),
+                // With no rating and no hours, centre the name block in
+                // the space the row gives this card instead of a blank gap.
+                if (!hasStats) const Spacer(),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(7, 6, 5, 0),
                   child: Row(
@@ -715,16 +797,18 @@ class BusinessGridCard extends ConsumerWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  child: _Stats(
-                    business: business,
-                    ink: ink,
-                    muted: muted,
-                    outline: outline,
+                if (hasStats) ...[
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
+                    child: _Stats(
+                      business: business,
+                      ink: ink,
+                      muted: muted,
+                      outline: outline,
+                    ),
                   ),
-                ),
+                ],
                 // Rows of cards share one height; the button stays at
                 // the bottom whatever the stats box shows.
                 const Spacer(),
