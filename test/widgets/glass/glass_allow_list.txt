@@ -1,0 +1,29 @@
+# Direct blur uses still allowed outside lib/widgets/glass/.
+#
+# Read by test/widgets/glass/glass_uniformity_guard_test.dart. Format:
+#
+#   path | count | reason
+#
+# count is the number of `BackdropFilter(` plus `ImageFilter.blur(` calls in
+# the file's code (comments ignored). The guard fails when a file outside
+# lib/widgets/glass/ has more direct uses than listed here (a new use), and
+# also when it has fewer (the entry must shrink with the code). Migrated files
+# leave this list; nothing new is added without a one-line reason.
+
+# Not glass: content effects that must keep their own blur.
+lib/experience/launch/azaman_intro.dart | 1 | launch intro paint-layer focus pull, already skipped under reduced motion
+lib/photo_studio/studio_renderer.dart | 3 | photo studio image processing (shadow, defocus); part of the exported photo, not chrome
+lib/widgets/liquid/liquid_engine.dart | 1 | liquid goo filter (blur then alpha threshold), a shape effect, not a frosted pane
+lib/widgets/restaurant_menu_flip_book.dart | 1 | ImageFiltered blur of the menu's own photo backdrop, not a backdrop pane
+
+# Glass still to migrate, one area per PR.
+lib/widgets/premium_glass_container.dart | 2 | legacy card glass with its own golden; next sweep turns it into a wrapper over the glass layer
+lib/widgets/home/home_persistent_header.dart | 2 | headers sweep: home header blur on scroll
+lib/widgets/parallax_header_delegate.dart | 2 | headers sweep: storefront compact header blur on scroll
+lib/screens/notification_hub_screen.dart | 2 | headers sweep: app bar blur
+lib/widgets/vault/vault_progress_card.dart | 2 | money cards sweep: vault progress card
+lib/widgets/smart_route/smart_route_card.dart | 2 | money cards sweep: smart route card
+lib/screens/azm_auction/azm_auction_screen.dart | 2 | marketplace sweep: auction hero card
+lib/widgets/dashboard_balance_card.dart | 2 | not referenced from lib/; migrate or delete in the money cards sweep
+lib/widgets/chat_plus_menu.dart | 2 | not referenced from lib/; migrate or delete in the chat sweep
+lib/screens/group_chat/group_list_screen.dart | 2 | not routed from lib/; migrate or delete in the chat sweep

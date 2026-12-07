@@ -22,8 +22,6 @@
 // motion lands the whole transition on its first frame.
 // =============================================================================
 
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -33,6 +31,7 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/wallet_material.dart';
 import 'package:azaman/widgets/home/wallet_pocket_surface.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/home/azaman_card_face.dart';
 import 'package:azaman/widgets/home/balance_card_pair.dart'
     show BalanceCardGeometry;
@@ -213,14 +212,23 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
               onTap: _cancel,
               child: FadeTransition(
                 opacity: _lift,
-                child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(
-                    sigmaX: 18 * _lift.value,
-                    sigmaY: 18 * _lift.value,
-                  ),
-                  child: ColoredBox(
-                    color: (dark ? Colors.black : const Color(0xFF0B1220))
-                        .withValues(alpha: 0.44 * _lift.value),
+                // Rebuilt on every tick of the lift. The blur and dim used to
+                // read _lift.value straight from build(), which runs once at
+                // value 0, so the home was never actually softened.
+                child: AnimatedBuilder(
+                  animation: _lift,
+                  // Shared glass tier rule: no blur under Reduce effects or
+                  // high contrast, and a slightly stronger dim in its place.
+                  builder: (context, _) => AzGlassBackdrop.builder(
+                    sigma: 18 * _lift.value,
+                    builder: (context, tier) => ColoredBox(
+                      color: (dark ? Colors.black : const Color(0xFF0B1220))
+                          .withValues(
+                            alpha:
+                                (tier == AzGlassTier.solid ? 0.55 : 0.44) *
+                                _lift.value,
+                          ),
+                    ),
                   ),
                 ),
               ),

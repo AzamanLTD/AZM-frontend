@@ -43,6 +43,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/marketplace_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/vendor_badge_row.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -247,13 +248,16 @@ class _InPlaceFlipOverlayState extends ConsumerState<_InPlaceFlipOverlay>
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: _close,
-                child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(
-                    sigmaX: blurAmount,
-                    sigmaY: blurAmount,
-                  ),
-                  child: Container(
-                    color: Colors.black.withValues(alpha: scrimAlpha),
+                // Shared glass tier rule: no blur under Reduce effects or
+                // high contrast, and a slightly stronger dim in its place.
+                child: AzGlassBackdrop.builder(
+                  sigma: blurAmount,
+                  builder: (context, tier) => Container(
+                    color: Colors.black.withValues(
+                      alpha: tier == AzGlassTier.solid
+                          ? scrimAlpha * 1.24
+                          : scrimAlpha,
+                    ),
                   ),
                 ),
               ),
