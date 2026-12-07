@@ -1,8 +1,10 @@
 // lib/widgets/shared_bill/table_bill_view.dart
 // =============================================================================
 // A restaurant table's shared bill: who is at the table, what each person
-// ordered, and — once the bill is split — each person's part with who paid
-// it ("Paid by Kofi for Ama"). Flat, compact cards on the screen's lower tone;
+// ordered and who is paying for each line, and — once the restaurant brings
+// the bill — each person's part with who paid it ("Paid by Kofi for Ama").
+// Nobody has to split first: by default each pays what they ordered. Anyone
+// can tap a line to say who had it; the host can change the whole split. Flat, compact cards on the screen's lower tone;
 // squircle avatars; no shadows or glows. Every figure comes from the server.
 // =============================================================================
 
@@ -35,6 +37,8 @@ class TableBillView extends StatelessWidget {
     required this.colors,
     this.onRemoveGuest,
     this.onOpenReceipt,
+    this.onLineTap,
+    this.onChangeSplit,
   });
 
   final TableBill bill;
@@ -43,6 +47,12 @@ class TableBillView extends StatelessWidget {
   final AzamanColors colors;
   final void Function(BillPerson guest)? onRemoveGuest;
   final void Function(String paymentId)? onOpenReceipt;
+
+  /// Someone taps a line they can say something about.
+  final void Function(BillLine line)? onLineTap;
+
+  /// The host's "Change split".
+  final VoidCallback? onChangeSplit;
 
   String _nameOf(BillPerson? p) {
     if (p == null) return 'Someone';
@@ -71,7 +81,13 @@ class TableBillView extends StatelessWidget {
             colors: colors,
             nameOf: _nameOf,
             onOpenReceipt: onOpenReceipt,
+            onChangeSplit: bill.canChangeSplit && bill.people.length > 1
+                ? onChangeSplit
+                : null,
           ),
+          const SizedBox(height: 12),
+        ] else if (bill.previewByItem.isNotEmpty && bill.people.length > 1) ...[
+          _PreviewCard(bill: bill, colors: colors, nameOf: _nameOf),
           const SizedBox(height: 12),
         ],
         for (final group in bill.linesByPerson) ...[
@@ -79,11 +95,26 @@ class TableBillView extends StatelessWidget {
             person: group.$1,
             lines: group.$2,
             colors: colors,
+            nameOf: _nameOf,
+            onLineTap: bill.linesOpen ? onLineTap : null,
             title: group.$1 == null
-                ? 'Added by the waiter · shared'
+                ? 'Added by the waiter'
                 : '${_nameOf(group.$1)} ordered',
           ),
           const SizedBox(height: 10),
+        ],
+        if (bill.linesOpen &&
+            onLineTap != null &&
+            bill.people.length > 1 &&
+            bill.items.any((l) => l.canChange)) ...[
+          Padding(
+            key: const Key('bill-lines-hint'),
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+            child: Text(
+              'Shared something, or had a bite of someone else\'s? Tap a line to say who had it.',
+              style: TextStyle(color: colors.textTertiary, fontSize: 11.5),
+            ),
+          ),
         ],
         if (bill.totalGhs != null)
           _TotalsCard(bill: bill, colors: colors),
@@ -209,10 +240,83 @@ class _PeopleStrip extends StatelessWidget {
 
 String splitModeLabel(String mode) => switch (mode) {
   'EVEN' => 'Split evenly',
-  'BY_ITEM' => 'Split by item',
-  'CUSTOM' => 'Custom amounts',
-  _ => 'One bill',
+  'CUSTOM' => 'Split into set amounts',
+  _ => 'Split by what you ordered',
 };
+
+/// "You", "Kofi", "You & Kofi", "Kofi, Esi & Yaw".
+String namesOf(List<BillPerson> people, String Function(BillPerson?) nameOf) {
+  final names = [for (final p in people) nameOf(p)];
+  if (names.isEmpty) return 'The table';
+  if (names.length == 1) return names.first;
+  return '${names.sublist(0, names.length - 1).join(', ')} & ${names.last}';
+}
+
+class _PreviewCard extends StatelessWidget {
+  const _PreviewCard({
+    required this.bill,
+    required this.colors,
+    required this.nameOf,
+  });
+  final TableBill bill;
+  final AzamanColors colors;
+  final String Function(BillPerson?) nameOf;
+
+  @override
+  Widget build(BuildContext context) => _Card(
+    colors: colors,
+    child: Column(
+      key: const Key('table-bill-preview'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'So far, by what each of you ordered',
+          style: TextStyle(
+            color: colors.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 8),
+        for (final part in bill.previewByItem)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(
+              children: [
+                BillAvatar(person: bill.personById(part.userId), size: 28),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    nameOf(bill.personById(part.userId)),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Text(
+                  ghs(part.amountGhs),
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 4),
+        Text(
+          'Everyone pays their own part when the bill comes. Nobody needs to split it.',
+          style: TextStyle(color: colors.textTertiary, fontSize: 11.5),
+        ),
+      ],
+    ),
+  );
+}
 
 class _BillCard extends StatelessWidget {
   const _BillCard({
@@ -221,12 +325,14 @@ class _BillCard extends StatelessWidget {
     required this.colors,
     required this.nameOf,
     this.onOpenReceipt,
+    this.onChangeSplit,
   });
   final TableBill bill;
   final SharedBill shared;
   final AzamanColors colors;
   final String Function(BillPerson?) nameOf;
   final void Function(String paymentId)? onOpenReceipt;
+  final VoidCallback? onChangeSplit;
 
   String _status(BillShare s) {
     if (s.isPaid) {
@@ -253,12 +359,60 @@ class _BillCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   splitModeLabel(shared.splitMode),
+                  key: const Key('bill-split-mode'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.textSecondary,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (onChangeSplit != null) ...[
+                GestureDetector(
+                  key: const Key('bill-change-split'),
+                  onTap: onChangeSplit,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: colors.softSurface,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(HugeIconsStroke.divideSign, size: 13, color: colors.textPrimary),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Change split',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Text(
+                  ghs(shared.totalGhs),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
                   ),
                 ),
               ),
@@ -270,16 +424,6 @@ class _BillCard extends StatelessWidget {
                 ink: shared.isPaid ? colors.success : colors.textPrimary,
               ),
             ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            ghs(shared.totalGhs),
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 26,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.4,
-            ),
           ),
           const SizedBox(height: 8),
           ClipRRect(
@@ -369,11 +513,25 @@ class _LinesCard extends StatelessWidget {
     required this.lines,
     required this.colors,
     required this.title,
+    required this.nameOf,
+    this.onLineTap,
   });
   final BillPerson? person;
   final List<BillLine> lines;
   final AzamanColors colors;
   final String title;
+  final String Function(BillPerson?) nameOf;
+  final void Function(BillLine line)? onLineTap;
+
+  /// Who pays for a line, when that is not simply the person who ordered it.
+  String? _payingFor(BillLine l) {
+    if (l.sharedByTable) return 'Shared by the table';
+    if (l.paidForBy.isEmpty) return null;
+    if (l.paidForBy.length == 1 && l.paidForBy.first.id == l.orderedBy?.id) {
+      return null;
+    }
+    return '${namesOf(l.paidForBy, nameOf)} ${l.paidForBy.length == 1 ? 'had' : 'shared'} this';
+  }
 
   @override
   Widget build(BuildContext context) => _Card(
@@ -405,32 +563,76 @@ class _LinesCard extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         for (final l in lines)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 26,
-                  child: Text(
-                    '${l.quantity}×',
-                    style: TextStyle(color: colors.textTertiary, fontSize: 13),
+          InkWell(
+            key: Key('bill-line-${l.id}'),
+            borderRadius: BorderRadius.circular(10),
+            onTap: onLineTap != null && l.canChange ? () => onLineTap!(l) : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 26,
+                    child: Text(
+                      '${l.quantity}×',
+                      style: TextStyle(color: colors.textTertiary, fontSize: 13),
+                    ),
                   ),
-                ),
-                Expanded(
-                  child: Text(
-                    l.name,
-                    style: TextStyle(color: colors.textPrimary, fontSize: 13.5),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l.name,
+                          style: TextStyle(color: colors.textPrimary, fontSize: 13.5),
+                        ),
+                        if (_payingFor(l) != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              _payingFor(l)!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: l.mine ? colors.accent : colors.textTertiary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                Text(
-                  ghs(l.lineTotalGhs),
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
+                  Text(
+                    ghs(l.lineTotalGhs),
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-              ],
+                  if (onLineTap != null) ...[
+                    const SizedBox(width: 4),
+                    SizedBox(
+                      width: 18,
+                      child: l.canChange
+                          ? Icon(
+                              HugeIconsStroke.moreVertical,
+                              size: 16,
+                              color: colors.textTertiary,
+                            )
+                          : l.locked
+                          ? Icon(
+                              HugeIconsStroke.lockPassword,
+                              size: 14,
+                              color: colors.textTertiary,
+                            )
+                          : null,
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
       ],

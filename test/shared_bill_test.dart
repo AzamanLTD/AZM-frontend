@@ -1,7 +1,9 @@
 // Shared bills and "pay for me" in the app: the shapes /api/shared-bills
 // really sends (money as exact cedi strings), the wire calls (one
 // Idempotency-Key per payment, the second factor in the body), the switch
-// being off, the chat card's words and buttons, and the table bill view.
+// being off, the chat card's words and buttons, and the table bill view:
+// nobody waits for a split (each pays what they ordered), anyone can say who
+// had a line, only the host sees "Change split", anyone can pay the rest.
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -21,6 +23,7 @@ import 'package:azaman/services/shared_bill_service.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/shared_bill/bill_pay_request_card.dart';
+import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
 import 'package:azaman/widgets/shared_bill/table_bill_view.dart';
 
 import 'fixtures/shared_bill_fixtures.dart';
@@ -72,12 +75,44 @@ void main() {
       expect(groups.last.$2.single.addedByStaff, isTrue);
       final bill = t.bill!;
       expect(bill.splitMode, 'BY_ITEM');
-      expect(bill.progress, closeTo(14013 / 27025, 1e-9));
+      expect(t.splitMode, 'BY_ITEM');
+      expect(bill.progress, closeTo(10270 / 27025, 1e-9));
       final paid = bill.shares.first;
       expect(paid.paidByFriend, isTrue);
       expect(paid.paidBy?.name, 'kofi');
-      expect(bill.shares[1].pendingPayer?.name, 'yaw');
+      expect(bill.shares[2].pendingPayer?.name, 'yaw');
       expect(t.myShare?.id, 's-ama');
+      expect(t.restGhs, '167.55');
+      expect(t.canPayRest, isTrue);
+      expect(t.canChangeSplit, isFalse);
+      final sobolo = t.items.last;
+      expect(sobolo.sharedByTable, isTrue);
+      expect(sobolo.locked, isTrue);
+      expect(sobolo.paidForBy.map((p) => p.name), ['ama', 'kofi', 'esi']);
+    });
+
+    test('the fixture follows the default split: each part is what that person ordered', () {
+      for (final stage in ['ready', 'paying']) {
+        final t = TableBill.fromJson(tableBillJson(stage: stage));
+        final bill = t.bill!;
+        var sum = 0;
+        for (final share in bill.shares) {
+          final lines = share.breakdown.fold<int>(0, (a, b) => a + pesewas(b.amountGhs));
+          expect(lines, pesewas(share.amountGhs), reason: share.person.name);
+          sum += pesewas(share.amountGhs);
+          // Their own line is what they ordered.
+          final own = t.items.where((l) => l.orderedBy?.id == share.person.id);
+          expect(
+            share.breakdown.any((b) => own.any((l) => l.name == b.name && b.amountGhs == l.lineTotalGhs)),
+            isTrue,
+            reason: share.person.name,
+          );
+        }
+        expect(sum, pesewas(bill.totalGhs));
+      }
+      final open = TableBill.fromJson(tableBillJson(stage: 'open'));
+      expect(open.bill, isNull);
+      expect(open.previewByItem.map((p) => p.amountGhs), ['102.70', '129.72', '37.83']);
     });
 
     testWidgets('the view lists the table, the parts and "Paid by Kofi for you"', (
@@ -96,11 +131,77 @@ void main() {
         ),
       );
       expect(find.text('3 at this table'), findsOneWidget);
+      expect(find.text('Split by what you ordered'), findsOneWidget);
       expect(find.text('Paid by Kofi for you'), findsOneWidget);
       expect(find.text('Sent to Yaw'), findsOneWidget);
       expect(find.text('To pay'), findsOneWidget);
-      expect(find.text('Added by the waiter · shared'), findsOneWidget);
+      expect(find.text('Added by the waiter'), findsOneWidget);
+      expect(find.text('Shared by the table'), findsOneWidget);
       expect(find.text('GH₵ 270.25'), findsWidgets);
+      // Someone has paid: the split is fixed, so no "Change split".
+      expect(find.byKey(const Key('bill-change-split')), findsNothing);
+    });
+
+    testWidgets('the host sees "Change split" until anyone pays; a guest never does', (tester) async {
+      tester.view
+        ..physicalSize = const Size(420, 1800)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var changes = 0;
+      Future<void> pump(Map<String, dynamic> json) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TableBillView(
+              bill: TableBill.fromJson(json),
+              colors: ThemeProvider().colors,
+              onChangeSplit: () => changes++,
+              onLineTap: (_) {},
+            ),
+          ),
+        ),
+      );
+      await pump(tableBillJson(stage: 'ready'));
+      await tester.tap(find.byKey(const Key('bill-change-split')));
+      expect(changes, 1);
+      await pump(tableBillJson(stage: 'ready', viewerId: 9, viewerRole: 'GUEST'));
+      expect(find.byKey(const Key('bill-change-split')), findsNothing);
+      // Anyone can say who had a line.
+      expect(find.byKey(const Key('bill-lines-hint')), findsOneWidget);
+    });
+
+    testWidgets('tapping a line offers "I had this" and "Shared by the table"', (tester) async {
+      final t = TableBill.fromJson(tableBillJson(stage: 'ready', viewerId: 9, viewerRole: 'GUEST'));
+      final jollof = t.items.first;
+      expect(jollof.canClaim, isTrue);
+      expect(jollof.canUnclaim, isFalse);
+      String? picked;
+      final theme = ThemeProvider();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async => picked = await showLineSheet(
+                  context,
+                  theme: theme,
+                  line: jollof,
+                  nameOf: (p) => p?.id == '9' ? 'You' : (p?.firstName ?? 'Someone'),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('I had this'), findsOneWidget);
+      expect(find.text('You share it with Ama.'), findsOneWidget);
+      expect(find.text('Shared by the table'), findsOneWidget);
+      expect(find.text("I didn't have this"), findsNothing);
+      await tester.tap(find.byKey(const Key('line-CLAIM')));
+      await tester.pumpAndSettle();
+      expect(picked, 'CLAIM');
     });
   });
 
@@ -149,6 +250,10 @@ void main() {
         shareId: 's-ama',
         secondFactor: factor,
       );
+      // What the screen showed rides along, so a changed part is refused.
+      await service.payMyShare('t-1', expectedAmountGhs: '129.72', secondFactor: factor);
+      expect(jsonDecode(seen.last.body)['expectedAmountGhs'], '129.72');
+      seen.removeLast();
       expect(seen, hasLength(2));
       expect(seen.every((r) => r.url.path.endsWith('/shared-bills/dine-in/t-1/pay')), isTrue);
       final keys = seen.map((r) => r.headers['Idempotency-Key']).toSet();
@@ -159,7 +264,49 @@ void main() {
       expect(body['password'], 'pw');
       expect(receipt.onBehalf, isTrue);
       expect(receipt.paidBy?.name, 'kofi');
-      expect(receipt.billRemainingGhs, '130.12');
+      expect(receipt.billRemainingGhs, '167.55');
+    });
+
+    test('paying the rest: its own key, the amount shown, one receipt per part', () async {
+      final seen = <http.Request>[];
+      final api = ApiClient(
+        client: MockClient((req) async {
+          seen.add(req);
+          return _json(200, {
+            'success': true,
+            'alreadyPaid': false,
+            'amountGhs': '167.55',
+            'receipt': receiptJson(),
+            'receipts': [receiptJson(), receiptJson()],
+          });
+        }),
+      );
+      final receipts = await SharedBillService(api).payRest(
+        't-1',
+        expectedAmountGhs: '167.55',
+        secondFactor: const SecondFactor.password('pw'),
+      );
+      expect(receipts, hasLength(2));
+      expect(seen.single.url.path, endsWith('/shared-bills/dine-in/t-1/pay-rest'));
+      expect(seen.single.headers['Idempotency-Key'], isNotEmpty);
+      final body = jsonDecode(seen.single.body) as Map<String, dynamic>;
+      expect(body['expectedAmountGhs'], '167.55');
+      expect(body['password'], 'pw');
+    });
+
+    test('saying who had a line sends the action to that line', () async {
+      late http.Request sent;
+      final api = ApiClient(
+        client: MockClient((req) async {
+          sent = req;
+          return _json(200, {'success': true, ...tableBillJson(stage: 'ready')});
+        }),
+      );
+      final t = await SharedBillService(api).setLine('t-1', itemId: 'i2', action: 'CLAIM');
+      expect(sent.method, 'PUT');
+      expect(sent.url.path, endsWith('/shared-bills/dine-in/t-1/lines/i2'));
+      expect(jsonDecode(sent.body), {'action': 'CLAIM'});
+      expect(t.splitMode, 'BY_ITEM');
     });
 
     test('asking a friend sends their user id and my share', () async {

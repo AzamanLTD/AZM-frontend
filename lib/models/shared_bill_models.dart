@@ -61,12 +61,14 @@ class BillPerson {
   final String name;
   final String? avatarUrl;
   final String? role; // HOST | GUEST (people at the table only)
+  final bool paid; // their part of the bill is paid (people at the table only)
 
   const BillPerson({
     required this.id,
     required this.name,
     this.avatarUrl,
     this.role,
+    this.paid = false,
   });
 
   bool get isHost => role == 'HOST';
@@ -87,6 +89,7 @@ class BillPerson {
       name: _sn(m['username']) ?? 'Someone',
       avatarUrl: _sn(m['profilePictureUrl']),
       role: _sn(m['role']),
+      paid: m['paid'] == true,
     );
   }
 }
@@ -99,6 +102,21 @@ class BillLine {
   final BillPerson? orderedBy;
   final bool addedByStaff;
 
+  /// Who pays for this line when the bill is split by what each ordered.
+  final List<BillPerson> paidForBy;
+
+  /// Nobody had it on their own: the whole table shares it.
+  final bool sharedByTable;
+
+  /// Money was paid on it, so who had it can no longer change.
+  final bool locked;
+
+  /// The viewer is one of the people paying for it.
+  final bool mine;
+  final bool canClaim;
+  final bool canUnclaim;
+  final bool canShare;
+
   const BillLine({
     required this.id,
     required this.name,
@@ -106,7 +124,16 @@ class BillLine {
     this.lineTotalGhs,
     this.orderedBy,
     this.addedByStaff = false,
+    this.paidForBy = const [],
+    this.sharedByTable = false,
+    this.locked = false,
+    this.mine = false,
+    this.canClaim = false,
+    this.canUnclaim = false,
+    this.canShare = false,
   });
+
+  bool get canChange => canClaim || canUnclaim || canShare;
 
   factory BillLine.fromJson(Map<String, dynamic> j) => BillLine(
     id: _s(j['id']),
@@ -115,6 +142,16 @@ class BillLine {
     lineTotalGhs: _sn(j['lineTotalGhs']),
     orderedBy: BillPerson.maybe(j['orderedBy']),
     addedByStaff: j['addedByStaff'] == true,
+    paidForBy: _list(j['paidForBy'])
+        .map(BillPerson.maybe)
+        .whereType<BillPerson>()
+        .toList(),
+    sharedByTable: j['sharedByTable'] == true,
+    locked: j['locked'] == true,
+    mine: j['mine'] == true,
+    canClaim: j['canClaim'] == true,
+    canUnclaim: j['canUnclaim'] == true,
+    canShare: j['canShare'] == true,
   );
 }
 
@@ -186,7 +223,7 @@ class BillShare {
 
 class SharedBill {
   final String id;
-  final String splitMode; // WHOLE | EVEN | BY_ITEM | CUSTOM
+  final String splitMode; // BY_ITEM (default) | EVEN | CUSTOM
   final String status; // OPEN | PAID
   final BillPerson? owner;
   final String totalGhs;
@@ -225,7 +262,11 @@ class SharedBill {
 
   factory SharedBill.fromJson(Map<String, dynamic> j) => SharedBill(
     id: _s(j['id']),
-    splitMode: _sn(j['splitMode']) ?? 'WHOLE',
+    splitMode: switch (_sn(j['splitMode'])) {
+      'EVEN' => 'EVEN',
+      'CUSTOM' => 'CUSTOM',
+      _ => 'BY_ITEM',
+    },
     status: _sn(j['status']) ?? 'OPEN',
     owner: BillPerson.maybe(j['owner']),
     totalGhs: _sn(j['totalGhs']) ?? '0.00',
@@ -291,6 +332,21 @@ class TableBill {
   final List<BillPreviewPart> previewEven;
   final List<BillPayment> payments;
 
+  /// BY_ITEM (default: each pays what they ordered) | EVEN | CUSTOM.
+  final String splitMode;
+
+  /// Someone has paid, so the split can no longer change.
+  final bool splitLocked;
+
+  /// People at the table can say who had a line.
+  final bool linesOpen;
+
+  /// The host may change the whole split (until anyone pays).
+  final bool canChangeSplit;
+
+  /// Anyone at the table may pay everything still owed.
+  final bool canPayRest;
+
   const TableBill({
     required this.tabId,
     required this.status,
@@ -308,9 +364,17 @@ class TableBill {
     this.previewByItem = const [],
     this.previewEven = const [],
     this.payments = const [],
+    this.splitMode = 'BY_ITEM',
+    this.splitLocked = false,
+    this.linesOpen = false,
+    this.canChangeSplit = false,
+    this.canPayRest = false,
   });
 
   bool get isHost => viewerRole == 'HOST';
+
+  /// What is still owed on the whole bill.
+  String? get restGhs => bill?.remainingGhs;
   bool get billReady => status == 'FINALIZED';
   bool get isShared => people.length > 1 || (bill?.shares.length ?? 0) > 1;
 
@@ -348,6 +412,7 @@ class TableBill {
     final totals = _map(j['totals']);
     final preview = _map(j['preview']);
     final bill = _map(j['bill']);
+    final split = _map(j['split']);
     return TableBill(
       tabId: _s(j['tabId']),
       status: _sn(j['status']) ?? 'OPEN',
@@ -368,6 +433,15 @@ class TableBill {
       previewByItem: preview == null ? const [] : _parts(preview['byItem']),
       previewEven: preview == null ? const [] : _parts(preview['even']),
       payments: _list(j['payments']).map(BillPayment.fromJson).toList(),
+      splitMode: switch (split == null ? null : _sn(split['mode'])) {
+        'EVEN' => 'EVEN',
+        'CUSTOM' => 'CUSTOM',
+        _ => 'BY_ITEM',
+      },
+      splitLocked: split?['locked'] == true,
+      linesOpen: split?['linesOpen'] == true,
+      canChangeSplit: viewer?['canChangeSplit'] == true,
+      canPayRest: viewer?['canPayRest'] == true,
     );
   }
 }

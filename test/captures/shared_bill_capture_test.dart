@@ -81,7 +81,13 @@ class _Client extends ApiClient {
     if (endpoint == '/shared-bills/dine-in/t-1') {
       return _json(
         200,
-        tableBillJson(status: status, split: shot == 'table_split'),
+        tableBillJson(
+          stage: switch (shot) {
+            'table_open' => 'open',
+            'table_ready' => 'ready',
+            _ => 'paying',
+          },
+        ),
       );
     }
     return _json(404, {'success': false});
@@ -145,7 +151,7 @@ Future<void> _capture_(
                 child: Material(
                   type: MaterialType.transparency,
                   child: SplitSheet(
-                    bill: TableBill.fromJson(tableBillJson(split: false)),
+                    bill: TableBill.fromJson(tableBillJson(stage: 'ready')),
                     colors: colors,
                   ),
                 ),
@@ -181,7 +187,7 @@ Future<void> _capture_(
       final paid = BillPayRequest.fromMessageMetadata({
         ...payRequestMetadata(),
         'status': 'PAID',
-        'amountGhs': '37.12',
+        'amountGhs': '37.83',
         'wholeBill': false,
         'requesterName': 'Esi',
       })!;

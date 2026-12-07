@@ -2,8 +2,13 @@
 // =============================================================================
 // Shared bills and "pay for me" — /api/shared-bills.
 //
-// The two calls that move money (paying my part, paying a part a friend sent)
-// go through postFinancial: one Idempotency-Key per logical payment, kept
+// Nobody has to split a bill: each person's part is what they ordered, so
+// everyone can pay as soon as the restaurant brings it. Anyone at the table
+// can say who had a line ([setLine]); the host alone changes the whole split
+// ([setSplit]).
+//
+// The three calls that move money (paying my part, paying the rest, paying a
+// part a friend sent) go through postFinancial: one Idempotency-Key per logical payment, kept
 // across retries and app restarts, so a lost answer never charges twice. The
 // second factor rides in the body and is scrubbed from the stored snapshot.
 //
@@ -79,13 +84,12 @@ class SharedBillService {
     }
   }
 
-  /// Split the bill. [amounts] for CUSTOM (userId → "12.35");
-  /// [assignments] for BY_ITEM (itemId → userIds) when the host moves a line.
+  /// The host changes how the whole bill is split: BY_ITEM (the default),
+  /// EVEN, or CUSTOM [amounts] (userId → "12.35"). Everyone is told.
   Future<TableBill> setSplit(
     String tabId, {
     required String mode,
     Map<String, String>? amounts,
-    Map<String, List<String>>? assignments,
   }) async {
     final res = await _api.put('/shared-bills/dine-in/$tabId/split', {
       'mode': mode,
@@ -94,26 +98,41 @@ class SharedBillService {
           for (final e in amounts.entries)
             {'userId': int.tryParse(e.key) ?? e.key, 'amountGhs': e.value},
         ],
-      if (assignments != null)
-        'assignments': {
-          for (final e in assignments.entries)
-            e.key: [for (final id in e.value) int.tryParse(id) ?? id],
-        },
     });
     return TableBill.fromJson(_body(res.body));
   }
 
-  /// Pay my part of the table's bill (the whole bill when it is not split
-  /// and I am the host).
+  /// Anyone at the table says who had a line: CLAIM ("I had this"),
+  /// UNCLAIM ("I didn't") or SHARE (the whole table had it).
+  Future<TableBill> setLine(
+    String tabId, {
+    required String itemId,
+    required String action,
+  }) async {
+    final res = await _api.put(
+      '/shared-bills/dine-in/$tabId/lines/$itemId',
+      {'action': action},
+    );
+    return TableBill.fromJson(_body(res.body));
+  }
+
+  /// Pay my part of the table's bill. [expectedAmountGhs] is what the screen
+  /// showed: if the part changed meanwhile (someone said who had a line) the
+  /// server refuses with SHARE_CHANGED and nothing is charged.
   Future<BillReceipt> payMyShare(
     String tabId, {
     String? shareId,
+    String? expectedAmountGhs,
     SecondFactor? secondFactor,
   }) async {
-    final key = 'tab.$tabId.${shareId ?? 'mine'}';
+    final key = 'tab.$tabId.${shareId ?? 'mine'}.${expectedAmountGhs ?? ''}';
     final res = await _api.postFinancial(
       '/shared-bills/dine-in/$tabId/pay',
-      {if (shareId != null) 'shareId': shareId, ...?secondFactor?.toWire()},
+      {
+        if (shareId != null) 'shareId': shareId,
+        if (expectedAmountGhs != null) 'expectedAmountGhs': expectedAmountGhs,
+        ...?secondFactor?.toWire(),
+      },
       operationType: 'shared_bill.pay.$tabId',
       ref: _refs.putIfAbsent(key, FinancialOperationRef.new),
       failClosedOnPendingFingerprintChange: false,
@@ -121,6 +140,43 @@ class SharedBillService {
     return BillReceipt.fromJson(
       Map<String, dynamic>.from(_body(res.body)['receipt'] as Map),
     );
+  }
+
+  /// "I'll get this": pay everything still owed on the table's bill, each
+  /// part in its person's name. Returns one receipt per part, the last one
+  /// showing the bill settled.
+  Future<List<BillReceipt>> payRest(
+    String tabId, {
+    String? expectedAmountGhs,
+    SecondFactor? secondFactor,
+  }) async {
+    final res = await _api.postFinancial(
+      '/shared-bills/dine-in/$tabId/pay-rest',
+      {
+        if (expectedAmountGhs != null) 'expectedAmountGhs': expectedAmountGhs,
+        ...?secondFactor?.toWire(),
+      },
+      operationType: 'shared_bill.pay_rest.$tabId',
+      ref: _refs.putIfAbsent(
+        'rest.$tabId.${expectedAmountGhs ?? ''}',
+        FinancialOperationRef.new,
+      ),
+      failClosedOnPendingFingerprintChange: false,
+    );
+    final body = _body(res.body);
+    final list = body['receipts'];
+    final receipts = list is List
+        ? [
+            for (final r in list.whereType<Map>())
+              BillReceipt.fromJson(Map<String, dynamic>.from(r)),
+          ]
+        : <BillReceipt>[];
+    if (receipts.isEmpty && body['receipt'] is Map) {
+      receipts.add(
+        BillReceipt.fromJson(Map<String, dynamic>.from(body['receipt'] as Map)),
+      );
+    }
+    return receipts;
   }
 
   /// Pay the part a friend sent me in chat. The bill stays in their name.

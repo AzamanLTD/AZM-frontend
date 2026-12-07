@@ -83,8 +83,9 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  /// Pay my part of the shared bill (the whole bill when it is not split
-  /// and I am the host), from my cedi wallet, with a second factor.
+  /// Pay my part of the shared bill from my cedi wallet, with a second
+  /// factor. The amount on the button is sent along: if someone changed who
+  /// had a line meanwhile, nothing is charged and the bill reloads.
   Future<void> _payMyShare(TableBill table) async {
     final theme = ref.read(themeProvider);
     final service = ref.read(sharedBillServiceProvider);
@@ -94,12 +95,13 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       final receipt = await withSecondFactor<BillReceipt>(
         context,
         initial: secondFactorKindFor(ref.read(authProvider).user),
-        title: mine == null ? 'Pay the bill' : 'Pay your share',
+        title: (table.bill?.shares.length ?? 0) > 1 ? 'Pay your share' : 'Pay the bill',
         actionLabel: 'Pay ${ghs(amount)}',
         detail: table.businessName,
         attempt: (factor) => service.payMyShare(
           widget.tabId,
           shareId: mine?.id,
+          expectedAmountGhs: mine?.amountGhs,
           secondFactor: factor,
         ),
       );
@@ -117,6 +119,42 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     }
   }
 
+  /// "I'll get this": pay everything still owed, each part in its person's
+  /// name, from my cedi wallet, with a second factor.
+  Future<void> _payRest(TableBill table) async {
+    final theme = ref.read(themeProvider);
+    final service = ref.read(sharedBillServiceProvider);
+    final rest = table.restGhs;
+    try {
+      final receipts = await withSecondFactor<List<BillReceipt>>(
+        context,
+        initial: secondFactorKindFor(ref.read(authProvider).user),
+        title: 'Pay the rest',
+        actionLabel: 'Pay ${ghs(rest)}',
+        detail: table.businessName == null
+            ? 'Everything still owed at the table'
+            : 'Everything still owed at ${table.businessName}',
+        attempt: (factor) => service.payRest(
+          widget.tabId,
+          expectedAmountGhs: rest,
+          secondFactor: factor,
+        ),
+      );
+      _refresh();
+      if (receipts == null || receipts.isEmpty || !mounted) return;
+      await showBillReceiptSheet(
+        context,
+        theme: theme,
+        receipt: receipts.last,
+        viewerId: table.viewerId,
+      );
+    } catch (e) {
+      _refresh();
+      _say(_refusal(e, 'Payment failed. Nothing was charged.'));
+    }
+  }
+
+  /// The host changes how the whole bill is split; everyone is told.
   Future<void> _split(TableBill table) async {
     final choice = await showSplitSheet(
       context,
@@ -128,9 +166,30 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       await ref
           .read(sharedBillServiceProvider)
           .setSplit(widget.tabId, mode: choice.mode, amounts: choice.amounts);
-      _say('Bill split. Everyone at the table can now pay their part.');
+      _say('Split changed. Everyone at the table has been told.');
     } catch (e) {
-      _say(_refusal(e, 'Could not split the bill.'));
+      _say(_refusal(e, 'Could not change the split.'));
+    }
+    _refresh();
+  }
+
+  /// Anyone at the table says who had a line.
+  Future<void> _changeLine(TableBill table, BillLine line) async {
+    final action = await showLineSheet(
+      context,
+      theme: ref.read(themeProvider),
+      line: line,
+      nameOf: (p) => p == null
+          ? 'Someone'
+          : (p.id == table.viewerId ? 'You' : p.firstName),
+    );
+    if (action == null) return;
+    try {
+      await ref
+          .read(sharedBillServiceProvider)
+          .setLine(widget.tabId, itemId: line.id, action: action);
+    } catch (e) {
+      _say(_refusal(e, 'Could not change this line.'));
     }
     _refresh();
   }
@@ -644,6 +703,8 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                 colors: lower,
                 onRemoveGuest: _removeGuest,
                 onOpenReceipt: (id) => _openReceipt(id, table.viewerId),
+                onLineTap: (line) => _changeLine(table, line),
+                onChangeSplit: () => _split(table),
               ),
             ),
           ),
@@ -771,51 +832,77 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
 
     if (!table.billReady) return const SizedBox.shrink();
 
-    // The bill is ready. A guest has nothing to pay until the host splits.
-    if (bill == null && !table.isHost) {
-      return note(
-        'The bill is ready. Waiting for the host to split it.',
-        key: const Key('bill-wait-for-host'),
-      );
-    }
-
+    // The bill is ready. Nobody waits for a split: each person's part is
+    // what they ordered unless the host chose otherwise.
+    final rest = table.restGhs;
+    final restLeft = pesewas(rest) > 0;
+    final onlyPart = (bill?.shares.length ?? 0) <= 1;
     final children = <Widget>[];
+    Widget payRest({bool primary = false}) => SizedBox(
+      width: double.infinity,
+      child: primary
+          ? ElevatedButton(
+              key: const Key('bill-pay-rest'),
+              style: billPrimaryButton(context, c),
+              onPressed: () => _payRest(table),
+              child: Text('Pay the rest · ${ghs(rest)}'),
+            )
+          : OutlinedButton.icon(
+              key: const Key('bill-pay-rest'),
+              style: billSecondaryButton(context, c),
+              onPressed: () => _payRest(table),
+              icon: const Icon(HugeIconsStroke.wallet01, size: 17),
+              label: Text('Pay the rest · ${ghs(rest)}'),
+            ),
+    );
+
     if (mine != null && mine.isPaid) {
       children.add(
         note(
           mine.paidByFriend && mine.paidBy != null
-              ? '${mine.paidBy!.firstName} paid your share. ${ghs(bill?.remainingGhs)} left on the table.'
-              : 'You paid your share. ${ghs(bill?.remainingGhs)} left on the table.',
+              ? '${mine.paidBy!.firstName} paid your share. ${ghs(rest)} left on the table.'
+              : 'You paid your share. ${ghs(rest)} left on the table.',
           ink: c.success,
         ),
       );
-      if (mine.paymentId != null) {
-        children.add(
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              style: billSecondaryButton(context, c),
-              onPressed: () => _openReceipt(mine.paymentId!, table.viewerId),
-              icon: const Icon(HugeIconsStroke.invoice03, size: 17),
-              label: const Text('Receipt'),
-            ),
-          ),
-        );
-      }
+      children.add(
+        Row(
+          children: [
+            if (mine.paymentId != null)
+              secondary(
+                'Receipt',
+                HugeIconsStroke.invoice03,
+                () => _openReceipt(mine.paymentId!, table.viewerId),
+                const Key('bill-my-receipt'),
+              ),
+            if (mine.paymentId != null && table.canPayRest && restLeft)
+              const SizedBox(width: 8),
+            if (table.canPayRest && restLeft)
+              secondary(
+                'Pay the rest',
+                HugeIconsStroke.wallet01,
+                () => _payRest(table),
+                const Key('bill-pay-rest'),
+              ),
+          ],
+        ),
+      );
       return Column(mainAxisSize: MainAxisSize.min, children: children);
     }
-    if (bill != null && mine == null) {
-      return note('You have no part of this bill to pay.');
+    if (mine == null) {
+      children.add(note('Nothing on this bill is yours to pay.', key: const Key('bill-nothing-mine')));
+      if (table.canPayRest && restLeft) children.add(payRest(primary: true));
+      return Column(mainAxisSize: MainAxisSize.min, children: children);
     }
 
-    final pendingId = mine?.pendingRequestId;
+    final pendingId = mine.pendingRequestId;
     if (pendingId != null) {
       children.add(
         Row(
           children: [
             Expanded(
               child: Text(
-                'Sent to ${mine!.pendingPayer?.firstName ?? 'a friend'} to pay.',
+                'Sent to ${mine.pendingPayer?.firstName ?? 'a friend'} to pay.',
                 style: TextStyle(
                   color: c.textSecondary,
                   fontSize: 12.5,
@@ -832,26 +919,26 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
         ),
       );
     }
-    final canSplit = table.isHost && !(bill?.locked ?? false) && table.people.length > 1;
+    // The host's "Change split" sits on the bill card itself.
+    final showRest = table.canPayRest && !onlyPart && pesewas(rest) > pesewas(mine.amountGhs);
     children.add(
       Row(
         children: [
-          if (canSplit) ...[
-            secondary('Split', HugeIconsStroke.divideSign, () => _split(table),
-                const Key('bill-split')),
-            const SizedBox(width: 8),
-          ],
           secondary(
             'Ask a friend',
             HugeIconsStroke.sent,
             pendingId == null ? () => _askFriend(table) : null,
             const Key('bill-ask-friend'),
           ),
+          if (showRest) ...[
+            const SizedBox(width: 8),
+            secondary('Pay the rest', HugeIconsStroke.wallet01, () => _payRest(table),
+                const Key('bill-pay-rest')),
+          ],
         ],
       ),
     );
     children.add(const SizedBox(height: 10));
-    final amount = mine?.amountGhs ?? table.totalGhs;
     children.add(
       SizedBox(
         width: double.infinity,
@@ -860,9 +947,9 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
           style: billPrimaryButton(context, c),
           onPressed: () => _payMyShare(table),
           child: Text(
-            bill == null || bill.shares.length <= 1
-                ? 'Pay the bill · ${ghs(amount)}'
-                : 'Pay my share · ${ghs(amount)}',
+            onlyPart
+                ? 'Pay the bill · ${ghs(mine.amountGhs)}'
+                : 'Pay my share · ${ghs(mine.amountGhs)}',
           ),
         ),
       ),

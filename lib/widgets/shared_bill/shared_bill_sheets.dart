@@ -1,7 +1,8 @@
 // lib/widgets/shared_bill/shared_bill_sheets.dart
 // =============================================================================
-// The shared bill's sheets: Split (by item / evenly / custom), Ask a friend
-// to pay, and the receipt. Sheets sit on the mode's panel colour (white in
+// The shared bill's sheets: Change split (the host's: by what each ordered /
+// evenly / set amounts), who had a line (anyone at the table), Ask a friend to
+// pay, and the receipt. Sheets sit on the mode's panel colour (white in
 // light mode, near-black in dark), flat, with squircle avatars.
 // =============================================================================
 
@@ -93,7 +94,7 @@ ButtonStyle billSecondaryButton(BuildContext context, AzamanColors c) => Outline
 // ── Split ───────────────────────────────────────────────────────────────────
 
 class SplitChoice {
-  final String mode; // BY_ITEM | EVEN | CUSTOM | WHOLE
+  final String mode; // BY_ITEM | EVEN | CUSTOM
   final Map<String, String>? amounts;
   const SplitChoice(this.mode, {this.amounts});
 }
@@ -124,9 +125,9 @@ class _SplitSheetState extends State<SplitSheet> {
   @override
   void initState() {
     super.initState();
-    final current = widget.bill.bill?.splitMode;
+    final current = widget.bill.bill?.splitMode ?? widget.bill.splitMode;
     if (current == 'EVEN' || current == 'CUSTOM' || current == 'BY_ITEM') {
-      _mode = current!;
+      _mode = current;
     }
     for (final p in widget.bill.people) {
       final existing = widget.bill.bill?.shareOf(p.id)?.amountGhs;
@@ -170,7 +171,15 @@ class _SplitSheetState extends State<SplitSheet> {
     }
     // A split already saved in this mode shows its own figures.
     if (widget.bill.bill?.splitMode == _mode) {
-      return widget.bill.bill?.shareOf(userId)?.amountGhs;
+      return widget.bill.bill?.shareOf(userId)?.amountGhs ?? '0.00';
+    }
+    // Evenly, worked out the way the server does: whole pesewas, the
+    // first people get the odd one.
+    if (_mode == 'EVEN' && widget.bill.people.isNotEmpty) {
+      final n = widget.bill.people.length;
+      final i = widget.bill.people.indexWhere((p) => p.id == userId);
+      if (i < 0) return null;
+      return cedisFromPesewas(_total ~/ n + (i < _total % n ? 1 : 0));
     }
     return null;
   }
@@ -189,9 +198,9 @@ class _SplitSheetState extends State<SplitSheet> {
             _grabber(c),
             _title(
               c,
-              'Split the bill',
+              'Change split',
               sub: 'Total ${ghs(widget.bill.totalGhs)} for '
-                  '${widget.bill.people.length} people',
+                  '${widget.bill.people.length} people. Everyone at the table is told.',
             ),
             const SizedBox(height: 14),
             Container(
@@ -203,9 +212,9 @@ class _SplitSheetState extends State<SplitSheet> {
               child: Row(
                 children: [
                   for (final (mode, label, icon) in const [
-                    ('BY_ITEM', 'By item', HugeIconsStroke.menuRestaurant),
+                    ('BY_ITEM', 'By order', HugeIconsStroke.menuRestaurant),
                     ('EVEN', 'Evenly', HugeIconsStroke.divideSign),
-                    ('CUSTOM', 'Custom', HugeIconsStroke.pieChart),
+                    ('CUSTOM', 'Amounts', HugeIconsStroke.pieChart),
                   ])
                     Expanded(
                       child: GestureDetector(
@@ -249,7 +258,7 @@ class _SplitSheetState extends State<SplitSheet> {
             Text(
               switch (_mode) {
                 'BY_ITEM' =>
-                  'Everyone pays for what they ordered. Lines the waiter added are shared, and tax is shared in proportion.',
+                  'Split by what you ordered: each person pays for their own lines. Lines nobody claimed are shared evenly, and tax is shared in proportion. Anyone can tap a line to say who had it.',
                 'EVEN' =>
                   'Everyone pays the same. An odd pesewa goes to the first people.',
                 _ => 'Type what each person pays. It must add up to the total.',
@@ -355,6 +364,125 @@ class _SplitSheetState extends State<SplitSheet> {
                     ),
               child: const Text('Use this split'),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ── Who had a line ──────────────────────────────────────────────────────────
+
+/// CLAIM ("I had this"), UNCLAIM ("I didn't have this") or SHARE (the
+/// whole table had it); null when dismissed.
+Future<String?> showLineSheet(
+  BuildContext context, {
+  required ThemeProvider theme,
+  required BillLine line,
+  required String Function(BillPerson?) nameOf,
+}) => _sheet<String>(
+  context,
+  theme,
+  (ctx, c) => LineSheet(line: line, colors: c, nameOf: nameOf),
+);
+
+class LineSheet extends StatelessWidget {
+  const LineSheet({
+    super.key,
+    required this.line,
+    required this.colors,
+    required this.nameOf,
+  });
+  final BillLine line;
+  final AzamanColors colors;
+  final String Function(BillPerson?) nameOf;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    final who = line.sharedByTable
+        ? 'Shared by the table'
+        : line.paidForBy.isEmpty
+        ? 'Nobody yet'
+        : '${namesOf(line.paidForBy, nameOf)} ${line.paidForBy.length == 1 ? 'pays' : 'share'} for this';
+    Widget option(String action, String label, String hint, IconData icon) =>
+        InkWell(
+          key: Key('line-$action'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => Navigator.of(context).pop(action),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: c.softSurface,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, size: 19, color: c.textPrimary),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        hint,
+                        style: TextStyle(color: c.textTertiary, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+    return SafeArea(
+      child: Padding(
+        key: const Key('line-sheet'),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _grabber(c),
+            _title(c, '${line.quantity}× ${line.name} · ${ghs(line.lineTotalGhs)}', sub: who),
+            const SizedBox(height: 10),
+            if (line.canClaim)
+              option(
+                'CLAIM',
+                'I had this',
+                line.paidForBy.isEmpty || line.sharedByTable
+                    ? 'It goes on your part.'
+                    : 'You share it with ${namesOf(line.paidForBy, nameOf)}.',
+                HugeIconsStroke.userAdd01,
+              ),
+            if (line.canUnclaim)
+              option(
+                'UNCLAIM',
+                "I didn't have this",
+                line.paidForBy.length > 1
+                    ? 'It comes off your part.'
+                    : 'Nobody else has it, so the table shares it.',
+                HugeIconsStroke.userRemove01,
+              ),
+            if (line.canShare)
+              option(
+                'SHARE',
+                'Shared by the table',
+                'Everyone at the table pays the same part of it.',
+                HugeIconsStroke.userGroup,
+              ),
           ],
         ),
       ),
