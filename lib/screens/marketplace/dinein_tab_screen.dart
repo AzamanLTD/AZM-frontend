@@ -11,10 +11,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:azaman/models/kitchen_state.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/dinein_restaurant_ordering_screen.dart';
+import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 
@@ -28,11 +30,16 @@ class DineInTabScreen extends ConsumerStatefulWidget {
 class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     with WidgetsBindingObserver {
   Timer? _refreshTimer;
+  late final SocketService _socket;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Live kitchen states for this bill while it is open; the socket
+    // service rejoins the room after every reconnect.
+    _socket = ref.read(socketServiceProvider);
+    _socket.joinDineInTabRoom(widget.tabId);
     _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!mounted) return;
       ref.invalidate(dineInTabProvider(widget.tabId));
@@ -42,6 +49,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _socket.leaveDineInTabRoom(widget.tabId);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -251,6 +259,14 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                               ),
                             ),
                           ),
+                          if (item.kitchenState != null) ...[
+                            KitchenStatePill(
+                              key: ValueKey('kitchen-state-${item.id}'),
+                              state: item.kitchenState!,
+                              colors: colors,
+                            ),
+                            const SizedBox(width: 8),
+                          ],
                           Text(
                             tab.money(item.lineTotal),
                             style: TextStyle(
@@ -385,6 +401,47 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Where a dish is in the kitchen, as a small tinted pill on its bill line.
+class KitchenStatePill extends StatelessWidget {
+  final KitchenState state;
+  final AzamanColors colors;
+
+  const KitchenStatePill({
+    super.key,
+    required this.state,
+    required this.colors,
+  });
+
+  Color _tone() => switch (state.tone) {
+    KitchenTone.quiet => colors.textTertiary,
+    KitchenTone.waiting => colors.warning,
+    KitchenTone.active => colors.accent,
+    KitchenTone.ready => colors.success,
+    KitchenTone.done => colors.textSecondary,
+    KitchenTone.problem => colors.danger,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = _tone();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        state.customerLabel,
+        style: TextStyle(
+          fontSize: 11,
+          color: tone,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
   }
