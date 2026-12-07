@@ -463,7 +463,7 @@ void main() {
       expect(rig.gateway.meCalls, 1);
     });
 
-    test('Not you? Stop ends the session at the server', () async {
+    test('Wrong place? Stop sharing ends the session at the server', () async {
       final rig = Rig.create(session: customerSession());
       addTearDown(rig.dispose);
       await rig.controller.rescan();

@@ -125,7 +125,7 @@ final class PresenceSessionFailed extends PresenceSessionState {
   final String message;
 }
 
-/// The member pressed "Not you? Stop" and the server ended the session.
+/// The member pressed "Wrong place? Stop sharing" and the server ended the session.
 final class PresenceSessionEnded extends PresenceSessionState {
   const PresenceSessionEnded();
 }
@@ -404,7 +404,7 @@ class PresenceSessionController extends StateNotifier<PresenceSessionState> {
     }
   }
 
-  /// "Not you? Stop": ends the member's presence at the server.
+  /// "Wrong place? Stop sharing": ends the member's presence at the server.
   Future<void> end() async {
     _generation++;
     if (!_gateOpen) {

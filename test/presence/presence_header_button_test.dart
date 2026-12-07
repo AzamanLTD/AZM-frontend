@@ -255,9 +255,9 @@ void main() {
       expect(find.text('Osu'), findsOneWidget);
       expect(find.text('Menu'), findsOneWidget);
       expect(find.text('Your table bill'), findsOneWidget);
-      expect(find.text('Not you? Stop'), findsOneWidget);
+      expect(find.text('Wrong place? Stop sharing'), findsOneWidget);
 
-      await tester.tap(find.text('Not you? Stop'));
+      await tester.tap(find.text('Wrong place? Stop sharing'));
       await tester.pumpAndSettle();
       expect(gateway.endCalls, 1);
       expect(find.text('Stopped'), findsOneWidget);

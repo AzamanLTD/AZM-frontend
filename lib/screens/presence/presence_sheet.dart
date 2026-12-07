@@ -7,7 +7,7 @@
 // LOWER panel follows the card colour and holds what they can do there.
 //
 //   customer  "You're at <venue>" + branch, then the venue's actions (menu,
-//             table bill, pay, stay) and "Not you? Stop".
+//             table bill, pay, stay) and "Wrong place? Stop sharing".
 //   staff     "Working at <venue>", and the store's tickets, orders and
 //             shifts are reloaded.
 //   nothing   "We couldn't place you", honestly, with Try again.
@@ -823,7 +823,7 @@ class _CustomerActions extends StatelessWidget {
         _QuietButton(
           key: const ValueKey('presence-stop'),
           tone: tone,
-          label: 'Not you? Stop',
+          label: 'Wrong place? Stop sharing',
           onTap: onStop,
         ),
       ],
@@ -880,7 +880,7 @@ class _StaffPanel extends StatelessWidget {
         _QuietButton(
           key: const ValueKey('presence-stop'),
           tone: tone,
-          label: 'Not you? Stop',
+          label: 'Wrong place? Stop sharing',
           onTap: onStop,
         ),
       ],
