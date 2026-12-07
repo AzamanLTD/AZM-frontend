@@ -7,10 +7,11 @@
 // real MainWrapper:
 //
 //   * the initial page's TickerMode is enabled,
-//   * mid-transition BOTH the outgoing and the incoming page stay
-//     ticker-enabled (the entrance animation must run),
-//   * once navigation settles the outgoing page's TickerMode is DISABLED
-//     and the incoming page's is enabled — inactive pages stop
+//   * from the first frame of a switch only the tapped page is
+//     ticker-enabled: the page being left is offstage at once (it is never
+//     faded out over the new one — see shell_tab_switch_no_flash_test), so
+//     it has nothing left to animate,
+//   * after navigation settles the same holds — inactive pages stop
 //     consuming animation cycles,
 //   * navigating back re-enables the first page and disables the other —
 //     the budget is reversible, not a one-way kill switch,
@@ -69,7 +70,8 @@ class _InertSearchNotifier extends BusinessSearchNotifier {
 TickerMode _budgetOf(WidgetTester tester, Finder pageFinder) {
   final shellWrapper = find.ancestor(
     of: pageFinder,
-    matching: find.byType(TickerMode),
+    // The wrapper of an offstage page is offstage too.
+    matching: find.byType(TickerMode, skipOffstage: false),
   );
   // The nearest ancestor TickerMode is the shell's wrapper.
   return tester.widget<TickerMode>(shellWrapper.first);
@@ -123,8 +125,12 @@ void main() {
   ) async {
     await _pumpShell(tester);
 
-    final homeFinder = find.byType(AzamanHomePage);
-    final marketFinder = find.byType(MarketplaceHomeScreen);
+    // Offstage pages are still mounted: look past Offstage.
+    final homeFinder = find.byType(AzamanHomePage, skipOffstage: false);
+    final marketFinder = find.byType(
+      MarketplaceHomeScreen,
+      skipOffstage: false,
+    );
 
     // Before any navigation only Home is mounted and its budget is on.
     expect(homeFinder, findsOneWidget);
@@ -133,19 +139,20 @@ void main() {
 
     // Navigate Home -> Marketplace (tab 2 — NEW-HOME's 3-tab shell).
     _select(tester, 2);
-    // First frame of the transition: both pages exist, both budgets ON.
+    // First frame of the switch: both pages exist; only the tapped one
+    // keeps its tickers (the page being left is already offstage).
     await tester.pump(const Duration(milliseconds: 40));
     expect(homeFinder, findsOneWidget);
     expect(marketFinder, findsOneWidget);
     expect(
       _budgetOf(tester, homeFinder).enabled,
-      isTrue,
-      reason: 'mid-transition the outgoing page animates its exit',
+      isFalse,
+      reason: 'the page being left is offstage at once: nothing to animate',
     );
     expect(
       _budgetOf(tester, marketFinder).enabled,
       isTrue,
-      reason: 'mid-transition the incoming page animates its entrance',
+      reason: 'the tapped page runs its arrival',
     );
 
     // Let the transition complete. Fixed pumps, not pumpAndSettle: Home
