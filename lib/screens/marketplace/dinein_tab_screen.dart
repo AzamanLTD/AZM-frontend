@@ -3,6 +3,13 @@
 // DINE-IN TAB SCREEN — Customer side
 // Uses the canonical customer tab endpoint and can return to the same
 // restaurant journey with the active table context.
+//
+// Shared bills (when the admin switch is on): friends at the same table are
+// on the same bill. The screen shows who is at the table, what each person
+// ordered, and once the bill is ready lets the host split it (by item,
+// evenly, custom), each person pay their part, or send their part to a
+// friend in chat to pay in their name. With the switch off the shared-bill
+// route answers SHARED_BILLS_DISABLED and the screen is the old one.
 // =============================================================================
 
 import 'dart:async';
@@ -11,11 +18,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/models/marketplace_extensions_models.dart';
+import 'package:azaman/models/shared_bill_models.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/dinein_restaurant_ordering_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/shared_bill_service.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
+import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
+import 'package:azaman/widgets/shared_bill/table_bill_view.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 
 class DineInTabScreen extends ConsumerStatefulWidget {
@@ -28,6 +44,7 @@ class DineInTabScreen extends ConsumerStatefulWidget {
 class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     with WidgetsBindingObserver {
   Timer? _refreshTimer;
+  DineInTab? _lastTab;
 
   @override
   void initState() {
@@ -35,7 +52,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     WidgetsBinding.instance.addObserver(this);
     _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!mounted) return;
-      ref.invalidate(dineInTabProvider(widget.tabId));
+      _refresh();
     });
   }
 
@@ -49,7 +66,154 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      ref.invalidate(dineInTabProvider(widget.tabId));
+      _refresh();
+    }
+  }
+
+  void _refresh() {
+    ref.invalidate(dineInTabProvider(widget.tabId));
+    ref.invalidate(tableBillProvider(widget.tabId));
+  }
+
+  String _refusal(Object e, String fallback) =>
+      e is ApiException && e.message.isNotEmpty ? e.message : fallback;
+
+  void _say(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Pay my part of the shared bill (the whole bill when it is not split
+  /// and I am the host), from my cedi wallet, with a second factor.
+  Future<void> _payMyShare(TableBill table) async {
+    final theme = ref.read(themeProvider);
+    final service = ref.read(sharedBillServiceProvider);
+    final mine = table.myShare;
+    final amount = mine?.amountGhs ?? table.totalGhs;
+    try {
+      final receipt = await withSecondFactor<BillReceipt>(
+        context,
+        initial: secondFactorKindFor(ref.read(authProvider).user),
+        title: mine == null ? 'Pay the bill' : 'Pay your share',
+        actionLabel: 'Pay ${ghs(amount)}',
+        detail: table.businessName,
+        attempt: (factor) => service.payMyShare(
+          widget.tabId,
+          shareId: mine?.id,
+          secondFactor: factor,
+        ),
+      );
+      _refresh();
+      if (receipt == null || !mounted) return;
+      await showBillReceiptSheet(
+        context,
+        theme: theme,
+        receipt: receipt,
+        viewerId: table.viewerId,
+      );
+    } catch (e) {
+      _refresh();
+      _say(_refusal(e, 'Payment failed. Nothing was charged.'));
+    }
+  }
+
+  Future<void> _split(TableBill table) async {
+    final choice = await showSplitSheet(
+      context,
+      theme: ref.read(themeProvider),
+      bill: table,
+    );
+    if (choice == null) return;
+    try {
+      await ref
+          .read(sharedBillServiceProvider)
+          .setSplit(widget.tabId, mode: choice.mode, amounts: choice.amounts);
+      _say('Bill split. Everyone at the table can now pay their part.');
+    } catch (e) {
+      _say(_refusal(e, 'Could not split the bill.'));
+    }
+    _refresh();
+  }
+
+  Future<void> _askFriend(TableBill table) async {
+    final service = ref.read(sharedBillServiceProvider);
+    final amount = table.myShare?.amountGhs ?? table.totalGhs ?? '0.00';
+    final friend = await showAskFriendSheet(
+      context,
+      theme: ref.read(themeProvider),
+      friends: service.friends(),
+      amountGhs: amount,
+      businessName: table.businessName,
+    );
+    if (friend == null) return;
+    try {
+      await service.askFriend(
+        widget.tabId,
+        friendUserId: friend.userId,
+        shareId: table.myShare?.id,
+      );
+      _say('Sent to ${friend.name} in chat. You will be told when they pay.');
+    } catch (e) {
+      _say(_refusal(e, 'Could not send the bill.'));
+    }
+    _refresh();
+  }
+
+  Future<void> _takeBack(String requestId) async {
+    try {
+      await ref.read(sharedBillServiceProvider).cancel(requestId);
+    } catch (e) {
+      _say(_refusal(e, 'Could not take it back.'));
+    }
+    _refresh();
+  }
+
+  Future<void> _removeGuest(BillPerson guest) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Take ${guest.firstName} off this bill?'),
+        content: const Text(
+          "They leave the table's bill. What they ordered stays on it.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref
+          .read(sharedBillServiceProvider)
+          .removeGuest(widget.tabId, guest.id);
+    } catch (e) {
+      _say(_refusal(e, 'Could not remove this guest.'));
+    }
+    _refresh();
+  }
+
+  Future<void> _openReceipt(String paymentId, String? viewerId) async {
+    final theme = ref.read(themeProvider);
+    try {
+      final receipt = await ref
+          .read(sharedBillServiceProvider)
+          .receipt(paymentId);
+      if (!mounted) return;
+      await showBillReceiptSheet(
+        context,
+        theme: theme,
+        receipt: receipt,
+        viewerId: viewerId,
+      );
+    } catch (e) {
+      _say(_refusal(e, 'Receipt not found.'));
     }
   }
 
@@ -124,6 +288,15 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final asyncTab = ref.watch(dineInTabProvider(widget.tabId));
+    final latestTab = asyncTab.valueOrNull;
+    if (latestTab != null) _lastTab = latestTab;
+    final shared = ref.watch(tableBillProvider(widget.tabId)).valueOrNull;
+    final tabForShared = latestTab ?? _lastTab;
+    if (shared != null &&
+        tabForShared != null &&
+        (shared.totalGhs != null || shared.bill != null)) {
+      return _sharedScaffold(tabForShared, shared);
+    }
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -387,5 +560,313 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
         },
       ),
     );
+  }
+
+  // ── Shared table bill ─────────────────────────────────────────────────────
+
+  Widget _sharedScaffold(DineInTab tab, TableBill table) {
+    final theme = ref.watch(themeProvider);
+    final dark = theme.colors.isDark;
+    final panel = homePanelColors(theme);
+    final lower = homeLowerColors(theme);
+    final tableLabel = table.tableLabel ?? tab.tableLabel;
+    return Scaffold(
+      key: const Key('dinein-shared-bill'),
+      backgroundColor: homeLowerFill(dark, theme.cardVariant),
+      appBar: AppBar(
+        backgroundColor: homePanelFill(dark),
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        leading: IconButton(
+          icon: Icon(HugeIconsStroke.cancel01, color: panel.textSecondary),
+          onPressed: () => context.pop(),
+        ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              table.businessName ?? tab.businessName,
+              style: TextStyle(
+                color: panel.textPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            if (tableLabel != null && tableLabel.isNotEmpty)
+              Text(
+                tableLabel,
+                style: TextStyle(
+                  color: panel.textSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: panel.softSurface,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  switch (table.status) {
+                    'OPEN' => 'Eating',
+                    'FINALIZED' => (table.bill?.isPaid ?? false)
+                        ? 'Paid'
+                        : 'Bill ready',
+                    'CLOSED' => 'Paid',
+                    _ => table.status,
+                  },
+                  style: TextStyle(
+                    color: panel.textPrimary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () async => _refresh(),
+              child: TableBillView(
+                bill: table,
+                colors: lower,
+                onRemoveGuest: _removeGuest,
+                onOpenReceipt: (id) => _openReceipt(id, table.viewerId),
+              ),
+            ),
+          ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            decoration: BoxDecoration(
+              color: homePanelFill(dark),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(24),
+              ),
+            ),
+            child: SafeArea(
+              top: false,
+              child: _sharedActions(tab, table, panel),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sharedActions(DineInTab tab, TableBill table, AzamanColors c) {
+    final bill = table.bill;
+    final mine = table.myShare;
+    final hasMenu = tab.businessBizId != null && tab.businessBizId!.isNotEmpty;
+    Widget note(String text, {Key? key, Color? ink}) => Padding(
+      key: key,
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: ink ?? c.textSecondary,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+    Widget secondary(String label, IconData icon, VoidCallback? onTap, Key key) =>
+        Expanded(
+          child: OutlinedButton.icon(
+            key: key,
+            style: billSecondaryButton(context, c),
+            onPressed: onTap,
+            icon: Icon(icon, size: 17),
+            label: Text(label),
+          ),
+        );
+
+    if (table.status == 'OPEN') {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              if (hasMenu) ...[
+                secondary('Menu', HugeIconsStroke.menuRestaurant, _browseMenu,
+                    const ValueKey('dinein-browse-menu')),
+                const SizedBox(width: 8),
+              ],
+              if (tab.billRequestedAt == null)
+                secondary('Request bill', HugeIconsStroke.invoice01,
+                    _requestBill, const ValueKey('dinein-request-bill'))
+              else
+                Expanded(
+                  child: Container(
+                    key: const ValueKey('dinein-bill-requested'),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      color: c.softSurface,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      'Bill on its way',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: c.textSecondary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Text(
+                'Running total',
+                style: TextStyle(color: c.textSecondary, fontSize: 13),
+              ),
+              const Spacer(),
+              Text(
+                ghs(table.totalGhs),
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    if (bill?.isPaid == true || table.status == 'CLOSED') {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          note('The bill is settled. Thank you.', ink: c.success),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              style: billPrimaryButton(context, c),
+              onPressed: () => context.pop(),
+              child: const Text('Done'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (!table.billReady) return const SizedBox.shrink();
+
+    // The bill is ready. A guest has nothing to pay until the host splits.
+    if (bill == null && !table.isHost) {
+      return note(
+        'The bill is ready. Waiting for the host to split it.',
+        key: const Key('bill-wait-for-host'),
+      );
+    }
+
+    final children = <Widget>[];
+    if (mine != null && mine.isPaid) {
+      children.add(
+        note(
+          mine.paidByFriend && mine.paidBy != null
+              ? '${mine.paidBy!.firstName} paid your share. ${ghs(bill?.remainingGhs)} left on the table.'
+              : 'You paid your share. ${ghs(bill?.remainingGhs)} left on the table.',
+          ink: c.success,
+        ),
+      );
+      if (mine.paymentId != null) {
+        children.add(
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              style: billSecondaryButton(context, c),
+              onPressed: () => _openReceipt(mine.paymentId!, table.viewerId),
+              icon: const Icon(HugeIconsStroke.invoice03, size: 17),
+              label: const Text('Receipt'),
+            ),
+          ),
+        );
+      }
+      return Column(mainAxisSize: MainAxisSize.min, children: children);
+    }
+    if (bill != null && mine == null) {
+      return note('You have no part of this bill to pay.');
+    }
+
+    final pendingId = mine?.pendingRequestId;
+    if (pendingId != null) {
+      children.add(
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Sent to ${mine!.pendingPayer?.firstName ?? 'a friend'} to pay.',
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            TextButton(
+              key: const Key('bill-take-back'),
+              onPressed: () => _takeBack(pendingId),
+              child: const Text('Take it back'),
+            ),
+          ],
+        ),
+      );
+    }
+    final canSplit = table.isHost && !(bill?.locked ?? false) && table.people.length > 1;
+    children.add(
+      Row(
+        children: [
+          if (canSplit) ...[
+            secondary('Split', HugeIconsStroke.divideSign, () => _split(table),
+                const Key('bill-split')),
+            const SizedBox(width: 8),
+          ],
+          secondary(
+            'Ask a friend',
+            HugeIconsStroke.sent,
+            pendingId == null ? () => _askFriend(table) : null,
+            const Key('bill-ask-friend'),
+          ),
+        ],
+      ),
+    );
+    children.add(const SizedBox(height: 10));
+    final amount = mine?.amountGhs ?? table.totalGhs;
+    children.add(
+      SizedBox(
+        width: double.infinity,
+        child: ElevatedButton(
+          key: const Key('bill-pay-mine'),
+          style: billPrimaryButton(context, c),
+          onPressed: () => _payMyShare(table),
+          child: Text(
+            bill == null || bill.shares.length <= 1
+                ? 'Pay the bill · ${ghs(amount)}'
+                : 'Pay my share · ${ghs(amount)}',
+          ),
+        ),
+      ),
+    );
+    return Column(mainAxisSize: MainAxisSize.min, children: children);
   }
 }
