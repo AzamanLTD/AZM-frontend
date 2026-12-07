@@ -21,6 +21,16 @@ class ChatAvatar extends StatelessWidget {
   /// (the default) leaves the existing rendering untouched.
   final Gradient? storyRing;
 
+  /// When set, the avatar is a rounded square with this corner radius (the
+  /// chat list and chat header squircle) instead of the default continuous
+  /// curve. Null keeps every existing caller unchanged.
+  final double? cornerRadius;
+
+  /// A calm initials fallback: a flat [fallbackFill] with [fallbackInk]
+  /// initials instead of the name-hashed gradient. Both must be given.
+  final Color? fallbackFill;
+  final Color? fallbackInk;
+
   const ChatAvatar({
     super.key,
     this.imageUrl,
@@ -32,6 +42,9 @@ class ChatAvatar extends StatelessWidget {
     this.circular = false,
     this.ringStrokeWidth = 2.0,
     this.storyRing,
+    this.cornerRadius,
+    this.fallbackFill,
+    this.fallbackInk,
   });
 
   @override
@@ -55,9 +68,14 @@ class ChatAvatar extends StatelessWidget {
     // chat/header default.
     final ShapeBorder shape = circular
         ? const CircleBorder()
+        : cornerRadius != null
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(cornerRadius!),
+          )
         : ContinuousRectangleBorder(
             borderRadius: BorderRadius.circular(size * 0.5),
           );
+    final calm = fallbackFill != null && fallbackInk != null;
 
     final body = SizedBox(
       width: size,
@@ -70,7 +88,8 @@ class ChatAvatar extends StatelessWidget {
             height: size,
             decoration: ShapeDecoration(
               shape: shape,
-              gradient: hasImage ? null : gradient,
+              color: !hasImage && calm ? fallbackFill : null,
+              gradient: hasImage || calm ? null : gradient,
             ),
             child: ClipPath(
               clipper: ShapeBorderClipper(shape: shape),
@@ -114,16 +133,20 @@ class ChatAvatar extends StatelessWidget {
 
   Widget _initialsWidget(String name, double size) {
     final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
-    return Center(
+    final calm = fallbackFill != null && fallbackInk != null;
+    final text = Center(
       child: Text(
         initial,
         style: TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w700,
+          color: calm ? fallbackInk : Colors.white,
+          fontWeight: calm ? FontWeight.w600 : FontWeight.w700,
           fontSize: size * 0.38,
         ),
       ),
     );
+    // The image placeholder sits inside the shape, so it carries the
+    // calm fill itself.
+    return calm ? ColoredBox(color: fallbackFill!, child: text) : text;
   }
 
   static Widget _avatarFlightShuttle(

@@ -135,12 +135,29 @@ class InboxEntry {
     );
   }
 
+  /// Members who have not left: the list payload also carries removed ones.
+  static int activeMemberCount(GroupSummary g) =>
+      g.members.where((m) => m.removedAt == null).length;
+
+  /// The group's description, or else who is in it ("ama, esi, akos"). The
+  /// list payload carries no latest group message, so the row never pretends
+  /// to show one.
+  static String groupPreview(GroupSummary g) {
+    final d = g.description?.trim();
+    if (d != null && d.isNotEmpty) return d;
+    final names = [
+      for (final m in g.members)
+        if (m.removedAt == null && (m.username ?? '').isNotEmpty) m.username!,
+    ];
+    return names.join(', ');
+  }
+
   static InboxEntry fromGroup(GroupSummary g) => InboxEntry(
     kind: InboxKind.group,
     id: g.id,
     title: g.name,
     avatarUrl: g.avatarUrl,
-    preview: g.description ?? '${g.members.length} members',
+    preview: groupPreview(g),
     lastAt: g.updatedAt,
     signal: g.isSusuActive
         ? InboxSignal.susuActive

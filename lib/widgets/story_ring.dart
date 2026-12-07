@@ -284,10 +284,17 @@ StoryRingSplit storyRingSplit(StoryRingCounts c) {
   );
 }
 
-/// Stroke width: confident when something is new, quieter when all viewed.
+/// The thickest a ring gets: a fine line, not a band (chat clean-up pass).
+const double kStoryRingMaxStroke = 1.5;
+
+/// Stroke width: a fine line, about 1.5dp when something is new and
+/// quieter when all viewed. Small rings (the compact strip) scale down so
+/// the line never crowds the photo.
 double storyRingStroke(double size, StoryRingSplit split) {
   if (!split.hasRing) return 0;
-  return split.allViewed ? size * 0.03 : size * 0.047;
+  return split.allViewed
+      ? math.min(size * 0.03, 1.0)
+      : math.min(size * 0.047, kStoryRingMaxStroke);
 }
 
 class _StoryRingPainter extends CustomPainter {

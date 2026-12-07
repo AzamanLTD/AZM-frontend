@@ -3,9 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat_unread_badge.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/widgets/inbox/inbox_row.dart';
+import 'package:azaman/widgets/inbox/inbox_tone.dart';
 
 Future<void> _pump(
   WidgetTester tester,
@@ -70,7 +73,7 @@ void main() {
     expect(find.byKey(const ValueKey('inbox_row_mention')), findsNothing);
   });
 
-  testWidgets('group row with active Susu shows the ring and glyph', (
+  testWidgets('group row with active Susu shows the glyph, never a ring', (
     tester,
   ) async {
     final g = GroupSummary(
@@ -84,14 +87,140 @@ void main() {
     );
     await _pump(tester, InboxEntry.fromGroup(g));
     expect(find.text('Market Mamas'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('group_susu_ring_active')),
-      findsOneWidget,
+    // No ring or border on a group avatar: the Susu reads from the glyph.
+    expect(find.byKey(const ValueKey('group_susu_ring_active')), findsNothing);
+    final gap = tester.widget<Container>(
+      find.byKey(const ValueKey('group_avatar_gap')),
     );
+    expect((gap.decoration! as BoxDecoration).border, isNull);
     expect(
       find.byKey(const ValueKey('inbox_signal_susuActive')),
       findsOneWidget,
     );
-    expect(find.text('0 members'), findsOneWidget);
+    // The member count sits beside the name now (the preview says who is
+    // in the group); this group has no members on the list payload.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('inbox_row_member_count')),
+        matching: find.text('0'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('group avatar is two overlapping squircles, never circles', (
+    tester,
+  ) async {
+    GroupMember m(int id, String name) => GroupMember(
+      id: 'm$id',
+      userId: id,
+      username: name,
+      role: 'MEMBER',
+      joinedAt: DateTime(2026),
+    );
+    final g = GroupSummary(
+      id: 'g2',
+      name: 'Trotro crew',
+      status: 'ACTIVE',
+      members: [m(1, 'kofi'), m(2, 'yaw'), m(3, 'esi')],
+      updatedAt: DateTime(2026, 10, 1),
+    );
+    await _pump(tester, InboxEntry.fromGroup(g));
+
+    final back = find.byKey(const ValueKey('group_avatar_back'));
+    final front = find.byKey(const ValueKey('group_avatar_front'));
+    expect(back, findsOneWidget);
+    expect(front, findsOneWidget);
+
+    // Both tiles are rounded squares (squircles), not ovals. The front
+    // face is the first member; the back tile is the second member, whose
+    // initial sits in the corner the front tile leaves uncovered.
+    final frontAvatar = tester.widget<ChatAvatar>(
+      find.descendant(of: front, matching: find.byType(ChatAvatar)),
+    );
+    expect(frontAvatar.circular, isFalse);
+    expect(frontAvatar.cornerRadius, isNotNull);
+    expect(frontAvatar.cornerRadius!, lessThan(frontAvatar.size / 2));
+    final backTile = tester.widget<Container>(
+      find.descendant(of: back, matching: find.byType(Container)).first,
+    );
+    final backBox = backTile.decoration! as BoxDecoration;
+    expect(backBox.shape, BoxShape.rectangle);
+    final backRadius = (backBox.borderRadius! as BorderRadius).topLeft.x;
+    expect(backRadius, greaterThan(0));
+    expect(backRadius, lessThan(tester.getSize(back).width / 2));
+    expect(find.byType(ClipOval), findsNothing);
+
+    // They overlap: the front (bottom-left) covers part of the back
+    // (top-right), and neither sits fully inside the other.
+    final b = tester.getRect(back);
+    final fr = tester.getRect(front);
+    expect(b.overlaps(fr), isTrue);
+    expect(fr.left, lessThan(b.left));
+    expect(fr.bottom, greaterThan(b.bottom));
+
+    // The faces are the first two members, and the preview names the
+    // members instead of inventing a message.
+    expect(find.text('K'), findsOneWidget);
+    expect(find.text('Y'), findsOneWidget);
+    expect(find.text('kofi, yaw, esi'), findsOneWidget);
+
+    // The back initial is fully visible: clear of the front tile and its
+    // cut-out gap.
+    final gapFinder = find.byKey(const ValueKey('group_avatar_gap'));
+    final backInitial = tester.getRect(
+      find.byKey(const ValueKey('group_avatar_back_initial')),
+    );
+    expect(backInitial.overlaps(tester.getRect(gapFinder)), isFalse);
+
+    // The tiles are separated by a thin cut-out in the row's background
+    // colour, not a dark border.
+    final gap = tester.widget<Container>(gapFinder);
+    final gapBox = gap.decoration! as BoxDecoration;
+    expect(gapBox.border, isNull);
+    expect(gap.padding, const EdgeInsets.all(2));
+    final theme = ProviderScope.containerOf(
+      tester.element(gapFinder),
+    ).read(themeProvider);
+    expect(gapBox.color, InboxTone.of(theme).lowerFill);
+  });
+
+  testWidgets('a friend squircle gets a thin ring only when online', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const InboxEntry(
+        kind: InboxKind.friend,
+        id: 'f3',
+        title: 'esi',
+        friendId: 9,
+        isOnline: true,
+      ),
+    );
+    final ringFinder = find.byKey(const ValueKey('inbox_row_online_ring'));
+    expect(ringFinder, findsOneWidget);
+    final avatar = tester.widget<ChatAvatar>(find.byType(ChatAvatar));
+
+    // A 1.5dp hairline with a 2dp gap to the squircle: the ring's outer
+    // edge sits 3.5dp outside the face and the border is 1.5dp wide.
+    final ring = tester.widget<DecoratedBox>(ringFinder);
+    final border = (ring.decoration as BoxDecoration).border! as Border;
+    expect(border.isUniform, isTrue);
+    expect(border.top.width, 1.5);
+    final face = tester.getRect(find.byType(ChatAvatar));
+    final ringRect = tester.getRect(ringFinder);
+    expect(face.left - ringRect.left, closeTo(3.5, 0.01));
+    expect(ringRect.bottom - face.bottom, closeTo(3.5, 0.01));
+    expect(avatar.cornerRadius, InboxRow.avatarRadius);
+    expect(avatar.size, InboxRow.avatarSize);
+    // No pulsing online dot any more.
+    expect(avatar.showOnlineDot, isFalse);
+
+    await _pump(
+      tester,
+      const InboxEntry(kind: InboxKind.friend, id: 'f4', title: 'abena'),
+    );
+    expect(find.byKey(const ValueKey('inbox_row_online_ring')), findsNothing);
   });
 }

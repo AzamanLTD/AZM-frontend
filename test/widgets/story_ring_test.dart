@@ -124,6 +124,19 @@ void main() {
       expect(storyRingStroke(64, split), lessThan(storyRingStroke(64, active)));
     });
 
+    test('the ring is a fine line: about 1.5dp at most, at every size', () {
+      final active = storyRingSplit(const StoryRingCounts(
+        unviewedSilentCount: 1, hasUnviewed: true, unviewedCountKnown: true));
+      final seen = storyRingSplit(const StoryRingCounts(viewedCount: 2));
+      for (final size in [24.0, 56.0, 64.0, 96.0]) {
+        expect(storyRingStroke(size, active), lessThanOrEqualTo(1.5));
+        expect(storyRingStroke(size, seen), lessThanOrEqualTo(1.0));
+        expect(storyRingStroke(size, seen),
+            lessThan(storyRingStroke(size, active)));
+      }
+      expect(storyRingStroke(64, active), 1.5);
+    });
+
     test('an unseen flag without a count is all colour, never a guessed fraction', () {
       final split = storyRingSplit(StoryRingCounts.fromUnseenFlag(true));
       expect(split.unviewedFraction, 1);
