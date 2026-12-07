@@ -432,7 +432,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The detail Add total reflects the raised unit price.
-      expect(find.text('Add to tray · 13.50'), findsOneWidget);
+      expect(find.text('Add to tray · 13.50 USDC'), findsOneWidget);
 
       await tester.tap(find.textContaining('Add to tray').first);
       await tester.pump(const Duration(milliseconds: 500));
@@ -567,14 +567,13 @@ void main() {
       );
       await tester.pump();
 
-      // Menu row (initial state, empty selections) — GHS availability truth
-      // (review 2026-10-18): with no server-confirmed GHS price the row says
-      // 'Price unavailable' instead of falling back to a USDC figure. The
-      // canonical dish-price precedence (10.50 dish price, never the bare
-      // catalog 12.00) is still proven below on every charge-path surface:
-      // detail, build sheet, and the cart's own unit price.
-      expect(find.text('Price unavailable'), findsOneWidget);
-      expect(find.text('From 10.50 USDC'), findsNothing);
+      // Menu row (initial state, empty selections): no cedi price from the
+      // server, so the row shows the dish's own USDC price — the canonical
+      // dish price (10.50), never the bare catalog 12.00, never 0.00 — with
+      // "From" because the dish has choices. The same precedence is proven
+      // below on every charge-path surface: detail, build sheet, and cart.
+      expect(find.text('From 10.50 USDC'), findsOneWidget);
+      expect(find.text('Price unavailable'), findsNothing);
       expect(find.text('From 12.00 USDC'), findsNothing);
       expect(find.text('0.00 USDC'), findsNothing);
 
@@ -596,7 +595,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Detail Add total equals the build sheet total.
-      expect(find.text('Add to tray · 12.00'), findsOneWidget);
+      expect(find.text('Add to tray · 12.00 USDC'), findsOneWidget);
 
       await tester.tap(find.textContaining('Add to tray').first);
       await tester.pump(const Duration(milliseconds: 500));

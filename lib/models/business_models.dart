@@ -347,6 +347,25 @@ class CatalogSection {
           .toList(),
     );
   }
+
+  /// The same section holding [products] instead (used to carry server cedi
+  /// prices onto menu products — see store_price.dart).
+  CatalogSection withProducts(List<BusinessProduct> products) =>
+      identical(products, this.products)
+      ? this
+      : CatalogSection(
+          id: id,
+          businessProfileId: businessProfileId,
+          locationId: locationId,
+          name: name,
+          description: description,
+          displayOrder: displayOrder,
+          availableFrom: availableFrom,
+          availableTo: availableTo,
+          imageUrl: imageUrl,
+          isActive: isActive,
+          products: products,
+        );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -542,8 +561,7 @@ class BusinessProfile {
   final String? description;
   final String? website;
   final String? logoUrl;
-  final String?
-  coverImageUrl; // Banner shown at top of StorefrontScreen AND marketplace accordion drop-down
+  final String? coverImageUrl; // Banner shown at top of StorefrontScreen AND marketplace accordion drop-down
   final String? contactEmail;
   final String? phoneNumber;
   final String? address;
@@ -828,6 +846,29 @@ class BusinessProduct {
       cutoutUrl: _cutoutOf(json['media']),
     );
   }
+
+  /// This product with the server's cedi price [ghs] (an exact 2dp string
+  /// from another product read). Never a converted figure.
+  BusinessProduct withPriceGhs(String? ghs) => BusinessProduct(
+    id: id,
+    businessProfileId: businessProfileId,
+    name: name,
+    slug: slug,
+    priceUsdc: priceUsdc,
+    priceGhs: _parsePriceGhs(ghs),
+    totalRevenue: totalRevenue,
+    imageUrls: imageUrls,
+    isActive: isActive,
+    totalOrders: totalOrders,
+    tags: tags,
+    description: description,
+    category: category,
+    locationId: locationId,
+    deliveryTerms: deliveryTerms,
+    estimatedDelivery: estimatedDelivery,
+    optionGroups: optionGroups,
+    cutoutUrl: cutoutUrl,
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

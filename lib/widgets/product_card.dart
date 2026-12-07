@@ -13,6 +13,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -37,6 +38,7 @@ class ProductCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
     final onAccent = colors.isDark ? Colors.black : Colors.white;
+    final price = StorePrice.of(product);
 
     final card = Container(
       width: isHorizontal ? 160 : null,
@@ -72,31 +74,33 @@ class ProductCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                // GHS availability truth (review 2026-10-18): browse
-                // surfaces never fall back to the legacy USDC figure —
-                // without a server-confirmed GHS price the card says so.
-                // The unpriced case is a status note, not a price: single
-                // line, muted, ellipsized so a narrow card can never wrap
-                // it into a layout overflow (CI regression, run 39121267400).
-                product.priceGhs != null
-                    ? Text(
-                        'GH₵${product.priceGhs}',
-                        style: TextStyle(
-                          color: colors.accent,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      )
-                    : Text(
-                        'Price unavailable',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textTertiary,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                // The price the server sent: cedi first, else USDC (the
+                // popular-picks cards used to read only the cedi price and
+                // said "Price unavailable" for stores priced in USDC). The
+                // unpriced case is a status note, not a price: single line,
+                // muted, ellipsized so a narrow card can never overflow.
+                if (price.isKnown)
+                  Text(
+                    price.label(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.accent,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  )
+                else
+                  Text(
+                    StorePrice.unavailable,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textTertiary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 if (product.estimatedDelivery != null &&
                     product.estimatedDelivery!.isNotEmpty) ...[
                   const SizedBox(height: 4),

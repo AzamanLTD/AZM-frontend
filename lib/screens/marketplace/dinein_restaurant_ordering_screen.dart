@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/marketplace_extensions_models.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
@@ -10,6 +11,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/business_book_tab.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 
 class DineInRestaurantOrderingScreen extends ConsumerStatefulWidget {
@@ -62,17 +64,32 @@ class _DineInRestaurantOrderingScreenState
               as List<dynamic>? ??
           const [];
 
+      // The menu read carries no cedi prices; the storefront product read
+      // does (best effort — without it the menu keeps the prices it has).
+      Map<String, String> ghsById = const {};
+      try {
+        ghsById = ghsPricesFromStorefrontProducts(
+          await ref.read(storefrontProductsProvider(business.id).future),
+        );
+      } catch (_) {}
+
       if (!mounted) return;
       setState(() {
         _business = business;
-        _sections = rawSections
-            .whereType<Map<String, dynamic>>()
-            .map(CatalogSection.fromJson)
-            .toList(growable: false);
-        _uncategorisedProducts = rawUncategorised
-            .whereType<Map<String, dynamic>>()
-            .map(BusinessProduct.fromJson)
-            .toList(growable: false);
+        _sections = sectionsWithServerGhsPrices(
+          rawSections
+              .whereType<Map<String, dynamic>>()
+              .map(CatalogSection.fromJson)
+              .toList(growable: false),
+          ghsById,
+        );
+        _uncategorisedProducts = withServerGhsPrices(
+          rawUncategorised
+              .whereType<Map<String, dynamic>>()
+              .map(BusinessProduct.fromJson)
+              .toList(growable: false),
+          ghsById,
+        );
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());

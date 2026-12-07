@@ -31,6 +31,8 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
+import 'package:azaman/marketplace/store_price.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
@@ -320,19 +322,43 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           (body['uncategorised'] ?? body['uncategorisedProducts'])
               as List<dynamic>? ??
           [];
+      // The menu read carries no cedi prices; the storefront product read
+      // does. Best effort: without it the menu keeps the prices it has.
+      final ghsById = await _serverGhsPrices();
       if (!mounted) return;
       setState(() {
-        _menuSections = sections
-            .map((e) => CatalogSection.fromJson(e as Map<String, dynamic>))
-            .toList();
-        _uncategorisedProducts = uncategorised
-            .map((e) => BusinessProduct.fromJson(e as Map<String, dynamic>))
-            .toList();
+        _menuSections = sectionsWithServerGhsPrices(
+          sections
+              .map((e) => CatalogSection.fromJson(e as Map<String, dynamic>))
+              .toList(),
+          ghsById,
+        );
+        _uncategorisedProducts = withServerGhsPrices(
+          uncategorised
+              .map((e) => BusinessProduct.fromJson(e as Map<String, dynamic>))
+              .toList(),
+          ghsById,
+        );
         _menuLoading = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() => _menuLoading = false);
+    }
+  }
+
+  /// id → the server's cedi price for this store's products (empty when the
+  /// read fails or the store has none).
+  Future<Map<String, String>> _serverGhsPrices() async {
+    final business = _business;
+    if (business == null) return const {};
+    try {
+      final data = await ref.read(
+        storefrontProductsProvider(business.id).future,
+      );
+      return ghsPricesFromStorefrontProducts(data);
+    } catch (_) {
+      return const {};
     }
   }
 
@@ -625,9 +651,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
             ),
             const SizedBox(width: 12),
             Text(
-              '${product.priceUsdc.toStringAsFixed(2)} USDC',
+              StorePrice.of(product).label(from: product.hasOptions),
               style: TextStyle(
-                color: colors.accent,
+                color: StorePrice.of(product).isKnown
+                    ? colors.accent
+                    : colors.textTertiary,
                 fontSize: 14,
                 fontWeight: FontWeight.w800,
               ),

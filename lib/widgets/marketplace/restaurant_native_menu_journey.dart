@@ -15,6 +15,8 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/marketplace/marketplace_detail_surface.dart';
 import 'package:azaman/widgets/marketplace/restaurant_order_mode_switch.dart';
 import 'package:azaman/marketplace/menu/menu_document.dart';
+import 'package:azaman/marketplace/store_price.dart';
+import 'package:azaman/utils/az_money.dart';
 
 /// Modifier selections for one restaurant dish build (TASK-013 audit
 /// hardening: make the ID/name boundary explicit).
@@ -450,11 +452,10 @@ class _RestaurantNativeMenuJourneyState
     final dish = _dishFor(product);
     final configurable =
         dish.variants.isNotEmpty || dish.optionGroups.isNotEmpty;
-    // GHS availability truth (review 2026-10-18): the menu row renders ONLY
-    // the authoritative merchant GHS price — the legacy priceUsdc figure is
-    // never a fallback. Without a server-confirmed GHS price the row says so
-    // (the detail surface, build sheet, paper rip, and cart keep resolving
-    // restaurantEffectiveUnitPrice for their own canonical totals).
+    // The row shows the price the server sent: cedi first, else USDC, else
+    // "Price unavailable" (store_price.dart). The detail surface, build
+    // sheet, paper rip and cart keep resolving restaurantEffectiveUnitPrice
+    // for their own totals.
     return Semantics(
       button: true,
       label: '${product.name}${configurable ? ', customizable' : ''}',
@@ -521,11 +522,10 @@ class _RestaurantNativeMenuJourneyState
                       ),
                     const SizedBox(height: 3),
                     Text(
-                      product.priceGhs == null
-                          ? 'Price unavailable'
-                          : (configurable
-                                ? 'From GH₵${product.priceGhs}'
-                                : 'GH₵${product.priceGhs}'),
+                      StorePrice.fromParts(
+                        priceGhs: product.priceGhs,
+                        priceUsdc: dish.price ?? product.priceUsdc,
+                      ).label(from: configurable),
                       style: const TextStyle(
                         color: Color(0xFFB8860B),
                         fontSize: 11.5,
@@ -684,14 +684,7 @@ class _RestaurantNativeMenuJourneyState
                                 fontWeight: FontWeight.w800,
                               ),
                             )
-                          : Text(
-                              '${unit.toStringAsFixed(2)} USDC',
-                              style: TextStyle(
-                                color: widget.colors.accent,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
+                          : _detailPrice(product, dish, unit),
                     ),
                     if (widget.showQuantity) _quantityControl(),
                   ],
@@ -719,6 +712,43 @@ class _RestaurantNativeMenuJourneyState
     );
   }
 
+  /// The detail's price. The cedi price leads when the server sent one and
+  /// no choice has moved the price off it (choices are priced in USDC); the
+  /// USDC figure is what the tray and checkout charge, so it is always shown.
+  Widget _detailPrice(
+    BusinessProduct product,
+    RestaurantDish dish,
+    double unit,
+  ) {
+    final base = dish.price ?? product.priceUsdc;
+    final listed = unit == base
+        ? StorePrice.fromParts(priceGhs: product.priceGhs, priceUsdc: unit)
+        : StorePrice.fromParts(priceUsdc: unit);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          listed.label(),
+          style: TextStyle(
+            color: widget.colors.accent,
+            fontSize: 18,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        if (listed.secondary != null)
+          Text(
+            'Charged as ${listed.secondary}',
+            style: TextStyle(
+              color: widget.colors.textTertiary,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _chip(String label) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
     decoration: BoxDecoration(
@@ -741,7 +771,7 @@ class _RestaurantNativeMenuJourneyState
     if (!product.isActive) return 'Unavailable';
     if (unit == null) return 'Price unavailable';
     if (!canAdd) return 'Choose required options';
-    return 'Add to tray · ${(unit * _quantity).toStringAsFixed(2)}';
+    return 'Add to tray · ${AzMoney.amount(unit * _quantity)} USDC';
   }
 
   Widget _buildSheetLauncher(RestaurantDish dish) {
