@@ -376,7 +376,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(
-      find.byType(AzamanHomePage),
+      // Mounted but offstage while another tab is selected.
+      find.byType(AzamanHomePage, skipOffstage: false),
       findsOneWidget,
       reason: 'pages stay mounted across a swipe',
     );
@@ -399,7 +400,7 @@ void main() {
     expect(before, greaterThan(0), reason: 'the home list is scrolled');
 
     await _swipe(tester, -240); // → Chat
-    expect(find.byType(AzamanHomePage), findsOneWidget);
+    expect(find.byType(AzamanHomePage, skipOffstage: false), findsOneWidget);
 
     await _swipe(tester, 240); // → Home
     expect(

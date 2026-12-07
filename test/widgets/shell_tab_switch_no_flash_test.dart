@@ -1,0 +1,242 @@
+// =============================================================================
+// Shell tab switch: the tapped tab is on screen at once, and Home never
+// paints in between.
+//
+// Owner report: "there is a bit of a delay when navigating, and it sort of
+// displays the home screen a bit before it switches to the tab you actually
+// want to go to."
+//
+// Cause: the shell faded EVERY mounted page that was not selected out from
+// full opacity on every switch, and faded the tapped page in from nothing
+// over 350ms. Home is mounted from launch, so it painted through every switch
+// (Chat → Marketplace included) while the tapped page was still invisible.
+//
+// These tests pump the real MainWrapper frame by frame through a switch and
+// check what is actually painted on each frame.
+// =============================================================================
+
+import 'dart:io';
+import 'dart:typed_data' show ByteData, Uint8List;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/main.dart' show MainWrapper;
+import 'package:azaman/providers/auth_provider.dart' as auth_pkg;
+import 'package:azaman/providers/business_provider.dart';
+import 'package:azaman/providers/hologram_provider.dart';
+import 'package:azaman/providers/notification_provider.dart';
+import 'package:azaman/screens/friends/friends_hub_screen.dart';
+import 'package:azaman/screens/home_screen.dart';
+import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/widgets/premium_bottom_nav.dart';
+
+import '../support/money_access_test_support.dart';
+
+bool _fontsLoaded = false;
+
+Future<void> _loadFonts() async {
+  if (_fontsLoaded) return;
+  final bytes = await File('assets/fonts/Inter-Variable.ttf').readAsBytes();
+  final loader = FontLoader('Inter')
+    ..addFont(
+      Future<ByteData>.value(ByteData.view(Uint8List.fromList(bytes).buffer)),
+    );
+  await loader.load();
+  _fontsLoaded = true;
+}
+
+class _InertSearchNotifier extends BusinessSearchNotifier {
+  _InertSearchNotifier() : super(BusinessService());
+
+  @override
+  Future<void> search(
+    String query, {
+    String? category,
+    bool? verified,
+    String? subcategory,
+  }) async {}
+}
+
+Future<void> _pumpShell(
+  WidgetTester tester, {
+  bool reduceMotion = false,
+}) async {
+  SharedPreferences.setMockInitialValues({
+    'has_seen_flippable_card_hint': true,
+    'has_seen_drawer_peek_hint': true,
+  });
+  await tester.runAsync(_loadFonts);
+  await tester.binding.setSurfaceSize(const Size(390, 844));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+
+  final container = ProviderContainer(
+    overrides: [
+      auth_pkg.authProvider.overrideWith((ref) => auth_pkg.AuthProvider()),
+      unlockedMoneyAccess(),
+      unreadCountProvider.overrideWith((ref) => 0),
+      balanceDataProvider.overrideWith(
+        (ref) => const BalanceData(availableBalance: 100),
+      ),
+      oracleRateProvider.overrideWith((ref) => 1.0),
+      businessSearchProvider.overrideWith((ref) => _InertSearchNotifier()),
+    ],
+  );
+  addTearDown(container.dispose);
+
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: const Size(390, 844),
+            disableAnimations: reduceMotion,
+          ),
+          child: const MainWrapper(),
+        ),
+      ),
+    ),
+  );
+  await tester.pump(const Duration(milliseconds: 600));
+}
+
+void _select(WidgetTester tester, int index) {
+  tester
+      .widget<PremiumBottomNav>(find.byType(PremiumBottomNav))
+      .onItemSelected
+      .call(index);
+}
+
+/// How much of the page [type] reaches the screen this frame: 0 when it is
+/// offstage or under a fully transparent layer, otherwise the product of the
+/// opacities above it (1 = fully painted). Unmounted counts as 0.
+double _paintedOpacity(WidgetTester tester, Type type) {
+  final finder = find.byType(type, skipOffstage: false);
+  if (finder.evaluate().isEmpty) return 0;
+  RenderObject? node = tester.renderObject(finder);
+  var opacity = 1.0;
+  while (node != null) {
+    if (node is RenderOffstage && node.offstage) return 0;
+    if (node is RenderOpacity) opacity *= node.opacity;
+    if (node is RenderAnimatedOpacity) opacity *= node.opacity.value;
+    node = node.parent;
+  }
+  return opacity;
+}
+
+/// Pumps a switch to [index] one 16ms frame at a time for [frames] frames
+/// and records Home's painted opacity on every frame, plus the target's
+/// painted opacity on the FIRST frame.
+Future<({List<double> home, double targetFirst})> _switchFrameByFrame(
+  WidgetTester tester,
+  int index,
+  Type target, {
+  int frames = 30,
+}) async {
+  _select(tester, index);
+  final home = <double>[];
+  double? targetFirst;
+  for (var f = 0; f < frames; f++) {
+    await tester.pump(const Duration(milliseconds: 16));
+    home.add(_paintedOpacity(tester, AzamanHomePage));
+    targetFirst ??= _paintedOpacity(tester, target);
+  }
+  return (home: home, targetFirst: targetFirst!);
+}
+
+void main() {
+  testWidgets('Home → Chat: Chat is fully painted on the first frame and Home '
+      'never paints again', (tester) async {
+    await _pumpShell(tester);
+    expect(_paintedOpacity(tester, AzamanHomePage), 1.0);
+
+    final r = await _switchFrameByFrame(tester, 1, FriendsHubScreen);
+    expect(r.targetFirst, 1.0, reason: 'the tapped tab appears immediately');
+    expect(r.home, everyElement(0.0), reason: 'no Home frame during a switch');
+    expect(
+      find.byType(AzamanHomePage, skipOffstage: false),
+      findsOneWidget,
+      reason: 'Home stays mounted: its state is preserved',
+    );
+  });
+
+  testWidgets(
+    'Chat → Marketplace: Home, mounted underneath, is never painted',
+    (tester) async {
+      await _pumpShell(tester);
+      _select(tester, 1);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(_paintedOpacity(tester, AzamanHomePage), 0.0);
+
+      final r = await _switchFrameByFrame(tester, 2, MarketplaceHomeScreen);
+      expect(r.targetFirst, 1.0);
+      expect(r.home, everyElement(0.0));
+      // And the tab being left is gone on the same frame too.
+      expect(_paintedOpacity(tester, FriendsHubScreen), 0.0);
+    },
+  );
+
+  testWidgets('Marketplace → Chat, then a fast tap on Marketplace mid-glide: '
+      'Home never paints', (tester) async {
+    await _pumpShell(tester);
+    _select(tester, 2);
+    await tester.pump(const Duration(milliseconds: 600));
+
+    _select(tester, 1);
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(_paintedOpacity(tester, AzamanHomePage), 0.0);
+    final r = await _switchFrameByFrame(tester, 2, MarketplaceHomeScreen);
+    expect(r.targetFirst, 1.0);
+    expect(r.home, everyElement(0.0));
+  });
+
+  testWidgets('the arriving page glides only a few pixels and lands exactly', (
+    tester,
+  ) async {
+    await _pumpShell(tester);
+    _select(tester, 1);
+    await tester.pump(const Duration(milliseconds: 16));
+    final mid = tester.getTopLeft(find.byType(FriendsHubScreen)).dx;
+    expect(mid, greaterThan(0), reason: 'it arrives from the right');
+    expect(mid, lessThanOrEqualTo(390 * 0.04), reason: 'a glide, not a slide');
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getTopLeft(find.byType(FriendsHubScreen)).dx, 0.0);
+  });
+
+  testWidgets('reduced motion: the tapped page is simply there, no glide', (
+    tester,
+  ) async {
+    await _pumpShell(tester, reduceMotion: true);
+    _select(tester, 1);
+    await tester.pump();
+    expect(_paintedOpacity(tester, FriendsHubScreen), 1.0);
+    expect(tester.getTopLeft(find.byType(FriendsHubScreen)).dx, 0.0);
+    expect(_paintedOpacity(tester, AzamanHomePage), 0.0);
+    // Let the Chat page's own first-mount timers run out.
+    await tester.pump(const Duration(milliseconds: 600));
+  });
+
+  testWidgets('page state survives a round trip (no remount)', (tester) async {
+    await _pumpShell(tester);
+    final homeState = tester.state(
+      find.byType(AzamanHomePage, skipOffstage: false),
+    );
+    _select(tester, 2);
+    await tester.pump(const Duration(milliseconds: 600));
+    _select(tester, 1);
+    await tester.pump(const Duration(milliseconds: 600));
+    _select(tester, 0);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(
+      identical(tester.state(find.byType(AzamanHomePage)), homeState),
+      isTrue,
+    );
+  });
+}
