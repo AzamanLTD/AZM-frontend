@@ -811,41 +811,34 @@ class _BusinessDashboardScreenState
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        // Listing-price contract (backend BusinessPrice,
-                        // BE PR #359): priceGhs is the authoritative
-                        // server-confirmed GHS price — an exact 2dp string
-                        // shown verbatim. It is NEVER derived from
-                        // priceUsdc; when no eligible row exists there is
-                        // no GHS claim, only the labelled USDC payable.
-                        // Wrap, not Row: at 320dp the authoritative GHS
-                        // figure plus the USDC payable label exceed the
-                        // row and clipped (23px overflow). Wrapping moves
-                        // the payable label to its own line instead of
-                        // truncating either amount.
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 2,
-                          children: [
-                            if (p.priceGhs != null)
-                              Text(
-                                'GH₵${p.priceGhs}',
-                                style: TextStyle(
-                                  color: colors.accent,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            Text(
-                              '${AzMoney.amount(p.priceUsdc)} USDC payable',
+                        // The owner prices in cedis (owner rule, 7 Dec
+                        // 2026): priceGhs is the server-confirmed cedi
+                        // price, an exact 2dp string shown verbatim. A USDC
+                        // figure the server may still hold for an older
+                        // item is never shown. With no cedi price yet the
+                        // row says so and offers to set one.
+                        if (p.priceGhs != null)
+                          Text(
+                            'GH₵${p.priceGhs}',
+                            style: TextStyle(
+                              color: colors.accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          )
+                        else
+                          GestureDetector(
+                            key: ValueKey('product-${p.id}-set-cedi-price'),
+                            onTap: () => _openProductEditor(existing: p),
+                            child: Text(
+                              'No cedi price yet · Set a price',
                               style: TextStyle(
-                                color: p.priceGhs != null
-                                    ? colors.textTertiary
-                                    : colors.accent,
-                                fontSize: 11,
+                                color: colors.warning,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
                       ],
                     ),
                   ),
@@ -971,9 +964,8 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
     super.initState();
     final e = widget.existing;
     _nameCtrl = TextEditingController(text: e?.name ?? '');
-    _priceCtrl = TextEditingController(
-      text: e?.priceUsdc.toStringAsFixed(2) ?? '',
-    );
+    // Cedis only: the confirmed cedi price, or empty when there is none yet.
+    _priceCtrl = TextEditingController(text: e?.priceGhs ?? '');
     _descCtrl = TextEditingController(text: e?.description ?? '');
     _deliveryCtrl = TextEditingController(text: e?.estimatedDelivery ?? '');
     _imageUrl = e?.primaryImage;
@@ -1005,14 +997,12 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
-    // CONTRACT GAP (documented, not worked around): the seller editor can
-    // only manage priceUsdc. The authoritative merchant GHS price
-    // (BusinessPrice, BE PR #359) has NO merchant write surface in the
-    // products API — it arrives from admin/migration configuration, and
-    // this payload deliberately does not invent a GHS write.
+    // The owner's price is in cedis: priceGhs, an exact 2dp string, which
+    // the server saves as the owner's confirmed price in the same write.
+    // No USDC figure is sent. An unchanged price is not sent again.
     final data = <String, dynamic>{
       'name': _nameCtrl.text.trim(),
-      'priceUsdc': double.tryParse(_priceCtrl.text.trim()) ?? 0,
+      ...ownerCediPriceField(_priceCtrl.text, widget.existing?.priceGhs),
       if (_descCtrl.text.trim().isNotEmpty)
         'description': _descCtrl.text.trim(),
       if (_deliveryCtrl.text.trim().isNotEmpty)
@@ -1136,6 +1126,27 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
                     ),
                   ),
                 ),
+                if (widget.existing != null &&
+                    widget.existing!.priceGhs == null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    key: const ValueKey('product-editor-no-cedi-price'),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colors.warning.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      'No cedi price yet. Give this item its price in GH₵ '
+                      'to sell it at the till and to customers paying in '
+                      'cedis.',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _nameCtrl,
@@ -1156,12 +1167,10 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
                     ),
                   ],
                   style: TextStyle(color: colors.textPrimary),
-                  decoration: _dec(colors, 'Price (USDC)'),
-                  validator: (v) {
-                    final p = double.tryParse((v ?? '').trim());
-                    if (p == null || p <= 0) return 'Enter a valid price';
-                    return null;
-                  },
+                  decoration: _dec(colors, 'Price (GH₵)'),
+                  validator: (v) => ownerCediPriceText(v ?? '') == null
+                      ? 'Enter the price in cedis, above 0'
+                      : null,
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -1225,6 +1234,29 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
       borderSide: BorderSide.none,
     ),
   );
+}
+
+/// The owner's cedi price as the server takes it: an exact 2dp string
+/// ("25" → "25.00", "25.5" → "25.50"), or null when [input] is not an
+/// amount above zero with at most two decimals. Never a binary fraction.
+String? ownerCediPriceText(String input) {
+  final m = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(input.trim());
+  if (m == null) return null;
+  final whole = int.tryParse(m.group(1)!);
+  if (whole == null) return null;
+  final frac = (m.group(2) ?? '').padRight(2, '0');
+  if (whole == 0 && frac == '00') return null;
+  return '$whole.$frac';
+}
+
+/// The `priceGhs` entry of a product write: present when the typed price is
+/// new or differs from [current] (each one sent is a new confirmed price on
+/// the server), empty otherwise. Never a USDC figure.
+@visibleForTesting
+Map<String, dynamic> ownerCediPriceField(String input, String? current) {
+  final text = ownerCediPriceText(input);
+  if (text == null || text == current) return const {};
+  return {'priceGhs': text};
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
