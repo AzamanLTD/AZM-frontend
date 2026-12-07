@@ -19,8 +19,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/marketplace_nav_focus.dart';
-import 'package:azaman/providers/marketplace_search_binding.dart';
-import 'package:azaman/providers/marketplace_search_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/chat_provider.dart';
 import 'package:azaman/providers/notification_provider.dart';
@@ -270,16 +268,6 @@ class _NavItem {
   });
 }
 
-/// EXPERIENCE PASS §13 — the band rides the IME.
-///
-/// Scaffold does NOT lift its `bottomNavigationBar` above the keyboard
-/// (only the body is inset), so a search field living in the band would
-/// sit BEHIND the IME. This notifier is true while the band's own field
-/// holds focus; the band then pads its bottom by the live view-inset so
-/// it glues to the top edge of the keyboard — the IME motion stays
-/// attached to the surface instead of the band being buried.
-final ValueNotifier<bool> bandFieldFocused = ValueNotifier(false);
-
 const _kNavItems = [
   _NavItem(
     icon: HugeIconsStroke.home01,
@@ -354,11 +342,10 @@ class PremiumBottomNav extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
-    // Correction I: the focused Marketplace presentation is a provider-
-    // driven REORGANISATION of this band while the Marketplace root tab
-    // is selected — the shell sets the flag on tab selection, "…" clears
-    // it (staying on Marketplace), and Marketplace content taps restore
-    // it.
+    // Marketplace mode: a provider-driven REORGANISATION of this band
+    // while the Marketplace root tab is selected — the shell sets the flag
+    // on tab selection, the back circle clears it (staying on
+    // Marketplace), and Marketplace content taps restore it.
     final marketplaceFocused =
         selectedIndex == 2 && ref.watch(marketplaceNavFocusProvider);
     // Passed down once so the buttons do not re-read MediaQuery in four
@@ -387,153 +374,101 @@ class PremiumBottomNav extends ConsumerWidget {
         // bottom band. The trailing control sits in the row at the pill's
         // right, vertically centered on the pill, and the safe-area
         // padding below is computed ONCE for the whole band.
-        // §13: [_ImeBandPad] glues the band to the IME when the band's
-        // own field owns the keyboard (see the class comment).
         // UX-CORRECTION §5B — EXPLICIT bottom-control geometry: the whole
         // band carries a named outer right inset so the + never sits flush
         // against the viewport edge. The nav + plus read as ONE intentional
         // bottom control system: [pill —gap— plus —outer inset— screen
         // edge]. `lg` mirrors the pill's own rest lateral inset (16), so
         // the composition is symmetric at rest.
-        return _ImeBandPad(
-          child: Padding(
-            padding: const EdgeInsets.only(
-              right: NavScrollCompression.outerRightInset,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: inset),
-                    // PHASE 3 glass: the pill is an AzGlassNav. The sizing
-                    // container keeps the compression height; the glass owns
-                    // the surface, the sliding active capsule and the
-                    // compression opacity (applied to the content and the
-                    // tint, never as a layer over the blur).
-                    child: AnimatedContainer(
-                      duration: AzMotion.duration(context, MotionTokens.fast),
-                      height: h,
-                      child: AzGlassNav(
-                        itemCount: _kNavItems.length,
-                        // The focused Marketplace row is a search field, not
-                        // a set of items: no capsule there.
-                        selectedIndex: marketplaceFocused
-                            ? null
-                            : selectedIndex,
-                        // Never below `compressedOpacity` (0.92).
-                        opacity:
-                            1.0 -
-                            ((1.0 - NavScrollCompression.compressedOpacity) *
-                                t),
-                        child: LayoutBuilder(
-                          builder: (context, constraints) {
-                            Widget normalRow() => Row(
-                              children: List.generate(
-                                _kNavItems.length,
-                                (i) => _NavButton(
-                                  item: _kNavItems[i],
-                                  isSelected: selectedIndex == i,
-                                  index: i,
-                                  colors: colors,
-                                  reduceMotion: reduceMotion,
-                                  onTap: () => _handleTap(i),
-                                  onLongPress: onTabLongPress == null
-                                      ? null
-                                      : () => _handleLongPress(i),
-                                ),
-                              ),
-                            );
-                            // The selected tab reads by the accent colour of its
-                            // icon AND by the glass capsule AzGlassNav slides
-                            // under it (phase 3 glass; replaces correction G's
-                            // colour-only marking). Still no glow.
-                            final content = normalRow();
-                            // EXPERIENCE PASS §13: normal nav → search field is a
-                            // MORPH inside the SAME pill surface, never one widget
-                            // popping out as an unrelated TextField appears. The
-                            // pill container (height, radius, material, shadow)
-                            // is the persistent surface; only its CONTENT
-                            // cross-fades — a fast 8% vertical slide keeps the
-                            // direction of the change legible. Reduced motion
-                            // honours the fade only (no slide). LayoutBuilder
-                            // rebuilds drive AnimatedSwitcher key changes; the
-                            // fade runs on the fast token so the field is usable
-                            // almost immediately.
-                            //
-                            // Reduced motion: the presentation still switches
-                            // (it used to keep the normal row here, so the
-                            // focused search row never appeared); it just
-                            // lands without the cross-fade.
-                            if (reduceMotion) {
-                              return marketplaceFocused
-                                  ? KeyedSubtree(
-                                      key: const ValueKey('nav-band-focused'),
-                                      child: _FocusedMarketplaceRow(
-                                        colors: colors,
-                                      ),
-                                    )
-                                  : content;
-                            }
-                            return AnimatedSwitcher(
-                              duration: AzMotion.duration(
-                                context,
-                                MotionTokens.fast,
-                              ),
-                              switchInCurve: Curves.easeOut,
-                              switchOutCurve: Curves.easeIn,
-                              layoutBuilder: (currentChild, outgoingChildren) =>
-                                  Stack(
-                                    alignment: Alignment.center,
-                                    children: [
-                                      ...outgoingChildren,
-                                      if (currentChild != null) currentChild,
-                                    ],
-                                  ),
-                              transitionBuilder: (child, anim) =>
-                                  FadeTransition(
-                                    opacity: anim,
-                                    child: SlideTransition(
-                                      position: Tween(
-                                        begin: const Offset(0, 0.08),
-                                        end: Offset.zero,
-                                      ).animate(anim),
-                                      child: child,
-                                    ),
-                                  ),
-                              child: marketplaceFocused
-                                  ? KeyedSubtree(
-                                      key: const ValueKey('nav-band-focused'),
-                                      child: _FocusedMarketplaceRow(
-                                        colors: colors,
-                                      ),
-                                    )
-                                  : KeyedSubtree(
-                                      key: const ValueKey('nav-band-normal'),
-                                      child: content,
-                                    ),
-                            );
-                          },
+        final normalBand = Padding(
+          padding: const EdgeInsets.only(
+            right: NavScrollCompression.outerRightInset,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: inset),
+                  // PHASE 3 glass: the pill is an AzGlassNav. The sizing
+                  // container keeps the compression height; the glass owns
+                  // the surface, the sliding active capsule and the
+                  // compression opacity (applied to the content and the
+                  // tint, never as a layer over the blur).
+                  child: AnimatedContainer(
+                    duration: AzMotion.duration(context, MotionTokens.fast),
+                    height: h,
+                    child: AzGlassNav(
+                      itemCount: _kNavItems.length,
+                      selectedIndex: selectedIndex,
+                      // Never below `compressedOpacity` (0.92).
+                      opacity:
+                          1.0 -
+                          ((1.0 - NavScrollCompression.compressedOpacity) * t),
+                      // The selected tab reads by the accent colour of its
+                      // icon AND by the glass capsule AzGlassNav slides
+                      // under it. Still no glow.
+                      child: Row(
+                        children: List.generate(
+                          _kNavItems.length,
+                          (i) => _NavButton(
+                            item: _kNavItems[i],
+                            isSelected: selectedIndex == i,
+                            index: i,
+                            colors: colors,
+                            reduceMotion: reduceMotion,
+                            onTap: () => _handleTap(i),
+                            onLongPress: onTabLongPress == null
+                                ? null
+                                : () => _handleLongPress(i),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-                if (trailing != null) ...[
-                  const SizedBox(width: AzSpace.sm),
-                  // Correction I: entering the focused Marketplace state
-                  // pushes the + horizontally out of the composition to the
-                  // right (a subtle easeInBack push/bounce), and it glides
-                  // back in with an easeOutBack when the normal nav is
-                  // restored.
-                  _PlusExit(
-                    visible: !marketplaceFocused,
-                    reduceMotion: reduceMotion,
-                    child: trailing!,
-                  ),
-                ],
+              ),
+              if (trailing != null) ...[
+                const SizedBox(width: AzSpace.sm),
+                // Entering Marketplace mode pushes the + horizontally out
+                // of the composition to the right (a subtle easeInBack
+                // push), and it glides back in with an easeOutBack when
+                // the full nav returns.
+                _PlusExit(
+                  visible: !marketplaceFocused,
+                  reduceMotion: reduceMotion,
+                  child: trailing!,
+                ),
               ],
-            ),
+            ],
+          ),
+        );
+
+        final marketplaceBand = _MarketplaceModeBand(
+          height: h,
+          colors: colors,
+          // The pill IS the selected Marketplace tab: a tap is the usual
+          // active-tab retap (scroll to top / lift), a long-press the
+          // vertical launcher.
+          onMarketplaceTap: () => _handleTap(2),
+          onMarketplaceLongPress: onTabLongPress == null
+              ? null
+              : () => _handleLongPress(2),
+          onBack: () {
+            AzamanHaptics.selection();
+            // One tap brings the whole nav row AND the + launcher back.
+            // A PRESENTATION change only: Marketplace stays selected and
+            // its content is untouched.
+            ref.read(marketplaceNavFocusProvider.notifier).state = false;
+          },
+        );
+
+        return _SafeBandPad(
+          child: _BandModeSwitch(
+            marketplaceMode: marketplaceFocused,
+            reduceMotion: reduceMotion,
+            normal: normalBand,
+            marketplace: marketplaceBand,
           ),
         );
       },
@@ -730,11 +665,15 @@ class _BadgeStack extends StatelessWidget {
 
 // ── CORRECTION I: the focused Marketplace band + the + exit ────────────────
 
-/// The + control's horizontal exit from the focused Marketplace state.
+/// The + control's horizontal exit into Marketplace mode.
 /// visible=true → in place beside the pill. visible=false → the control
 /// glides right, out of the composition, with an easeInBack push (a subtle
-/// anticipation-back-then-depart), then releases its layout space; the
-/// reverse glide uses easeOutBack for a settling bounce.
+/// anticipation-back-then-depart); the reverse glide uses easeOutBack for a
+/// settling bounce.
+///
+/// It keeps its layout slot while out: the full row it sits in is hidden in
+/// Marketplace mode anyway, and a slot that collapsed would change the
+/// band's height (the + is taller than the pill) and nudge the page.
 class _PlusExit extends StatefulWidget {
   const _PlusExit({
     required this.visible,
@@ -752,47 +691,20 @@ class _PlusExit extends StatefulWidget {
 
 class _PlusExitState extends State<_PlusExit>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _c;
-
-  bool _gone = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _c = AnimationController(
-      vsync: this,
-      duration: MotionTokens.standard,
-      value: widget.visible ? 1 : 0,
-    );
-    _gone = !widget.visible;
-    // Reduced motion: the state lands deterministically — no glide, no
-    // pending animation.
-    if (widget.reduceMotion) {
-      _c.value = widget.visible ? 1 : 0;
-      _gone = !widget.visible;
-    }
-    _c.addStatusListener(_onStatus);
-  }
-
-  void _onStatus(AnimationStatus status) {
-    if (status == AnimationStatus.dismissed && !widget.visible) {
-      // Fully out: release the layout space so the focused row's search
-      // field owns the remaining width.
-      if (mounted) setState(() => _gone = true);
-    }
-  }
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: MotionTokens.standard,
+    value: widget.visible ? 1 : 0,
+  );
 
   @override
   void didUpdateWidget(_PlusExit old) {
     super.didUpdateWidget(old);
     if (old.visible == widget.visible) return;
     if (widget.reduceMotion) {
+      // Reduced motion: the state lands deterministically — no glide.
       _c.value = widget.visible ? 1 : 0;
-      setState(() => _gone = !widget.visible);
-      return;
-    }
-    if (widget.visible) {
-      setState(() => _gone = false);
+    } else if (widget.visible) {
       _c.forward();
     } else {
       _c.reverse();
@@ -807,8 +719,6 @@ class _PlusExitState extends State<_PlusExit>
 
   @override
   Widget build(BuildContext context) {
-    if (_gone) return const SizedBox.shrink();
-    final t = _c.value; // 1 = in place, 0 = fully out
     // Departing: easeInBack (the push). Returning: easeOutBack (the
     // settle). The tween runs on raw ticks; the curve is applied to the
     // direction of travel.
@@ -816,222 +726,255 @@ class _PlusExitState extends State<_PlusExit>
       parent: _c,
       curve: widget.visible ? Curves.easeOutBack : Curves.easeInBack,
     );
-    return IgnorePointer(
-      ignoring: t < 0.99,
-      child: Opacity(
-        opacity: (1.15 * t).clamp(0.0, 1.0),
-        child: AnimatedBuilder(
-          animation: curved,
-          builder: (context, child) => Transform.translate(
-            offset: Offset((1 - curved.value) * 96, 0),
-            child: child,
+    // Opacity and hit-testing are read INSIDE the builder, on every tick.
+    // They used to be read once in build(): coming back from Marketplace,
+    // build ran with the controller at 0, so the + stayed invisible and
+    // untappable after its glide finished — the launcher never returned
+    // until something else rebuilt the nav.
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, child) {
+        final t = _c.value; // 1 = in place, 0 = fully out
+        return IgnorePointer(
+          ignoring: t < 0.99,
+          child: Opacity(
+            opacity: (1.15 * t).clamp(0.0, 1.0),
+            child: Transform.translate(
+              offset: Offset((1 - curved.value) * 96, 0),
+              child: child,
+            ),
           ),
-          child: widget.child,
-        ),
-      ),
+        );
+      },
+      child: widget.child,
     );
   }
 }
 
-/// EXPERIENCE PASS §13 — the IME-riding band pad.
-///
-/// Scaffold does NOT lift its `bottomNavigationBar` above the keyboard
-/// (only the body is inset — and the MediaQuery handed to bottom widgets
-/// zeroes the view-insets), so a search field living in the band would
-/// otherwise sit BEHIND the IME. This pad tracks the live window metrics
-/// through a [WidgetsBindingObserver] (the canonical IME-tracker: it
-/// fires on every animation frame of the keyboard on a real device) and
-/// pads the band's bottom edge so it glues to the IME's top — while the
-/// band's own field owns focus (§13's [bandFieldFocused]). The band then
-/// TRACKS the keyboard instead of jumping after it.
-class _ImeBandPad extends StatefulWidget {
-  const _ImeBandPad({required this.child});
+/// The band's bottom edge: clear of the home indicator / gesture bar.
+class _SafeBandPad extends StatelessWidget {
+  const _SafeBandPad({required this.child});
 
   final Widget child;
-
-  @override
-  State<_ImeBandPad> createState() => _ImeBandPadState();
-}
-
-class _ImeBandPadState extends State<_ImeBandPad> with WidgetsBindingObserver {
-  double _ime = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncIme();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeMetrics() => _syncIme();
-
-  void _syncIme() {
-    // Only ride the IME while the band's own field owns the keyboard —
-    // a keyboard opened by a page BELOW the shell (forms, sheets) does
-    // not need the nav band hovering over it.
-    final ime = bandFieldFocused.value
-        ? MediaQueryData.fromView(View.of(context)).viewInsets.bottom
-        : 0.0;
-    if (ime != _ime && mounted) setState(() => _ime = ime);
-  }
 
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.of(context).padding.bottom;
     return Padding(
       padding: EdgeInsets.only(
-        bottom: _ime > 0
-            ? _ime + AzSpace.xs
-            : (bottom > 0 ? bottom + AzSpace.sm : AzSpace.lg),
+        bottom: bottom > 0 ? bottom + AzSpace.sm : AzSpace.lg,
       ),
-      child: widget.child,
+      child: child,
     );
   }
 }
 
-/// The focused Marketplace band: [ back (marketplace icon) (search field) ]
-/// — UX-CORRECTION §3: icon + search only, the "Marketplace" word is gone.
-/// The store icon is highlighted in the accent color; the search field binds
-/// to the AUTHORITATIVE marketplace search provider through
-/// [MarketplaceSearchBinding] — the same single owner of search state the
-/// screen uses; no second search provider is invented.
-class _FocusedMarketplaceRow extends ConsumerStatefulWidget {
-  const _FocusedMarketplaceRow({required this.colors});
+/// Swaps the band between the full nav row and Marketplace mode.
+///
+/// Both presentations share the band's slot. The full row stays MOUNTED
+/// (and keeps its size, so the band never jumps) while Marketplace mode is
+/// up — the + trigger inside it is the launcher's anchor and must not be
+/// torn down and rebuilt — but it is not painted, not hit-tested and not
+/// in the semantics tree once the switch has landed.
+///
+/// The switch is a short cross-fade with a slight settle of the incoming
+/// presentation. Reduced motion lands it on the next frame.
+class _BandModeSwitch extends StatefulWidget {
+  const _BandModeSwitch({
+    required this.marketplaceMode,
+    required this.reduceMotion,
+    required this.normal,
+    required this.marketplace,
+  });
 
-  final AzamanColors colors;
+  final bool marketplaceMode;
+  final bool reduceMotion;
+  final Widget normal;
+  final Widget marketplace;
 
   @override
-  ConsumerState<_FocusedMarketplaceRow> createState() =>
-      _FocusedMarketplaceRowState();
+  State<_BandModeSwitch> createState() => _BandModeSwitchState();
 }
 
-class _FocusedMarketplaceRowState
-    extends ConsumerState<_FocusedMarketplaceRow> {
-  late final TextEditingController _ctrl;
-  late final FocusNode _focus;
-
-  MarketplaceSearchBinding get _binding => MarketplaceSearchBinding(ref);
+class _BandModeSwitchState extends State<_BandModeSwitch>
+    with SingleTickerProviderStateMixin {
+  /// 0 = full nav row, 1 = Marketplace mode.
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: MotionTokens.standard,
+    value: widget.marketplaceMode ? 1 : 0,
+  );
 
   @override
-  void initState() {
-    super.initState();
-    _ctrl = TextEditingController(
-      text: ref.read(marketplaceSearchProvider).text,
-    );
-    _focus = FocusNode();
-    _focus.addListener(() {
-      if (mounted) _binding.onFocus(_focus.hasFocus);
-      // §13: while THIS field owns the keyboard, the band rides the IME.
-      bandFieldFocused.value = _focus.hasFocus;
-    });
+  void didUpdateWidget(_BandModeSwitch old) {
+    super.didUpdateWidget(old);
+    if (old.marketplaceMode == widget.marketplaceMode) return;
+    final target = widget.marketplaceMode ? 1.0 : 0.0;
+    if (widget.reduceMotion) {
+      _c.value = target;
+    } else {
+      _c.animateTo(target, curve: MotionTokens.symmetric);
+    }
   }
 
   @override
   void dispose() {
-    _focus.dispose();
-    _ctrl.dispose();
+    _c.dispose();
     super.dispose();
-  }
-
-  void _restoreNormalNav() {
-    AzamanHaptics.selection();
-    // "…" restores the normal navigation bar: a PRESENTATION change only.
-    // The user stays on Marketplace, the tab stays selected, the content
-    // is untouched.
-    ref.read(marketplaceNavFocusProvider.notifier).state = false;
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = widget.colors;
-    // Mirror the provider's committed text back into the field (the
-    // provider is the single owner of search state).
-    ref.listen(marketplaceSearchProvider.select((s) => s.text), (_, text) {
-      if (_ctrl.text != text) _ctrl.text = text;
-    });
+    final mode = widget.marketplaceMode;
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) {
+        final t = _c.value;
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            // The full nav row: sizes the band in both modes.
+            Visibility(
+              key: const ValueKey('nav-band-normal'),
+              visible: t < 1,
+              maintainState: true,
+              maintainAnimation: true,
+              maintainSize: true,
+              child: IgnorePointer(
+                ignoring: mode,
+                child: ExcludeSemantics(
+                  excluding: mode,
+                  child: Opacity(opacity: 1 - t, child: widget.normal),
+                ),
+              ),
+            ),
+            if (t > 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  ignoring: !mode,
+                  child: ExcludeSemantics(
+                    excluding: !mode,
+                    child: Opacity(
+                      opacity: t,
+                      child: Transform.scale(
+                        scale: 0.94 + 0.06 * t,
+                        child: Center(
+                          key: const ValueKey('nav-band-focused'),
+                          child: widget.marketplace,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Marketplace mode: [ (back) ( Marketplace ) ].
+///
+/// The Marketplace item sits in its own glass pill in the bottom middle; the
+/// back button is a separate glass circle to its left, detached from it. An
+/// empty slot the circle's width balances the right side, so the pill is
+/// centred on the screen, not on the pair. One tap on back brings the full
+/// nav row and the + launcher back.
+///
+/// The marketplace screen owns its own search at the top; the band carries
+/// none. Both surfaces follow the shared glass tier rule (solid under Reduce
+/// effects or high contrast).
+class _MarketplaceModeBand extends StatelessWidget {
+  const _MarketplaceModeBand({
+    required this.height,
+    required this.colors,
+    required this.onBack,
+    required this.onMarketplaceTap,
+    this.onMarketplaceLongPress,
+  });
+
+  final double height;
+  final AzamanColors colors;
+  final VoidCallback onBack;
+  final VoidCallback onMarketplaceTap;
+  final VoidCallback? onMarketplaceLongPress;
+
+  /// The gap between the back circle and the pill: wide enough that they
+  /// read as two objects, close enough that they read as one control.
+  static const double gap = AzSpace.sm;
+
+  @override
+  Widget build(BuildContext context) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        // UX-CORRECTION §3 — a proper back/left arrow button (the existing
-        // icon system), replacing the "…" glyph. Same action as before: a
-        // PRESENTATION exit only — Marketplace stays selected, its content
-        // stays put, only the navigation band restores.
+        AzGlassIconButton(
+          key: const ValueKey('marketplace-nav-back'),
+          size: height,
+          semanticLabel: 'Show full navigation',
+          onTap: onBack,
+          child: Icon(
+            HugeIconsStroke.arrowLeft01,
+            size: 20,
+            color: colors.textPrimary,
+          ),
+        ),
+        const SizedBox(width: gap),
         Semantics(
           button: true,
-          label: 'Show full navigation',
+          selected: true,
+          label: 'Marketplace',
+          excludeSemantics: true,
           child: GestureDetector(
-            key: const ValueKey('marketplace-nav-back'),
+            key: const ValueKey('marketplace-nav-pill'),
             behavior: HitTestBehavior.opaque,
-            onTap: _restoreNormalNav,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AzSpace.md,
-                vertical: AzSpace.sm,
-              ),
-              child: Icon(
-                Icons.arrow_back_ios_new_rounded,
-                size: 18,
-                color: colors.textSecondary,
-              ),
-            ),
-          ),
-        ),
-        // UX-CORRECTION §3 — the focused band identifies the tab by ICON
-        // only: the word "Marketplace" is gone so the search field owns
-        // the maximum usable horizontal space.
-        Icon(HugeIconsSolid.store01, size: 18, color: colors.accent),
-        const SizedBox(width: AzSpace.sm),
-        // The search field occupies the remaining right-hand space and
-        // binds to the AUTHORITATIVE search provider.
-        Expanded(
-          child: TextField(
-            key: const ValueKey('marketplace-nav-search'),
-            controller: _ctrl,
-            focusNode: _focus,
-            textInputAction: TextInputAction.search,
-            onSubmitted: _binding.onSubmit,
-            onChanged: (v) => _binding.onChanged(v),
-            style: AzText.bodyS.copyWith(color: colors.textPrimary),
-            decoration: InputDecoration(
-              hintText: 'Search Marketplace',
-              hintStyle: AzText.caption.copyWith(color: colors.textTertiary),
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AzSpace.md,
-                vertical: 8,
-              ),
-              filled: true,
-              fillColor: colors.isDark
-                  ? Colors.white.withValues(alpha: 0.06)
-                  : Colors.black.withValues(alpha: 0.04),
-              prefixIcon: Icon(
-                HugeIconsStroke.search01,
-                size: 16,
-                color: colors.textTertiary,
-              ),
-              prefixIconConstraints: const BoxConstraints(
-                minWidth: 34,
-                minHeight: 34,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(999),
-                borderSide: BorderSide.none,
+            onTap: onMarketplaceTap,
+            onLongPress: onMarketplaceLongPress,
+            child: AzGlassSurface(
+              height: height,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: AzGlassPill(
+                  accent: colors.accent,
+                  // Already on glass: tint, rim and sheen, no second blur.
+                  backdrop: false,
+                  padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Consumer(
+                        builder: (_, ref, child) => _BadgeStack(
+                          icon: child!,
+                          count: ref.watch(unreadCountProvider),
+                          showNumber: false,
+                          color: colors,
+                        ),
+                        child: Icon(
+                          HugeIconsSolid.store01,
+                          size: 20,
+                          color: colors.accent,
+                        ),
+                      ),
+                      const SizedBox(width: AzSpace.sm),
+                      Text(
+                        'Marketplace',
+                        maxLines: 1,
+                        style: AzText.label.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
         ),
-        const SizedBox(width: AzSpace.md),
+        const SizedBox(width: gap),
+        // Balances the back circle so the pill sits in the bottom middle.
+        SizedBox(width: height, height: height),
       ],
     );
   }
