@@ -18,6 +18,31 @@ import 'package:azaman/providers/vault_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/money_refusal_copy.dart';
 
+/// What to tell the member after the server accepted a compound request.
+///
+/// The server reports the credited yield as `earned` (vault yield is held in
+/// USDC, hence the dollar sign). Only a real positive number is a credit and
+/// only an explicit zero means there was nothing to compound yet. A missing
+/// or unreadable figure is unknown: the request went through, but we cannot
+/// say how much was added, so the member is pointed at the refreshed vault
+/// rather than told nothing happened.
+@visibleForTesting
+({String text, bool credited}) compoundResultCopy(Object? earned) {
+  final value = earned is num
+      ? earned.toDouble()
+      : earned is String
+      ? double.tryParse(earned.trim())
+      : null;
+  if (value == null || value.isNaN || value.isInfinite || value < 0) {
+    return (
+      text: 'Compounding went through. Check your vault for the new balance.',
+      credited: false,
+    );
+  }
+  if (value == 0) return (text: 'No yield to compound yet', credited: false);
+  return (text: 'Compounded \$${value.toStringAsFixed(2)}!', credited: true);
+}
+
 // ── Providers ───────────────────────────────────────────────────────────────
 
 final yieldStrategiesProvider = FutureProvider<List<YieldStrategy>>((
@@ -397,17 +422,15 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
       ref.invalidate(vaultYieldEarningsProvider(_vault!.id));
       ref.invalidate(vaultDetailProvider(_vault!.id));
       final body = jsonDecode(res.body) as Map<String, dynamic>;
-      final earned = (body['earned'] as num?)?.toDouble() ?? 0;
+      final result = compoundResultCopy(body['earned']);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              earned > 0
-                  ? 'Compounded \$${earned.toStringAsFixed(2)}!'
-                  : 'No yield to compound yet',
+              result.text,
               style: const TextStyle(color: Colors.white),
             ),
-            backgroundColor: earned > 0 ? colors.success : colors.card,
+            backgroundColor: result.credited ? colors.success : colors.card,
           ),
         );
       }
