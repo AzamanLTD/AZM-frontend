@@ -110,6 +110,7 @@ class DemoBillsGateway implements BillsGateway {
     required String billerId,
     required String identifier,
     String? alias,
+    int? reminderDayOfMonth,
   }) async {
     final biller = _billers.firstWhere((b) => b.id == billerId);
     final lookup = await this.lookup(
@@ -129,6 +130,8 @@ class DemoBillsGateway implements BillsGateway {
       // claim a demo can quote and pay.
       canQuote: true,
       canPay: true,
+      // Only ever what the member typed; the demo invents no due day.
+      reminderDayOfMonth: reminderDayOfMonth,
     );
     _accounts
       ..removeWhere((a) => a.identifierMasked == account.identifierMasked)
@@ -137,24 +140,48 @@ class DemoBillsGateway implements BillsGateway {
   }
 
   @override
+  Future<SavedBillAccount> setDueReminder({
+    required String accountId,
+    required int? dayOfMonth,
+  }) async {
+    final existing = _accounts.firstWhere((a) => a.id == accountId);
+    final updated = _copy(existing, reminderDayOfMonth: dayOfMonth);
+    _accounts[_accounts.indexWhere((a) => a.id == accountId)] = updated;
+    return updated;
+  }
+
+  SavedBillAccount _copy(
+    SavedBillAccount a, {
+    String? alias,
+    bool? isPrimary,
+    required int? reminderDayOfMonth,
+  }) => SavedBillAccount(
+    id: a.id,
+    billerId: a.billerId,
+    billerName: a.billerName,
+    categoryId: a.categoryId,
+    identifierMasked: a.identifierMasked,
+    holderName: a.holderName,
+    verificationStatus: a.verificationStatus,
+    alias: alias ?? a.alias,
+    canQuote: a.canQuote,
+    canPay: a.canPay,
+    isPrimary: isPrimary ?? a.isPrimary,
+    reminderDayOfMonth: reminderDayOfMonth,
+  );
+
+  @override
   Future<SavedBillAccount> updateAccount({
     required String accountId,
     String? alias,
     bool? isPrimary,
   }) async {
     final existing = _accounts.firstWhere((a) => a.id == accountId);
-    final updated = SavedBillAccount(
-      id: existing.id,
-      billerId: existing.billerId,
-      billerName: existing.billerName,
-      categoryId: existing.categoryId,
-      identifierMasked: existing.identifierMasked,
-      holderName: existing.holderName,
-      verificationStatus: existing.verificationStatus,
-      alias: alias ?? existing.alias,
-      canQuote: existing.canQuote,
-      canPay: existing.canPay,
-      isPrimary: isPrimary ?? existing.isPrimary,
+    final updated = _copy(
+      existing,
+      alias: alias,
+      isPrimary: isPrimary,
+      reminderDayOfMonth: existing.reminderDayOfMonth,
     );
     _accounts[_accounts.indexWhere((a) => a.id == accountId)] = updated;
     return updated;

@@ -134,6 +134,8 @@ class WalletModulesRow extends ConsumerWidget {
                     key: const ValueKey('wallet-module-bills'),
                     icon: HugeIconsSolid.invoice01,
                     label: 'Bills',
+                    // The member's own due-day reminder, if they set one.
+                    figure: ref.watch(homeBillsFigureProvider),
                     onTap: () {
                       AzamanHaptics.nav();
                       if (!BubbleNavigation.allow(AzRoutes.bills)) return;

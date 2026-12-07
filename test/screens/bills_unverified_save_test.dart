@@ -50,8 +50,14 @@ class _NoLookupGateway extends UnavailableBillsGateway {
     required String billerId,
     required String identifier,
     String? alias,
+    int? reminderDayOfMonth,
   }) async {
-    saves.add({'billerId': billerId, 'identifier': identifier, 'alias': alias});
+    saves.add({
+      'billerId': billerId,
+      'identifier': identifier,
+      'alias': alias,
+      'reminder': reminderDayOfMonth?.toString(),
+    });
     return SavedBillAccount(
       id: 'acct_1',
       billerId: billerId,
@@ -61,6 +67,7 @@ class _NoLookupGateway extends UnavailableBillsGateway {
       // The contract returns a status, not a name.
       verificationStatus: 'UNVERIFIED',
       alias: alias,
+      reminderDayOfMonth: reminderDayOfMonth,
     );
   }
 }
@@ -150,5 +157,41 @@ void main() {
     // exists once a lookup returned one.
     expect(find.text('3 · CONFIRM'), findsNothing);
     expect(find.text('Account holder'), findsNothing);
+  });
+
+  testWidgets('no reminder is sent unless the member picks a day', (
+    tester,
+  ) async {
+    final gateway = _NoLookupGateway();
+    await _pump(tester, gateway);
+    await _chooseUnlookupableBiller(tester);
+
+    expect(find.text('No reminder'), findsOneWidget);
+    expect(find.textContaining('Your own reminder'), findsOneWidget);
+    await tester.tap(find.text('Save without verification'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(gateway.saves.single['reminder'], isNull);
+  });
+
+  testWidgets('a picked day is saved as the member\'s own reminder', (
+    tester,
+  ) async {
+    final gateway = _NoLookupGateway();
+    await _pump(tester, gateway);
+    await _chooseUnlookupableBiller(tester);
+
+    await tester.tap(find.byKey(const ValueKey('bills-reminder-day')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Due on the 15th').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Due on the 15th'), findsOneWidget);
+
+    await tester.tap(find.text('Save without verification'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(gateway.saves.single['reminder'], '15');
   });
 }

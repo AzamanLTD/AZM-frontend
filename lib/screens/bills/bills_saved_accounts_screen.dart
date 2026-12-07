@@ -7,7 +7,8 @@
 // references, not discovery.
 //
 // What may be shown: the service label, the category, the member's nickname,
-// the SERVER's mask, the primary flag and the server's verification status.
+// the SERVER's mask, the primary flag, the server's verification status and
+// the member's OWN due-day reminder, always worded as theirs.
 // What may never be shown: the reference in plaintext, any ciphertext or
 // fingerprint, or a holder name the provider never returned.
 //
@@ -75,7 +76,8 @@ class _SavedBillsBody extends ConsumerStatefulWidget {
 }
 
 class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
-  /// Rename, primary and delete against the routes the backend publishes.
+  /// Rename, primary, the member's due-day reminder and delete against the
+  /// routes the backend publishes.
   ///
   /// The list is refetched from the server afterwards rather than patched in
   /// memory: the member should see what was saved, not what was hoped for.
@@ -92,6 +94,15 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
           await gateway.updateAccount(
             accountId: account.id,
             isPrimary: !account.isPrimary,
+          );
+          break;
+        case 'reminder':
+          final day = await _askReminderDay(account);
+          // null: cancelled. 0: the member chose "No reminder".
+          if (day == null || !mounted) return;
+          await gateway.setDueReminder(
+            accountId: account.id,
+            dayOfMonth: day == 0 ? null : day,
           );
           break;
         case 'delete':
@@ -147,6 +158,37 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
     if (name == null || name.isEmpty) return null;
     return name;
   }
+
+  /// Returns the chosen day, 0 for "No reminder", or null when cancelled.
+  Future<int?> _askReminderDay(SavedBillAccount account) => showDialog<int>(
+    context: context,
+    builder: (dialogContext) => SimpleDialog(
+      title: const Text('Remind me when it is due'),
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+          child: Text(
+            'Your own reminder. Billers do not send us due dates, so this is '
+            'the day you tell us. Short months use their last day.',
+          ),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(dialogContext, 0),
+          child: const Text('No reminder'),
+        ),
+        for (var d = 1; d <= 31; d++)
+          SimpleDialogOption(
+            key: ValueKey('bills-reminder-option-$d'),
+            onPressed: () => Navigator.pop(dialogContext, d),
+            child: Text(
+              account.reminderDayOfMonth == d
+                  ? 'Due on the ${billDayOrdinal(d)} (current)'
+                  : 'Due on the ${billDayOrdinal(d)}',
+            ),
+          ),
+      ],
+    ),
+  );
 
   Future<bool?> _confirmDelete(SavedBillAccount account) => showDialog<bool>(
     context: context,
@@ -228,9 +270,13 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
               for (final account in list) ...[
                 BillsAccountTile(
                   title: account.displayName,
-                  subtitle: account.isPrimary
-                      ? '${account.billerName} · Primary'
-                      : '${account.billerName} · ${account.categoryId}',
+                  subtitle: [
+                    account.billerName,
+                    account.isPrimary ? 'Primary' : account.categoryId,
+                    if (account.reminderDayOfMonth != null)
+                      'your reminder: '
+                          '${billDayOrdinal(account.reminderDayOfMonth!)}',
+                  ].join(' · '),
                   maskedIdentifier: account.identifierMasked,
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -265,6 +311,14 @@ class _SavedBillsBodyState extends ConsumerState<_SavedBillsBody> {
                               account.isPrimary
                                   ? 'Remove primary'
                                   : 'Make primary',
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'reminder',
+                            child: Text(
+                              account.reminderDayOfMonth == null
+                                  ? 'Set a due reminder'
+                                  : 'Change due reminder',
                             ),
                           ),
                           const PopupMenuItem(

@@ -9,9 +9,15 @@
 //   GET    /bills/saved-accounts         -> { data: { accounts[] } }
 //   POST   /bills/saved-accounts         -> 201 { data: { account } }
 //                                          body: { serviceCode, providerCode,
-//                                                  nickname, accountFields{} }
+//                                                  nickname, accountFields{},
+//                                                  reminderDayOfMonth? }
 //   PATCH  /bills/saved-accounts/:id     -> { data: { account } }
-//                                          body: { nickname, isPrimary }
+//                                          body: { nickname, isPrimary,
+//                                                  reminderDayOfMonth }
+//
+// Each account carries `dueReminder: { dayOfMonth, source: "MEMBER" }` or
+// null. It is the day the member said the bill is usually due, never a date
+// from the biller: no provider publishes one.
 //   DELETE /bills/saved-accounts/:id     -> { data: { id, deleted } }
 //
 // That file is explicit about what it does NOT do: "Deliberately absent: quote,
@@ -279,6 +285,7 @@ class SavedServiceAccount {
     this.categoryCode,
     this.nickname,
     this.capabilities = BillServiceCapabilities.none,
+    this.reminderDayOfMonth,
   });
 
   final String id;
@@ -291,6 +298,25 @@ class SavedServiceAccount {
   final String? categoryCode;
   final String? nickname;
   final BillServiceCapabilities capabilities;
+
+  /// The member's own due-day reminder, from `dueReminder`. See
+  /// [memberReminderDay] for what is accepted.
+  final int? reminderDayOfMonth;
+
+  /// Reads `dueReminder: { dayOfMonth, source }`.
+  ///
+  /// Only `source: "MEMBER"` is accepted, because that is the only due-day
+  /// source that exists and the only one the app knows how to label. Anything
+  /// else (a missing or unknown source, a day outside 1-31, a fraction, a
+  /// string) is dropped to null: no bar is better than a date with the wrong
+  /// author.
+  static int? memberReminderDay(Object? raw) {
+    if (raw is! Map) return null;
+    if (raw['source'] != 'MEMBER') return null;
+    final day = raw['dayOfMonth'];
+    if (day is! int || day < 1 || day > 31) return null;
+    return day;
+  }
 
   String get displayName => (nickname != null && nickname!.trim().isNotEmpty)
       ? nickname!.trim()
@@ -311,6 +337,7 @@ class SavedServiceAccount {
       categoryCode: raw['categoryCode']?.toString(),
       nickname: raw['nickname']?.toString(),
       capabilities: BillServiceCapabilities.fromJson(raw['capabilities']),
+      reminderDayOfMonth: memberReminderDay(raw['dueReminder']),
     );
   }
 }
@@ -447,6 +474,7 @@ class HttpBillsGateway implements BillsGateway {
             canQuote: account.capabilities.quote,
             canPay: account.capabilities.payment,
             isPrimary: account.isPrimary,
+            reminderDayOfMonth: account.reminderDayOfMonth,
           ),
         );
       }
@@ -464,6 +492,7 @@ class HttpBillsGateway implements BillsGateway {
     required String billerId,
     required String identifier,
     String? alias,
+    int? reminderDayOfMonth,
   }) async {
     final parsed = _parseBillerId(billerId);
     if (parsed == null) {
@@ -488,6 +517,8 @@ class HttpBillsGateway implements BillsGateway {
         'providerCode': service.providerCode,
         if (alias != null && alias.trim().isNotEmpty) 'nickname': alias.trim(),
         'accountFields': {identity.key: identifier},
+        if (reminderDayOfMonth != null)
+          'reminderDayOfMonth': reminderDayOfMonth,
       });
       final data = _data(response);
       final raw = data is Map ? data['account'] : null;
@@ -507,6 +538,7 @@ class HttpBillsGateway implements BillsGateway {
         canQuote: account.capabilities.quote,
         canPay: account.capabilities.payment,
         isPrimary: account.isPrimary,
+        reminderDayOfMonth: account.reminderDayOfMonth,
       );
     } on ApiException catch (e) {
       _refuse(e, fallback: 'SAVED_ACCOUNT_FAILED');
@@ -531,6 +563,35 @@ class HttpBillsGateway implements BillsGateway {
     if (body.isEmpty) {
       throw const BillsUnavailableException('Nothing to change.');
     }
+    return _patch(accountId, body);
+  }
+
+  /// The member's own due-day reminder through the same PATCH. The answer is
+  /// checked against what was asked: a server that did not store the day (an
+  /// older backend that ignores the field) is a failure, never a silent "done".
+  @override
+  Future<SavedBillAccount> setDueReminder({
+    required String accountId,
+    required int? dayOfMonth,
+  }) async {
+    if (dayOfMonth != null && (dayOfMonth < 1 || dayOfMonth > 31)) {
+      throw const BillsUnavailableException(
+        'Pick a day from 1 to 31 for the reminder.',
+      );
+    }
+    final saved = await _patch(accountId, <String, dynamic>{
+      'reminderDayOfMonth': dayOfMonth,
+    });
+    if (saved.reminderDayOfMonth != dayOfMonth) {
+      throw const BillsUnavailableException('That reminder was not saved.');
+    }
+    return saved;
+  }
+
+  Future<SavedBillAccount> _patch(
+    String accountId,
+    Map<String, dynamic> body,
+  ) async {
     try {
       final response = await _api.patch(
         '$_base/saved-accounts/$accountId',
@@ -565,6 +626,7 @@ class HttpBillsGateway implements BillsGateway {
         canQuote: account.capabilities.quote,
         canPay: account.capabilities.payment,
         isPrimary: account.isPrimary,
+        reminderDayOfMonth: account.reminderDayOfMonth,
       );
     } on ApiException catch (e) {
       throw BillsUnavailableException(
