@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:go_router/go_router.dart';
 
 /// WORKSTREAM A (2026-10-24) — the driven reveal hand-off.
@@ -976,6 +976,10 @@ class _State extends ConsumerState<NotificationOverlay>
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
+    // The panel's glass follows the shared tier rule: under Reduce effects
+    // or high contrast it drops the blur and its fill turns opaque, with a
+    // real edge, so the list never sits on a flat tint over sharp content.
+    final solid = AzGlass.tierOf(context, ref) == AzGlassTier.solid;
     final topPad = MediaQuery.of(context).padding.top;
     final screenH = MediaQuery.of(context).size.height;
     final hasBiz = ref.watch(myBusinessProvider).profile != null;
@@ -1105,15 +1109,24 @@ class _State extends ConsumerState<NotificationOverlay>
                     borderRadius: const BorderRadius.vertical(
                       bottom: Radius.circular(24),
                     ),
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                    child: AzGlassBackdrop(
+                      sigma: 28,
                       child: DefaultTextStyle(
                         style: const TextStyle(decoration: TextDecoration.none),
                         child: Container(
                           decoration: BoxDecoration(
-                            color: colors.isDark
+                            color: solid
+                                ? (colors.isDark ? Colors.black : Colors.white)
+                                : colors.isDark
                                 ? Colors.black.withValues(alpha: 0.75)
                                 : Colors.white.withValues(alpha: 0.72),
+                            border: solid
+                                ? Border.all(
+                                    color: MediaQuery.highContrastOf(context)
+                                        ? colors.textSecondary
+                                        : colors.border,
+                                  )
+                                : null,
                             borderRadius: const BorderRadius.vertical(
                               bottom: Radius.circular(24),
                             ),

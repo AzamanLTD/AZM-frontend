@@ -41,6 +41,19 @@ final Map<String, Widget Function()> _glassWidgets = {
   ),
   'AzGlassScrim': () =>
       const SizedBox(width: 300, height: 300, child: AzGlassScrim(progress: 1)),
+  'AzGlassBackdrop': () => const SizedBox(
+    width: 120,
+    height: 48,
+    child: AzGlassBackdrop(sigma: 12, child: Text('backdrop')),
+  ),
+  'AzGlassBackdrop.builder': () => SizedBox(
+    width: 120,
+    height: 48,
+    child: AzGlassBackdrop.builder(
+      sigma: 12,
+      builder: (context, tier) => Text('backdrop ${tier.name}'),
+    ),
+  ),
 };
 
 Future<void> _pump(

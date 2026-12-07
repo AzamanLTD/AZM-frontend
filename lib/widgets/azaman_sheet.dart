@@ -30,8 +30,6 @@
 //   rule (§H.7) motion may confirm a user action and may not summon one.
 // =============================================================================
 
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -39,6 +37,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_sheet.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 
 /// Fades + lifts [child] into place after [delay].
 ///
@@ -152,7 +151,9 @@ class AzSheetHandle extends ConsumerWidget {
 ///
 /// The blur lives here, on the *content* of the sheet, rather than on the
 /// scrim: it gives the panel a frosted read against the surface behind it
-/// without making a dismissal gesture ambiguous.
+/// without making a dismissal gesture ambiguous. It goes through the shared
+/// glass layer ([AzGlassBackdrop]), so Reduce effects and high contrast drop
+/// it; the sheet's own fill is already opaque, so nothing else changes.
 class AzSheetSurface extends ConsumerWidget {
   final AzSheetWeight weight;
   final Widget child;
@@ -197,12 +198,7 @@ class AzSheetSurface extends ConsumerWidget {
       borderRadius: weight == AzSheetWeight.stage
           ? AzRadius.brXl
           : AzRadius.sheetTop,
-      child: sigma > 0
-          ? BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-              child: body,
-            )
-          : body,
+      child: AzGlassBackdrop(sigma: sigma, child: body),
     );
   }
 }
