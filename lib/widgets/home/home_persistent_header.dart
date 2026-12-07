@@ -41,6 +41,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/widgets/home/home_fit.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/home/presence_header_button.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -239,7 +240,9 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
           );
 
     // The band: one row, two anchors (notification left, profile right) —
-    // the same hierarchy the in-flow header had, now pinned.
+    // the same hierarchy the in-flow header had, now pinned. The Presence
+    // button sits between them, beside the bell; it is a zero-size box while
+    // presence is off, so the band is unchanged then.
     final controls = Padding(
       padding: EdgeInsets.fromLTRB(
         16,
@@ -250,6 +253,7 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
       child: Row(
         children: [
           const NotificationBell(),
+          const PresenceHeaderButton(),
           const Spacer(),
           Semantics(button: true, label: 'Profile and settings', child: avatar),
         ],
