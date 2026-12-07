@@ -268,6 +268,18 @@ void main() {
       );
       expect(text.data, '5.00 USDC');
       expect(text.style?.letterSpacing ?? 0, 0);
+
+      // Compact at the trailing edge (never across the menu book's centred
+      // text), with a hairline edge and no under-shadow.
+      final pill = find.byKey(const ValueKey('restaurant-tray-rail-collapsed'));
+      final rect = tester.getRect(pill);
+      expect(rect.width, lessThan(390 * 0.6));
+      expect(rect.right, greaterThan(390 - 32));
+      final box = tester.widget<Container>(
+        find.descendant(of: pill, matching: find.byType(Container)).first,
+      );
+      final deco = box.decoration! as BoxDecoration;
+      expect(deco.boxShadow ?? const [], isEmpty);
       container.read(cartProvider.notifier).clearCart();
     });
 

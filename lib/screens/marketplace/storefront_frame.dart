@@ -243,6 +243,7 @@ class StorefrontFrame extends ConsumerWidget {
                     ? RestaurantTrayRail(
                         key: const Key('storefront-tray'),
                         label: trayLabel,
+                        compact: true,
                         onOpen: onOpenCart!,
                       )
                     : const SizedBox.shrink(),
