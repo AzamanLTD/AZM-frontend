@@ -41,6 +41,7 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/home/home_fit.dart';
 import 'package:azaman/widgets/home/wallet_pocket_surface.dart';
 import 'package:azaman/widgets/home/large_text_deck_sheet.dart'
     show LargeTextDeckButton;
@@ -695,7 +696,9 @@ class WalletCardDeckState extends State<WalletCardDeck>
             ),
           ),
         ),
-        const SizedBox(height: AzSpace.md),
+        // HOME FIT: the pouch's own lip is the air under the cards, so a
+        // compact phone keeps only a hairline before the selector.
+        SizedBox(height: HomeFit.gap(context, AzSpace.xs, AzSpace.md)),
         // ── SELECTOR ROW — always available, accessible switching between
         //    both cards from every state (and the guaranteed hit target
         //    for the rear card while tucked).

@@ -32,6 +32,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/susu_provider.dart';
+import 'package:azaman/widgets/home/home_fit.dart';
 import 'package:azaman/widgets/home/home_module_figures.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -155,8 +156,12 @@ class WalletModulesRow extends ConsumerWidget {
 /// Gap between pills.
 const double kModuleGap = 8;
 
-/// Height of the band the feed lines are drawn in.
+/// Height of the band the feed lines are drawn in, on a tall phone.
 const double kModuleBracketHeight = 30;
+
+/// The same band on a compact phone ([HomeFit]): the curves stay readable,
+/// they just drop more steeply onto the pills.
+const double kModuleBracketHeightCompact = 20;
 
 /// Pill height: also the hit target (at least 48).
 const double kModulePillHeight = 52;
@@ -470,7 +475,11 @@ class _ModuleFeedLinesState extends State<ModuleFeedLines>
       child: IgnorePointer(
         child: RepaintBoundary(
           child: SizedBox(
-            height: kModuleBracketHeight,
+            height: HomeFit.gap(
+              context,
+              kModuleBracketHeightCompact,
+              kModuleBracketHeight,
+            ),
             width: double.infinity,
             child: CustomPaint(
               painter: ModuleBracketPainter(

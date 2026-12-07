@@ -25,6 +25,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,6 +58,7 @@ import 'package:azaman/widgets/home/wallet_modules.dart';
 import 'package:azaman/widgets/home/activity_doorway.dart';
 import 'package:azaman/widgets/home/home_reminder_deck.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/home/home_fit.dart';
 
 /// [onOpenSettings] — 2026-10-12 Home refresh: the profile button in the
 /// header opens the shell's EXISTING settings end drawer. The shell owns the
@@ -119,11 +121,14 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
   // deck's §4 FILL (it absorbs the band above the doorway first, capped
   // at its own bandCap) and the SPACER between the deck and the doorway:
   // measured once after the entrance choreography settles (transforms
-  // corrupt localToGlobal mid-entrance), floored at AzSpace.xxl, capped,
-  // never negative.
-  static const double _doorwayGapMin = AzSpace.xxl;
+  // corrupt localToGlobal mid-entrance), floored, capped, never negative.
+  //
+  // HOME FIT (7 Dec 2026): the floor follows the screen height — a small
+  // 8 on a compact phone (so the top of Recent clears the nav on 360x800)
+  // up to the old AzSpace.xxl on a tall one. Set from [HomeFit] each build.
+  double _doorwayGapMin = AzSpace.xxl;
   static const double _doorwayGapMax = 344.0;
-  double _doorwayGap = _doorwayGapMin;
+  double _doorwayGap = AzSpace.xxl;
   bool _doorwayGapSettled = false;
   Timer? _doorwayGapTimer;
 
@@ -662,6 +667,18 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     final reduceMotion = _reduceMotion;
     final t = _handoff.value;
     final walletGone = t > 0.999;
+
+    // HOME FIT — the air between the blocks follows the screen height:
+    // tight on a compact phone so the reminder deck and the top of Recent
+    // clear the floating nav, the old rhythm on a tall phone.
+    double fit(double compact, double roomy) =>
+        HomeFit.gap(context, compact, roomy);
+    _doorwayGapMin = fit(AzSpace.sm, AzSpace.xxl);
+    // Before the first measurement the spacer rests on its floor; after
+    // it, a floor that rose (a taller window) lifts the spacer with it.
+    if (!_doorwayGapSettled || _doorwayGap < _doorwayGapMin) {
+      _doorwayGap = _doorwayGapMin;
+    }
     // §7: the deck peek band — only meaningful mid-handoff or committed.
     final peekBand = (_peekSet && _peekPx > 0)
         ? ActivityRestGeometry.peekBand
@@ -766,15 +783,21 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           themeData: panelTheme,
                                           scrollOffset: _scrollOffset,
                                           reduceMotion: reduceMotion,
+                                          bottomPad: fit(
+                                            AzSpace.xxs,
+                                            AzSpace.lg,
+                                          ),
                                           children: [
                                             // The header is a PINNED band above
                                             // the scroll view; the panel reserves
-                                            // its height plus the usual rhythm.
-                                            const SizedBox(
+                                            // its height plus the rhythm (none on
+                                            // a compact phone: the band already
+                                            // ends a few px under the icons).
+                                            SizedBox(
                                               height:
                                                   HomePersistentHeader
                                                       .bandHeight +
-                                                  AzSpace.md,
+                                                  fit(0, AzSpace.md),
                                             ),
 
                                             // Block 1 — the typewriter greeting.
@@ -784,10 +807,17 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                               reduceMotion,
                                             ),
 
-                                            // 12 between the greeting and
-                                            // the reminder cards (was 12 to the
-                                            // balance deck).
-                                            const SizedBox(height: AzSpace.md),
+                                            // Between the greeting and the
+                                            // cards: the deck window already
+                                            // keeps the lifted card's headroom
+                                            // above the Visa strip, so a compact
+                                            // phone adds nothing more and tucks
+                                            // 10dp of that headroom under the
+                                            // greeting (a lifted card's top
+                                            // stops level with its bottom).
+                                            SizedBox(
+                                              height: fit(0, AzSpace.md),
+                                            ),
 
                                             // Block 2 — the balance hero + the
                                             // pull-reveal Visa deck. OWNER
@@ -796,22 +826,29 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                             // is locked; the gate lives inside the
                                             // cards (masked figures, refused
                                             // reveals), so the geometry is kept.
-                                            _stage(
-                                              2,
-                                              Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: AzSpace.lg,
-                                                    ),
-                                                child: _DeckHost(key: _deckKey),
+                                            _RaiseInto(
+                                              by: fit(_deckHeadroomTuck, 0),
+                                              child: _stage(
+                                                2,
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: AzSpace.lg,
+                                                      ),
+                                                  child: _DeckHost(
+                                                    key: _deckKey,
+                                                  ),
+                                                ),
+                                                reduceMotion,
                                               ),
-                                              reduceMotion,
                                             ),
                                           ],
                                         ),
 
                                         // PR 1a: the lower, light area begins.
-                                        const SizedBox(height: AzSpace.md),
+                                        // On a compact phone the curvy lines
+                                        // leave right under the pills.
+                                        SizedBox(height: fit(0, AzSpace.md)),
 
                                         // Block 3 — Save / P2P / Susu modules.
                                         _stage(
@@ -828,7 +865,9 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                         // The reminder deck keeps its place below the modules (owner
                                         // direction): real susu + marketplace signals or the honest
                                         // placeholder, in the measured §4 FILL, same inset as the cards.
-                                        const SizedBox(height: AzSpace.xxl),
+                                        SizedBox(
+                                          height: fit(AzSpace.sm, AzSpace.xxl),
+                                        ),
                                         _stage(
                                           4,
                                           Padding(
@@ -958,6 +997,58 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
   }
 }
 
+/// HOME FIT — how much of the deck window's empty headroom (the 26dp the
+/// lifted card rises into, [WalletCardDeckState.visaHeaderTop]) may sit
+/// under the greeting on a compact phone. An out card lifts 16dp, so its
+/// top still stops level with the greeting's bottom edge, never over it.
+const double _deckHeadroomTuck = 10;
+
+/// Lays [child] out at its natural size but reports [by] less height and
+/// paints it [by] higher, so its empty top [by] pixels sit under whatever
+/// comes before it in the column. Used only for the deck window's headroom,
+/// which paints nothing at rest. Hit-testing stays inside this box's own
+/// bounds, so a touch on the greeting never lands on the deck; a lifted
+/// card's top stays inside them (see [_deckHeadroomTuck]).
+class _RaiseInto extends SingleChildRenderObjectWidget {
+  const _RaiseInto({required this.by, super.child});
+
+  final double by;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderRaiseInto(by);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderRaiseInto renderObject) {
+    renderObject.by = by;
+  }
+}
+
+class _RenderRaiseInto extends RenderShiftedBox {
+  _RenderRaiseInto(this._by) : super(null);
+
+  double _by;
+  set by(double value) {
+    if (value == _by) return;
+    _by = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(constraints.loosen(), parentUsesSize: true);
+    final raise = math.min(_by, child.size.height);
+    (child.parentData! as BoxParentData).offset = Offset(0, -raise);
+    size = constraints.constrain(
+      Size(child.size.width, child.size.height - raise),
+    );
+  }
+}
+
 /// PR 1a — the upper panel of the two-tone Home.
 ///
 /// Paints the panel tone (the mode: white or black) and blends it softly
@@ -975,14 +1066,18 @@ class _HomeUpperPanel extends StatelessWidget {
     required this.themeData,
     required this.scrollOffset,
     required this.reduceMotion,
+    required this.bottomPad,
     required this.children,
   });
 
   /// The blend is centred on the Balance / Visa selector row (the owner's
-  /// "neutral zone" where the two tones mix): the row sits about 38dp above
-  /// the panel's end, and the 160dp blend runs 80dp either side of it.
-  static const double fadeInside = 118;
-  static const double fadeBelow = 42;
+  /// "neutral zone" where the two tones mix): the 160dp blend runs 80dp
+  /// either side of the row's centre, which sits [bottomPad] plus half the
+  /// 44dp row above the panel's end.
+  static const double _blendHalf = 80;
+  static const double _selectorHalf = 22;
+  double get fadeInside => _blendHalf + bottomPad + _selectorHalf;
+  double get fadeBelow => _blendHalf - bottomPad - _selectorHalf;
   static const double _parallaxFactor = 0.12;
   static const double _parallaxCap = 20;
 
@@ -992,12 +1087,15 @@ class _HomeUpperPanel extends StatelessWidget {
   final ThemeData themeData;
   final ValueNotifier<double> scrollOffset;
   final bool reduceMotion;
+
+  /// Air under the Balance / Visa row ([HomeFit]: tight on compact phones).
+  final double bottomPad;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final content = Padding(
-      padding: const EdgeInsets.only(bottom: AzSpace.lg),
+      padding: EdgeInsets.only(bottom: bottomPad),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: children,
@@ -1034,7 +1132,11 @@ class _HomeUpperPanel extends StatelessWidget {
                   child: LayoutBuilder(
                     builder: (context, c) => DecoratedBox(
                       decoration: BoxDecoration(
-                        gradient: _blend(fill, c.maxHeight),
+                        gradient: _blend(
+                          fill,
+                          c.maxHeight,
+                          fadeInside + fadeBelow,
+                        ),
                       ),
                     ),
                   ),
@@ -1082,9 +1184,8 @@ class _HomeUpperPanel extends StatelessWidget {
   /// A long, eased vertical blend from [fill] to transparent. Smoothstep
   /// alpha over many stops, so there is no visible band where it starts or
   /// ends.
-  static LinearGradient _blend(Color fill, double height) {
+  static LinearGradient _blend(Color fill, double height, double fadeLen) {
     const steps = 12;
-    const fadeLen = fadeInside + fadeBelow;
     final start = height <= fadeLen ? 0.0 : (height - fadeLen) / height;
     final colors = <Color>[fill];
     final stops = <double>[0];
