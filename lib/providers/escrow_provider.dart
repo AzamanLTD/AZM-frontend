@@ -15,8 +15,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/escrow_models.dart';
 import 'package:azaman/services/escrow_service.dart';
-import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/money_refusal_copy.dart';
 import 'package:azaman/services/az_sound.dart';
 
 class EscrowState {
@@ -87,10 +87,7 @@ class EscrowNotifier extends StateNotifier<EscrowState> {
       // is never called a failure (the same key retries it).
       state = state.copyWith(
         isFunding: false,
-        error: moneyOutFailureText(
-          e,
-          action: 'escrow funding',
-        ),
+        error: moneyRefusalText(e, action: 'escrow funding'),
       );
       rethrow;
     }
@@ -110,10 +107,7 @@ class EscrowNotifier extends StateNotifier<EscrowState> {
     } catch (e) {
       state = state.copyWith(
         isSatisfying: false,
-        error: moneyOutFailureText(
-          e,
-          action: 'confirmation',
-        ),
+        error: moneyRefusalText(e, action: 'confirmation'),
       );
       rethrow;
     }
@@ -158,7 +152,9 @@ class EscrowNotifier extends StateNotifier<EscrowState> {
       AzamanHaptics.warn();
       await load();
     } catch (e) {
-      state = state.copyWith(error: e.toString());
+      state = state.copyWith(
+        error: moneyRefusalText(e, action: 'escrow cancellation'),
+      );
       rethrow;
     }
   }

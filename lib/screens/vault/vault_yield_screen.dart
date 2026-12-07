@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/vault_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/utils/money_refusal_copy.dart';
 
 // ── Providers ───────────────────────────────────────────────────────────────
 
@@ -411,10 +412,16 @@ class _VaultYieldScreenState extends ConsumerState<VaultYieldScreen> {
         );
       }
     } catch (e) {
+      // Compounding is sent without a safety key, so an open outcome is
+      // never offered as a safe retry.
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              moneyRefusalText(e, action: 'compounding', sameKeyRetry: false),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);

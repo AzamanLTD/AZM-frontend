@@ -15,6 +15,7 @@ import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway.dart';
 import 'package:azaman/marketplace/experiences/transit/transit_boarding.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/money_refusal_copy.dart';
 import 'package:azaman/widgets/marketplace/transit_boarding_pass.dart';
 import 'package:azaman/widgets/marketplace/transit/journey_thread.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
@@ -119,15 +120,19 @@ class _TransitSeatSelectionScreenState
           '',
         );
         final code = state.errorCode;
+        // The shared money wording, for codes whose meaning the server
+        // proves. It is asked before the transit classes below, which only
+        // know the status: a 409 can be an earlier booking that went through
+        // or one still in progress, and a 503 can be a refusal before
+        // anything ran.
+        final proven = refusalCopyForCode(code, action: 'booking');
         if (code == 'INSUFFICIENT_BALANCE') {
           // Nothing was booked or charged (the whole transaction rolled
           // back). Refresh the quote so the dock offers Add money.
           ref.invalidate(transitPaymentQuoteProvider);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: const Text(
-                'Your wallet does not cover this yet. Nothing was charged.',
-              ),
+              content: Text(proven!.message),
               backgroundColor: colors.warning,
               action: SnackBarAction(label: 'Add money', onPressed: _addMoney),
             ),
@@ -154,6 +159,8 @@ class _TransitSeatSelectionScreenState
           // A definitive refusal before anything was charged: the server's
           // own words.
           message = '$message Nothing was charged.';
+        } else if (proven != null) {
+          message = proven.message;
         } else if (cls == TransitBookingFailureClass.ambiguousOrUnknown) {
           message =
               'We couldn\'t confirm your payment. Check your bookings first — '

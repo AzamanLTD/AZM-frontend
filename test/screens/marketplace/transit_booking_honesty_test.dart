@@ -273,9 +273,13 @@ void main() {
     await tester.tap(find.text(r'Pay $0.603'));
     await _settle(tester);
     expect(
-      find.text('Your wallet does not cover this yet. Nothing was charged.'),
+      find.text(
+        'Your balance does not cover this booking, so nothing moved. Add '
+        'money, then try again.',
+      ),
       findsOneWidget,
     );
+    expect(find.text('Add money'), findsOneWidget);
     expect(find.text('Booking confirmed'), findsNothing);
     await _unmount(tester);
   });
@@ -297,6 +301,53 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Booking confirmed'), findsNothing);
+    await _unmount(tester);
+  });
+
+  testWidgets('a booking still in progress is never called a conflict', (
+    tester,
+  ) async {
+    final svc = await _pump(tester);
+    svc.payError = ApiException(
+      message: 'An operation with this key is already in flight.',
+      statusCode: 409,
+      code: 'IDEMPOTENCY_IN_PROGRESS',
+    );
+    await _pick(tester, '1A');
+    await tester.tap(find.text(r'Pay $0.603'));
+    await _settle(tester);
+    expect(
+      find.text(
+        'This booking is still being processed, so it was not run a second '
+        'time. Check your history for the result before starting a new one.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('conflicts with an earlier'), findsNothing);
+    expect(find.text('Booking confirmed'), findsNothing);
+    await _unmount(tester);
+  });
+
+  testWidgets('a verification outage is a refusal before anything ran', (
+    tester,
+  ) async {
+    final svc = await _pump(tester);
+    svc.payError = ApiException(
+      message: 'Verification unavailable.',
+      statusCode: 503,
+      code: 'TOTP_CLAIM_STORE_UNAVAILABLE',
+    );
+    await _pick(tester, '1A');
+    await tester.tap(find.text(r'Pay $0.603'));
+    await _settle(tester);
+    expect(
+      find.text(
+        'Verification is unavailable right now, so this was refused before '
+        'anything ran. Please try again shortly.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining("couldn't confirm"), findsNothing);
     await _unmount(tester);
   });
 
