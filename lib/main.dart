@@ -569,8 +569,19 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   // and deactivate() can fire for temporary removals that later re-insert the
   // State — deregistering there could drop listeners that are never reregistered.
   late final SocketService _shellSocketService;
-  int _displayedIndex = 0;
-  int _transitionDirection = 1;
+
+  /// The arriving page's short directional glide. The tapped page is fully
+  /// on screen from the first frame; this only moves it the last few pixels.
+  Animation<Offset> _arrival = const AlwaysStoppedAnimation(Offset.zero);
+
+  /// What every page that is not arriving sits on: no travel at all. One
+  /// instance, so the page wrappers never change type and the pages are
+  /// never re-parented on a switch.
+  static const Animation<Offset> _atRest = AlwaysStoppedAnimation(Offset.zero);
+
+  /// How far (fraction of the width) the arriving page glides in from the
+  /// side of the tab it came from.
+  static const double _arrivalTravel = 0.04;
 
   @override
   void initState() {
@@ -596,9 +607,9 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
 
     _transitionCtrl = AnimationController(
       vsync: this,
-      duration: MotionTokens.emphasized,
+      duration: MotionTokens.standard,
       value: 1.0,
-    )..addStatusListener(_onTransitionStatus);
+    );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initUnifiedSocket();
@@ -609,24 +620,15 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     });
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _transitionCtrl.duration = AzMotion.of(context).travel
-        ? MotionTokens.emphasized
-        : MotionTokens.control;
-  }
-
   void _openSettingsDrawer() {
     _drawer.open();
   }
 
   // PR-B state preservation: each page keeps a GlobalKey so its element
-  // tree SURVIVES the incoming/outgoing re-parenting that every tab
-  // transition performs. Without the key the direct-child ↔
-  // FadeTransition wrapper change around _pages[index] remounts the
-  // page — wiping scroll offsets, text fields and filters on EVERY
-  // tab switch (verified: State identity changed pre-fix).
+  // tree survives any re-parenting. The page stack now wraps every page
+  // the same way on every frame (see _buildPage), so a switch does not
+  // re-parent at all; the key stays as the guarantee that a page's scroll
+  // offsets, text fields and filters are never wiped by a tab switch.
   Widget _pageFor(int index) {
     switch (index) {
       case 1:
@@ -645,12 +647,6 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
           child: AzamanHomePage(onOpenSettings: _openSettingsDrawer),
         );
     }
-  }
-
-  void _onTransitionStatus(AnimationStatus status) {
-    if (status != AnimationStatus.completed) return;
-    if (_displayedIndex == _selectedIndex) return;
-    setState(() => _displayedIndex = _selectedIndex);
   }
 
   void _onNavItemSelected(int i) {
@@ -677,23 +673,28 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // compressed state from the outgoing page would linger until the new page
     // scrolls.
     if (navScrollCompression.value != 0) navScrollCompression.value = 0;
-    final midTransition = _displayedIndex != _selectedIndex;
+    final direction = i > _selectedIndex ? 1 : -1;
 
+    // The tapped page owns the screen from the very next frame. The page
+    // being left goes offstage in the SAME frame — it is never faded out
+    // over the new one. (The old transition faded EVERY mounted page that
+    // was not selected out from full opacity, so Home, mounted underneath
+    // from launch, painted through every switch — even Chat → Marketplace
+    // — and the new page only faded in from nothing over 350ms.)
     setState(() {
       _pages[i] = page;
-      if (midTransition) {
-        // Preserve the existing snap when the user taps mid-flight.
-        _displayedIndex = i;
-        _selectedIndex = i;
-      } else {
-        _selectedIndex = i;
-        _transitionDirection = i > _displayedIndex ? 1 : -1;
-      }
+      _selectedIndex = i;
+      _arrival = AzMotion.of(context).travel
+          ? _transitionCtrl.drive(
+              Tween<Offset>(
+                begin: Offset(_arrivalTravel * direction, 0),
+                end: Offset.zero,
+              ).chain(CurveTween(curve: MotionTokens.enter)),
+            )
+          // Reduced motion: the page simply is there.
+          : _atRest;
     });
-
-    if (!midTransition) {
-      _transitionCtrl.forward(from: 0);
-    }
+    _transitionCtrl.forward(from: 0);
 
     // NEW-C: the contextual band's reopened pill mirrors the live tab.
     appShellBus.setActiveTab(i);
@@ -724,52 +725,33 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     _onNavItemSelected(target);
   }
 
-  /// Ticker budget (milestone 2026-09-30): only the page participating in
-  /// the current transition keeps its tickers enabled. Once navigation
-  /// settles (_displayedIndex == _selectedIndex), exactly one page is
-  /// ticker-enabled — every previously-visited, still-mounted page stops
-  /// consuming animation cycles. Page state is preserved (nothing unmounts)
-  /// and no new navigation state is introduced.
-  Widget _withPageTickerBudget(int index, Widget child) {
-    final enabled = index == _selectedIndex || index == _displayedIndex;
-    return TickerMode(enabled: enabled, child: child);
-  }
-
-  /// Incoming page: 6% inset slide + fade in.
-  Widget _buildIncoming(int index) {
-    final incoming = _selectedIndex != _displayedIndex;
-    if (!incoming) {
-      return _pages[index]!;
-    }
-    final fade = FadeTransition(
-      opacity: Tween<double>(begin: 0.0, end: 1.0).animate(
-        CurvedAnimation(parent: _transitionCtrl, curve: MotionTokens.enter),
+  /// One shell page in the stack. Every mounted page gets the SAME
+  /// wrappers on every frame (Offstage → TickerMode → SlideTransition), so
+  /// a switch only flips values — no page is re-parented or rebuilt.
+  ///
+  /// * Offstage: only the selected page paints, hit-tests and is in the
+  ///   semantics tree. A page that is not selected is never drawn, not even
+  ///   for one frame of a switch.
+  /// * TickerMode — the ticker budget (milestone 2026-09-30): exactly one
+  ///   page, the selected one, keeps its tickers. Every previously visited,
+  ///   still-mounted page stops consuming animation cycles. Page state is
+  ///   preserved: nothing unmounts.
+  /// * SlideTransition: the selected page's short arrival glide; every
+  ///   other page sits at rest.
+  Widget _buildPage(int index) {
+    final selected = index == _selectedIndex;
+    return Offstage(
+      // Keyed by slot: a page visited for the first time joins the stack
+      // without shifting the slots of the pages already in it.
+      key: ValueKey<int>(index),
+      offstage: !selected,
+      child: TickerMode(
+        enabled: selected,
+        child: SlideTransition(
+          position: selected ? _arrival : _atRest,
+          child: _pages[index]!,
+        ),
       ),
-      child: _pages[index]!,
-    );
-    // Reduced motion preserves arrival as a control-tempo cross-fade only.
-    if (!AzMotion.of(context).travel) return fade;
-    final d = _transitionDirection;
-    return SlideTransition(
-      position: Tween<Offset>(begin: Offset(0.06 * d, 0), end: Offset.zero)
-          .animate(
-            CurvedAnimation(
-              parent: _transitionCtrl,
-              curve: MotionTokens.symmetric,
-            ),
-          ),
-      child: fade,
-    );
-  }
-
-  /// Outgoing page: fade out only, so it never ghosts over the new content.
-  Widget _buildOutgoing(int index) {
-    if (index == _selectedIndex) return const SizedBox.shrink();
-    return FadeTransition(
-      opacity: Tween<double>(begin: 1.0, end: 0.0).animate(
-        CurvedAnimation(parent: _transitionCtrl, curve: MotionTokens.exit),
-      ),
-      child: _pages[index]!,
     );
   }
 
@@ -933,105 +915,95 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
       enabled: !_plus.isOpen,
       drawer: const SettingsDrawer(),
       child: Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: colors.surface,
-      extendBody: true,
-      bottomNavigationBar: PremiumBottomNav(
-        // NEW-HOME §8/§10 (audit): the + action trigger sits STRUCTURALLY
-        // BESIDE the nav pill — [navigation] [+] — themed by the AZM
-        // accent identity, sharing the pill's band and safe-area handling.
-        trailing: PlusLauncherTrigger(controller: _plus),
-        selectedIndex: _selectedIndex,
-        onItemSelected: _onNavItemSelected,
-        // NEW-C (§2.3): tap on the already-active tab springs the page to
-        // the top (or lifts it when already there) — closes F-025.
-        onActiveTabRetap: _onActiveTabRetap,
-        // TASK-010b: a long-press on the Market tab opens the vertical
-        // launcher; the gating (Market is the only launcher-owned tab) lives
-        // in [openVerticalLauncherForTab], so the shell stays a one-line
-        // seam. Tabs 0..2 long-press inertly — TASK-018 owns those gestures.
-        onTabLongPress: (index) => openVerticalLauncherForTab(
-          index,
-          context,
-          selectTab: _onNavItemSelected,
+        key: _scaffoldKey,
+        backgroundColor: colors.surface,
+        extendBody: true,
+        bottomNavigationBar: PremiumBottomNav(
+          // NEW-HOME §8/§10 (audit): the + action trigger sits STRUCTURALLY
+          // BESIDE the nav pill — [navigation] [+] — themed by the AZM
+          // accent identity, sharing the pill's band and safe-area handling.
+          trailing: PlusLauncherTrigger(controller: _plus),
+          selectedIndex: _selectedIndex,
+          onItemSelected: _onNavItemSelected,
+          // NEW-C (§2.3): tap on the already-active tab springs the page to
+          // the top (or lifts it when already there) — closes F-025.
+          onActiveTabRetap: _onActiveTabRetap,
+          // TASK-010b: a long-press on the Market tab opens the vertical
+          // launcher; the gating (Market is the only launcher-owned tab) lives
+          // in [openVerticalLauncherForTab], so the shell stays a one-line
+          // seam. Tabs 0..2 long-press inertly — TASK-018 owns those gestures.
+          onTabLongPress: (index) => openVerticalLauncherForTab(
+            index,
+            context,
+            selectTab: _onNavItemSelected,
+          ),
         ),
-      ),
-      // TASK-010: the nav pill compresses while the page scrolls. ONE
-      // listener above the whole shell catches every ScrollNotification
-      // bubbled from every scrollable in every page, so no page needs a
-      // scroll controller threaded through it. All of the policy (vertical
-      // axis guard, pull-to-refresh overscroll guard, 10-step quantisation)
-      // lives in `NavScrollCompression.applyTo`, which is unit-tested in
-      // test/widgets/nav_scroll_compression_test.dart.
-      //
-      // The value tracks the page's ABSOLUTE offset, so stopping mid-page
-      // keeps the pill compressed (it does not pop back on ScrollEnd) and
-      // returning to the top restores it. Reduced motion is honoured by the
-      // reader in the nav, not here.
-      body: ShellSwipeDetector(
-        onAdjacentSwipe: _onShellSwipe,
-        // The + launcher owns the screen while open: swipes are not
-        // tab switches there.
-        enabled: !_plus.isOpen,
-        child: NotificationListener<ScrollNotification>(
-          // TASK-010 compression + NEW-C per-tab scroll recording share this
-          // one listener above every page. The registry keeps each tab's
-          // OUTERMOST vertical scrollable so the retap contract can spring
-          // the page to the top without any page owning a controller seam.
-          onNotification: (n) {
-            NavScrollCompression.applyTo(n);
-            TabScrollRegistry.instance.record(_selectedIndex, n);
-            return false;
-          },
-          child: ScaleTransition(
-            // NEW-C: the already-here lift — a subtle 1.0 → 0.985 → 1.0
-            // scale of the whole content, driven by the retap controller.
-            // Rests at 1.0 and never plays under reduced motion.
-            scale: _retap.lift,
-            child: Stack(
-              children: [
-                AnimatedBuilder(
-                  animation: _transitionCtrl,
-                  builder: (context, child) => Stack(
+        // TASK-010: the nav pill compresses while the page scrolls. ONE
+        // listener above the whole shell catches every ScrollNotification
+        // bubbled from every scrollable in every page, so no page needs a
+        // scroll controller threaded through it. All of the policy (vertical
+        // axis guard, pull-to-refresh overscroll guard, 10-step quantisation)
+        // lives in `NavScrollCompression.applyTo`, which is unit-tested in
+        // test/widgets/nav_scroll_compression_test.dart.
+        //
+        // The value tracks the page's ABSOLUTE offset, so stopping mid-page
+        // keeps the pill compressed (it does not pop back on ScrollEnd) and
+        // returning to the top restores it. Reduced motion is honoured by the
+        // reader in the nav, not here.
+        body: ShellSwipeDetector(
+          onAdjacentSwipe: _onShellSwipe,
+          // The + launcher owns the screen while open: swipes are not
+          // tab switches there.
+          enabled: !_plus.isOpen,
+          child: NotificationListener<ScrollNotification>(
+            // TASK-010 compression + NEW-C per-tab scroll recording share this
+            // one listener above every page. The registry keeps each tab's
+            // OUTERMOST vertical scrollable so the retap contract can spring
+            // the page to the top without any page owning a controller seam.
+            onNotification: (n) {
+              NavScrollCompression.applyTo(n);
+              TabScrollRegistry.instance.record(_selectedIndex, n);
+              return false;
+            },
+            child: ScaleTransition(
+              // NEW-C: the already-here lift — a subtle 1.0 → 0.985 → 1.0
+              // scale of the whole content, driven by the retap controller.
+              // Rests at 1.0 and never plays under reduced motion.
+              scale: _retap.lift,
+              child: Stack(
+                children: [
+                  Stack(
                     fit: StackFit.expand,
                     children: [
                       for (var index = 0; index < _pages.length; index++)
-                        if (_pages[index] != null && index != _selectedIndex)
-                          _withPageTickerBudget(index, _buildOutgoing(index)),
-                      if (_pages[_selectedIndex] != null)
-                        _withPageTickerBudget(
-                          _selectedIndex,
-                          _buildIncoming(_selectedIndex),
-                        ),
+                        if (_pages[index] != null) _buildPage(index),
                     ],
                   ),
-                  child: const SizedBox.expand(),
-                ),
-                // AUDIT §9 — the vendor-portal entry point is NOT deleted: the
-                // pull tag (vendor → dashboard, non-vendor → 3-pull apply
-                // flow) keeps its configured home on the HOME tab, the shell's
-                // primary surface in the 3-tab layout. The settings toggle
-                // (`vendorTagEnabled`) still decides whether it appears.
-                if (_displayedIndex == 0 &&
-                    ref.watch(settings_pkg.settingsProvider).vendorTagEnabled)
-                  const VendorPullTab(),
-                DrawerPeekHint(onOpenDrawer: _openSettingsDrawer),
-                // NEW-HOME §8: the floating + action launcher, topmost in the
-                // shell stack. It means "things I can DO" (Recent Activity is
-                // "things that HAPPENED"). The + sits beside the bottom nav;
-                // opening de-emphasizes the content and the actions appear
-                // directly on screen — never inside a boxed modal.
-                Positioned.fill(
-                  child: PlusActionLauncher(
-                    controller: _plus,
-                    actions: buildHomePlusActions(context),
+                  // AUDIT §9 — the vendor-portal entry point is NOT deleted: the
+                  // pull tag (vendor → dashboard, non-vendor → 3-pull apply
+                  // flow) keeps its configured home on the HOME tab, the shell's
+                  // primary surface in the 3-tab layout. The settings toggle
+                  // (`vendorTagEnabled`) still decides whether it appears.
+                  if (_selectedIndex == 0 &&
+                      ref.watch(settings_pkg.settingsProvider).vendorTagEnabled)
+                    const VendorPullTab(),
+                  DrawerPeekHint(onOpenDrawer: _openSettingsDrawer),
+                  // NEW-HOME §8: the floating + action launcher, topmost in the
+                  // shell stack. It means "things I can DO" (Recent Activity is
+                  // "things that HAPPENED"). The + sits beside the bottom nav;
+                  // opening de-emphasizes the content and the actions appear
+                  // directly on screen — never inside a boxed modal.
+                  Positioned.fill(
+                    child: PlusActionLauncher(
+                      controller: _plus,
+                      actions: buildHomePlusActions(context),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
