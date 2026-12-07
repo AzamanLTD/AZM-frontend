@@ -2,8 +2,9 @@
 // AZAMAN — MARKETPLACE GRID CARDS (owner reference, Dec 2026)
 //
 // Pins the varied grid on the Marketplace screen:
-//   • two cards per row at 360 and 390 wide; every 5th business is a
-//     full-width banner (no featured flag exists — a steady rhythm)
+//   • two cards per row at 360 and 390 wide; admin-featured businesses
+//     (`featured: true`, AZM-backend #448) are full-width banners; a payload
+//     without the flag (an older server) keeps the steady rhythm (every 5th)
 //   • no coloured status dot; open state is an icon + word, only when the
 //     hours are known
 //   • the rating shows only for real reviews — never "0.0"
@@ -43,7 +44,9 @@ BusinessProfile _biz(
   double rating = 0,
   int reviews = 0,
   Map<String, dynamic>? hours,
+  bool? featured,
 }) => BusinessProfile(
+  featured: featured,
   id: 'bp-$n',
   bizId: 'BIZ-$n',
   businessName: 'Business $n',
@@ -221,6 +224,100 @@ void main() {
         'BBIZ-10',
         'BIZ-11',
       ]);
+    });
+  });
+
+  group('featured banners', () {
+    List<String> shape(List<MarketplaceGridRow> rows) => [
+      for (final r in rows)
+        r.isBanner
+            ? 'B${r.banner!.bizId}'
+            : r.cards.map((c) => c.bizId).join('+'),
+    ];
+
+    test('featured == true are the banners; nothing else is', () {
+      final rows = marketplaceGridRows([
+        for (var i = 1; i <= 7; i++)
+          _biz(i, featured: i == 3 || i == 7 ? true : false),
+      ]);
+      expect(shape(rows), [
+        'BIZ-1+BIZ-2',
+        'BBIZ-3',
+        'BIZ-4+BIZ-5',
+        'BIZ-6',
+        'BBIZ-7',
+      ]);
+    });
+
+    test('a banner reached mid-pair comes right after that pair', () {
+      final rows = marketplaceGridRows([
+        _biz(1, featured: false),
+        _biz(2, featured: true),
+        _biz(3, featured: false),
+        _biz(4, featured: false),
+      ]);
+      expect(shape(rows), ['BIZ-1+BIZ-3', 'BBIZ-2', 'BIZ-4']);
+    });
+
+    test('flag present but nobody featured → no banners at all', () {
+      final rows = marketplaceGridRows([
+        for (var i = 1; i <= 6; i++) _biz(i, featured: false),
+      ]);
+      expect(rows.where((r) => r.isBanner), isEmpty);
+    });
+
+    test('flag missing (older server) → the rhythm, as before', () {
+      final rows = marketplaceGridRows([for (var i = 1; i <= 6; i++) _biz(i)]);
+      expect(shape(rows), ['BIZ-1+BIZ-2', 'BIZ-3+BIZ-4', 'BBIZ-5', 'BIZ-6']);
+    });
+
+    test('featured parses true / false; missing or not a bool is null', () {
+      BusinessProfile parse(Map<String, dynamic> extra) =>
+          BusinessProfile.fromJson({'id': 'bp-1', 'bizId': 'BIZ-1', ...extra});
+      expect(parse({'featured': true}).featured, isTrue);
+      expect(parse({'featured': false}).featured, isFalse);
+      expect(parse({}).featured, isNull);
+      expect(parse({'featured': null}).featured, isNull);
+      expect(parse({'featured': 'true'}).featured, isNull);
+      expect(parse({'featured': true}).withProducts(const []).featured, isTrue);
+    });
+
+    _testCard('on the screen, the featured business is the banner', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.binding.setSurfaceSize(const Size(390, 2400));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final client = _BookmarkClient();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiClientProvider.overrideWithValue(client),
+            businessSearchProvider.overrideWith(
+              (ref) => _FixedSearch([
+                for (var i = 1; i <= 6; i++) _biz(i, featured: i == 3),
+              ]),
+            ),
+            followingListProvider.overrideWith((ref) => _NoopFollowing(client)),
+            adFeedProvider.overrideWith((ref) => _NoopAds(client)),
+          ],
+          child: const MaterialApp(home: MarketplaceHomeScreen()),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+
+      expect(
+        find.byKey(const ValueKey('business-grid-banner-BIZ-3')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('business-grid-banner-BIZ-5')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('business-grid-card-BIZ-5')),
+        findsOneWidget,
+      );
     });
   });
 

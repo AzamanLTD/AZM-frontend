@@ -54,7 +54,12 @@ Map<String, dynamic> _product(String id, String name, double usdc) => {
 };
 
 class _Client extends ApiClient {
-  _Client({required this.menu, this.ghsById = const {}, this.menuGhs});
+  _Client({
+    required this.menu,
+    this.ghsById = const {},
+    this.menuGhs,
+    this.experience,
+  });
 
   final List<Map<String, dynamic>> menu;
   final Map<String, String> ghsById;
@@ -64,6 +69,10 @@ class _Client extends ApiClient {
   final Map<String, String?>? menuGhs;
   final requested = <String>[];
 
+  /// The `GET /business/:bizId/experience` answer (AZM-backend #448); null
+  /// answers 404, as an older server does.
+  final Map<String, dynamic>? experience;
+
   @override
   Future<http.Response> get(
     String endpoint, {
@@ -71,6 +80,12 @@ class _Client extends ApiClient {
     bool requireAuth = true,
   }) async {
     requested.add(endpoint);
+    if (endpoint == '/business/BIZ-TEST01/experience') {
+      final answer = experience;
+      return answer == null
+          ? _json(404, {'success': false})
+          : _json(200, {'success': true, 'bizId': 'BIZ-TEST01', ...answer});
+    }
     if (endpoint == '/business/BIZ-TEST01/menu') {
       final ghs = menuGhs;
       return _json(200, {
@@ -148,6 +163,7 @@ Future<ProviderContainer> _pump(
   Map<String, String> ghsById = const {},
   Map<String, String?>? menuGhs,
   void Function(_Client client)? onClient,
+  Map<String, dynamic>? experience,
 }) async {
   SharedPreferences.setMockInitialValues({});
   await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -156,6 +172,7 @@ Future<ProviderContainer> _pump(
     menu: menu ?? [_product('p1', 'Jollof rice', 6.5)],
     ghsById: ghsById,
     menuGhs: menuGhs,
+    experience: experience,
   );
   onClient?.call(client);
   await tester.pumpWidget(
@@ -353,6 +370,42 @@ void main() {
       );
       container.read(cartProvider.notifier).clearCart();
     });
+
+    testWidgets('the server\'s vertical wins over the category', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        category: 'FOOD_BEVERAGE',
+        experience: {
+          'vertical': 'RETAIL',
+          'source': 'merchant',
+          'options': {
+            'escrowProtectionAvailable': true,
+            'pausedByOwner': false,
+          },
+        },
+      );
+      expect(find.byKey(const Key('storefront-retail')), findsOneWidget);
+      expect(find.byType(RestaurantNativeMenuJourney), findsNothing);
+      container.read(cartProvider.notifier).clearCart();
+    });
+
+    for (final (label, answer) in [
+      ('404 (an older server)', null),
+      ('a null vertical', <String, dynamic>{'vertical': null, 'source': null}),
+    ]) {
+      testWidgets('$label falls back to the category', (tester) async {
+        final container = await _pump(
+          tester,
+          category: 'FOOD_BEVERAGE',
+          experience: answer,
+        );
+        expect(find.byType(RestaurantNativeMenuJourney), findsOneWidget);
+        expect(find.byKey(const Key('storefront-retail')), findsNothing);
+        container.read(cartProvider.notifier).clearCart();
+      });
+    }
 
     testWidgets('another store gets the generic page', (tester) async {
       await _pump(tester, category: 'HEALTH_WELLNESS');

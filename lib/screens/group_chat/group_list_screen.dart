@@ -2,8 +2,6 @@
 // GROUP LIST SCREEN  (Master Sprint, 2026-05-27)
 // =============================================================================
 
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -15,6 +13,7 @@ import 'package:azaman/screens/group_chat/group_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_create_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 
 class GroupListScreen extends ConsumerWidget {
   const GroupListScreen({super.key});
@@ -156,80 +155,87 @@ class _GroupTile extends StatelessWidget {
       onTap: onTap,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(14),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: colors.card.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: colors.divider, width: 0.7),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [
-                        colors.accent.withValues(alpha: 0.30),
-                        colors.accent.withValues(alpha: 0.10),
+        child: AzGlassBackdrop.builder(
+          sigma: 14,
+          builder: (context, tier) {
+            final solid = tier == AzGlassTier.solid;
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: colors.card.withValues(alpha: solid ? 1 : 0.55),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: colors.divider, width: 0.7),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: [
+                          colors.accent.withValues(alpha: 0.30),
+                          colors.accent.withValues(alpha: 0.10),
+                        ],
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      group.name.isEmpty ? 'G' : group.name[0].toUpperCase(),
+                      style: TextStyle(
+                        color: colors.accent,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                group.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (group.isSusuEnabled) ...[
+                              const SizedBox(width: 6),
+                              _SusuChip(group: group, colors: colors),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${group.members.length} members',
+                          style: TextStyle(
+                            color: colors.textTertiary,
+                            fontSize: 11,
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    group.name.isEmpty ? 'G' : group.name[0].toUpperCase(),
-                    style: TextStyle(
-                      color: colors.accent,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 16,
-                    ),
+                  Icon(
+                    Icons.arrow_forward,
+                    color: colors.textTertiary,
+                    size: 16,
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              group.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          if (group.isSusuEnabled) ...[
-                            const SizedBox(width: 6),
-                            _SusuChip(group: group, colors: colors),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${group.members.length} members',
-                        style: TextStyle(
-                          color: colors.textTertiary,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.arrow_forward, color: colors.textTertiary, size: 16),
-              ],
-            ),
-          ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );

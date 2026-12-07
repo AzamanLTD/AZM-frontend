@@ -187,6 +187,26 @@ class BusinessService {
     }
   }
 
+  /// GET /business/:bizId/experience (public, AZM-backend #448): which
+  /// vertical experience the store opens into. Null on 404, a server that
+  /// does not have the endpoint, a network error or a malformed answer —
+  /// the caller then infers it from the category, as before.
+  Future<StoreExperience?> getStoreExperience(String bizId) async {
+    try {
+      final res = await _client.get(
+        '/business/$bizId/experience',
+        requireAuth: false,
+      );
+      final body = jsonDecode(res.body);
+      if (body is! Map<String, dynamic> || body['success'] != true) {
+        return null;
+      }
+      return StoreExperience.fromJson(body);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// GET /business/search (public).
   Future<BusinessPage> searchBusinesses({
     String? q,
@@ -300,7 +320,10 @@ class BusinessService {
       'imageUrls': imageUrls,
       if (media != null) 'media': media,
     };
-    final res = await _client.patch('/business/products/$id/photos', body: data);
+    final res = await _client.patch(
+      '/business/products/$id/photos',
+      body: data,
+    );
     if (res.statusCode == 404) return updateProduct(id, data);
     final body = _ok(res.body, res.statusCode, 'Update product photo failed');
     return BusinessProduct.fromJson(body['product'] as Map<String, dynamic>);
@@ -609,7 +632,8 @@ class StaffAccess {
   final BusinessProfile business;
   final Set<String> permissions;
 
-  bool can(String key) => permissions.contains('*') || permissions.contains(key);
+  bool can(String key) =>
+      permissions.contains('*') || permissions.contains(key);
   bool canAny(Iterable<String> keys) => keys.any(can);
 
   /// Checking guests in and boarding passengers (the check-in scanner).

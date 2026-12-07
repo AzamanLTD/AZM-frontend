@@ -17,6 +17,11 @@
 //
 // The caller still owns the clip: a backdrop filter blurs everything inside
 // its clip, so wrap this in the same ClipRRect/ClipRect the surface uses.
+//
+// Unlike the other glass widgets, this one also builds outside a
+// ProviderScope (a widget test that pumps a bare card). There it cannot read
+// "Reduce effects", so only high contrast can force the solid tier. In the
+// app there is always a scope and the full rule applies.
 // =============================================================================
 
 import 'dart:ui' show ImageFilter;
@@ -26,7 +31,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
 
-class AzGlassBackdrop extends ConsumerWidget {
+class AzGlassBackdrop extends StatelessWidget {
   /// Blurs behind [child] at [sigma], or not at all when solid.
   const AzGlassBackdrop({
     super.key,
@@ -55,8 +60,30 @@ class AzGlassBackdrop extends ConsumerWidget {
   final Widget Function(BuildContext context, AzGlassTier tier)? builder;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final resolved = AzGlass.tierOf(context, ref, requested: tier);
+  Widget build(BuildContext context) {
+    final hasScope =
+        context
+            .getElementForInheritedWidgetOfExactType<
+              UncontrolledProviderScope
+            >() !=
+        null;
+    if (!hasScope) {
+      return _paint(
+        context,
+        AzGlass.resolve(
+          requested: tier,
+          reduceEffects: false,
+          highContrast: MediaQuery.highContrastOf(context),
+        ),
+      );
+    }
+    return Consumer(
+      builder: (context, ref, _) =>
+          _paint(context, AzGlass.tierOf(context, ref, requested: tier)),
+    );
+  }
+
+  Widget _paint(BuildContext context, AzGlassTier resolved) {
     final body = builder?.call(context, resolved) ?? child!;
     if (resolved == AzGlassTier.solid || sigma <= 0) return body;
     return BackdropFilter(

@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +11,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 
 ({IconData icon, Color color}) _notifStyle(
   NotificationCategory category,
@@ -101,42 +101,47 @@ class _NotificationHubScreenState extends ConsumerState<NotificationHubScreen>
           56 + MediaQuery.of(context).padding.top + 48,
         ),
         child: ClipRect(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-            child: AppBar(
-              title: Text(
-                'Notifications',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.3,
-                ),
-              ),
-              backgroundColor: colors.surface.withValues(alpha: 0.7),
-              elevation: 0,
-              iconTheme: IconThemeData(color: colors.textPrimary),
-              actions: [
-                if (unreadCount > 0)
-                  _MarkAllReadAction(
-                    colors: colors,
-                    busy: _markingAllRead,
-                    onTap: _onMarkAllRead,
+          child: AzGlassBackdrop.builder(
+            sigma: 16,
+            builder: (context, tier) {
+              final solid = tier == AzGlassTier.solid;
+              return AppBar(
+                title: Text(
+                  'Notifications',
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.3,
                   ),
-              ],
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(48),
-                child: _buildTabBar(
-                  colors,
-                  allNotifications.length,
-                  moneyNotifs.length,
-                  securityNotifs.length,
-                  socialNotifs.length,
-                  chatNotifs.length,
-                  systemNotifs.length,
                 ),
-              ),
-            ),
+                backgroundColor: colors.surface.withValues(
+                  alpha: solid ? 1 : 0.7,
+                ),
+                elevation: 0,
+                iconTheme: IconThemeData(color: colors.textPrimary),
+                actions: [
+                  if (unreadCount > 0)
+                    _MarkAllReadAction(
+                      colors: colors,
+                      busy: _markingAllRead,
+                      onTap: _onMarkAllRead,
+                    ),
+                ],
+                bottom: PreferredSize(
+                  preferredSize: const Size.fromHeight(48),
+                  child: _buildTabBar(
+                    colors,
+                    allNotifications.length,
+                    moneyNotifs.length,
+                    securityNotifs.length,
+                    socialNotifs.length,
+                    chatNotifs.length,
+                    systemNotifs.length,
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),

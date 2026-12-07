@@ -33,8 +33,6 @@
 // settles closed and the overlay entry is removed.
 // =============================================================================
 
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -49,6 +47,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/notification_bell.dart';
 import 'package:azaman/widgets/notification_overlay.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 
 class HomePersistentHeader extends ConsumerStatefulWidget {
   const HomePersistentHeader({
@@ -272,25 +271,27 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
                 builder: (context, tint, _) {
                   if (tint <= 0.01) return const SizedBox.shrink();
                   return ClipRect(
-                    child: BackdropFilter(
-                      filter: ImageFilter.blur(
-                        sigmaX: 18 * tint,
-                        sigmaY: 18 * tint,
-                      ),
-                      child: DecoratedBox(
-                        key: const ValueKey('home-header-surface'),
-                        decoration: BoxDecoration(
-                          color: colors.surface.withValues(alpha: 0.78 * tint),
-                          border: Border(
-                            bottom: BorderSide(
-                              color: colors.border.withValues(
-                                alpha: 0.6 * tint,
+                    child: AzGlassBackdrop.builder(
+                      sigma: 18 * tint,
+                      builder: (context, tier) {
+                        final solid = tier == AzGlassTier.solid;
+                        return DecoratedBox(
+                          key: const ValueKey('home-header-surface'),
+                          decoration: BoxDecoration(
+                            color: colors.surface.withValues(
+                              alpha: (solid ? 1 : 0.78) * tint,
+                            ),
+                            border: Border(
+                              bottom: BorderSide(
+                                color: colors.border.withValues(
+                                  alpha: 0.6 * tint,
+                                ),
+                                width: 0.5,
                               ),
-                              width: 0.5,
                             ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   );
                 },
