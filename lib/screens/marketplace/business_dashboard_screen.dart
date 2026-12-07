@@ -20,6 +20,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/marketplace/store_order_amount.dart';
 import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/utils/merchant_cedi.dart';
+import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -308,8 +310,42 @@ class _BusinessDashboardScreenState
     );
   }
 
+  /// An order's amount in cedis: a cedi order's own amount as it is; a
+  /// USDC (or legacy) order as its cedi value at the rate, marked ≈; a dash
+  /// when the amount cannot be read or there is no rate. Never USDC.
+  String _orderCedis(BusinessOrder o) {
+    final a = o.amount;
+    if (a == null) return StoreOrderAmount.unknown;
+    if (a.isGhs) return a.label((_) => StoreOrderAmount.unknown);
+    return MerchantCedi.of(usdc: a.usdc, rate: _rate).text;
+  }
+
+  /// The cedis per USDC to convert USDC-only figures with, or null.
+  double? get _rate =>
+      MerchantCedi.usableRate(ref.watch(fxRateProvider).asData?.value);
+
+  /// Completed-order revenue in cedis: the real cedi part plus the USDC part
+  /// converted at the rate (≈ when there is one). An older stats answer with
+  /// no per-currency split is USDC only.
+  CediFigure _revenueFigure(BusinessStats? s, double? rate) {
+    if (s == null) return CediFigure.none;
+    return MerchantCedi.of(
+      ghs: s.revenueGhs,
+      usdc: s.revenueUsdc ?? s.totalRevenue,
+      rate: rate,
+    );
+  }
+
   Widget _statsGrid(AzamanColors colors) {
     final s = _stats;
+    final rate = _rate;
+    final revenue = _revenueFigure(s, rate);
+    final orderCount = s == null
+        ? 0
+        : (s.ghsOrders + s.usdcOrders > 0
+              ? s.ghsOrders + s.usdcOrders
+              : s.completedOrders);
+    final average = MerchantCedi.average(revenue, orderCount);
     final cards = [
       _StatData(
         'Total Orders',
@@ -323,22 +359,23 @@ class _BusinessDashboardScreenState
         Icons.check_circle_outline,
         colors.success,
       ),
-      // Currency verified from the backend aggregation contract
-      // (services/businessOrderService.js getBusinessStats): totalRevenue
-      // is _sum.amountUsdc over COMPLETED BusinessOrders and avgOrderValue
-      // is that sum / completedOrders — both USDC-denominated. Rendered
-      // grouped with an explicit denomination, never bare digits.
+      // Cedis only (owner rule, 7 Dec 2026). The backend sends completed
+      // revenue per currency (getBusinessStats `revenue`): the cedi part is
+      // real, the USDC part is converted at the server rate and marks the
+      // figure ≈; with no usable rate it is a dash, never 0 or USDC.
       _StatData(
         'Revenue',
-        '${AzMoney.amount(s?.totalRevenue ?? 0)} USDC',
+        revenue.text,
         Icons.account_balance_wallet_outlined,
         colors.success,
+        note: revenue.unavailable ? MerchantCedi.rateUnavailable : null,
       ),
       _StatData(
         'Avg Order',
-        '${AzMoney.amount(s?.avgOrderValue ?? 0)} USDC',
+        average.text,
         Icons.show_chart,
         colors.warning,
+        note: average.unavailable ? MerchantCedi.rateUnavailable : null,
       ),
     ];
     // Narrow screens need taller cards: at 320dp the two-column card is
@@ -374,7 +411,7 @@ class _BusinessDashboardScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              // FittedBox keeps grouped figures like '12,345.67 USDC'
+              // FittedBox keeps grouped figures like '≈ GH₵ 12,345.67'
               // fully visible on narrow cards instead of clipping.
               FittedBox(
                 fit: BoxFit.scaleDown,
@@ -392,6 +429,11 @@ class _BusinessDashboardScreenState
                 data.label,
                 style: TextStyle(color: colors.textTertiary, fontSize: 11.5),
               ),
+              if (data.note != null)
+                Text(
+                  data.note!,
+                  style: TextStyle(color: colors.textTertiary, fontSize: 10.5),
+                ),
             ],
           ),
         ],
@@ -531,10 +573,7 @@ class _BusinessDashboardScreenState
                         ),
                       ),
                       Text(
-                        // The order's own currency: a cedi order is not
-                        // "0.00 USDC". Unreadable: a dash, never 0.
-                        o.amount?.label((v) => '${AzMoney.amount(v)} USDC') ??
-                            StoreOrderAmount.unknown,
+                        _orderCedis(o),
                         style: TextStyle(
                           color: colors.accent,
                           fontSize: 13,
@@ -560,16 +599,24 @@ class _BusinessDashboardScreenState
   Widget _revenueChart(AzamanColors colors) {
     final series = BusinessDashboardScreen.sevenDayRevenueSeries(_stats);
     if (series.isEmpty) return const SizedBox.shrink();
-    final peak = series.fold<double>(
-      0,
-      (max, b) => b.revenue > max ? b.revenue : max,
-    );
-    final bars = series.asMap().entries.map((entry) {
+    // Each day in cedis: its real cedi takings plus its USDC takings
+    // converted at the server rate. A day that needs converting with no
+    // usable rate cannot be drawn honestly: the chart says so instead.
+    final rate = _rate;
+    final days = [
+      for (final d in series)
+        MerchantCedi.of(ghs: d.ghs, usdc: d.usdc, rate: rate),
+    ];
+    final unavailable = days.any((d) => d.unavailable);
+    final approx = days.any((d) => d.approx);
+    final values = [for (final d in days) d.amount ?? 0.0];
+    final peak = values.fold<double>(0, (max, v) => v > max ? v : max);
+    final bars = values.asMap().entries.map((entry) {
       return BarChartGroupData(
         x: entry.key,
         barRods: [
           BarChartRodData(
-            toY: entry.value.revenue,
+            toY: entry.value,
             color: colors.accent,
             width: 18,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
@@ -603,81 +650,90 @@ class _BusinessDashboardScreenState
           ),
           const SizedBox(height: 4),
           Text(
-            'USDC  ·  completed orders, last 7 days',
+            '${approx ? '${MerchantCedi.approxSign} ' : ''}GH₵  ·  completed orders, last 7 days',
             style: TextStyle(color: colors.textTertiary, fontSize: 11),
           ),
           const SizedBox(height: 16),
-          SizedBox(
-            height: 140,
-            child: BarChart(
-              BarChartData(
-                maxY: maxY,
-                barGroups: bars,
-                borderData: FlBorderData(show: false),
-                gridData: FlGridData(
-                  show: true,
-                  drawVerticalLine: false,
-                  horizontalInterval: maxY / 4,
-                  getDrawingHorizontalLine: (_) =>
-                      FlLine(color: colors.divider, strokeWidth: 1),
-                ),
-                titlesData: FlTitlesData(
-                  topTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
+          if (unavailable)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Text(
+                '${MerchantCedi.dash}  ${MerchantCedi.rateUnavailable}',
+                style: TextStyle(color: colors.textTertiary, fontSize: 13),
+              ),
+            )
+          else
+            SizedBox(
+              height: 140,
+              child: BarChart(
+                BarChartData(
+                  maxY: maxY,
+                  barGroups: bars,
+                  borderData: FlBorderData(show: false),
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    horizontalInterval: maxY / 4,
+                    getDrawingHorizontalLine: (_) =>
+                        FlLine(color: colors.divider, strokeWidth: 1),
                   ),
-                  rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 36,
-                      getTitlesWidget: (value, meta) => Text(
-                        AzMoney.amount(value, decimals: 0),
-                        style: TextStyle(
-                          color: colors.textTertiary,
-                          fontSize: 10,
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 36,
+                        getTitlesWidget: (value, meta) => Text(
+                          AzMoney.amount(value, decimals: 0),
+                          style: TextStyle(
+                            color: colors.textTertiary,
+                            fontSize: 10,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 30,
-                      getTitlesWidget: (value, _) {
-                        final i = value.toInt();
-                        if (i < 0 || i >= series.length) {
-                          return const SizedBox.shrink();
-                        }
-                        // Backend-rendered bucket label ('Oct 21'), not a
-                        // local weekday guess: the dated series is authoritative.
-                        return Text(
-                          series[i].label,
-                          style: TextStyle(
-                            color: colors.textTertiary,
-                            fontSize: 9,
-                          ),
-                        );
-                      },
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 30,
+                        getTitlesWidget: (value, _) {
+                          final i = value.toInt();
+                          if (i < 0 || i >= series.length) {
+                            return const SizedBox.shrink();
+                          }
+                          // Backend-rendered bucket label ('Oct 21'), not a
+                          // local weekday guess: the dated series is authoritative.
+                          return Text(
+                            series[i].label,
+                            style: TextStyle(
+                              color: colors.textTertiary,
+                              fontSize: 9,
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ),
-                ),
-                barTouchData: BarTouchData(
-                  touchTooltipData: BarTouchTooltipData(
-                    getTooltipItem: (group, _, rod, __) => BarTooltipItem(
-                      '${AzMoney.amount(rod.toY)} USDC',
-                      TextStyle(
-                        color: colors.isDark ? Colors.black : Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                  barTouchData: BarTouchData(
+                    touchTooltipData: BarTouchTooltipData(
+                      getTooltipItem: (group, _, rod, __) => BarTooltipItem(
+                        days[group.x].text,
+                        TextStyle(
+                          color: colors.isDark ? Colors.black : Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -877,7 +933,10 @@ class _StatData {
   final String value;
   final IconData icon;
   final Color tint;
-  _StatData(this.label, this.value, this.icon, this.tint);
+
+  /// A short note under the label ("Rate unavailable"), or null.
+  final String? note;
+  _StatData(this.label, this.value, this.icon, this.tint, {this.note});
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
