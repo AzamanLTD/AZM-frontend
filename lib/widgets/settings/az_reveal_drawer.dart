@@ -2,28 +2,53 @@
 // =============================================================================
 // THE REVEAL DRAWER — the page moves, the drawer was always there.
 //
-// The settings drawer no longer slides OVER the app. It lives underneath, on
-// the right, and the whole app (page + bottom nav) slides left to reveal it,
-// rounding its corners and dimming as it goes. Tapping or dragging the
-// slid-away page brings it back; so does system back.
+// The settings drawer does not slide OVER the app. It lives underneath, on
+// the right, and the whole app (page + bottom nav) slides left ON TOP of it
+// to reveal it, the way the X side menu works: as it travels the page
+// rounds its corners, settles back slightly (a small scale) and casts a soft
+// shadow onto the drawer, so it clearly sits above it. Tapping or dragging
+// the slid-away page brings it back; so does system back.
 //
 //   closed                         open
-//   ┌──────────────┐              ┌────┐┌──────────────┐
-//   │   the app    │      →       │app ││   drawer     │
-//   │              │              │dim ││  (was here)  │
-//   └──────────────┘              └────┘└──────────────┘
+//   ┌──────────────┐             ╭────╮┌──────────────┐
+//   │   the app    │      →      │app ││   drawer     │
+//   │              │             │dim ││  (was here)  │
+//   └──────────────┘             ╰────╯└──────────────┘
 //
-// Gestures: drag from the right edge to open (the drawer follows the finger),
-// drag the page right or tap it to close, fling either way. Reduced motion
-// snaps instead of travelling.
+// Gestures: drag from the right edge to open (the page follows the finger),
+// drag the page right or tap it to close. A drag commits once it has
+// covered [kRevealCommitFraction] of the travel, or on a fling; anything
+// shorter snaps back to where it started.
+//
+// Reduced motion: open and close snap instead of travelling (a drag still
+// follows the finger — that is direct manipulation, not animation).
+// Reduce effects: the page keeps its rounded corners and dim but drops the
+// blurred shadow and the scale; a hairline keeps its edge readable instead.
 // =============================================================================
 
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/providers/reduce_effects_provider.dart';
+import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
+
+/// How much of the travel a drag must cover to commit (open from closed, or
+/// close from open). Shorter drags snap back.
+const double kRevealCommitFraction = 0.35;
+
+/// A fling at or above this speed (logical px/s) commits in its direction,
+/// however short the drag.
+const double kRevealFlingVelocity = 350;
+
+/// The page's corner radius once the drawer is fully open.
+const double kRevealPageRadius = 30;
+
+/// How far the page settles back (scale 1 → 1 - this) when fully open.
+const double kRevealPageSettle = 0.06;
 
 /// Opens and closes an [AzRevealDrawer] from anywhere that holds it.
 class AzRevealDrawerController extends ChangeNotifier {
@@ -41,7 +66,11 @@ class AzRevealDrawerController extends ChangeNotifier {
 /// Lets anything inside the drawer close it (a row that navigates should
 /// close the drawer first, never pop a route).
 class AzRevealDrawerScope extends InheritedWidget {
-  const AzRevealDrawerScope({super.key, required this.close, required super.child});
+  const AzRevealDrawerScope({
+    super.key,
+    required this.close,
+    required super.child,
+  });
 
   final VoidCallback close;
 
@@ -52,7 +81,7 @@ class AzRevealDrawerScope extends InheritedWidget {
   bool updateShouldNotify(AzRevealDrawerScope old) => false;
 }
 
-class AzRevealDrawer extends StatefulWidget {
+class AzRevealDrawer extends ConsumerStatefulWidget {
   const AzRevealDrawer({
     super.key,
     required this.controller,
@@ -66,17 +95,19 @@ class AzRevealDrawer extends StatefulWidget {
   final Widget drawer;
   final Widget child;
 
-  /// Width of the right-edge strip that starts an opening drag.
+  /// Width of the right-edge strip that starts an opening drag, measured
+  /// from the end of the system gesture inset (Android's back-gesture zone),
+  /// so the strip is never entirely inside the zone the OS keeps.
   final double edgeDragWidth;
 
   /// When false (e.g. the + launcher owns the screen) the edge drag is off.
   final bool enabled;
 
   @override
-  State<AzRevealDrawer> createState() => _AzRevealDrawerState();
+  ConsumerState<AzRevealDrawer> createState() => _AzRevealDrawerState();
 }
 
-class _AzRevealDrawerState extends State<AzRevealDrawer>
+class _AzRevealDrawerState extends ConsumerState<AzRevealDrawer>
     with SingleTickerProviderStateMixin {
   late final AnimationController _t = AnimationController(
     vsync: this,
@@ -84,6 +115,17 @@ class _AzRevealDrawerState extends State<AzRevealDrawer>
   );
 
   double _drawerWidth = 320;
+
+  /// True from the first move of a drag that started on the edge strip
+  /// until it ends. The strip must stay MOUNTED for that whole drag: it
+  /// used to be built only while the drawer was fully closed, so the first
+  /// pixel of travel removed it, its recognizer was disposed mid-gesture,
+  /// the drag end never arrived and the drawer stayed stuck a few pixels
+  /// open instead of opening.
+  bool _edgeDragging = false;
+
+  /// Where the drawer was when the current drag started (0 closed, 1 open).
+  double _dragStart = 0;
 
   bool get _isOpen => _t.value > 0.5 || (_t.isAnimating && _t.velocity > 0);
 
@@ -119,11 +161,25 @@ class _AzRevealDrawerState extends State<AzRevealDrawer>
     } else {
       _t.animateTo(
         target,
-        duration: Duration(milliseconds: (380 * (target - _t.value).abs()).clamp(140, 380).round()),
+        duration: Duration(
+          milliseconds: (380 * (target - _t.value).abs())
+              .clamp(140, 380)
+              .round(),
+        ),
         curve: opening ? Curves.easeOutCubic : Curves.easeInOutCubic,
       );
     }
     widget.controller._changed();
+  }
+
+  void _onDragStart(DragStartDetails _) {
+    _t.stop();
+    _dragStart = _t.value;
+  }
+
+  void _onEdgeDragStart(DragStartDetails d) {
+    _edgeDragging = true;
+    _onDragStart(d);
   }
 
   void _onDragUpdate(DragUpdateDetails d) {
@@ -131,27 +187,59 @@ class _AzRevealDrawerState extends State<AzRevealDrawer>
     _t.value = (_t.value - d.primaryDelta! / _drawerWidth).clamp(0.0, 1.0);
   }
 
+  /// The edge drag is over: the strip may leave (it is only offered while
+  /// the drawer is closed).
+  void _endEdgeDrag() {
+    if (_edgeDragging && mounted) setState(() => _edgeDragging = false);
+  }
+
   void _onDragEnd(DragEndDetails d) {
+    _endEdgeDrag();
     final v = d.primaryVelocity ?? 0;
-    if (v < -350) {
+    if (v <= -kRevealFlingVelocity) {
       _animateTo(1);
-    } else if (v > 350) {
+    } else if (v >= kRevealFlingVelocity) {
       _animateTo(0);
     } else {
-      _animateTo(_t.value > 0.5 ? 1 : 0);
+      // Commit once the drag has covered enough of the travel in either
+      // direction; otherwise go back to where the drag began.
+      final moved = _t.value - _dragStart;
+      if (moved >= kRevealCommitFraction) {
+        _animateTo(1);
+      } else if (moved <= -kRevealCommitFraction) {
+        _animateTo(0);
+      } else {
+        _animateTo(_dragStart >= 0.5 ? 1 : 0);
+      }
+    }
+  }
+
+  void _onDragCancel() {
+    _endEdgeDrag();
+    // A drag that died half way (another gesture won, the pointer was
+    // cancelled) goes back to where it began instead of staying stuck.
+    if (!_t.isAnimating && _t.value > 0 && _t.value < 1) {
+      _animateTo(_dragStart >= 0.5 ? 1 : 0);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, box) {
-      _drawerWidth = math.min(box.maxWidth * 0.84, 360.0);
-      final radius = MediaQuery.of(context).size.width > 0 ? 30.0 : 0.0;
-      return AnimatedBuilder(
+    final colors = ref.watch(themeProvider.select((t) => t.colors));
+    final reduceEffects = ref.watch(reduceEffectsProvider);
+    final edgeWidth =
+        widget.edgeDragWidth + MediaQuery.systemGestureInsetsOf(context).right;
+    return LayoutBuilder(
+      builder: (context, box) {
+        _drawerWidth = math.min(box.maxWidth * 0.84, 360.0);
+        return AnimatedBuilder(
           animation: _t,
           builder: (context, _) {
             final t = _t.value;
             final shown = t > 0;
+            final radius = kRevealPageRadius * t;
+            final scale = reduceEffects ? 1.0 : 1 - kRevealPageSettle * t;
+            final dark = colors.isDark;
             // Inside the builder so canPop tracks the drawer as it moves:
             // while it shows, system back closes it instead of leaving.
             return PopScope(
@@ -160,102 +248,159 @@ class _AzRevealDrawerState extends State<AzRevealDrawer>
                 if (!didPop) _animateTo(0);
               },
               child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // The drawer, underneath. A slight parallax: it starts a
-                // quarter-width in and settles as the page clears it.
-                Positioned(
-                  top: 0,
-                  bottom: 0,
-                  right: 0,
-                  width: _drawerWidth,
-                  child: Offstage(
+                fit: StackFit.expand,
+                children: [
+                  // The floor under everything: the drawer's own surface,
+                  // so the settled page sits on the drawer, not on a hole.
+                  // Always in the list (only offstage when closed): every
+                  // child here keeps its slot, so the page below is never
+                  // re-mounted when the drawer starts to show.
+                  Offstage(
                     offstage: !shown,
-                    child: TickerMode(
-                      enabled: shown,
-                      child: Transform.translate(
-                        offset: Offset(_drawerWidth * 0.22 * (1 - t), 0),
-                        child: AzRevealDrawerScope(
-                          close: () => _animateTo(0),
-                          child: widget.drawer,
-                        ),
-                      ),
+                    child: ColoredBox(
+                      key: const ValueKey('reveal-drawer-floor'),
+                      color: colors.background,
                     ),
                   ),
-                ),
 
-                // The app, travelling left.
-                Transform.translate(
-                  offset: Offset(-_drawerWidth * t, 0),
-                  child: DecoratedBox(
-                    // On a dark theme the slid page would vanish into the black
-                    // drawer: a faint hairline keeps its edge readable.
-                    position: DecorationPosition.foreground,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(radius * t),
-                      border: shown && Theme.of(context).brightness == Brightness.dark
-                          ? Border.all(color: Colors.white.withValues(alpha: 0.12 * t), width: 0.8)
-                          : null,
-                      boxShadow: shown
-                          ? [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.28 * t),
-                                blurRadius: 32,
-                                offset: const Offset(-6, 0),
-                              ),
-                            ]
-                          : const [],
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(radius * t),
-                      clipBehavior: shown ? Clip.antiAlias : Clip.none,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          ExcludeSemantics(excluding: t >= 1, child: widget.child),
-                          if (shown)
-                            Positioned.fill(
-                              child: Semantics(
-                                button: true,
-                                label: 'Close menu',
-                                child: GestureDetector(
-                                  key: const ValueKey('reveal-drawer-scrim'),
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () => _animateTo(0),
-                                  onHorizontalDragUpdate: _onDragUpdate,
-                                  onHorizontalDragEnd: _onDragEnd,
-                                  child: ColoredBox(
-                                    color: Colors.black.withValues(alpha: 0.32 * t),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-
-                // The opening edge: a thin strip on the right of the closed
-                // page that hands the drag to the drawer.
-                if (!shown && widget.enabled)
+                  // The drawer, underneath. A slight parallax: it starts a
+                  // fifth of its width in and settles as the page clears it.
                   Positioned(
                     top: 0,
                     bottom: 0,
                     right: 0,
-                    width: widget.edgeDragWidth,
-                    child: GestureDetector(
-                      key: const ValueKey('reveal-drawer-edge'),
-                      behavior: HitTestBehavior.translucent,
-                      onHorizontalDragUpdate: _onDragUpdate,
-                      onHorizontalDragEnd: _onDragEnd,
+                    width: _drawerWidth,
+                    child: Offstage(
+                      offstage: !shown,
+                      child: TickerMode(
+                        enabled: shown,
+                        child: Transform.translate(
+                          offset: Offset(_drawerWidth * 0.22 * (1 - t), 0),
+                          child: AzRevealDrawerScope(
+                            close: () => _animateTo(0),
+                            child: widget.drawer,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-              ],
-            ),
+
+                  // The app, ON TOP, travelling left. It settles back around
+                  // its right edge, so that edge stays on the drawer's
+                  // boundary while the page gains depth.
+                  Transform.translate(
+                    offset: Offset(-_drawerWidth * t, 0),
+                    child: Transform.scale(
+                      scale: scale,
+                      alignment: Alignment.centerRight,
+                      child: DecoratedBox(
+                        key: const ValueKey('reveal-drawer-page'),
+                        position: DecorationPosition.foreground,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(radius),
+                          // A faint hairline keeps the page's edge readable
+                          // where its shadow is not enough (dark theme) or
+                          // not drawn (Reduce effects).
+                          border: shown && (dark || reduceEffects)
+                              ? Border.all(
+                                  color: (dark ? Colors.white : Colors.black)
+                                      .withValues(alpha: 0.12 * t),
+                                  width: 0.8,
+                                )
+                              : null,
+                        ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(radius),
+                            // Cast onto the drawer (to the right): the page
+                            // is above it. A wide soft shadow for depth and
+                            // a tight one that grounds the edge.
+                            boxShadow: shown && !reduceEffects
+                                ? [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: (dark ? 0.55 : 0.22) * t,
+                                      ),
+                                      blurRadius: 40,
+                                      spreadRadius: -4,
+                                      offset: const Offset(10, 0),
+                                    ),
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: (dark ? 0.35 : 0.10) * t,
+                                      ),
+                                      blurRadius: 8,
+                                      offset: const Offset(2, 0),
+                                    ),
+                                  ]
+                                : const [],
+                          ),
+                          child: ClipRRect(
+                            key: const ValueKey('reveal-drawer-page-clip'),
+                            borderRadius: BorderRadius.circular(radius),
+                            clipBehavior: shown ? Clip.antiAlias : Clip.none,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                ExcludeSemantics(
+                                  excluding: t >= 1,
+                                  child: widget.child,
+                                ),
+                                if (shown)
+                                  Positioned.fill(
+                                    child: Semantics(
+                                      button: true,
+                                      label: 'Close menu',
+                                      child: GestureDetector(
+                                        key: const ValueKey(
+                                          'reveal-drawer-scrim',
+                                        ),
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () => _animateTo(0),
+                                        onHorizontalDragStart: _onDragStart,
+                                        onHorizontalDragUpdate: _onDragUpdate,
+                                        onHorizontalDragEnd: _onDragEnd,
+                                        onHorizontalDragCancel: _onDragCancel,
+                                        child: ColoredBox(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.32 * t,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // The opening edge: a strip on the right of the closed
+                  // page that hands the drag to the drawer. It stays mounted
+                  // for the whole of a drag it started (see _edgeDragging).
+                  if ((!shown || _edgeDragging) && widget.enabled)
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      right: 0,
+                      width: edgeWidth,
+                      child: GestureDetector(
+                        key: const ValueKey('reveal-drawer-edge'),
+                        behavior: HitTestBehavior.translucent,
+                        onHorizontalDragStart: _onEdgeDragStart,
+                        onHorizontalDragUpdate: _onDragUpdate,
+                        onHorizontalDragEnd: _onDragEnd,
+                        onHorizontalDragCancel: _onDragCancel,
+                      ),
+                    ),
+                ],
+              ),
             );
           },
-      );
-    });
+        );
+      },
+    );
   }
 }
