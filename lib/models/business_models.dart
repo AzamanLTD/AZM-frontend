@@ -612,6 +612,11 @@ class BusinessProfile {
   /// rhythm instead of guessing.
   final bool? featured;
 
+  /// Whether the restaurant lets a customer open their own table bill by
+  /// scanning the code on the table (the owner switches it on). False when
+  /// the server doesn't say.
+  final bool selfServiceDineIn;
+
   List<String> get showcaseUrls {
     if (businessMeta == null || !businessMeta!.containsKey('showcaseUrls'))
       return [];
@@ -668,6 +673,7 @@ class BusinessProfile {
     this.adAccentColor,
     this.storyState,
     this.featured,
+    this.selfServiceDineIn = false,
     required this.username,
     this.description,
     this.website,
@@ -721,6 +727,7 @@ class BusinessProfile {
         adAccentColor: adAccentColor,
         storyState: storyState,
         featured: featured,
+        selfServiceDineIn: selfServiceDineIn,
         username: username,
         description: description,
         website: website,
@@ -803,6 +810,7 @@ class BusinessProfile {
       businessMeta: json['businessMeta'] as Map<String, dynamic>?,
       adAccentColor: json['adAccentColor'] as String?,
       featured: json['featured'] is bool ? json['featured'] as bool : null,
+      selfServiceDineIn: json['selfServiceDineIn'] == true,
       storyState: json['storyState'] is Map<String, dynamic>
           ? BusinessStoryState.fromJson(
               json['storyState'] as Map<String, dynamic>,
@@ -849,6 +857,13 @@ class BusinessProduct {
   /// in the Photo Studio. Lets a card float the product over its own colour.
   final String? cutoutUrl;
 
+  /// The kitchen has run out of it today (the server's `soldOut`, set by the
+  /// 86 toggle). It stays on the menu, marked, and cannot be ordered.
+  final bool soldOut;
+
+  /// Minutes the kitchen takes to make it, when the business set it.
+  final int? preparationMins;
+
   const BusinessProduct({
     required this.id,
     required this.businessProfileId,
@@ -868,7 +883,13 @@ class BusinessProduct {
     this.estimatedDelivery,
     this.optionGroups = const [],
     this.cutoutUrl,
+    this.soldOut = false,
+    this.preparationMins,
   });
+
+  /// Orderable right now as far as the product itself goes (a section's
+  /// serving window is checked by the menu).
+  bool get orderable => isActive && !soldOut;
 
   String? get primaryImage => imageUrls.isNotEmpty ? imageUrls.first : null;
 
@@ -907,7 +928,14 @@ class BusinessProduct {
         json['modifierGroups'],
       ),
       cutoutUrl: _cutoutOf(json['media']),
+      soldOut: json['soldOut'] == true,
+      preparationMins: _positiveIntOrNull(json['preparationMins']),
     );
+  }
+
+  static int? _positiveIntOrNull(Object? v) {
+    final n = v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+    return n != null && n > 0 ? n : null;
   }
 
   /// This product with the server's cedi price [ghs] (an exact 2dp string
@@ -931,6 +959,8 @@ class BusinessProduct {
     estimatedDelivery: estimatedDelivery,
     optionGroups: optionGroups,
     cutoutUrl: cutoutUrl,
+    soldOut: soldOut,
+    preparationMins: preparationMins,
   );
 }
 

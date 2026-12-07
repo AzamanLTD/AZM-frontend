@@ -42,6 +42,17 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/marketplace/store_price.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_menu_controller.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_ordering.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_serving_state.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
+import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart'
+    show RestaurantDish;
+import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
+import 'package:azaman/marketplace/menu/menu_document.dart';
+import 'package:azaman/screens/qr_scanner_screen.dart';
+import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -83,6 +94,13 @@ class BusinessProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
+  /// The Eat header's section rail asks the menu book to open at a section.
+  /// The restaurant page's scroll and section rail.
+  final _eatMenu = EatMenuController();
+
+  /// How the customer is ordering here; null until they choose (an open
+  /// table bill here makes it "at a table", else pickup).
+  RestaurantOrderMode? _eatMode;
   bool _loading = true;
   String? _error;
   BusinessProfile? _business;
@@ -126,6 +144,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
   @override
   void dispose() {
+    _eatMenu.dispose();
     // Leaving the store hands search scope back to its world (or the whole
     // marketplace when the category is unknown). The notifier was captured
     // when the scope was claimed; when the whole ProviderScope is being torn
@@ -568,6 +587,139 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       onOrderProduct: (p) => _openOrderSheet(product: p),
       hostsTrayRail: false,
     );
+  }
+
+  EatServingState _eatServing(MenuDocument menu, DateTime now) {
+    final location = _locations.isEmpty
+        ? null
+        : _locations.firstWhere(
+            (l) => l.isPrimary,
+            orElse: () => _locations.first,
+          );
+    return EatServingState.of(menu: menu, location: location, now: now);
+  }
+
+  /// Everything the restaurant page below the cover needs.
+  EatPageConfig _eatConfig(AzamanColors colors) {
+    final business = _experienceBusiness;
+    final now = eatStoreClock();
+    final products = ref.watch(storefrontProductsProvider(business.id));
+    final dishes =
+        products.whenOrNull(data: eatDishesFrom) ??
+        const <String, RestaurantDish>{};
+    final menu = MenuDocument.build(
+      sections: _menuSections,
+      uncategorised: _uncategorisedProducts,
+      dishesById: dishes,
+      now: now,
+    );
+    final tab = eatTabAt(
+      business,
+      ref.watch(myDineInTabsProvider).valueOrNull ?? const [],
+    );
+    final mode =
+        _eatMode ??
+        (tab != null
+            ? RestaurantOrderMode.dineIn
+            : RestaurantOrderMode.takeaway);
+    return EatPageConfig(
+      business: business,
+      data: EatMenuData.of(menu),
+      serving: _eatServing(menu, now),
+      ordering: EatOrdering(
+        ref: ref,
+        business: business,
+        dishes: dishes,
+        mode: mode,
+        colors: colors,
+        tab: tab,
+      ),
+      mode: mode,
+      onMode: (m) => setState(() => _eatMode = m),
+      tab: tab,
+      canScanTable: business.selfServiceDineIn,
+      onScanTable: _scanTable,
+      onOpenTab: (t) => context.push('/business-market/dine-in/${t.id}'),
+      onOpenMenuBook: _openMenuBook,
+    );
+  }
+
+  /// One line under the store's name once the cover has scrolled away.
+  String? _eatSubtitle() {
+    final menu = MenuDocument.build(
+      sections: _menuSections,
+      uncategorised: _uncategorisedProducts,
+      dishesById: const {},
+      now: eatStoreClock(),
+    );
+    final s = _eatServing(menu, eatStoreClock());
+    final until = s.detail?.split(' · ').first;
+    return until == null || until.isEmpty
+        ? s.headline
+        : '${s.headline} · $until';
+  }
+
+  /// The menu book, full screen: the restaurant's printed menu, page by page.
+  void _openMenuBook() {
+    final theme = ref.read(themeProvider);
+    final tones = StorefrontTones.of(theme);
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (pageContext) => Scaffold(
+          backgroundColor: tones.lowerFill,
+          appBar: AppBar(
+            backgroundColor: tones.lowerFill,
+            foregroundColor: tones.lower.textPrimary,
+            elevation: 0,
+            title: Text(_business?.businessName ?? 'Menu'),
+          ),
+          body: ListView(children: [_restaurantBody(pageContext, tones.lower)]),
+        ),
+      ),
+    );
+  }
+
+  /// Scans the code on a table and opens (or rejoins) the customer's bill
+  /// there.
+  Future<void> _scanTable() async {
+    final token = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const QrScannerScreen.pickTable()),
+    );
+    if (token == null || !mounted) return;
+    try {
+      final tab = await joinTableByToken(ref.read(apiClientProvider), token);
+      if (!mounted) return;
+      ref.invalidate(myDineInTabsProvider);
+      setState(() => _eatMode = RestaurantOrderMode.dineIn);
+      AzamanHaptics.confirm();
+      final where = tab.tableLabel == null || tab.tableLabel!.isEmpty
+          ? 'your table'
+          : 'table ${tab.tableLabel}';
+      final business = _business;
+      if (business != null && eatTabAt(business, [tab]) == null) {
+        // A code from another restaurant: the bill is there, not here.
+        context.push('/business-market/dine-in/${tab.id}');
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('You are at $where. Order straight to it.')),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      AzamanHaptics.warn();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(eatTableJoinRefusal(e.code, e.message))),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      AzamanHaptics.warn();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not open your table. Please ask a waiter.'),
+        ),
+      );
+    }
   }
 
   /// Retail stores open onto the shelf: the store's products on a parallax
@@ -1497,7 +1649,32 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
     final experience = _experience;
     final loyalty = _loyaltyCard;
-    return StorefrontFrame(
+    final isEat = experience == StorefrontExperience.restaurant;
+    final eatTones = StorefrontTones.of(ref.watch(themeProvider));
+    _eatMenu.pinnedExtent =
+        MediaQuery.paddingOf(context).top + 56 + EatSectionRail.height;
+    EatPageConfig? eat;
+    EatPageConfig eatConfig(AzamanColors colors) => eat ??= _eatConfig(colors);
+    final frame = StorefrontFrame(
+      sliverBodyBuilder: isEat
+          ? (context, colors) => eatMenuSlivers(
+              config: eatConfig(colors),
+              controller: _eatMenu,
+              colors: colors,
+            )
+          : null,
+      pinnedBuilder: isEat
+          ? (context, colors) => EatSectionRail(
+              sections: eatConfig(colors).data.sections,
+              controller: _eatMenu,
+              colors: colors,
+              fill: eatTones.lowerFill,
+              backdrop: eatTones.upperFill,
+              onOpenMenuBook: _openMenuBook,
+            )
+          : null,
+      compactSubtitle: isEat ? _eatSubtitle() : null,
+      scrollController: isEat ? _eatMenu.scrollController : null,
       business: business,
       bannerUrl: _bannerUrl,
       locations: _locations,
@@ -1545,6 +1722,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       onOpenLocations: _locations.length > 1 ? _openLocations : null,
       onLaunch: _launch,
     );
+    return frame;
   }
 }
 

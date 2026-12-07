@@ -4,8 +4,9 @@
 // The menu book, order tray and commit surface were built and tested on
 // their own but the store page never showed them (since PR #135 the page was
 // a generic list). These tests pin the wiring on the REAL screen:
-//   • a restaurant with a menu opens into the menu book (BusinessBookTab →
-//     RestaurantNativeMenuJourney), not a flat list;
+//   • a restaurant with a menu opens into its Eat menu (a pinned section
+//     rail over rows of dishes), not a flat list, with the menu book one
+//     tap away (RestaurantNativeMenuJourney);
 //   • a retail store opens onto the shelf (BusinessBookTab → the vertical
 //     stage → RetailCollectionBox) with the rest of its catalogue below;
 //   • a store with no catalogue yet, and every other store, gets the clean
@@ -242,13 +243,11 @@ void main() {
   });
 
   group('the store page', () {
-    testWidgets('a restaurant opens into the menu book, not a list', (
-      tester,
-    ) async {
+    testWidgets('a restaurant opens into its menu, not a list', (tester) async {
       await _pump(tester, category: 'FOOD_BEVERAGE');
       expect(find.byKey(const Key('storefront-header')), findsOneWidget);
-      expect(find.byType(BusinessBookTab), findsOneWidget);
-      expect(find.byType(RestaurantNativeMenuJourney), findsOneWidget);
+      expect(find.byKey(const Key('eat-section-rail')), findsOneWidget);
+      expect(find.byType(BusinessBookTab), findsNothing);
       expect(find.byKey(const Key('storefront-generic')), findsNothing);
       // The category is an icon beside the name, not a word pill.
       expect(find.text('Restaurants'), findsNothing);
@@ -265,6 +264,15 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('the menu book opens from the section rail', (tester) async {
+      await _pump(tester, category: 'FOOD_BEVERAGE');
+      await tester.tap(find.byKey(const Key('eat-open-menu-book')));
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(find.byType(RestaurantNativeMenuJourney), findsOneWidget);
     });
 
     testWidgets('the logo has a hairline cut-out, no frame, no shadow', (
@@ -387,7 +395,7 @@ void main() {
         },
       );
       expect(find.byKey(const Key('storefront-retail')), findsOneWidget);
-      expect(find.byType(RestaurantNativeMenuJourney), findsNothing);
+      expect(find.byKey(const Key('eat-section-rail')), findsNothing);
       container.read(cartProvider.notifier).clearCart();
     });
 
@@ -401,7 +409,7 @@ void main() {
           category: 'FOOD_BEVERAGE',
           experience: answer,
         );
-        expect(find.byType(RestaurantNativeMenuJourney), findsOneWidget);
+        expect(find.byKey(const Key('eat-section-rail')), findsOneWidget);
         expect(find.byKey(const Key('storefront-retail')), findsNothing);
         container.read(cartProvider.notifier).clearCart();
       });

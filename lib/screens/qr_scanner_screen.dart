@@ -29,11 +29,12 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/recipient_discovery_service.dart'
     show personalQrUsername;
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
 
 class QrScannerScreen extends ConsumerStatefulWidget {
   /// Default mode: the audited add-friend flow (search → confirm sheet →
   /// friend request), unchanged.
-  const QrScannerScreen({super.key}) : pickUsername = false;
+  const QrScannerScreen({super.key}) : pickUsername = false, pickTable = false;
 
   /// pickUsername mode: the SAME audited person-identity payload contract
   /// (`azaman://user/{username}` / `@username`), but the scanner pops with
@@ -43,9 +44,18 @@ class QrScannerScreen extends ConsumerStatefulWidget {
   /// no friend request is created as a side effect. Reservation check-in
   /// codes and dine-in table codes are rejected exactly as in add-friend
   /// mode: they are not a person-identity payload.
-  const QrScannerScreen.pickUsername({super.key}) : pickUsername = true;
+  const QrScannerScreen.pickUsername({super.key})
+    : pickUsername = true,
+      pickTable = false;
+
+  /// pickTable mode: a restaurant table's code (`https://azaman.app/t/…`).
+  /// Pops with the table's token; any other code is refused.
+  const QrScannerScreen.pickTable({super.key})
+    : pickUsername = false,
+      pickTable = true;
 
   final bool pickUsername;
+  final bool pickTable;
 
   @override
   ConsumerState<QrScannerScreen> createState() => _QrScannerScreenState();
@@ -77,6 +87,19 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen> {
     // Prevent duplicate processing of same code
     if (rawValue == _lastScanned) return;
     _lastScanned = rawValue;
+
+    if (widget.pickTable) {
+      final token = eatTableToken(rawValue);
+      if (token == null) {
+        _showSnack('That is not an Azaman table code.');
+        Future.delayed(const Duration(seconds: 2), () {
+          if (mounted) _lastScanned = null;
+        });
+        return;
+      }
+      Navigator.of(context).pop(token);
+      return;
+    }
 
     // Parse azaman://user/{username}
     final username = _parseAzamanUri(rawValue);

@@ -92,6 +92,17 @@ class FlipBookController extends ChangeNotifier {
     super.dispose();
   }
 
+  /// Opens the book at [page] without a turn (a table-of-contents jump).
+  /// Ignored mid-turn, so a finger on the page always wins.
+  void jumpTo(int page) {
+    if (isTurning) return;
+    final target = page.clamp(0, math.max(0, _pageCount - 1)).toInt();
+    if (target == _page) return;
+    _page = target;
+    _progress = 0;
+    notifyListeners();
+  }
+
   // ── Gesture entry points ───────────────────────────────────────────────────
 
   bool beginDrag(Offset local, {required bool forward}) {
