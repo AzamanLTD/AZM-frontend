@@ -28,14 +28,18 @@
 //     [toggleBusinessSaved], AZM-backend PR #370): a rejected toggle rolls
 //     back and says so.
 //
-// Opening: tapping the card, or its "Open" button, expands the card into
-// the shop with a container transform (the same BusinessProfileScreen the
-// /business/:bizId route builds), on the root navigator like the route.
+// Opening: tapping the card, or its "Open" button, pushes the real
+// /business/:bizId route. The card's cover and logo are Heroes tagged
+// like the storefront header ('biz-cover-<id>' / 'biz-logo-<id>'), so they
+// fly into the store. Hero flights only run between PageRoutes, which is
+// why this is a route push and not an OpenContainer (its ModalRoute never
+// starts a Hero flight). A business that shows twice on the page gets the
+// Heroes only on its first card, so every tag stays unique.
 // =============================================================================
 
-import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
@@ -55,13 +59,22 @@ import 'package:azaman/widgets/marketplace/business_result_card.dart'
 
 /// One row of the grid: a full-width banner, or one/two compact cards.
 class MarketplaceGridRow {
-  const MarketplaceGridRow.banner(BusinessProfile business)
-    : banner = business,
-      cards = const [];
-  const MarketplaceGridRow.pair(this.cards) : banner = null;
+  const MarketplaceGridRow.banner(
+    BusinessProfile business, {
+    this.withoutHero = const {},
+  }) : banner = business,
+       cards = const [];
+  const MarketplaceGridRow.pair(this.cards, {this.withoutHero = const {}})
+    : banner = null;
 
   final BusinessProfile? banner;
   final List<BusinessProfile> cards;
+
+  /// Business ids in this row that already have their Heroes on an earlier
+  /// card of the page; these cards render without Hero so tags stay unique.
+  final Set<String> withoutHero;
+
+  bool heroFor(BusinessProfile b) => !withoutHero.contains(b.id);
 
   bool get isBanner => banner != null;
 }
@@ -71,28 +84,52 @@ const int kBannerEvery = 5;
 
 /// Lays [businesses] out in order: two pairs, then a banner, repeating.
 /// A trailing odd card sits alone in its row (half width).
+/// A business listed twice (e.g. a banner and a grid card) gets its Heroes
+/// only on the first card.
 List<MarketplaceGridRow> marketplaceGridRows(List<BusinessProfile> businesses) {
   final rows = <MarketplaceGridRow>[];
+  final heroed = <String>{};
   var pending = <BusinessProfile>[];
+  var pendingNoHero = <String>{};
+  void flush() {
+    if (pending.isEmpty) return;
+    rows.add(MarketplaceGridRow.pair(pending, withoutHero: pendingNoHero));
+    pending = <BusinessProfile>[];
+    pendingNoHero = <String>{};
+  }
+
   for (var i = 0; i < businesses.length; i++) {
     final b = businesses[i];
+    final hero = heroed.add(b.id);
     if ((i + 1) % kBannerEvery == 0) {
-      if (pending.isNotEmpty) {
-        rows.add(MarketplaceGridRow.pair(pending));
-        pending = <BusinessProfile>[];
-      }
-      rows.add(MarketplaceGridRow.banner(b));
+      flush();
+      rows.add(
+        MarketplaceGridRow.banner(b, withoutHero: hero ? const {} : {b.id}),
+      );
       continue;
     }
     pending.add(b);
-    if (pending.length == 2) {
-      rows.add(MarketplaceGridRow.pair(pending));
-      pending = <BusinessProfile>[];
-    }
+    if (!hero) pendingNoHero.add(b.id);
+    if (pending.length == 2) flush();
   }
-  if (pending.isNotEmpty) rows.add(MarketplaceGridRow.pair(pending));
+  flush();
   return rows;
 }
+
+// TODO(storefront #238): switch to storefrontCoverHeroTag /
+// storefrontLogoHeroTag from storefront_frame.dart once #238 is on main.
+// The formats must stay identical to those helpers.
+/// Hero tag of a business's cover; matches the storefront header.
+String gridCoverHeroTag(String businessId) => 'biz-cover-$businessId';
+
+/// Hero tag of a business's logo; matches the storefront header.
+String gridLogoHeroTag(String businessId) => 'biz-logo-$businessId';
+
+Widget _maybeHero({
+  required bool enabled,
+  required String tag,
+  required Widget child,
+}) => enabled ? Hero(tag: tag, child: child) : child;
 
 // ── Shared facts ─────────────────────────────────────────────────────────────
 
@@ -233,12 +270,41 @@ Color businessGridCardFill(bool isDark, BalanceCardVariant variant) {
   );
 }
 
-/// Opens the shop for [business]. Injectable so tests can observe it.
+/// Builds the shop page for [business]. Injectable so tests can observe
+/// it; when null, the card pushes the real /business/:bizId route.
 typedef ShopPageBuilder = Widget Function(BusinessProfile business);
 
-Widget _defaultShop(BusinessProfile b) => BusinessProfileScreen(bizId: b.bizId);
+// ── The opener ───────────────────────────────────────────────────────────────
 
-// ── The container-transform opener ───────────────────────────────────────────
+/// Opens [business]'s shop on a PageRoute so the cover and logo Heroes fly
+/// into the storefront header: the real /business/:bizId route when a
+/// GoRouter is present (the URL updates too), otherwise a fade route of the
+/// same BusinessProfileScreen. [shopBuilder] overrides the page (tests).
+void openBusinessShop(
+  BuildContext context,
+  BusinessProfile business, {
+  ShopPageBuilder? shopBuilder,
+}) {
+  AzamanHaptics.nav();
+  if (shopBuilder == null && GoRouter.maybeOf(context) != null) {
+    context.push('/business/${business.bizId}');
+    return;
+  }
+  final build =
+      shopBuilder ??
+      (BusinessProfile b) => BusinessProfileScreen(bizId: b.bizId);
+  Navigator.of(context, rootNavigator: true).push(
+    PageRouteBuilder<void>(
+      transitionDuration: const Duration(milliseconds: 380),
+      reverseTransitionDuration: const Duration(milliseconds: 300),
+      pageBuilder: (_, __, ___) => build(business),
+      transitionsBuilder: (_, animation, __, child) => FadeTransition(
+        opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+        child: child,
+      ),
+    ),
+  );
+}
 
 class _ShopOpener extends StatelessWidget {
   const _ShopOpener({
@@ -252,28 +318,26 @@ class _ShopOpener extends StatelessWidget {
   final BusinessProfile business;
   final double radius;
   final Color fill;
-  final ShopPageBuilder shopBuilder;
+  final ShopPageBuilder? shopBuilder;
   final Widget Function(BuildContext context, VoidCallback open) builder;
 
   @override
   Widget build(BuildContext context) {
-    return OpenContainer<void>(
-      key: ValueKey('business-grid-opener-${business.bizId}'),
-      useRootNavigator: true,
-      transitionType: ContainerTransitionType.fadeThrough,
-      transitionDuration: const Duration(milliseconds: 420),
-      closedElevation: 0,
-      openElevation: 0,
-      closedColor: fill,
-      middleColor: fill,
-      closedShape: RoundedRectangleBorder(
+    return DecoratedBox(
+      key: ValueKey('business-grid-surface-${business.bizId}'),
+      decoration: BoxDecoration(
+        color: fill,
         borderRadius: BorderRadius.circular(radius),
       ),
-      openBuilder: (context, _) => shopBuilder(business),
-      closedBuilder: (context, open) => builder(context, () {
-        AzamanHaptics.nav();
-        open();
-      }),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: Builder(
+          builder: (context) => builder(
+            context,
+            () => openBusinessShop(context, business, shopBuilder: shopBuilder),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -684,11 +748,15 @@ class BusinessGridCard extends ConsumerWidget {
   const BusinessGridCard({
     super.key,
     required this.business,
-    this.shopBuilder = _defaultShop,
+    this.shopBuilder,
+    this.hero = true,
   });
 
   final BusinessProfile business;
-  final ShopPageBuilder shopBuilder;
+  final ShopPageBuilder? shopBuilder;
+
+  /// Whether this card carries the cover/logo Heroes (false for a repeat).
+  final bool hero;
 
   static const double coverHeight = 78;
   static const double logoSize = 40;
@@ -732,22 +800,30 @@ class BusinessGridCard extends ConsumerWidget {
                         right: 0,
                         top: 0,
                         height: coverHeight,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(
-                            kGridCardRadius - 5,
+                        child: _maybeHero(
+                          enabled: hero,
+                          tag: gridCoverHeroTag(business.id),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(
+                              kGridCardRadius - 5,
+                            ),
+                            child: _Cover(business: business, cat: cat),
                           ),
-                          child: _Cover(business: business, cat: cat),
                         ),
                       ),
                       Positioned(
                         left: 7,
                         bottom: 0,
-                        child: _Logo(
-                          business: business,
-                          cat: cat,
-                          size: logoSize,
-                          edge: fill,
-                          ringColor: theme.colors.accent,
+                        child: _maybeHero(
+                          enabled: hero,
+                          tag: gridLogoHeroTag(business.id),
+                          child: _Logo(
+                            business: business,
+                            cat: cat,
+                            size: logoSize,
+                            edge: fill,
+                            ringColor: theme.colors.accent,
+                          ),
                         ),
                       ),
                     ],
@@ -841,11 +917,15 @@ class BusinessBannerCard extends ConsumerWidget {
   const BusinessBannerCard({
     super.key,
     required this.business,
-    this.shopBuilder = _defaultShop,
+    this.shopBuilder,
+    this.hero = true,
   });
 
   final BusinessProfile business;
-  final ShopPageBuilder shopBuilder;
+  final ShopPageBuilder? shopBuilder;
+
+  /// Whether this card carries the cover/logo Heroes (false for a repeat).
+  final bool hero;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -871,7 +951,11 @@ class BusinessBannerCard extends ConsumerWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                _Cover(business: business, cat: cat),
+                _maybeHero(
+                  enabled: hero,
+                  tag: gridCoverHeroTag(business.id),
+                  child: _Cover(business: business, cat: cat),
+                ),
                 // The colour gradient over the photo: clear at the top,
                 // the category's deep tone at the bottom, so white text
                 // always reads.
@@ -910,12 +994,16 @@ class BusinessBannerCard extends ConsumerWidget {
                     children: [
                       Row(
                         children: [
-                          _Logo(
-                            business: business,
-                            cat: cat,
-                            size: 46,
-                            edge: const Color(0x33FFFFFF),
-                            ringColor: theme.colors.accent,
+                          _maybeHero(
+                            enabled: hero,
+                            tag: gridLogoHeroTag(business.id),
+                            child: _Logo(
+                              business: business,
+                              cat: cat,
+                              size: 46,
+                              edge: const Color(0x33FFFFFF),
+                              ringColor: theme.colors.accent,
+                            ),
                           ),
                           const SizedBox(width: 10),
                           Expanded(
@@ -991,12 +1079,12 @@ class MarketplaceGridRowView extends StatelessWidget {
   const MarketplaceGridRowView({
     super.key,
     required this.row,
-    this.shopBuilder = _defaultShop,
+    this.shopBuilder,
     this.gap = 10,
   });
 
   final MarketplaceGridRow row;
-  final ShopPageBuilder shopBuilder;
+  final ShopPageBuilder? shopBuilder;
   final double gap;
 
   @override
@@ -1006,6 +1094,7 @@ class MarketplaceGridRowView extends StatelessWidget {
         key: ValueKey(row.banner!.bizId),
         business: row.banner!,
         shopBuilder: shopBuilder,
+        hero: row.heroFor(row.banner!),
       );
     }
     return IntrinsicHeight(
@@ -1020,6 +1109,7 @@ class MarketplaceGridRowView extends StatelessWidget {
                       key: ValueKey(row.cards[i].bizId),
                       business: row.cards[i],
                       shopBuilder: shopBuilder,
+                      hero: row.heroFor(row.cards[i]),
                     )
                   : const SizedBox.shrink(),
             ),

@@ -652,4 +652,146 @@ void main() {
       expect(find.text('shop-BIZ-5'), findsOneWidget);
     });
   });
+
+  group('hero into the storefront', () {
+    List<String> heroTags(WidgetTester tester) => [
+      for (final h in tester.widgetList<Hero>(find.byType(Hero)))
+        h.tag as String,
+    ];
+
+    _testCard('card and banner carry the storefront tags, keyed by the '
+        'BusinessProfile id (not the bizId)', (tester) async {
+      await _pumpWidget(
+        tester,
+        Column(
+          children: [
+            SizedBox(
+              width: 170,
+              height: 320,
+              child: BusinessGridCard(business: _biz(1), shopBuilder: _shop),
+            ),
+            BusinessBannerCard(business: _biz(5), shopBuilder: _shop),
+          ],
+        ),
+      );
+      expect(gridCoverHeroTag('bp-1'), 'biz-cover-bp-1');
+      expect(gridLogoHeroTag('bp-1'), 'biz-logo-bp-1');
+      expect(heroTags(tester).toSet(), {
+        'biz-cover-bp-1',
+        'biz-logo-bp-1',
+        'biz-cover-bp-5',
+        'biz-logo-bp-5',
+      });
+      final cover = find.byWidgetPredicate(
+        (w) => w is Hero && w.tag == 'biz-cover-bp-1',
+      );
+      expect(
+        find.descendant(
+          of: cover,
+          matching: find.byKey(
+            const ValueKey('business-grid-cover-gradient-BIZ-1'),
+          ),
+        ),
+        findsOneWidget,
+      );
+      final logo = find.byWidgetPredicate(
+        (w) => w is Hero && w.tag == 'biz-logo-bp-1',
+      );
+      expect(
+        find.descendant(
+          of: logo,
+          matching: find.byKey(const ValueKey('business-grid-logo-BIZ-1')),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    _testCard('a business listed twice (banner + grid) gets the Heroes '
+        'once: every tag on the page is unique', (tester) async {
+      final list = [
+        _biz(1),
+        _biz(2),
+        _biz(3),
+        _biz(4),
+        _biz(1), // the 5th slot is a banner: a repeat of business 1
+        _biz(2), // and a repeat in a later pair
+        _biz(6),
+      ];
+      final rows = marketplaceGridRows(list);
+      expect(rows[2].isBanner, isTrue);
+      expect(rows[2].heroFor(rows[2].banner!), isFalse);
+      await _pumpWidget(
+        tester,
+        Column(
+          children: [
+            for (final row in rows)
+              MarketplaceGridRowView(row: row, shopBuilder: _shop),
+          ],
+        ),
+      );
+      final tags = heroTags(tester);
+      expect(tags.length, tags.toSet().length, reason: 'no duplicate tags');
+      for (final id in ['bp-1', 'bp-2', 'bp-3', 'bp-4', 'bp-6']) {
+        expect(tags.where((t) => t == 'biz-cover-$id').length, 1, reason: id);
+        expect(tags.where((t) => t == 'biz-logo-$id').length, 1, reason: id);
+      }
+      // The repeat still renders as a working card, just without Heroes.
+      expect(
+        find.byKey(const ValueKey('business-grid-banner-BIZ-1')),
+        findsOneWidget,
+      );
+    });
+
+    _testCard('opening pushes a PageRoute, so the Heroes can fly', (
+      tester,
+    ) async {
+      ModalRoute<dynamic>? shopRoute;
+      await _pumpWidget(
+        tester,
+        SizedBox(
+          width: 170,
+          height: 320,
+          child: BusinessGridCard(
+            business: _biz(1),
+            shopBuilder: (b) => Builder(
+              builder: (context) {
+                shopRoute = ModalRoute.of(context);
+                return Scaffold(
+                  body: Hero(
+                    tag: storefrontTagForTest(b.id),
+                    child: const SizedBox(width: 300, height: 200),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('business-grid-cover-gradient-BIZ-1')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('business-grid-card-BIZ-1')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(shopRoute, isA<PageRoute<dynamic>>());
+      // Mid-transition the cover is in flight: Flutter hides the source
+      // Hero's own child (offstage) while the shuttle flies on the overlay.
+      expect(
+        find.byKey(const ValueKey('business-grid-cover-gradient-BIZ-1')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(
+          const ValueKey('business-grid-cover-gradient-BIZ-1'),
+          skipOffstage: false,
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpAndSettle();
+    });
+  });
 }
+
+/// The storefront header's cover tag format (PR #238).
+String storefrontTagForTest(String id) => 'biz-cover-$id';

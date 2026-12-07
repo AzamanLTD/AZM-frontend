@@ -14,7 +14,6 @@
 //     result cards take the lower area's colours
 // =============================================================================
 
-import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -330,15 +329,13 @@ void main() {
           expect(lower.colors.background, expected.background);
           expect(lower.colors.card, expected.card);
           expect(lower.colors.textPrimary, expected.textPrimary);
-          final container = tester.widget<OpenContainer>(
-            find
-                .ancestor(
-                  of: find.byKey(const ValueKey('business-grid-card-BIZ-1')),
-                  matching: find.byWidgetPredicate((w) => w is OpenContainer),
-                )
-                .first,
+          final surface = tester.widget<DecoratedBox>(
+            find.byKey(const ValueKey('business-grid-surface-BIZ-1')),
           );
-          expect(container.closedColor, businessGridCardFill(dark, variant));
+          expect(
+            (surface.decoration as BoxDecoration).color,
+            businessGridCardFill(dark, variant),
+          );
         });
       }
     }
