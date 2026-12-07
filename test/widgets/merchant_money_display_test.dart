@@ -542,6 +542,8 @@ void main() {
       revenueUsdc: 0,
       ghsOrders: 2,
     );
+    // A fresh screen: the dashboard reads its stats once, when it opens.
+    await tester.pumpWidget(const SizedBox.shrink());
     await _pumpDashboard(tester, snapshot: _freshSnapshot(), stats: cediOnly);
     expect(find.text('GH₵ 300.00'), findsOneWidget);
     expect(find.text('GH₵ 150.00'), findsOneWidget);
@@ -753,7 +755,12 @@ void main() {
 
     // Scope is truthful: this is ORDER revenue from completed orders.
     expect(find.text('7-Day Order Revenue'), findsOneWidget);
-    expect(find.text('USDC  ·  completed orders, last 7 days'), findsOneWidget);
+    // In cedis: the fixture's days are USDC, converted at the rate (≈).
+    expect(
+      find.text('≈ GH₵  ·  completed orders, last 7 days'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('USDC'), findsNothing);
 
     // All seven dated buckets show the backend-rendered labels, zero-revenue
     // days included, with no weekday guessing and no clock dependency.
@@ -785,8 +792,14 @@ void main() {
       const Offset(0, -300),
     );
     await tester.pump();
-    expect(find.text('777.77 USDC'), findsOneWidget);
-    expect(find.text('888.88 USDC'), findsOneWidget);
-    expect(find.text('999.99 USDC'), findsOneWidget);
+    // Each in cedis at the rate, marked ≈ (they are USDC orders).
+    final rate = _freshSnapshot().ghsPerUsdc;
+    for (final usdc in [777.77, 888.88, 999.99]) {
+      expect(
+        find.text(MerchantCedi.of(usdc: usdc, rate: rate).text),
+        findsOneWidget,
+      );
+    }
+    expect(find.textContaining('USDC'), findsNothing);
   });
 }
