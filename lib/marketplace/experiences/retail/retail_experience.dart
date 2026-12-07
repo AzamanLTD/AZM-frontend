@@ -194,6 +194,21 @@ class RetailCollection {
 
 typedef RetailLiftCommit = void Function(RetailProduct product);
 
+/// How a shelf sits on the surface around it: the product tiles' surface,
+/// the image well behind a product with no photo, and the ledge the row
+/// stands on. Without one the shelf uses the app's own card colours.
+class RetailShelfStyle {
+  final Color tile;
+  final Color imageWell;
+  final Color ledge;
+
+  const RetailShelfStyle({
+    required this.tile,
+    required this.imageWell,
+    required this.ledge,
+  });
+}
+
 class RetailCollectionBox extends ConsumerStatefulWidget {
   final RetailCollection collection;
   final ValueChanged<RetailProduct> onProductTap;
@@ -207,6 +222,10 @@ class RetailCollectionBox extends ConsumerStatefulWidget {
   /// up with the page around it while the cards still scroll edge to edge.
   final double inset;
 
+  /// Tile, image-well and ledge colours for the surface the shelf sits on;
+  /// when set, the row stands on a ledge.
+  final RetailShelfStyle? style;
+
   /// Scroll-linked shelf depth (per-card parallax). Disabled automatically
   /// under reduced motion (aligned with TASK-024).
   final bool enableParallax;
@@ -218,6 +237,7 @@ class RetailCollectionBox extends ConsumerStatefulWidget {
     this.liftCommit,
     this.enableParallax = true,
     this.inset = 0,
+    this.style,
   });
 
   @override
@@ -280,6 +300,7 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
                     viewportWidth: viewportWidth,
                     enabled: widget.enableParallax && !reduceMotion,
                     child: _LiftableCard(
+                      style: widget.style,
                       product: products[index],
                       onTap: () => widget.onProductTap(products[index]),
                       onCommit: widget.liftCommit == null
@@ -292,6 +313,24 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
             },
           ),
         ),
+        if (widget.style != null)
+          // The ledge the row stands on: a flat lip, no shadow.
+          Padding(
+            key: const Key('retail-shelf-ledge'),
+            padding: EdgeInsets.fromLTRB(
+              (inset - 6).clamp(0.0, inset),
+              4,
+              (inset - 6).clamp(0.0, inset),
+              0,
+            ),
+            child: Container(
+              height: 6,
+              decoration: BoxDecoration(
+                color: widget.style!.ledge,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -379,11 +418,13 @@ class _LiftableCard extends StatefulWidget {
   final RetailProduct product;
   final VoidCallback onTap;
   final VoidCallback? onCommit;
+  final RetailShelfStyle? style;
 
   const _LiftableCard({
     required this.product,
     required this.onTap,
     this.onCommit,
+    this.style,
   });
 
   @override
@@ -480,6 +521,7 @@ class _LiftableCardState extends State<_LiftableCard>
             child: RetailProductCard(
               product: widget.product,
               onTap: widget.onTap,
+              style: widget.style,
             ),
           ),
         ),
@@ -492,10 +534,15 @@ class RetailProductCard extends ConsumerStatefulWidget {
   final RetailProduct product;
   final VoidCallback onTap;
 
+  /// The shelf's tile and image-well colours; the app's card colours when
+  /// null.
+  final RetailShelfStyle? style;
+
   const RetailProductCard({
     super.key,
     required this.product,
     required this.onTap,
+    this.style,
   });
 
   @override
@@ -512,11 +559,13 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
       button: true,
       label: '${product.name}, ${product.formattedPrice}',
       child: Material(
-        color: colors.surface,
+        color: widget.style?.tile ?? colors.surface,
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AzRadius.lg),
-          side: BorderSide(color: colors.divider),
+          side: widget.style == null
+              ? BorderSide(color: colors.divider)
+              : BorderSide.none,
         ),
         child: InkWell(
           onTap: product.available ? widget.onTap : null,
@@ -525,13 +574,16 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
             children: [
               Expanded(
                 child: image == null
-                    ? _desaturateWhenUnavailable(const _RetailImageFallback())
+                    ? _desaturateWhenUnavailable(
+                        _RetailImageFallback(well: widget.style?.imageWell),
+                      )
                     : _desaturateWhenUnavailable(
                         AzamanNetworkImage(
                           imageUrl: image,
                           fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) =>
-                              const _RetailImageFallback(),
+                          errorWidget: (_, __, ___) => _RetailImageFallback(
+                            well: widget.style?.imageWell,
+                          ),
                         ),
                       ),
               ),
@@ -828,13 +880,15 @@ class _RetailQuickLookSheetState extends ConsumerState<RetailQuickLookSheet> {
 }
 
 class _RetailImageFallback extends ConsumerWidget {
-  const _RetailImageFallback();
+  const _RetailImageFallback({this.well});
+
+  final Color? well;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     return ColoredBox(
-      color: colors.softSurface,
+      color: well ?? colors.softSurface,
       child: Center(
         child: Icon(
           Icons.shopping_bag_outlined,

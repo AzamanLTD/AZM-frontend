@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/business_models.dart';
@@ -24,6 +25,7 @@ import 'package:azaman/marketplace/experiences/marketplace_tempo.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
 import 'package:azaman/marketplace/experiences/retail/retail_experience.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/marketplace/hotel_floor_plan_preview.dart';
 import 'package:azaman/widgets/marketplace/service_experience_stage.dart';
 import 'package:azaman/widgets/marketplace/transit_seat_preview.dart';
@@ -378,20 +380,22 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _stageHeader(blueprint, title: 'Shop this store'),
-        RetailCollectionBox(
-          inset: 16,
-          collection: RetailCollection(
-            id: 'marketplace-${business.bizId}',
-            title: 'Shop the shelf',
-            subtitle: 'Items from this store',
-            products: products,
+        // One header: the shelf's own ("Shelf" + its count).
+        Consumer(
+          builder: (context, ref, _) => RetailCollectionBox(
+            inset: 16,
+            style: _shelfStyle(ref.watch(themeProvider)),
+            collection: RetailCollection(
+              id: 'marketplace-${business.bizId}',
+              title: 'Shelf',
+              products: products,
+            ),
+            // No lift-to-commit here: the shelf sits in a scrolling page, and
+            // a card's vertical drag would take the page's scroll. "Add to
+            // bag" in the dossier is the commit.
+            onProductTap: (product) =>
+                _openRetailProduct(context, blueprint, product),
           ),
-          // No lift-to-commit here: the shelf sits in a scrolling page, and
-          // a card's vertical drag would take the page's scroll. "Add to
-          // bag" in the dossier is the commit.
-          onProductTap: (product) =>
-              _openRetailProduct(context, blueprint, product),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
@@ -414,6 +418,25 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  /// The shelf on the store page's lower area: tiles a lifted tone of the
+  /// lower fill (so products read as objects on the shelf in dark mode too),
+  /// and a ledge under the row.
+  static RetailShelfStyle _shelfStyle(ThemeProvider theme) {
+    final dark = theme.colors.isDark;
+    final fill = homeLowerFill(dark, theme.cardVariant);
+    return dark
+        ? RetailShelfStyle(
+            tile: Color.alphaBlend(const Color(0x24FFFFFF), fill),
+            imageWell: Color.alphaBlend(const Color(0x14FFFFFF), fill),
+            ledge: Color.alphaBlend(const Color(0x38FFFFFF), fill),
+          )
+        : RetailShelfStyle(
+            tile: Colors.white,
+            imageWell: Color.alphaBlend(const Color(0x2EFFFFFF), fill),
+            ledge: Color.alphaBlend(const Color(0x99FFFFFF), fill),
+          );
   }
 
   BusinessProduct? _sourceOf(RetailProduct product) =>
