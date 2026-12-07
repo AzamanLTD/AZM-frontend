@@ -54,6 +54,8 @@ import 'package:azaman/widgets/glass/az_glass_surface.dart';
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
 import 'package:azaman/widgets/marketplace/business_result_card.dart'
     show kBusinessAvatarCornerRatio;
+import 'package:azaman/screens/marketplace/storefront_frame.dart'
+    show storefrontCoverHeroTag, storefrontLogoHeroTag;
 
 // ── Layout rhythm ────────────────────────────────────────────────────────────
 
@@ -116,14 +118,13 @@ List<MarketplaceGridRow> marketplaceGridRows(List<BusinessProfile> businesses) {
   return rows;
 }
 
-// TODO(storefront #238): switch to storefrontCoverHeroTag /
-// storefrontLogoHeroTag from storefront_frame.dart once #238 is on main.
-// The formats must stay identical to those helpers.
-/// Hero tag of a business's cover; matches the storefront header.
-String gridCoverHeroTag(String businessId) => 'biz-cover-$businessId';
+/// Hero tag of a business's cover: the storefront header's own tag, so the
+/// card's cover flies into the store.
+String gridCoverHeroTag(String businessId) =>
+    storefrontCoverHeroTag(businessId);
 
-/// Hero tag of a business's logo; matches the storefront header.
-String gridLogoHeroTag(String businessId) => 'biz-logo-$businessId';
+/// Hero tag of a business's logo: the storefront header's own tag.
+String gridLogoHeroTag(String businessId) => storefrontLogoHeroTag(businessId);
 
 Widget _maybeHero({
   required bool enabled,
