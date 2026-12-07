@@ -16,6 +16,7 @@ import 'package:azaman/marketplace/experiences/retail/retail_experience.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/product_options.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/marketplace/marketplace_vertical_experience_stage.dart';
 
 AzamanColors get _colors => ThemeProvider.getColors(AzamanTheme.light);
@@ -92,12 +93,16 @@ Future<void> _pump(
   WidgetTester tester,
   List<BusinessProduct> products, {
   void Function(BusinessProduct)? onOrder,
+  ThemeProvider? theme,
 }) async {
   SharedPreferences.setMockInitialValues({});
   await tester.binding.setSurfaceSize(const Size(390, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     ProviderScope(
+      overrides: [
+        if (theme != null) themeProvider.overrideWith((ref) => theme),
+      ],
       child: MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
@@ -169,5 +174,52 @@ void main() {
     expect(ordered, isNull);
     expect(find.text('M'), findsOneWidget);
     expect(find.text('Add to bag'), findsOneWidget);
+  });
+
+  testWidgets('one header: the shelf and its count, on a ledge', (
+    tester,
+  ) async {
+    await _pump(tester, [
+      _product('p1', 'Kente shirt'),
+      _product('p2', 'Tote bag'),
+    ]);
+    expect(find.text('Shelf'), findsOneWidget);
+    expect(find.text('2 items'), findsOneWidget);
+    expect(find.text('Shop this store'), findsNothing);
+    expect(find.text('Shop the shelf'), findsNothing);
+    expect(find.byKey(const Key('retail-shelf-ledge')), findsOneWidget);
+  });
+
+  testWidgets('in dark mode the tiles are a lifted tone of the lower fill', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'azaman_theme': 1});
+    final theme = (await tester.runAsync(() async {
+      final p = ThemeProvider();
+      var guard = 0;
+      while (!p.isLoaded && guard++ < 200) {
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+      return p;
+    }))!;
+    expect(theme.colors.isDark, isTrue);
+    await _pump(tester, [_product('p1', 'Kente shirt')], theme: theme);
+    final fill = homeLowerFill(true, theme.cardVariant);
+    final tile = tester
+        .widgetList<Material>(
+          find.descendant(
+            of: find.byType(RetailProductCard),
+            matching: find.byType(Material),
+          ),
+        )
+        .first
+        .color!;
+    expect(tile, isNot(theme.colors.card));
+    expect(tile, isNot(fill));
+    expect(
+      tile.computeLuminance(),
+      greaterThan(fill.computeLuminance()),
+      reason: 'the tile is lifted above the ground it stands on',
+    );
   });
 }
