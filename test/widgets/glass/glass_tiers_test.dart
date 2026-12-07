@@ -16,6 +16,7 @@ import 'package:azaman/providers/reduce_effects_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_toggle.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:azaman/widgets/sensory_preferences_section.dart';
 
 class _FixedReduceEffects extends ReduceEffectsNotifier {
@@ -288,6 +289,66 @@ void main() {
         ),
       );
       expect(find.byKey(const ValueKey('glass-nav-capsule')), findsNothing);
+    });
+  });
+
+  group('AzGlassBackdrop outside a ProviderScope', () {
+    Future<void> pumpBare(WidgetTester tester, {required bool highContrast}) {
+      return tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(highContrast: highContrast),
+            child: const Scaffold(
+              body: Center(
+                child: AzGlassBackdrop(sigma: 12, child: Text('bare')),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('blurs at the requested tier', (tester) async {
+      await pumpBare(tester, highContrast: false);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(BackdropFilter), findsOneWidget);
+    });
+
+    testWidgets('still drops the blur under high contrast', (tester) async {
+      await pumpBare(tester, highContrast: true);
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(find.text('bare'), findsOneWidget);
+    });
+  });
+
+  group('PremiumGlassContainer follows the tier rule', () {
+    Widget card() => const SizedBox(
+      width: 200,
+      child: PremiumGlassContainer(child: Text('legacy')),
+    );
+
+    testWidgets('blurs at the full tier', (tester) async {
+      await _pump(tester, card());
+      expect(find.byType(BackdropFilter), findsOneWidget);
+    });
+
+    testWidgets('no blur and an opaque tint with Reduce effects', (
+      tester,
+    ) async {
+      await _pump(tester, card(), reduceEffects: true);
+      expect(find.byType(BackdropFilter), findsNothing);
+      final fills = tester
+          .widgetList<Container>(
+            find.descendant(
+              of: find.byType(PremiumGlassContainer),
+              matching: find.byType(Container),
+            ),
+          )
+          .map((c) => c.decoration)
+          .whereType<BoxDecoration>()
+          .map((d) => d.color)
+          .whereType<Color>();
+      expect(fills.any((c) => c.a == 1.0), isTrue);
     });
   });
 }

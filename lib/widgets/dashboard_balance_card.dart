@@ -32,7 +32,6 @@
 // =============================================================================
 
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -41,6 +40,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/hologram_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 
 // ── Public constants ────────────────────────────────────────────────────────
 
@@ -139,8 +139,8 @@ class _BlackCardShellState extends State<_BlackCardShell>
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(20),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: AzGlassBackdrop(
+          sigma: 24,
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),

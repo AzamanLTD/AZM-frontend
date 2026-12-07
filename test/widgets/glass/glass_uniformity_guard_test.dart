@@ -28,6 +28,17 @@ const _guarded = <String>[
   'lib/widgets/notification_overlay.dart',
   'lib/widgets/ad_detail_flip_card.dart',
   'lib/widgets/home/balance_card_selector.dart',
+  // Final sweep: headers, money cards, marketplace, chat, legacy glass.
+  'lib/widgets/premium_glass_container.dart',
+  'lib/widgets/home/home_persistent_header.dart',
+  'lib/widgets/parallax_header_delegate.dart',
+  'lib/screens/notification_hub_screen.dart',
+  'lib/widgets/vault/vault_progress_card.dart',
+  'lib/widgets/smart_route/smart_route_card.dart',
+  'lib/screens/azm_auction/azm_auction_screen.dart',
+  'lib/widgets/dashboard_balance_card.dart',
+  'lib/widgets/chat_plus_menu.dart',
+  'lib/screens/group_chat/group_list_screen.dart',
 ];
 
 final _directUse = RegExp(r'BackdropFilter\s*\(|ImageFilter\s*\.\s*blur\s*\(');

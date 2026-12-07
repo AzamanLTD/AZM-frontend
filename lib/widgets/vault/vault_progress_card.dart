@@ -8,14 +8,13 @@
 //   • Streak chip + AZM-earned chip
 // =============================================================================
 
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/providers/vault_provider.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 
 class VaultProgressCard extends ConsumerWidget {
   final Vault vault;
@@ -60,182 +59,187 @@ class VaultProgressCard extends ConsumerWidget {
       onTap: onTap,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-            decoration: BoxDecoration(
-              color: colors.card.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: accent.withValues(alpha: 0.20),
-                width: 0.8,
+        child: AzGlassBackdrop.builder(
+          sigma: 14,
+          builder: (context, tier) {
+            final solid = tier == AzGlassTier.solid;
+            return Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              decoration: BoxDecoration(
+                color: colors.card.withValues(alpha: solid ? 1 : 0.55),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: accent.withValues(alpha: 0.20),
+                  width: 0.8,
+                ),
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Header row
-                Row(
-                  children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            accent.withValues(alpha: 0.25),
-                            accent.withValues(alpha: 0.10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Header row
+                  Row(
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              accent.withValues(alpha: 0.25),
+                              accent.withValues(alpha: 0.10),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: accent.withValues(alpha: 0.35),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Icon(
+                          isActive ? Icons.lock_outline : Icons.key_outlined,
+                          color: accent,
+                          size: 16,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              vault.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.1,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _statusLine(remaining),
+                              style: TextStyle(
+                                color: colors.textTertiary,
+                                fontSize: 11,
+                                letterSpacing: 0.1,
+                              ),
+                            ),
                           ],
                         ),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: accent.withValues(alpha: 0.35),
-                          width: 0.8,
+                      ),
+                      _StatusBadge(status: vault.status, colors: colors),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // Progress ring + details
+                  Row(
+                    children: [
+                      SizedBox(
+                        width: 56,
+                        height: 56,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            SizedBox(
+                              width: 56,
+                              height: 56,
+                              child: CircularProgressIndicator(
+                                value: progress.toDouble(),
+                                strokeWidth: 4,
+                                color: accent,
+                                backgroundColor: colors.softSurface,
+                              ),
+                            ),
+                            Text(
+                              "${(progress * 100).toInt()}%",
+                              style: TextStyle(
+                                color: accent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Icon(
-                        isActive ? Icons.lock_outline : Icons.key_outlined,
-                        color: accent,
-                        size: 16,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            vault.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.1,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _statusLine(remaining),
-                            style: TextStyle(
-                              color: colors.textTertiary,
-                              fontSize: 11,
-                              letterSpacing: 0.1,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    _StatusBadge(status: vault.status, colors: colors),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                // Progress ring + details
-                Row(
-                  children: [
-                    SizedBox(
-                      width: 56,
-                      height: 56,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          SizedBox(
-                            width: 56,
-                            height: 56,
-                            child: CircularProgressIndicator(
-                              value: progress.toDouble(),
-                              strokeWidth: 4,
-                              color: accent,
-                              backgroundColor: colors.softSurface,
-                            ),
-                          ),
-                          Text(
-                            "${(progress * 100).toInt()}%",
-                            style: TextStyle(
-                              color: accent,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // The comparison row keeps BOTH slots in the native
-                          // USDC denomination — a converted figure here would mix
-                          // units inside one progress comparison. The labelled
-                          // GHS estimate lives on its own line below, never posed
-                          // as comparable to the USDC target.
-                          Row(
-                            children: [
-                              Flexible(
-                                child: NativeAmountText(
-                                  key: const ValueKey('vault-progress-current'),
-                                  amountUsdc: vault.currentAmountUsdc,
-                                  forceNative: true,
-                                  showEquivalent: false,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // The comparison row keeps BOTH slots in the native
+                            // USDC denomination — a converted figure here would mix
+                            // units inside one progress comparison. The labelled
+                            // GHS estimate lives on its own line below, never posed
+                            // as comparable to the USDC target.
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: NativeAmountText(
+                                    key: const ValueKey(
+                                      'vault-progress-current',
+                                    ),
+                                    amountUsdc: vault.currentAmountUsdc,
+                                    forceNative: true,
+                                    showEquivalent: false,
+                                    style: TextStyle(
+                                      color: colors.textSecondary,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  ' / ${vault.targetAmountUsdc.toStringAsFixed(2)} USDC',
                                   style: TextStyle(
                                     color: colors.textSecondary,
                                     fontSize: 12,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
-                              ),
-                              Text(
-                                ' / ${vault.targetAmountUsdc.toStringAsFixed(2)} USDC',
-                                style: TextStyle(
-                                  color: colors.textSecondary,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          AmountEntryEquivalent(
-                            amountUsdc: vault.currentAmountUsdc,
-                            railNote: 'vault balance held in USDC',
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            "Projected: +${projected.toStringAsFixed(2)} USDC by ${_shortDate(vault.maturityDate)}",
-                            style: TextStyle(
-                              color: colors.success,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                              ],
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 2),
+                            AmountEntryEquivalent(
+                              amountUsdc: vault.currentAmountUsdc,
+                              railNote: 'vault balance held in USDC',
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              "Projected: +${projected.toStringAsFixed(2)} USDC by ${_shortDate(vault.maturityDate)}",
+                              style: TextStyle(
+                                color: colors.success,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    _Chip(
-                      icon: Icons.local_fire_department_outlined,
-                      label: '${vault.streakCount}',
-                      color: colors.warning,
-                    ),
-                    const SizedBox(width: 6),
-                    _Chip(
-                      icon: Icons.bolt_outlined,
-                      label: vault.totalAzmEarned.toStringAsFixed(0),
-                      color: colors.accentSecondary,
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      _Chip(
+                        icon: Icons.local_fire_department_outlined,
+                        label: '${vault.streakCount}',
+                        color: colors.warning,
+                      ),
+                      const SizedBox(width: 6),
+                      _Chip(
+                        icon: Icons.bolt_outlined,
+                        label: vault.totalAzmEarned.toStringAsFixed(0),
+                        color: colors.accentSecondary,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );

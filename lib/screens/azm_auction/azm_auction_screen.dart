@@ -10,7 +10,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,6 +21,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 
 class AzmAuctionScreen extends ConsumerStatefulWidget {
   const AzmAuctionScreen({super.key});
@@ -80,8 +80,9 @@ class _AzmAuctionScreenState extends ConsumerState<AzmAuctionScreen> {
           setState(() {
             _myAds = list;
             _loadingAds = false;
-            if (list.isNotEmpty)
+            if (list.isNotEmpty) {
               _selectedAdId = (list.first['id'] as num).toInt();
+            }
           });
         }
       } else {
@@ -287,112 +288,131 @@ class _Hero extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                const Color(0xFF6C63FF).withValues(alpha: 0.18),
-                const Color(0xFF00E5FF).withValues(alpha: 0.05),
+      child: AzGlassBackdrop.builder(
+        sigma: 18,
+        builder: (context, tier) {
+          final solid = tier == AzGlassTier.solid;
+          return Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  solid
+                      ? Color.alphaBlend(
+                          const Color(0xFF6C63FF).withValues(alpha: 0.18),
+                          colors.card,
+                        )
+                      : const Color(0xFF6C63FF).withValues(alpha: 0.18),
+                  solid
+                      ? Color.alphaBlend(
+                          const Color(0xFF00E5FF).withValues(alpha: 0.05),
+                          colors.card,
+                        )
+                      : const Color(0xFF00E5FF).withValues(alpha: 0.05),
+                ],
+              ),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: const Color(0xFF6C63FF).withValues(alpha: 0.30),
+                width: 0.8,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.auto_awesome,
+                      color: Color(0xFF9D8FFF),
+                      size: 18,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'AZM Auction',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.success.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: colors.success.withValues(alpha: 0.30),
+                          width: 0.7,
+                        ),
+                      ),
+                      child: Text(
+                        status,
+                        style: TextStyle(
+                          color: colors.success,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.0,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  remaining,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 36,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -1,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Text(
+                  'Until next settlement',
+                  style: TextStyle(color: colors.textTertiary, fontSize: 11),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.group_outlined,
+                      color: colors.textTertiary,
+                      size: 14,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '$participants vendors bidding',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
+                    const Spacer(),
+                    Icon(
+                      Icons.local_fire_department_outlined,
+                      color: colors.warning,
+                      size: 14,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Top 3 burn AZM, get 24h boost',
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: const Color(0xFF6C63FF).withValues(alpha: 0.30),
-              width: 0.8,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.auto_awesome,
-                    color: Color(0xFF9D8FFF),
-                    size: 18,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    'AZM Auction',
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const Spacer(),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.success.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                        color: colors.success.withValues(alpha: 0.30),
-                        width: 0.7,
-                      ),
-                    ),
-                    child: Text(
-                      status,
-                      style: TextStyle(
-                        color: colors.success,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.0,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                remaining,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 36,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -1,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              Text(
-                'Until next settlement',
-                style: TextStyle(color: colors.textTertiary, fontSize: 11),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Icon(
-                    Icons.group_outlined,
-                    color: colors.textTertiary,
-                    size: 14,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '$participants vendors bidding',
-                    style: TextStyle(color: colors.textSecondary, fontSize: 11),
-                  ),
-                  const Spacer(),
-                  Icon(
-                    Icons.local_fire_department_outlined,
-                    color: colors.warning,
-                    size: 14,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    'Top 3 burn AZM, get 24h boost',
-                    style: TextStyle(color: colors.textSecondary, fontSize: 11),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+          );
+        },
       ),
     );
   }

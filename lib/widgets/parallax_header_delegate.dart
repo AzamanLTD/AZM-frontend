@@ -18,12 +18,12 @@
 //     ),
 //   )
 // =============================================================================
-import 'dart:ui';
-import 'package:cached_network_image/cached_network_image.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 
 class ParallaxHeaderDelegate extends SliverPersistentHeaderDelegate {
   final String? imageUrl;
@@ -120,25 +120,25 @@ class ParallaxHeaderDelegate extends SliverPersistentHeaderDelegate {
             right: 0,
             height: minExtent,
             child: ClipRect(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: 16 * compactTitleOpacity,
-                  sigmaY: 16 * compactTitleOpacity,
-                ),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: (isDark ? Colors.black : Colors.white).withValues(
-                      alpha: 0.4 * compactTitleOpacity,
-                    ),
-                    border: Border(
-                      bottom: BorderSide(
-                        color: Colors.white.withValues(
-                          alpha: 0.06 * compactTitleOpacity,
+              child: AzGlassBackdrop.builder(
+                sigma: 16 * compactTitleOpacity,
+                builder: (context, tier) {
+                  final solid = tier == AzGlassTier.solid;
+                  return Container(
+                    decoration: BoxDecoration(
+                      color: (isDark ? Colors.black : Colors.white).withValues(
+                        alpha: (solid ? 1 : 0.4) * compactTitleOpacity,
+                      ),
+                      border: Border(
+                        bottom: BorderSide(
+                          color: Colors.white.withValues(
+                            alpha: 0.06 * compactTitleOpacity,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
           ),

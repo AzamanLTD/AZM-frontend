@@ -15,11 +15,11 @@
 // label chip beside each) stacked vertically, growing directly upward from
 // the "+" button itself, staggered scale+fade entrance.
 // =============================================================================
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 
 class ChatPlusMenu extends StatefulWidget {
   final VoidCallback? onImageTap;
@@ -327,8 +327,8 @@ class _StaggeredBubble extends StatelessWidget {
                 ],
               ),
               child: ClipOval(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                child: AzGlassBackdrop(
+                  sigma: 6,
                   child: Container(
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
