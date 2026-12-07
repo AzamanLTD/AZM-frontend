@@ -64,14 +64,17 @@ class _DineInRestaurantOrderingScreenState
               as List<dynamic>? ??
           const [];
 
-      // The menu read carries no cedi prices; the storefront product read
-      // does (best effort — without it the menu keeps the prices it has).
+      // The menu carries each item's cedi price (priceGhs, backend #447).
+      // An older server's menu has none; then the storefront product read
+      // fills them in (best effort — without it the menu keeps its prices).
       Map<String, String> ghsById = const {};
-      try {
-        ghsById = ghsPricesFromStorefrontProducts(
-          await ref.read(storefrontProductsProvider(business.id).future),
-        );
-      } catch (_) {}
+      if (!menuCarriesGhsPrices(body)) {
+        try {
+          ghsById = ghsPricesFromStorefrontProducts(
+            await ref.read(storefrontProductsProvider(business.id).future),
+          );
+        } catch (_) {}
+      }
 
       if (!mounted) return;
       setState(() {

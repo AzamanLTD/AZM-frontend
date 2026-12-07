@@ -119,3 +119,96 @@ Map<String, String> ghsPricesFromStorefrontProducts(
   }
   return out;
 }
+
+// ── Exact cedi arithmetic ────────────────────────────────────────────────────
+//
+// Cedi figures are added, never converted: a configured dish's cedi price is
+// its server cedi price plus the cedi deltas its options were stored with
+// (`priceDeltaGhs`), in whole pesewas. A chosen option that moves the USDC
+// price but has no cedi delta makes the cedi total unknown (null), and the
+// caller shows the USDC figure as before.
+
+/// Whole pesewas of a stored cedi amount: a string like "55.50", "5", "5.5"
+/// or "-2.00", or a number with at most two decimals. Null for anything
+/// else (absent, blank, more than two decimals, not a number).
+int? cediPesewas(Object? value) {
+  if (value is num) {
+    if (!value.isFinite) return null;
+    final p = (value * 100).round();
+    if ((value * 100 - p).abs() > 1e-6) return null;
+    return p;
+  }
+  if (value is! String) return null;
+  final t = value.trim();
+  final m = RegExp(r'^(-?)(\d+)(?:\.(\d{1,2}))?$').firstMatch(t);
+  if (m == null) return null;
+  final whole = int.parse(m.group(2)!);
+  final frac = int.parse((m.group(3) ?? '').padRight(2, '0'));
+  final p = whole * 100 + frac;
+  return m.group(1) == '-' ? -p : p;
+}
+
+/// "55.50" for 5550 pesewas (the server's exact 2dp shape). Null for a
+/// negative amount: a price is never below zero.
+String? pesewasToGhsString(int pesewas) {
+  if (pesewas < 0) return null;
+  final whole = pesewas ~/ 100;
+  final frac = (pesewas % 100).toString().padLeft(2, '0');
+  return '$whole.$frac';
+}
+
+/// "+GH₵ 5.00" / "−GH₵ 2.00" for an option's cedi delta.
+String cediDeltaLabel(int pesewas) {
+  final sign = pesewas < 0 ? '−' : '+';
+  return '$sign${AzMoney.ghsExact(pesewasToGhsString(pesewas.abs()))}';
+}
+
+/// One chosen option, for [cediUnitPrice]: its USDC delta and its stored
+/// cedi delta in pesewas (null when the business stored none).
+typedef ChosenOptionPrice = ({double usdcDelta, int? ghsDeltaPesewas});
+
+/// The cedi unit price of a configured product: [baseGhs] (the server's
+/// exact 2dp cedi price) plus each chosen option's stored cedi delta. An
+/// option with no USDC delta and no cedi delta adds nothing. Null when the
+/// base is unknown, a chosen option that changes the price has no cedi
+/// delta, or the total is not above zero.
+String? cediUnitPrice(String? baseGhs, Iterable<ChosenOptionPrice> chosen) {
+  if (AzMoney.ghsExact(baseGhs) == null) return null;
+  var total = cediPesewas(baseGhs);
+  if (total == null) return null;
+  for (final o in chosen) {
+    final d = o.ghsDeltaPesewas;
+    if (d != null) {
+      total = total! + d;
+    } else if (o.usdcDelta != 0) {
+      return null;
+    }
+  }
+  if (total! <= 0) return null;
+  return pesewasToGhsString(total);
+}
+
+/// [unitGhs] × [quantity], exact. Null when [unitGhs] is not a valid price.
+String? cediTimes(String? unitGhs, int quantity) {
+  final p = AzMoney.ghsExact(unitGhs) == null ? null : cediPesewas(unitGhs);
+  if (p == null || quantity < 0) return null;
+  return pesewasToGhsString(p * quantity);
+}
+
+/// Whether a `GET /business/:bizId/menu` body comes from a server that puts
+/// `priceGhs` on its menu items (backend #447): any item carrying the key,
+/// even as null. Such a menu's null means "no confirmed cedi price", so no
+/// second read is made to fill it in. An older server's menu has no key.
+bool menuCarriesGhsPrices(Object? body) {
+  if (body is! Map) return false;
+  bool hasKey(Object? item) => item is Map && item.containsKey('priceGhs');
+  final sections = body['sections'];
+  if (sections is List) {
+    for (final s in sections) {
+      final products = s is Map ? s['products'] : null;
+      if (products is List && products.any(hasKey)) return true;
+    }
+  }
+  final loose = body['uncategorised'] ?? body['uncategorisedProducts'];
+  return loose is List && loose.any(hasKey);
+}

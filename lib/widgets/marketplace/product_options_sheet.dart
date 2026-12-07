@@ -11,16 +11,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/marketplace/store_price.dart'
+    show cediDeltaLabel, cediTimes;
 import 'package:azaman/models/product_options.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart'
     show storeUsdcLabel;
 
 /// What the customer chose.
 class ProductChoice {
   final double unitPrice;
+
+  /// The choice's exact cedi unit price, or null when it is not known.
+  final String? unitPriceGhs;
   final Map<String, String> variants;
   final int quantity;
 
@@ -28,6 +34,7 @@ class ProductChoice {
     required this.unitPrice,
     required this.variants,
     required this.quantity,
+    this.unitPriceGhs,
   });
 }
 
@@ -89,6 +96,14 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
       _selection,
     );
     final problem = optionSelectionProblem(_groups, _selection);
+    // Cedi leads when it is known exactly: the server's cedi price plus the
+    // chosen options' stored cedi deltas. Otherwise USDC, as before.
+    final unitGhs = configuredUnitPriceGhs(
+      widget.product.priceGhs,
+      _groups,
+      _selection,
+    );
+    final baseGhs = AzMoney.ghsExact(widget.product.priceGhs);
 
     return Container(
       decoration: BoxDecoration(
@@ -112,7 +127,7 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'From ${storeUsdcLabel(widget.product.priceUsdc)}',
+                  'From ${baseGhs ?? storeUsdcLabel(widget.product.priceUsdc)}',
                   style: AzText.bodyS.copyWith(color: colors.textSecondary),
                 ),
                 for (final g in _groups) ...[
@@ -152,7 +167,11 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                           ),
                           onSelected: (_) => _toggle(g, o),
                           label: Text(
-                            o.priceDelta == 0
+                            baseGhs != null && o.priceDeltaGhsPesewas != null
+                                ? (o.priceDeltaGhsPesewas == 0
+                                      ? o.name
+                                      : '${o.name} · ${cediDeltaLabel(o.priceDeltaGhsPesewas!)}')
+                                : o.priceDelta == 0
                                 ? o.name
                                 : '${o.name} · ${o.priceDelta > 0 ? '+' : '−'}${storeUsdcLabel(o.priceDelta.abs())}',
                           ),
@@ -189,6 +208,7 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                             ? () => Navigator.of(context).pop(
                                 ProductChoice(
                                   unitPrice: unit,
+                                  unitPriceGhs: unitGhs,
                                   variants: selectionAsVariants(_selection),
                                   quantity: _quantity,
                                 ),
@@ -196,7 +216,7 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                             : null,
                         child: Text(
                           problem ??
-                              'Add · ${storeUsdcLabel(double.parse((unit * _quantity).toStringAsFixed(6)))}',
+                              'Add · ${AzMoney.ghsExact(cediTimes(unitGhs, _quantity)) ?? storeUsdcLabel(double.parse((unit * _quantity).toStringAsFixed(6)))}',
                           style: AzText.button,
                         ),
                       ),

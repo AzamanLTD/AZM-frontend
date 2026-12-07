@@ -33,9 +33,12 @@
 // =============================================================================
 
 import 'dart:io';
+
 import 'package:azaman/router/pending_deep_link.dart';
 import 'package:azaman/screens/story_camera_screen.dart';
+
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -858,8 +861,10 @@ GoRouter _buildAppRouter() => GoRouter(
     GoRoute(
       path: '/business-market/:bizId/hotel-booking',
       name: AzRouteNames.hotelBooking,
-      builder: (context, state) =>
-          HotelBookingScreen(bizId: state.pathParameters['bizId']!),
+      builder: (context, state) => HotelBookingScreen(
+        bizId: state.pathParameters['bizId']!,
+        roomType: state.uri.queryParameters['roomType'],
+      ),
     ),
     GoRoute(
       path: '/business-market/dine-in/:tabId',

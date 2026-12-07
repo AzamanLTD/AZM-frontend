@@ -180,6 +180,16 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
         );
         return;
       }
+      // The line's cedi price, exact, when it is known (shown on the tray;
+      // checkout still charges the USDC price).
+      final unitPriceGhs = dish == null
+          ? product.priceGhs
+          : restaurantEffectiveUnitPriceGhs(
+              dish: dish,
+              productPriceGhs: product.priceGhs,
+              productPriceUsdc: product.priceUsdc,
+              selections: selections,
+            );
       _addToRestaurantTray(
         context,
         product,
@@ -187,6 +197,7 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
         selections: selections,
         quantity: quantity,
         unitPrice: effectiveUnitPrice,
+        unitPriceGhs: unitPriceGhs,
         notes: _orderMode.cartNote,
       );
     }
@@ -246,6 +257,7 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
     Map<String, String> selections = const {},
     int quantity = 1,
     required double unitPrice,
+    String? unitPriceGhs,
     String? notes,
   }) {
     if (!product.isActive) {
@@ -263,6 +275,7 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
       productId: product.id,
       name: product.name,
       unitPrice: unitPrice,
+      unitPriceGhs: unitPriceGhs,
       imageUrl: product.primaryImage,
       category: product.category,
       experiencePreset: experiencePreset,
@@ -308,6 +321,7 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
                 productId: product.id,
                 name: product.name,
                 unitPrice: unitPrice,
+                unitPriceGhs: unitPriceGhs,
                 imageUrl: product.primaryImage,
                 category: product.category,
                 experiencePreset: experiencePreset,

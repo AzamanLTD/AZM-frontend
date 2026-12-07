@@ -118,16 +118,19 @@ final hotelMarketplaceProvider =
           HotelMarketplaceNotifier(ref.watch(hotelMarketplaceServiceProvider)),
     );
 
-/// The quote for one stay request: `bizId|yyyy-mm-dd|yyyy-mm-dd|guests`.
+/// The quote for one stay request: `bizId|yyyy-mm-dd|yyyy-mm-dd|guests`,
+/// then `|roomType` (URI-encoded) when the quote is for one room type.
 String stayQuoteKey(
   String bizId,
   DateTime checkIn,
   DateTime checkOut,
-  int guests,
-) {
+  int guests, {
+  String? roomType,
+}) {
   String d(DateTime t) =>
       '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
-  return '$bizId|${d(checkIn)}|${d(checkOut)}|$guests';
+  final base = '$bizId|${d(checkIn)}|${d(checkOut)}|$guests';
+  return roomType == null ? base : '$base|${Uri.encodeComponent(roomType)}';
 }
 
 final stayQuoteProvider = FutureProvider.autoDispose.family<StayQuote, String>((
@@ -147,5 +150,6 @@ final stayQuoteProvider = FutureProvider.autoDispose.family<StayQuote, String>((
         checkIn: day(parts[1]),
         checkOut: day(parts[2]),
         guests: int.parse(parts[3]),
+        roomType: parts.length > 4 ? Uri.decodeComponent(parts[4]) : null,
       );
 });
