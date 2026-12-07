@@ -46,6 +46,7 @@ import 'package:azaman/providers/transaction_history_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/home_screen.dart';
 import 'package:azaman/services/home_summary_service.dart';
+import 'package:azaman/widgets/home/az_typewriter_heading.dart';
 import 'package:azaman/widgets/home/home_reminder_deck.dart';
 import 'package:azaman/widgets/quiet_depth.dart';
 import 'package:azaman/widgets/home/wallet_card_deck.dart';
@@ -837,8 +838,9 @@ void main() {
 
     // An ordinary tap on a NON-pill area (the greeting) wakes them.
     // The raised backdrops mount at once; the old recessed ones fade out
-    // over the same 180ms as any other depth change.
-    await tester.tapAt(const Offset(100, 100));
+    // over the same 180ms as any other depth change. The greeting is found,
+    // not hard-coded: Home's spacing follows the screen height (HomeFit).
+    await tester.tapAt(tester.getCenter(find.byType(AzTypewriterHeading)));
     await tester.pump();
     expect(find.byKey(_raisedKeys), findsWidgets);
     await tester.pump(_transition);

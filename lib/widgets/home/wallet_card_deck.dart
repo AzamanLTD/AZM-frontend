@@ -41,6 +41,7 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/home/home_fit.dart';
 import 'package:azaman/widgets/home/wallet_pocket_surface.dart';
 import 'package:azaman/widgets/home/large_text_deck_sheet.dart'
     show LargeTextDeckButton;
@@ -695,7 +696,14 @@ class WalletCardDeckState extends State<WalletCardDeck>
             ),
           ),
         ),
-        const SizedBox(height: AzSpace.md),
+        // HOME FIT: the pouch's own lip is the air under the cards, so a
+        // compact phone keeps only a hairline before the selector (and a
+        // short one, a three-button bar on 360x800, half of that).
+        SizedBox(
+          height:
+              HomeFit.gap(context, AzSpace.xs, AzSpace.md) -
+              AzSpace.xxs * HomeFit.of(context).squeeze,
+        ),
         // ── SELECTOR ROW — always available, accessible switching between
         //    both cards from every state (and the guaranteed hit target
         //    for the rear card while tucked).
@@ -792,6 +800,14 @@ class _VisaStripSelector extends StatelessWidget {
 /// Compact two-option selector row below the deck. Always active, so
 /// switching cards is a continuous handoff from any state, and the rear
 /// card always has a real hit target (44px chips).
+///
+/// CENTRE LINE (owner, 7 Dec 2026): the pair is laid out around the
+/// screen's centre line, not centred as a pair. Balance is wider than
+/// Visa, so a centred pair put the gap right of centre and off the curvy
+/// lines' node. Each chip owns one half: Balance hugs the centre from the
+/// left, Visa from the right, and the gap is split evenly across the line.
+/// A label that grows (large text) grows outward; a chip wider than its
+/// half scales down rather than crossing the centre.
 class _CardSelectorRow extends StatelessWidget {
   const _CardSelectorRow({
     required this.state,
@@ -806,27 +822,42 @@ class _CardSelectorRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    Widget half(Alignment alignment, Widget chip) => Expanded(
+      child: Align(
+        alignment: alignment,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: alignment,
+          child: chip,
+        ),
+      ),
+    );
     return Row(
-      mainAxisSize: MainAxisSize.min,
       children: [
-        _SelectorChip(
-          key: const ValueKey('wallet-select-balance'),
-          label: 'Balance',
-          // Screen-reader labels stay the deck's full-sentence controls;
-          // only the VISIBLE chip text shortens (PR #154 review).
-          semanticsLabel: 'Reveal balance card',
-          active: state == WalletDeckState.balanceOut,
-          activeColor: scheme.primary,
-          onTap: onSelectBalance,
+        half(
+          Alignment.centerRight,
+          _SelectorChip(
+            key: const ValueKey('wallet-select-balance'),
+            label: 'Balance',
+            // Screen-reader labels stay the deck's full-sentence controls;
+            // only the VISIBLE chip text shortens (PR #154 review).
+            semanticsLabel: 'Reveal balance card',
+            active: state == WalletDeckState.balanceOut,
+            activeColor: scheme.primary,
+            onTap: onSelectBalance,
+          ),
         ),
         const SizedBox(width: AzSpace.sm),
-        _SelectorChip(
-          key: const ValueKey('wallet-select-visa'),
-          label: 'Visa',
-          semanticsLabel: 'Open AZM Visa card',
-          active: state == WalletDeckState.visaOut,
-          activeColor: scheme.primary,
-          onTap: onSelectVisa,
+        half(
+          Alignment.centerLeft,
+          _SelectorChip(
+            key: const ValueKey('wallet-select-visa'),
+            label: 'Visa',
+            semanticsLabel: 'Open AZM Visa card',
+            active: state == WalletDeckState.visaOut,
+            activeColor: scheme.primary,
+            onTap: onSelectVisa,
+          ),
         ),
       ],
     );

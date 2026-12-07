@@ -39,6 +39,7 @@ import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/services/home_summary_service.dart'
     show TransactionSummary;
+import 'package:azaman/widgets/home/home_fit.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -563,10 +564,17 @@ class _AzTypewriterHeadingState extends ConsumerState<AzTypewriterHeading> {
     //     start edge NEVER shifts when a message with a different glyph
     //     arrives mid-rotation.
     // Both were the sources of the deck's Y-jitter reported on Home.
+    //
+    // HOME FIT (7 Dec 2026): on a compact phone the line steps down to
+    // 22px (floor 28) so the resting Home fits above the nav; a tall phone
+    // keeps the titleXl 24px line (floor 32). Both depend only on the
+    // screen height, never on the text, so the footprint stays stable.
+    final fontSize = HomeFit.gap(context, 22, AzText.titleXl.fontSize!);
+    final minHeight = HomeFit.gap(context, 28, 32);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 32),
+        constraints: BoxConstraints(minHeight: minHeight),
         child: AnimatedBuilder(
           animation: _machine,
           builder: (context, _) => Row(
@@ -590,6 +598,7 @@ class _AzTypewriterHeadingState extends ConsumerState<AzTypewriterHeading> {
                   // titleXl tier (24px) — not a new arbitrary size — so
                   // the line is calmer and never ellipsizes.
                   style: AzText.titleXl.copyWith(
+                    fontSize: fontSize,
                     color: azColors.textPrimary,
                     fontWeight: FontWeight.w800,
                   ),
