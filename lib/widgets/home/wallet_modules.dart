@@ -1,10 +1,10 @@
-// AZAMAN — SAVE / P2P / SUSU / BILLS PILLS
+// AZAMAN — SAVE / SUSU / BILLS PILLS
 //
-// Home block 3. Four glass pills in one row, fed by curved lines from the
+// Home block 3. Three glass pills in one row, fed by curved lines from the
 // card selector above:
 //
 //   SAVE  → /savings                          (unchanged destination)
-//   P2P   → the canonical /marketplace screen (unchanged destination)
+//   (P2P was removed from Home on 7 Dec 2026 until it has clearance)
 //   SUSU  → the deterministic active group, else the susu hub (unchanged)
 //   BILLS → the canonical /bills destination
 //
@@ -65,7 +65,7 @@ SusuSummary? chooseMostRelevantSusu(List<SusuSummary> groups) {
   return best;
 }
 
-/// The Home resting row: the feed lines, then four pills.
+/// The Home resting row: the feed lines, then three pills.
 class WalletModulesRow extends ConsumerWidget {
   const WalletModulesRow({super.key});
 
@@ -106,25 +106,10 @@ class WalletModulesRow extends ConsumerWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: kModuleGap),
-              Expanded(
-                child: BubbleMorphSource(
-                  tag: BubbleMorphTag.p2p,
-                  child: HomeActionBubble(
-                    key: const ValueKey('wallet-module-p2p'),
-                    icon: HugeIconsSolid.creditCard,
-                    label: 'P2P',
-                    figure: ref.watch(homeP2pFigureProvider),
-                    onTap: () {
-                      AzamanHaptics.nav();
-                      // UX-CORRECTION §10 — the CANONICAL USDC/P2P market page
-                      // (/marketplace → P2PMarketListScreen). No second page.
-                      if (!BubbleNavigation.allow(AzRoutes.marketplace)) return;
-                      context.push(AzRoutes.marketplace);
-                    },
-                  ),
-                ),
-              ),
+              // OWNER DECISION (7 Dec 2026): no P2P pill on Home. P2P needs
+              // international clearance first, so Home does not invite it.
+              // The P2P figure (homeP2pFigureProvider) is kept for when it
+              // returns.
               const SizedBox(width: kModuleGap),
               const Expanded(child: _SusuBubble()),
               const SizedBox(width: kModuleGap),
@@ -152,6 +137,10 @@ class WalletModulesRow extends ConsumerWidget {
     );
   }
 }
+
+/// How many pills the row holds (Save, Susu, Bills). The feed lines land on
+/// this many slots, so it must match the row.
+const int kHomeModuleCount = 3;
 
 /// Gap between pills.
 const double kModuleGap = 8;
@@ -485,7 +474,7 @@ class _ModuleFeedLinesState extends State<ModuleFeedLines>
               painter: ModuleBracketPainter(
                 color: widget.line,
                 glow: widget.glow,
-                count: 4,
+                count: kHomeModuleCount,
                 gap: kModuleGap,
                 phase: _ctrl,
               ),

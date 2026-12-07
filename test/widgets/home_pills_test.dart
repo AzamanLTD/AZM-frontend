@@ -123,7 +123,7 @@ void main() {
       // 4 — exactly the three wallet modules.
       expect(find.byType(WalletModulesRow), findsOneWidget);
       expect(find.text('Save'), findsOneWidget);
-      expect(find.text('P2P'), findsOneWidget);
+      expect(find.text('P2P'), findsNothing);
       expect(find.text('Susu'), findsOneWidget);
 
       // 5 — the Recent Activity doorway, and NO rows beneath it.
@@ -201,7 +201,7 @@ void main() {
     final colors = ThemeProvider.getColors(AzamanTheme.light);
     for (final key in [
       'wallet-module-save',
-      'wallet-module-p2p',
+      'wallet-module-bills',
       'wallet-module-susu',
     ]) {
       final pill = find.byKey(ValueKey(key));
@@ -227,7 +227,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     for (final key in [
       'wallet-module-save',
-      'wallet-module-p2p',
+      'wallet-module-bills',
       'wallet-module-susu',
     ]) {
       final pill = find.byKey(ValueKey(key));
@@ -252,7 +252,7 @@ void main() {
       'depth states (glass removed)', (tester) async {
     await _pumpHome(tester, theme: AzamanTheme.dark);
 
-    for (final key in ['wallet-module-save', 'wallet-module-p2p']) {
+    for (final key in ['wallet-module-save', 'wallet-module-bills']) {
       final pill = find.byKey(ValueKey(key));
       expect(pill, findsOneWidget);
       // Glass = BackdropFilter + PremiumGlassContainer — BOTH must be
@@ -269,7 +269,7 @@ void main() {
 
     await tester.pump(const Duration(seconds: 3));
     await tester.pump(const Duration(milliseconds: 300));
-    for (final key in ['wallet-module-save', 'wallet-module-p2p']) {
+    for (final key in ['wallet-module-save', 'wallet-module-bills']) {
       final pill = find.byKey(ValueKey(key));
       expectBubbleSurface(tester, pill);
     }

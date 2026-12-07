@@ -86,47 +86,24 @@ Future<void> _pumpRow(
 }
 
 void main() {
-  testWidgets('§10 — tapping P2P opens the CANONICAL /marketplace route, '
-      'not the legacy P2P screen', (tester) async {
+  testWidgets('Home offers no P2P pill (owner, 7 Dec 2026: P2P waits for '
+      'international clearance)', (tester) async {
     tester.view.physicalSize = const Size(400, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    final router = GoRouter(
-      initialLocation: '/',
-      routes: [
-        GoRoute(
-          path: '/',
-          name: AzRouteNames.home,
-          builder: (_, __) => const Scaffold(body: WalletModulesRow()),
-        ),
-        GoRoute(
-          path: '/marketplace',
-          name: AzRouteNames.marketplace,
-          builder: (_, __) =>
-              const Scaffold(body: Center(child: Text('MARKETPLACE PAGE'))),
-        ),
-      ],
-    );
     await tester.pumpWidget(
       ProviderScope(
-        child: MaterialApp.router(
+        child: MaterialApp(
           theme: ThemeProvider.getThemeData(AzamanTheme.light),
-          routerConfig: router,
+          home: const Scaffold(body: WalletModulesRow()),
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.tap(find.byKey(const ValueKey('wallet-module-p2p')));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text('MARKETPLACE PAGE'),
-      findsOneWidget,
-      reason:
-          'the P2P pill must route to the canonical /marketplace '
-          'page — no second P2P destination',
-    );
+    expect(find.byKey(const ValueKey('wallet-module-p2p')), findsNothing);
+    expect(find.text('P2P'), findsNothing);
+    expect(find.byType(HomeActionBubble), findsNWidgets(kHomeModuleCount));
   });
 
   testWidgets('the row renders exactly the three pills — no descriptions', (
@@ -135,10 +112,10 @@ void main() {
     await _pumpRow(tester);
 
     expect(find.byKey(const ValueKey('wallet-module-save')), findsOneWidget);
-    expect(find.byKey(const ValueKey('wallet-module-p2p')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wallet-module-p2p')), findsNothing);
     expect(find.byKey(const ValueKey('wallet-module-susu')), findsOneWidget);
     expect(find.text('Save'), findsOneWidget);
-    expect(find.text('P2P'), findsOneWidget);
+    expect(find.text('P2P'), findsNothing);
     expect(find.text('Susu'), findsOneWidget);
 
     // The old educational/progress sentences are GONE from Home space.
