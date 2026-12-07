@@ -559,7 +559,11 @@ void main() {
       fetchedAt: old.fetchedAt,
     );
     await _pumpDashboard(tester, snapshot: stale);
-    expect(find.text(MerchantCedi.rateUnavailable), findsNWidgets(2));
+    // Revenue and average: a dash with "Rate unavailable" on the figure's row.
+    expect(
+      find.text('${MerchantCedi.dash}  ${MerchantCedi.rateUnavailable}'),
+      findsAtLeastNWidgets(2),
+    );
     expect(find.textContaining('USDC'), findsNothing);
     expect(find.text('GH₵ 0.00'), findsNothing);
   });

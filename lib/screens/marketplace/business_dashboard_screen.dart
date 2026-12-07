@@ -411,17 +411,24 @@ class _BusinessDashboardScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              // FittedBox keeps grouped figures like '≈ GH₵ 12,345.67'
-              // fully visible on narrow cards instead of clipping.
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  data.value,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w900,
+              // A fixed-height row: the figure scales down to fit, so a
+              // long cedi figure, or the "≈" and "₵" glyphs coming from a
+              // fallback font with a taller line, never grow the card. With
+              // no rate the dash and "Rate unavailable" share the row.
+              SizedBox(
+                height: 24,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    data.note == null
+                        ? data.value
+                        : '${data.value}  ${data.note}',
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
                 ),
               ),
@@ -429,11 +436,6 @@ class _BusinessDashboardScreenState
                 data.label,
                 style: TextStyle(color: colors.textTertiary, fontSize: 11.5),
               ),
-              if (data.note != null)
-                Text(
-                  data.note!,
-                  style: TextStyle(color: colors.textTertiary, fontSize: 10.5),
-                ),
             ],
           ),
         ],
