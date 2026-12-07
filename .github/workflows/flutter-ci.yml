@@ -26,7 +26,9 @@ concurrency:
 jobs:
   quality:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The suite takes 11-15 min on ubuntu-latest (Dec 2026); 15 cancelled
+    # healthy runs mid-test. 25 leaves headroom while still catching a hang.
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v7
