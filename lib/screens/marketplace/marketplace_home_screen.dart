@@ -29,7 +29,10 @@ import 'package:geolocator/geolocator.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
+import 'package:azaman/widgets/glass/az_glass_surface.dart';
+import 'package:azaman/widgets/glass/az_glass_tier.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/marketplace_nav_focus.dart';
@@ -46,6 +49,7 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/story_viewer_screen.dart';
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/marketplace/business_grid_card.dart';
 import 'package:azaman/widgets/marketplace/business_result_card.dart';
 import 'package:azaman/widgets/marketplace/follow_onboarding_sheet.dart';
 import 'package:azaman/widgets/marketplace/follow_onboarding_spotlight.dart';
@@ -1192,25 +1196,39 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  /// The top search field — as clean as the chat home's: one rounded
-  /// field on a muted fill, a magnifier, a placeholder, no border. It
+  /// Height of the top search pill; its radius is half of it (a stadium).
+  static const double kTopSearchHeight = 52;
+
+  /// The top search field: a full stadium pill on the glass layer
+  /// ([AzGlassSurface], frosted tier, no cast shadow), washed with the
+  /// theme accent — which is the chosen card's colour — so it belongs to
+  /// the two-tone upper panel instead of reading as a stock Material field.
+  /// A refined stroke magnifier, a placeholder, no outline border. It
   /// drives the AUTHORITATIVE marketplace search provider (live results
   /// while typing; the search key commits at once). A clear control shows
   /// only while there is text.
   Widget _topSearch(AzamanColors colors) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
-      child: Container(
+      child: AzGlassSurface(
         key: const ValueKey('marketplace-top-search-box'),
-        decoration: BoxDecoration(
-          color: _mutedFill(colors),
-          borderRadius: BorderRadius.circular(14),
+        tier: AzGlassTier.frosted,
+        accent: colors.accent,
+        castShadow: false,
+        borderRadius: const BorderRadius.all(
+          Radius.circular(kTopSearchHeight / 2),
         ),
-        padding: const EdgeInsets.only(left: 14, right: 4),
+        height: kTopSearchHeight,
+        padding: const EdgeInsets.only(left: 18, right: 8),
         child: Row(
           children: [
-            Icon(Icons.search_rounded, color: colors.textTertiary, size: 20),
-            const SizedBox(width: 10),
+            Icon(
+              HugeIconsStroke.search01,
+              key: const ValueKey('marketplace-top-search-icon'),
+              color: colors.textSecondary,
+              size: 19,
+            ),
+            const SizedBox(width: 12),
             Expanded(
               child: TextField(
                 key: const ValueKey('marketplace-top-search'),
@@ -1222,23 +1240,26 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 onTapOutside: (_) => _searchFocus.unfocus(),
                 style: TextStyle(
                   color: colors.textPrimary,
-                  fontSize: 15,
+                  fontSize: 15.5,
                   fontWeight: FontWeight.w500,
+                  letterSpacing: -0.1,
                 ),
-                cursorColor: colors.textPrimary,
+                cursorColor: colors.accent,
+                cursorWidth: 1.6,
                 decoration: InputDecoration(
-                  hintText: 'Search Marketplace',
+                  hintText: 'Search shops, food and stays',
                   hintStyle: TextStyle(
                     color: colors.textTertiary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: -0.1,
                   ),
                   isDense: true,
                   filled: false,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                  contentPadding: EdgeInsets.zero,
                 ),
               ),
             ),
@@ -1254,11 +1275,20 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                     behavior: HitTestBehavior.opaque,
                     onTap: _clearSearch,
                     child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 18,
-                        color: colors.textTertiary,
+                      padding: const EdgeInsets.all(8),
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: colors.textPrimary.withValues(alpha: 0.10),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 14,
+                          color: colors.textSecondary,
+                        ),
                       ),
                     ),
                   ),
@@ -1271,7 +1301,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  /// The muted fill of the header controls and the search field on the
+  /// The muted fill of the header controls on the
   /// upper panel: the light theme's soft grey on white; on the near-black
   /// panel a lifted grey (the dark soft surface is darker than the panel,
   /// so it would read as a hole).
@@ -1896,6 +1926,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }
 
     final results = _applySortFilter(state.results);
+    // The varied grid: two cards per row, with a full-width banner on a
+    // steady rhythm (every 5th business — the DTO has no featured flag).
+    final rows = marketplaceGridRows(results);
 
     if (results.isEmpty) {
       return ListView(
@@ -1950,20 +1983,20 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       // height the shell publishes (navBandClearance) — not a magic 120
       // that could under/over-pad per device — plus breathing room.
       padding: EdgeInsets.fromLTRB(
-        8,
-        6,
-        8,
+        12,
+        4,
+        12,
         navBandClearance(context) + kNavBandGap,
       ),
       // REVIEW §5 — the tail sentinel renders while more pages exist OR a
       // later-page fetch failed (the inline retry replaces the spinner).
       itemCount:
-          results.length +
+          rows.length +
           ((state.hasMore || state.loadMoreError != null) ? 1 : 0),
       itemBuilder: (ctx, i) {
         // Tail sentinel: inline accessible retry when a later-page fetch
         // failed; the infinite-scroll spinner while a page is in flight.
-        if (i >= results.length) {
+        if (i >= rows.length) {
           if (state.loadMoreError != null) {
             return Semantics(
               label: 'Couldn\'t load more businesses. Retry.',
@@ -1994,13 +2027,15 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             ),
           );
         }
-        final b = results[i];
-        return BusinessResultCard(
-              key: ValueKey(b.bizId),
-              business: b,
-              distanceKm: b.locations.isNotEmpty
-                  ? b.locations.first.distanceKm
-                  : null,
+        final row = rows[i];
+        return Padding(
+              key: ValueKey(
+                row.isBanner
+                    ? 'grid-row-${row.banner!.bizId}'
+                    : 'grid-row-${row.cards.first.bizId}',
+              ),
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: MarketplaceGridRowView(row: row),
             )
             .animate()
             .fadeIn(
@@ -2009,7 +2044,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               curve: Curves.easeOutCubic,
             )
             .slideY(
-              begin: 0.15,
+              begin: 0.08,
               end: 0,
               delay: (i * 50).ms,
               duration: 300.ms,
@@ -2033,43 +2068,29 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         // band's published inset is larger. Same live clearance as the
         // results list, plus the same breathing room.
         padding: EdgeInsets.fromLTRB(
-          8,
-          6,
-          8,
+          12,
+          4,
+          12,
           navBandClearance(context) + kNavBandGap,
         ),
-        itemCount: 8,
-        itemBuilder: (_, __) => Container(
-          margin: const EdgeInsets.symmetric(vertical: 3),
-          height: 68,
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: colors.divider, width: 0.5),
-          ),
+        itemCount: 4,
+        // The skeleton has the grid's shape: two card blocks per row.
+        itemBuilder: (_, __) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
           child: Row(
             children: [
-              const SizedBox(width: 14),
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: colors.divider,
-                  borderRadius: BorderRadius.circular(10),
+              for (var i = 0; i < 2; i++) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(
+                  child: Container(
+                    height: 236,
+                    decoration: BoxDecoration(
+                      color: colors.card,
+                      borderRadius: BorderRadius.circular(kGridCardRadius),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(height: 13, width: 160, color: colors.divider),
-                    const SizedBox(height: 7),
-                    Container(height: 10, width: 100, color: colors.divider),
-                  ],
-                ),
-              ),
+              ],
             ],
           ),
         ),

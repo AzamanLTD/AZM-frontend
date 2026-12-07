@@ -337,16 +337,37 @@ void main() {
       );
     });
 
-    testWidgets('the primary category sits on the label: a tag beside the '
-        'name, inside the card body', (tester) async {
+    testWidgets('the primary category is an icon-only mark right after the '
+        'name, inside the card body, with a screen-reader label', (
+      tester,
+    ) async {
       await _pumpCard(tester, _business());
 
       final tag = find.byKey(const ValueKey('business-category-tag-BIZ-1'));
       expect(tag, findsOneWidget);
+      // Icon only: no category word, no pill background.
       expect(
-        find.descendant(of: tag, matching: find.text('Restaurants')),
+        find.descendant(of: tag, matching: find.byType(Text)),
+        findsNothing,
+      );
+      expect(find.text('Restaurants'), findsNothing);
+      expect(
+        find.descendant(of: tag, matching: find.byType(Container)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: tag,
+          matching: find.byIcon(Icons.restaurant_outlined),
+        ),
         findsOneWidget,
       );
+      final semantics = tester.widget<Semantics>(
+        find.descendant(of: tag, matching: find.byType(Semantics)).first,
+      );
+      expect(semantics.properties.label, 'Category: Restaurants');
+      // About the name's cap height.
+      expect(tester.getSize(tag).height, inInclusiveRange(11, 15));
       // Inside the label (the tappable card body), not on the avatar.
       expect(
         find.descendant(
@@ -355,11 +376,96 @@ void main() {
         ),
         findsOneWidget,
       );
-      // Beside the name, on the same line.
+      // Right after the name, on the same line.
       final name = tester.getRect(find.text('Palm Court Kitchen'));
       final tagRect = tester.getRect(tag);
       expect(tagRect.left, greaterThanOrEqualTo(name.right));
-      expect((tagRect.center.dy - name.center.dy).abs(), lessThan(4));
+      expect(tagRect.left - name.right, lessThan(8));
+      expect((tagRect.center.dy - name.center.dy).abs(), lessThan(3));
+    });
+
+    testWidgets('no "Open" status line and no green dot on the card, even '
+        'when real operating hours are known', (tester) async {
+      await _pumpCard(
+        tester,
+        BusinessProfile(
+          id: 'bp-1',
+          bizId: 'BIZ-1',
+          businessName: 'Palm Court Kitchen',
+          category: 'FOOD_BEVERAGE',
+          isVerified: true,
+          isSuspended: false,
+          kybStatus: 'VERIFIED',
+          totalEscrows: 0,
+          completedEscrows: 0,
+          userId: 1,
+          totalVolume: 0,
+          averageRating: 0,
+          username: 'palm-court',
+          locations: const [
+            BusinessLocation(
+              id: 'loc-1',
+              businessProfileId: 'bp-1',
+              label: 'Main',
+              address: 'Legon',
+              latitude: 5.65,
+              longitude: -0.18,
+              galleryUrls: [],
+              isPrimary: true,
+              isActive: true,
+              operatingHours: {
+                'mon': '0:00-23:59',
+                'tue': '0:00-23:59',
+                'wed': '0:00-23:59',
+                'thu': '0:00-23:59',
+                'fri': '0:00-23:59',
+                'sat': '0:00-23:59',
+                'sun': '0:00-23:59',
+              },
+            ),
+          ],
+        ),
+      );
+      for (final word in ['Open', 'Closed', 'Closing soon']) {
+        expect(find.text(word), findsNothing);
+      }
+      final card = find.byType(BusinessResultCard);
+      for (final c in tester.widgetList<Container>(
+        find.descendant(of: card, matching: find.byType(Container)),
+      )) {
+        final deco = c.decoration;
+        if (deco is BoxDecoration && deco.shape == BoxShape.circle) {
+          expect(
+            deco.color,
+            isNot(Colors.green),
+            reason: 'no green status dot',
+          );
+        }
+      }
+    });
+
+    testWidgets('no band or frame around the logo: the card is a plain '
+        'rounded rectangle and the logo sits directly on it', (tester) async {
+      await _pumpCard(tester, _business());
+      final card = find.byType(BusinessResultCard);
+      expect(
+        find.descendant(of: card, matching: find.byType(ClipPath)),
+        findsNothing,
+        reason: 'no cut-out around the avatar',
+      );
+      final surface = find.byKey(const ValueKey('business-card-surface-BIZ-1'));
+      expect(tester.widget(surface), isA<ClipRRect>());
+      final cardRect = tester.getRect(surface);
+      final logo = tester.getRect(
+        find.byKey(const ValueKey('business-avatar-shape-BIZ-1')),
+      );
+      expect(cardRect.contains(logo.topLeft), isTrue);
+      expect(cardRect.contains(logo.bottomRight), isTrue);
+      // No ring at all without an active story.
+      expect(
+        find.byKey(const ValueKey('business-story-ring-BIZ-1')),
+        findsNothing,
+      );
     });
 
     testWidgets('tapping the body navigates to the canonical business '
@@ -651,7 +757,8 @@ void main() {
         'the screen-reader label still says it', (tester) async {
       await _pumpCard(tester, _business(category: 'HOSPITALITY'));
 
-      expect(find.text('Hotels'), findsOneWidget);
+      // Icon only: the category word is never printed on the card.
+      expect(find.text('Hotels'), findsNothing);
       expect(find.text('Restaurants'), findsNothing);
 
       final semantics = find.bySemanticsLabel(RegExp('Hotels'));

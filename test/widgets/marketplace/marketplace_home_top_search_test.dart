@@ -14,6 +14,7 @@
 //     result cards take the lower area's colours
 // =============================================================================
 
+import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,8 +29,10 @@ import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
+import 'package:azaman/widgets/glass/az_glass_surface.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
-import 'package:azaman/widgets/marketplace/business_result_card.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/marketplace/business_grid_card.dart';
 
 const _kitchen = BusinessProfile(
   id: 'bp-1',
@@ -156,7 +159,7 @@ void main() {
       expect(title, findsOneWidget);
       expect(find.text('Marketplace'), findsOneWidget);
       expect(field, findsOneWidget);
-      expect(find.text('Search Marketplace'), findsOneWidget);
+      expect(find.text('Search shops, food and stays'), findsOneWidget);
 
       final titleStyle = tester.widget<Text>(title).style!;
       expect(titleStyle.fontWeight, FontWeight.w800);
@@ -184,16 +187,20 @@ void main() {
       );
       expect(
         fieldRect.bottom,
-        lessThan(tester.getRect(find.byType(BusinessResultCard)).top),
+        lessThan(tester.getRect(find.byType(BusinessGridCard).first).top),
       );
 
-      // Clean: one rounded muted box, no outline border on the field.
-      final box = tester.widget<Container>(
-        find.byKey(const ValueKey('marketplace-top-search-box')),
+      // A full stadium pill on the glass layer, about 52dp tall, with no
+      // cast shadow and no outline border on the field.
+      final boxFinder = find.byKey(
+        const ValueKey('marketplace-top-search-box'),
       );
-      final deco = box.decoration! as BoxDecoration;
-      expect(deco.border, isNull);
-      expect(deco.borderRadius, isNotNull);
+      final glass = tester.widget<AzGlassSurface>(boxFinder);
+      final boxRect = tester.getRect(boxFinder);
+      expect(boxRect.height, closeTo(52, 0.5));
+      expect(glass.borderRadius.topLeft.x, closeTo(boxRect.height / 2, 0.5));
+      expect(glass.borderRadius.bottomRight.x, glass.borderRadius.topLeft.x);
+      expect(glass.castShadow, isFalse);
       final input = tester.widget<TextField>(field).decoration!;
       expect(input.border, InputBorder.none);
       expect(input.enabledBorder, InputBorder.none);
@@ -201,7 +208,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('marketplace-top-search-box')),
-          matching: find.byIcon(Icons.search_rounded),
+          matching: find.byIcon(HugeIconsStroke.search01),
         ),
         findsOneWidget,
       );
@@ -315,7 +322,7 @@ void main() {
           expect(scaffold.backgroundColor, homeLowerFill(dark, variant));
 
           // The lower area publishes the card-variant colours, and the
-          // result card's surface is painted from them.
+          // grid cards are painted from the same mode and card variant.
           final lower = tester.widget<HomePanelScope>(
             find.byKey(const ValueKey('marketplace-lower-area')),
           );
@@ -323,13 +330,15 @@ void main() {
           expect(lower.colors.background, expected.background);
           expect(lower.colors.card, expected.card);
           expect(lower.colors.textPrimary, expected.textPrimary);
-          final surface = tester.widget<ColoredBox>(
-            find.descendant(
-              of: find.byKey(const ValueKey('business-card-surface-BIZ-1')),
-              matching: find.byType(ColoredBox),
-            ),
+          final container = tester.widget<OpenContainer>(
+            find
+                .ancestor(
+                  of: find.byKey(const ValueKey('business-grid-card-BIZ-1')),
+                  matching: find.byWidgetPredicate((w) => w is OpenContainer),
+                )
+                .first,
           );
-          expect(surface.color, homeLowerColors(theme).card);
+          expect(container.closedColor, businessGridCardFill(dark, variant));
         });
       }
     }

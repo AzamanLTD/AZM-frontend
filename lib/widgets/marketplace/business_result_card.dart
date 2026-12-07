@@ -5,13 +5,13 @@
 // spec:
 //
 //   • The business profile is a SQUIRCLE avatar (rounded square, ~22%
-//     corner radius — the same profile look as chat) set into a
-//     detached notch in the card (clip geometry is deterministic; see
-//     _NotchedCardClipper). Flat: no shadow under the card, no category
-//     glow behind the avatar, and no category ring — the only ring is
-//     the thin story ring, drawn when a story is actually active.
-//   • The primary category sits ON THE LABEL, as a small tag beside the
-//     name (icon + name from the canonical BusinessCategories mapping).
+//     corner radius — the same profile look as chat) sitting directly on
+//     the card: no cut-out band around it, no shadow under the card, no
+//     category glow, no category ring. The only ring is a 1dp hairline,
+//     drawn only while a story is actually active.
+//   • The primary category is a small icon-only mark right after the
+//     name, in the category colour (the icon the avatar badge used to
+//     carry), with a screen-reader label.
 //   • Tapping the CARD BODY opens the business's canonical profile
 //     route directly. There is NO inline accordion/dropdown anymore.
 //   • Tapping the AVATAR opens a compact action panel (follow /
@@ -20,11 +20,11 @@
 //     savedBusinessesProvider, LeaveReviewSheet. No action is faked.
 //   • Bookmark does NOT appear on the card body — it lives on the
 //     avatar panel.
-//   • Beside the name only GROUNDED facts render: live open status and
-//     (when present) distance. WORKSTREAM G (2026-10-25): the verified
-//     badge and the marketing description are REMOVED from the list card
-//     (verified stays on the business's own surfaces); the identity line
-//     carries only real open-state, real distance and the category badge.
+//   • Under the name only GROUNDED facts render: declared offerings and
+//     (when present) distance. The "● Open" status line is gone from the
+//     list card (owner, Dec 2026); open state lives on the business's own
+//     surfaces. WORKSTREAM G (2026-10-25): the verified badge and the
+//     marketing description are REMOVED from the list card too.
 //     There is NO secondary-offering iconography: the business DTO
 //     has no authoritative 'offered categories' field, and the spec
 //     forbids guessing one (documented backend gap).
@@ -57,35 +57,27 @@ import 'package:azaman/widgets/marketplace/profile_joystick_delegates.dart';
 // ── Published geometry (pinned by tests) ────────────────────────────────────
 
 /// Squircle avatar side. 62, up from the old 56dp circle: the square
-/// profile reads larger, while the card (label) keeps its size: the
-/// avatar grows into the notch zone, and the text column gives up only
-/// 2dp of air beside it.
+/// profile reads larger, while the card (label) and its text column keep
+/// their old size.
 const double kBusinessAvatarDiameter = 62.0;
 
 /// Corner radius of the squircle avatar, as a share of its side.
 const double kBusinessAvatarCornerRatio = 0.22;
 
-/// The story ring's stroke: thin, and only drawn when a story is active.
-const double kBusinessStoryRingWidth = 1.5;
-
-/// The quieter stroke for a story the viewer has already seen.
-const double kBusinessStoryRingSeenWidth = 1.0;
+/// The story ring's stroke: a hairline, and only drawn when a story is
+/// active. Unseen and seen differ by colour, not weight.
+const double kBusinessStoryRingWidth = 1.0;
 
 /// Gap between the avatar and the story ring — the ring floats clear of
 /// the photo instead of hugging it.
 const double _kStoryRingGap = 3.0;
-
-/// Clearance between the avatar and the notch edge — the "detached" air
-/// that makes the cutout read as designed, not accidental.
-const double kBusinessNotchGap = 5.0;
 
 /// The avatar's centre, measured from the CARD's leading edge and top.
 ///
 /// PROFILE LIQUID DIAL (2026-10-27): 52, not 44 — the dial's LEFT
 /// satellite (show-less) needs its 40dp visual fully on screen at
 /// 320dp: the avatar centre must sit at ≥ 62dp from the screen edge
-/// (list padding 8 + card margin 2 + 52). The notch clipper follows
-/// this constant, so the cut-out and the avatar move together.
+/// (list padding 8 + card margin 2 + 52).
 const double kBusinessAvatarCenterInset = 52.0;
 
 /// The avatar's corner radius.
@@ -170,8 +162,7 @@ class BusinessResultCard extends ConsumerWidget {
     return null; // no invented imagery: the placeholder glyph renders
   }
 
-  // Opaque: the avatar sits in the card's notch, so a see-through tint
-  // would pick up whatever page tone is behind the card.
+  // Opaque, so the placeholder reads the same on every card tone.
   Widget _avatarPlaceholder(BusinessCategory cat, bool isDark) => Container(
     color: Color.alphaBlend(
       cat.color.withValues(alpha: 0.14),
@@ -289,29 +280,24 @@ class BusinessResultCard extends ConsumerWidget {
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              // ── The notched rectangular body ─────────────────────────────
+              // ── The card body ────────────────────────────────────────────
               // NON-positioned: under IntrinsicHeight its content height
               // sizes the card, so large text grows the card instead of
               // clipping. minWidth: infinity keeps it full-width under the
               // Stack's loose constraints.
               ConstrainedBox(
                 constraints: const BoxConstraints(minWidth: double.infinity),
-                // Flat card: no elevation shadow under it and no category
-                // tint behind the avatar (the owner's "under glow" and
-                // "under shadow"). The notch is cut from the card itself.
-                child: ClipPath(
+                // Flat card: a plain rounded rectangle, no elevation shadow,
+                // no category tint, no cut-out band around the avatar (the
+                // owner's "under glow", "under shadow" and thick frame).
+                child: ClipRRect(
                   key: ValueKey('business-card-surface-${business.bizId}'),
-                  clipper: const _NotchedCardClipper(
-                    avatarCenterX: kBusinessAvatarCenterInset,
-                    avatarHalfSide: kBusinessAvatarDiameter / 2,
-                    gap: kBusinessNotchGap,
-                  ),
+                  borderRadius: BorderRadius.circular(kBusinessCardRadius),
                   child: ColoredBox(
                     color: colors.card,
                     child: Padding(
-                      // Content clears the whole avatar + notch zone (the
-                      // notch ends at 88; 6dp of air before the text).
-                      padding: const EdgeInsets.fromLTRB(94, 10, 12, 10),
+                      // Content clears the avatar (it ends at 83).
+                      padding: const EdgeInsets.fromLTRB(92, 10, 12, 10),
                       child: _Body(
                         business: business,
                         cat: cat,
@@ -417,8 +403,9 @@ class _Body extends StatelessWidget {
           children: [
             Row(
               children: [
-                // The name gives way first (ellipsis); the category tag
-                // beside it keeps its size so the category always reads.
+                // The name gives way first (ellipsis); the category mark
+                // right after it keeps its size so the category always
+                // reads.
                 Expanded(
                   child: Row(
                     children: [
@@ -436,7 +423,7 @@ class _Body extends StatelessWidget {
                         ),
                       ),
                       if (cat.wire != 'OTHER') ...[
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 5),
                         _CategoryTag(
                           key: ValueKey(
                             'business-category-tag-${business.bizId}',
@@ -456,48 +443,41 @@ class _Body extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 4),
             // Grounded signals only: OFFERING ICONS from the owner-declared
-            // offeredCategories contract (AZM-backend PR #366), live open
-            // status, distance. The PRIMARY category is the tag beside
-            // the name. NO star rating (records live on the business
-            // surfaces). Empty offeredCategories renders NO chips — that
-            // is a valid state.
-            Row(
-              children: [
-                // LEGACY-PAYLOAD DEFENSE: chips render only ADDITIONAL
-                // owner-declared offerings; a payload repeating the
-                // primary category inside offeredCategories renders that
-                // value ONLY as the name tag, never as a chip.
-                if (business.additionalOfferedCategories.isNotEmpty) ...[
-                  Flexible(
-                    child: _OfferingChips(
-                      wires: business.additionalOfferedCategories,
-                      colors: colors,
-                    ),
-                  ),
-                ],
-                if (business.locations.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: _OpenStatusPill(
-                      colors: colors,
-                      status: currentOpenStatus(
-                        business.locations.first.operatingHours,
+            // offeredCategories contract (AZM-backend PR #366) and real
+            // distance. The PRIMARY category is the mark after the name.
+            // No "● Open" status line (removed from the list card, owner
+            // Dec 2026) and NO star rating. Nothing to show → no row.
+            if (business.additionalOfferedCategories.isNotEmpty ||
+                distanceKm != null) ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  // LEGACY-PAYLOAD DEFENSE: chips render only ADDITIONAL
+                  // owner-declared offerings; a payload repeating the
+                  // primary category inside offeredCategories renders that
+                  // value ONLY as the name mark, never as a chip.
+                  if (business.additionalOfferedCategories.isNotEmpty) ...[
+                    Flexible(
+                      child: _OfferingChips(
+                        wires: business.additionalOfferedCategories,
+                        colors: colors,
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (distanceKm != null)
+                    Text(
+                      '${distanceKm!.toStringAsFixed(distanceKm! < 10 ? 1 : 0)} km',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colors.textTertiary,
+                      ),
+                    ),
                 ],
-                if (distanceKm != null) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    '${distanceKm!.toStringAsFixed(distanceKm! < 10 ? 1 : 0)} km',
-                    style: TextStyle(fontSize: 11, color: colors.textTertiary),
-                  ),
-                ],
-              ],
-            ),
-            const SizedBox(height: 3),
+              ),
+            ],
+            const SizedBox(height: 4),
             Text(
               subtitle,
               style: TextStyle(
@@ -515,47 +495,31 @@ class _Body extends StatelessWidget {
   }
 }
 
-// ── Primary category tag (on the label, beside the name) ────────────────────
+// ── Primary category mark (on the label, right after the name) ──────────────
 
-/// The business's primary category as a small tag beside its name: the
-/// canonical icon and name, tinted with the category colour. Decorative
-/// for screen readers — the card body's label already says the category.
+/// The business's primary category as a small icon-only mark right after
+/// its name: the canonical category icon (the one the avatar badge used to
+/// carry), in the category colour, at about the name's cap height. No
+/// text, no pill. Labelled for screen readers.
 class _CategoryTag extends StatelessWidget {
   const _CategoryTag({super.key, required this.cat, required this.colors});
+
+  /// Roughly the cap height of the 15.5 / w800 name.
+  static const double size = 13;
 
   final BusinessCategory cat;
   final AzamanColors colors;
 
   @override
   Widget build(BuildContext context) {
-    // On the light card the category colour is darkened a touch so the
-    // small text keeps its contrast; on dark cards it reads as is.
+    // On light cards the category colour is darkened a touch so the small
+    // glyph keeps its contrast; on dark cards it reads as is.
     final ink = colors.isDark
         ? cat.color
-        : Color.lerp(cat.color, const Color(0xFF15181C), 0.35)!;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(5, 2, 7, 2),
-      decoration: BoxDecoration(
-        color: cat.color.withValues(alpha: colors.isDark ? 0.18 : 0.14),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(cat.icon, size: 11, color: ink),
-          const SizedBox(width: 3),
-          Text(
-            cat.label,
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
-              color: ink,
-              height: 1.2,
-            ),
-          ),
-        ],
-      ),
+        : Color.lerp(cat.color, const Color(0xFF15181C), 0.3)!;
+    return Semantics(
+      label: 'Category: ${cat.label}',
+      child: Icon(cat.icon, size: size, color: ink),
     );
   }
 }
@@ -628,39 +592,6 @@ class _OfferingChips extends StatelessWidget {
             ),
           ),
         ],
-      ],
-    );
-  }
-}
-
-class _OpenStatusPill extends StatelessWidget {
-  const _OpenStatusPill({required this.colors, required this.status});
-
-  final AzamanColors colors;
-  final OpenStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    if (status == OpenStatus.unknown) return const SizedBox.shrink();
-    final (color, label) = switch (status) {
-      OpenStatus.open => (Colors.green, 'Open'),
-      OpenStatus.closingSoon => (Colors.orange, 'Closing soon'),
-      OpenStatus.closed => (colors.textTertiary, 'Closed'),
-      OpenStatus.unknown => (colors.textTertiary, ''), // unreachable guard
-    };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(fontSize: 11, color: colors.textSecondary),
-        ),
       ],
     );
   }
@@ -768,9 +699,7 @@ class _ProfileAvatar extends ConsumerWidget {
                         ),
                         border: Border.all(
                           color: unseen ? colors.accent : colors.divider,
-                          width: unseen
-                              ? kBusinessStoryRingWidth
-                              : kBusinessStoryRingSeenWidth,
+                          width: kBusinessStoryRingWidth,
                         ),
                       ),
                     ),
@@ -829,60 +758,6 @@ class _ProfileAvatar extends ConsumerWidget {
       ),
     );
   }
-}
-
-// ── The notch clipper ────────────────────────────────────────────────────────
-
-/// The card's rounded rectangle with a rounded-square hole around the
-/// avatar: the avatar's squircle grown by [gap] on every side, with the
-/// corner radius grown to match, so the air around the photo is even.
-/// The hole is centred vertically on the card (the avatar is centred in
-/// the card's height), so the moat never sits lower than the photo.
-/// Pure path arithmetic — deterministic at every width and height.
-class _NotchedCardClipper extends CustomClipper<Path> {
-  const _NotchedCardClipper({
-    required this.avatarCenterX,
-    required this.avatarHalfSide,
-    required this.gap,
-  });
-
-  /// The avatar's centre from the CARD's leading edge.
-  final double avatarCenterX;
-
-  /// Half the avatar's side.
-  final double avatarHalfSide;
-
-  /// Clearance between the avatar and the hole's edge.
-  final double gap;
-
-  @override
-  Path getClip(Size size) {
-    final card = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          Offset.zero & size,
-          const Radius.circular(kBusinessCardRadius),
-        ),
-      );
-    final hole = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(
-            center: Offset(avatarCenterX, size.height / 2),
-            width: (avatarHalfSide + gap) * 2,
-            height: (avatarHalfSide + gap) * 2,
-          ),
-          const Radius.circular(kBusinessAvatarRadius + kBusinessNotchGap),
-        ),
-      );
-    return Path.combine(PathOperation.difference, card, hole);
-  }
-
-  @override
-  bool shouldReclip(_NotchedCardClipper oldClipper) =>
-      oldClipper.avatarCenterX != avatarCenterX ||
-      oldClipper.avatarHalfSide != avatarHalfSide ||
-      oldClipper.gap != gap;
 }
 
 // ── Avatar action panel (follow / bookmark / rate & review) ────────────────

@@ -17,7 +17,7 @@ import 'package:azaman/screens/friends/friends_hub_screen.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
-import 'package:azaman/widgets/marketplace/business_result_card.dart';
+import 'package:azaman/widgets/marketplace/business_grid_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -237,9 +237,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final band = tester.getRect(find.byType(_FixedBand));
-      final lastBar = tester.getRect(find.byType(BusinessResultCard).last);
+      final lastBar = tester.getRect(find.byType(MarketplaceGridRowView).last);
 
-      // Reachability contract: after bottoming out, the last card's end
+      // Reachability contract: after bottoming out, the last grid row's end
       // sits the full breathing gap above the band's top edge — never
       // behind it.
       expect(lastBar.bottom, lessThanOrEqualTo(band.top - kNavBandGap + 0.5));
