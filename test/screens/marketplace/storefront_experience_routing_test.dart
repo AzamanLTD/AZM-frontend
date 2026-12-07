@@ -1,0 +1,278 @@
+// =============================================================================
+// STORE PAGE — opening a shop routes into its vertical experience.
+//
+// The menu book, order tray and commit surface were built and tested on
+// their own but the store page never showed them (since PR #135 the page was
+// a generic list). These tests pin the wiring on the REAL screen:
+//   • a restaurant with a menu opens into the menu book (BusinessBookTab →
+//     RestaurantNativeMenuJourney), not a flat list;
+//   • a restaurant with no menu yet, and every other store, gets the clean
+//     generic page;
+//   • the tray floats only for THIS store's cart lines;
+//   • menu rows carry the server's cedi price from the storefront read.
+// =============================================================================
+
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/screens/marketplace/business_book_tab.dart';
+import 'package:azaman/screens/marketplace/business_profile_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart';
+import 'package:azaman/storefront/services/storefront_service.dart';
+import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/widgets/marketplace/restaurant_native_menu_journey.dart';
+
+http.Response _json(int status, Object body) => http.Response(
+  jsonEncode(body),
+  status,
+  headers: {'content-type': 'application/json'},
+);
+
+Map<String, dynamic> _product(String id, String name, double usdc) => {
+  'id': id,
+  'businessProfileId': 'biz-1',
+  'name': name,
+  'slug': id,
+  'priceUsdc': usdc,
+  'totalRevenue': 0,
+  'imageUrls': const [],
+  'isActive': true,
+  'totalOrders': 5,
+};
+
+class _Client extends ApiClient {
+  _Client({required this.menu, this.ghsById = const {}});
+
+  final List<Map<String, dynamic>> menu;
+  final Map<String, String> ghsById;
+
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    if (endpoint == '/business/BIZ-TEST01/menu') {
+      return _json(200, {
+        'success': true,
+        'sections': const [],
+        'uncategorised': menu,
+      });
+    }
+    if (endpoint == '/storefront/biz-1/products') {
+      return _json(200, {
+        'success': true,
+        'data': {
+          'products': [
+            for (final p in menu) {...p, 'priceGhs': ghsById[p['id']]},
+          ],
+        },
+      });
+    }
+    if (endpoint.startsWith('/business/BIZ-TEST01/products')) {
+      return _json(200, {
+        'success': true,
+        'products': menu,
+        'hasMore': false,
+        'nextCursor': null,
+      });
+    }
+    if (endpoint.startsWith('/follows/check/')) {
+      return _json(200, {'success': true, 'isFollowing': false});
+    }
+    if (endpoint.startsWith('/showcases/')) {
+      return _json(200, {'success': true, 'items': const []});
+    }
+    return _json(404, {'success': false});
+  }
+}
+
+class _Service extends BusinessService {
+  _Service(this.category, ApiClient client) : super(apiClient: client);
+  final String category;
+
+  @override
+  Future<BusinessProfile?> getBusinessByBizId(String bizId) async =>
+      BusinessProfile.fromJson({
+        'id': 'biz-1',
+        'bizId': 'BIZ-TEST01',
+        'businessName': 'Asanka Kitchen',
+        'category': category,
+        'isVerified': true,
+        'isSuspended': false,
+        'kybStatus': 'VERIFIED',
+        'averageRating': 4.7,
+        'reviewCount': 31,
+      });
+
+  @override
+  Future<List<BusinessLocation>> getPublicLocations(String bizId) async =>
+      const [];
+
+  @override
+  Future<InvoicePage> getMyInvoices({
+    String? status,
+    int limit = 20,
+    String? cursor,
+  }) async => (invoices: <BusinessInvoice>[], hasMore: false, nextCursor: null);
+}
+
+Future<ProviderContainer> _pump(
+  WidgetTester tester, {
+  required String category,
+  List<Map<String, dynamic>>? menu,
+  Map<String, String> ghsById = const {},
+}) async {
+  SharedPreferences.setMockInitialValues({});
+  await tester.binding.setSurfaceSize(const Size(390, 844));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  final client = _Client(
+    menu: menu ?? [_product('p1', 'Jollof rice', 6.5)],
+    ghsById: ghsById,
+  );
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        apiClientProvider.overrideWithValue(client),
+        storefrontServiceProvider.overrideWithValue(
+          StorefrontService(apiClient: client),
+        ),
+      ],
+      child: MaterialApp(
+        home: BusinessProfileScreen(
+          bizId: 'BIZ-TEST01',
+          service: _Service(category, client),
+        ),
+      ),
+    ),
+  );
+  for (var i = 0; i < 20; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  return ProviderScope.containerOf(
+    tester.element(find.byType(BusinessProfileScreen)),
+  );
+}
+
+void main() {
+  group('storefrontExperienceFor', () {
+    BusinessProfile biz(String category) => BusinessProfile.fromJson({
+      'id': 'biz-1',
+      'bizId': 'BIZ-1',
+      'businessName': 'Store',
+      'category': category,
+    });
+
+    test('a restaurant with a menu opens into the menu book', () {
+      expect(
+        storefrontExperienceFor(biz('FOOD_BEVERAGE'), hasMenu: true),
+        StorefrontExperience.restaurant,
+      );
+    });
+
+    test('a restaurant without a menu yet gets the generic page', () {
+      expect(
+        storefrontExperienceFor(biz('FOOD_BEVERAGE'), hasMenu: false),
+        StorefrontExperience.generic,
+      );
+    });
+
+    test('a store with no experience of its own gets the generic page', () {
+      expect(
+        storefrontExperienceFor(biz('HEALTH_WELLNESS'), hasMenu: true),
+        StorefrontExperience.generic,
+      );
+    });
+  });
+
+  group('the store page', () {
+    testWidgets('a restaurant opens into the menu book, not a list', (
+      tester,
+    ) async {
+      await _pump(tester, category: 'FOOD_BEVERAGE');
+      expect(find.byKey(const Key('storefront-header')), findsOneWidget);
+      expect(find.byType(BusinessBookTab), findsOneWidget);
+      expect(find.byType(RestaurantNativeMenuJourney), findsOneWidget);
+      expect(find.byKey(const Key('storefront-generic')), findsNothing);
+      expect(find.text('Restaurants'), findsOneWidget);
+    });
+
+    testWidgets('another store gets the generic page', (tester) async {
+      await _pump(tester, category: 'HEALTH_WELLNESS');
+      expect(find.byKey(const Key('storefront-generic')), findsOneWidget);
+      expect(find.byType(BusinessBookTab), findsNothing);
+    });
+
+    testWidgets('the tray floats only for this store\'s cart lines', (
+      tester,
+    ) async {
+      final container = await _pump(tester, category: 'FOOD_BEVERAGE');
+      expect(find.byKey(const Key('storefront-tray')), findsNothing);
+
+      final cart = container.read(cartProvider.notifier);
+      cart.addItem(
+        businessProfileId: 'biz-other',
+        businessName: 'Elsewhere',
+        productId: 'x',
+        name: 'Other dish',
+        unitPrice: 3,
+      );
+      await tester.pump();
+      expect(
+        find.byKey(const Key('storefront-tray')),
+        findsNothing,
+        reason: 'another store\'s cart is not this store\'s tray',
+      );
+
+      cart.clearCart();
+      cart.addItem(
+        businessProfileId: 'biz-1',
+        businessName: 'Asanka Kitchen',
+        productId: 'p1',
+        name: 'Jollof rice',
+        unitPrice: 6.5,
+        quantity: 2,
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('storefront-tray')), findsOneWidget);
+      expect(find.text('13.00 USDC'), findsOneWidget);
+      cart.clearCart();
+    });
+
+    testWidgets('generic rows show the server cedi price, else USDC', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        category: 'HEALTH_WELLNESS',
+        menu: [
+          _product('p1', 'Knotless braids', 30),
+          _product('p2', 'Wash and set', 10),
+        ],
+        ghsById: {'p1': '450.00'},
+      );
+      expect(find.text(AzMoney.ghsExact('450.00')!), findsWidgets);
+      expect(find.text('10.00 USDC'), findsWidgets);
+      expect(find.text('Price unavailable'), findsNothing);
+    });
+
+    testWidgets('Info opens the store information sheet', (tester) async {
+      await _pump(tester, category: 'FOOD_BEVERAGE');
+      await tester.tap(find.byKey(const Key('storefront-action-Info')));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(find.byKey(const Key('storefront-info-sheet')), findsOneWidget);
+      expect(find.text('Show less of this store'), findsOneWidget);
+    });
+  });
+}

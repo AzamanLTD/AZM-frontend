@@ -34,6 +34,11 @@ class BusinessBookTab extends ConsumerStatefulWidget {
   onDineInAddToTab;
   final String? dineInContext;
 
+  /// Whether this tab floats its own order-tray rail over the stage. The
+  /// store page (StorefrontFrame) hosts the tray itself, above the app's
+  /// nav band, and passes false.
+  final bool hostsTrayRail;
+
   const BusinessBookTab({
     super.key,
     required this.business,
@@ -46,6 +51,7 @@ class BusinessBookTab extends ConsumerStatefulWidget {
     this.onOrderProduct,
     this.onDineInAddToTab,
     this.dineInContext,
+    this.hostsTrayRail = true,
   });
 
   @override
@@ -212,7 +218,7 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
       ),
     );
 
-    if (!useRestaurantTray) return stage;
+    if (!useRestaurantTray || !widget.hostsTrayRail) return stage;
 
     return Stack(
       fit: StackFit.expand,

@@ -1118,7 +1118,7 @@ class _RestaurantNativeMenuJourneyState
             _page == 0 ? 'Cover' : '$_page / ${_pages.length}',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.78),
+              color: widget.colors.textSecondary,
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
             ),
@@ -1156,12 +1156,16 @@ class _RestaurantNativeMenuJourneyState
         child: Container(
           width: 34,
           height: 34,
+          // Page controls take the surface's own ink: they sat in white on
+          // the assumption of a dark table and vanished on light pages.
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: Colors.white.withValues(alpha: 0.10),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+            color: widget.colors.textPrimary.withValues(alpha: 0.08),
+            border: Border.all(
+              color: widget.colors.textPrimary.withValues(alpha: 0.16),
+            ),
           ),
-          child: Icon(icon, color: Colors.white, size: 20),
+          child: Icon(icon, color: widget.colors.textPrimary, size: 20),
         ),
       ),
     ),

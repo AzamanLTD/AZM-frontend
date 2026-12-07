@@ -1,22 +1,21 @@
 // =============================================================================
-// BUSINESS PROFILE SCREEN — Market Storefront Shell (2026-10-02)
+// BUSINESS PROFILE SCREEN — the store a member opens from the marketplace.
 //
-// The customer-facing market surface. This screen is now the DATA +
-// DELEGATION layer: it loads the business (by bizId, "BIX-XXXX"), its
-// locations, menu/catalog, showcase, follow state and unpaid invoices,
-// and hands everything to MarketStorefrontShell, which owns the storefront
-// interaction model:
-//   • arrival hero (banner + logo + name + status) overlapped by a white
-//     draggable sheet showing the products,
-//   • deliberate snap states (info / overview / shopping),
-//   • the market's information living BEHIND the sheet (replacing the old
-//     automatic ⓘ popover, pill tabs and floating bubbles),
-//   • a compact market pill that crossfades in as the hero collapses.
+// This screen is the DATA + DELEGATION layer: it loads the business (by
+// bizId, "BIZ-XXXX"), its locations, menu/catalog (with the server's cedi
+// prices carried onto it), showcase, follow state, unpaid invoices and
+// loyalty, and hands them to StorefrontFrame (the compact two-tone page).
 //
-// Everything the market can DO (order sheet, hotel/transit booking routes,
-// full catalog experiences — restaurant flip-book, UberEats-style
-// CatalogStorefrontScreen — SDUI storefront, invoices, reviews, locations,
-// share, follow) is preserved here and wired into the shell as delegates.
+// What fills the page is the store's OWN experience, chosen by
+// [storefrontExperienceFor]:
+//   • restaurants → the menu book (BusinessBookTab → the vertical stage →
+//     RestaurantNativeMenuJourney): pages you turn, the dish dossier, the
+//     paper-rip commit, and the order tray floating above the nav band;
+//   • everything else → popular picks and the catalogue as product tiles.
+//
+// Everything the store can DO (cart/tray, hotel/transit booking routes, the
+// full-screen catalog, invoices, reviews, locations, share, follow, save) is
+// wired here as delegates.
 // =============================================================================
 
 import 'dart:async';
@@ -37,7 +36,10 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
-import 'package:azaman/screens/marketplace/market_storefront_shell.dart';
+import 'package:azaman/screens/marketplace/business_book_tab.dart';
+import 'package:azaman/screens/marketplace/storefront_frame.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -406,19 +408,6 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     );
   }
 
-  /// Routes the primary CTA: a dedicated booking screen where the vertical
-  /// has one ([storePrimaryRoute]), otherwise the catalog to add from.
-  void _primaryCtaAction() {
-    final business = _business;
-    if (business == null) return;
-    final route = storePrimaryRoute(business);
-    if (route != null) {
-      context.push(route);
-    } else {
-      _openOrderSheet();
-    }
-  }
-
   void _shareBusiness(BusinessProfile business) {
     final shareUrl = '$kAzamanLinkBase/business/${business.bizId}';
     Share.share(
@@ -497,74 +486,163 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   bool get _hasCatalog =>
       _menuSections.isNotEmpty || _uncategorisedProducts.isNotEmpty;
 
-  // ── The in-sheet product/content surface ───────────────────────────────────
-  // Vertical-aware: restaurants feel like a menu, hotels expose amenities,
-  // retail feels like a store — while the SHELL stays recognizably AZM.
-  List<Widget> _storefrontProducts(BuildContext context) {
-    final business = _business;
-    if (business == null) return const [];
-    final colors = ref.read(themeProvider).colors;
-    final children = <Widget>[];
+  // ── The store's experience (the lower area of the store page) ─────────────
 
-    // Featured products carousel (self-collapses when the market has none).
-    children.add(
+  /// Which experience this store opens into.
+  StorefrontExperience get _experience =>
+      storefrontExperienceFor(_business!, hasMenu: _hasCatalog);
+
+  /// Restaurants open into the menu book: pages you turn, a dish dossier
+  /// with its options, the paper-rip commit and the order tray (the frame
+  /// floats the tray above the nav band; the cart is the tray).
+  Widget _restaurantBody(BuildContext context, AzamanColors colors) {
+    final business = _business!;
+    // The book is a fixed object at its natural proportion (FlipBookFrame:
+    // 0.68, at most 460 wide); the page scrolls to it rather than squeezing
+    // it under the header. Room for the order-mode switch and page controls.
+    final width = MediaQuery.sizeOf(context).width;
+    final bookWidth = (width - 32).clamp(240.0, 460.0);
+    final height = 64 + bookWidth / 0.68 + 16 + 56;
+    return SizedBox(
+      height: height,
+      child: _restaurantBook(context, colors, business),
+    );
+  }
+
+  Widget _restaurantBook(
+    BuildContext context,
+    AzamanColors colors,
+    BusinessProfile business,
+  ) {
+    return BusinessBookTab(
+      key: const Key('storefront-restaurant'),
+      business: business,
+      colors: colors,
+      onNavigate: (route) => context.push(route),
+      onOpenOrderSheet: _openCatalogView,
+      onOpenCatalogView: _openCatalogView,
+      menuSections: _menuSections,
+      uncategorisedProducts: _uncategorisedProducts,
+      onOrderProduct: (p) => _openOrderSheet(product: p),
+      hostsTrayRail: false,
+    );
+  }
+
+  /// Every store without an experience of its own: popular picks, the
+  /// catalogue as product tiles, bills.
+  Widget _genericBody(BuildContext context, AzamanColors colors) {
+    final business = _business!;
+    final children = <Widget>[
       FeaturedProductsSection(
         bizId: widget.bizId,
         onOrder: (p) => _openOrderSheet(product: p),
+        productLoader: (bizId) => _service.getBusinessProducts(bizId, limit: 6),
       ),
-    );
+    ];
 
+    final content = <Widget>[];
     if (_menuLoading && !_hasCatalog) {
-      children.add(const SizedBox(height: 12));
-      children.addAll(
+      content.addAll(
         List.generate(
           3,
           (i) => const Padding(
-            padding: EdgeInsets.only(bottom: 12),
-            child: SkeletonBlock(height: 64),
+            padding: EdgeInsets.only(bottom: 10),
+            child: SkeletonBlock(height: 76),
           ),
         ),
       );
     }
 
-    // Catalog sections inline for quick browsing.
     if (_hasCatalog) {
-      if (business.category == 'FOOD_BEVERAGE' && _menuSections.isEmpty) {
-        children.add(_sectionHeader('Menu', colors));
-      } else {
-        children.addAll(
-          _menuSections.map(
-            (s) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _menuSection(s, colors),
-            ),
+      for (final section in _menuSections) {
+        content.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: _menuSection(section, colors),
           ),
         );
       }
       if (_uncategorisedProducts.isNotEmpty) {
-        children.add(_sectionHeader('Other Items', colors));
-        children.add(const SizedBox(height: 4));
-        children.addAll(
+        content.add(
+          _sectionHeader(
+            _menuSections.isEmpty
+                ? _catalogTabLabel(business.category)
+                : 'More',
+            colors,
+          ),
+        );
+        content.add(const SizedBox(height: 8));
+        content.addAll(
           _uncategorisedProducts.map(
             (p) => _menuProductRow(p, business, colors),
           ),
         );
       }
-      children.add(const SizedBox(height: 12));
-      // Shortcut into the vertical's full catalog experience.
-      children.add(_fullCatalogCard(business, colors));
+      content.add(const SizedBox(height: 8));
+      content.add(_fullCatalogCard(business, colors));
     } else if (!_menuLoading) {
-      // No catalog at all — vertical-aware empty state, never a blank sheet.
-      children.add(_catalogEmptyCard(business, colors));
+      content.add(_catalogEmptyCard(business, colors));
     }
 
-    // Outstanding bills (only when the signed-in user owes this market).
-    children.add(_unpaidInvoicesSection(business, colors));
+    final bills = _unpaidInvoicesSection(business, colors);
+    content.add(const SizedBox(height: 16));
+    content.add(bills);
 
-    // Loyalty stamp card.
-    children.add(_loyaltySection(business, colors));
+    children.add(
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: content,
+        ),
+      ),
+    );
 
-    return children;
+    return Column(
+      key: const Key('storefront-generic'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+  }
+
+  /// The header's quick actions: the vertical's own booking route, bills
+  /// to pay, reviews.
+  List<StorefrontAction> _headerActions(BusinessProfile business) {
+    final route = storePrimaryRoute(business);
+    return [
+      if (route != null)
+        StorefrontAction(
+          label: business.category == 'HOSPITALITY'
+              ? 'Book a room'
+              : 'See trips',
+          icon: business.category == 'HOSPITALITY'
+              ? Icons.hotel_rounded
+              : Icons.directions_bus_rounded,
+          primary: true,
+          onTap: () => context.push(route),
+        ),
+      if (_unpaidInvoices > 0)
+        StorefrontAction(
+          label: _unpaidInvoices == 1
+              ? '1 bill to pay'
+              : '$_unpaidInvoices bills to pay',
+          icon: Icons.receipt_long_rounded,
+          alert: true,
+          onTap: _openBills,
+        ),
+      StorefrontAction(
+        label: 'Reviews',
+        icon: Icons.star_rounded,
+        onTap: _openReviews,
+      ),
+    ];
+  }
+
+  void _openBills() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const MyInvoicesScreen()),
+    );
   }
 
   Widget _sectionHeader(String title, AzamanColors colors) {
@@ -607,60 +685,107 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     BusinessProfile business,
     AzamanColors colors,
   ) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _openOrderSheet(product: product),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: colors.card,
-          border: Border(bottom: BorderSide(color: colors.divider)),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    product.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (product.description != null &&
-                      product.description!.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        product.description!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textTertiary,
-                          fontSize: 12,
+    final price = StorePrice.of(product);
+    final image = product.primaryImage;
+    const thumb = 58.0;
+    final shape = ContinuousRectangleBorder(
+      borderRadius: BorderRadius.circular(thumb * 0.5),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _openOrderSheet(product: product),
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: colors.card,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Row(
+            children: [
+              ClipPath(
+                clipper: ShapeBorderClipper(shape: shape),
+                child: SizedBox(
+                  width: thumb,
+                  height: thumb,
+                  child: image != null
+                      ? AzamanNetworkImage(imageUrl: image, fit: BoxFit.cover)
+                      : ColoredBox(
+                          color: colors.softSurface,
+                          child: Icon(
+                            Icons.local_mall_outlined,
+                            size: 22,
+                            color: colors.textTertiary,
+                          ),
                         ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      product.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                ],
+                    if (product.description != null &&
+                        product.description!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          product.description!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.textTertiary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 4),
+                    Text(
+                      price.label(from: product.hasOptions),
+                      style: TextStyle(
+                        color: price.isKnown
+                            ? colors.textPrimary
+                            : colors.textTertiary,
+                        fontSize: price.isKnown ? 14 : 12.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              StorePrice.of(product).label(from: product.hasOptions),
-              style: TextStyle(
-                color: StorePrice.of(product).isKnown
-                    ? colors.accent
-                    : colors.textTertiary,
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
+              const SizedBox(width: 8),
+              Semantics(
+                button: true,
+                label: 'Add ${product.name}',
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: price.isKnown ? colors.accent : colors.softSurface,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.add_rounded,
+                    size: 20,
+                    color: price.isKnown
+                        ? (colors.isDark ? Colors.black : Colors.white)
+                        : colors.textTertiary,
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -679,9 +804,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
-          color: colors.softSurface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: colors.divider),
+          color: colors.card,
+          borderRadius: BorderRadius.circular(18),
         ),
         child: Row(
           children: [
@@ -880,22 +1004,6 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _loyaltySection(BusinessProfile business, AzamanColors colors) {
-    // The store's real program and the user's real stamps (_loadLoyalty);
-    // nothing when the store has no program. (Every store used to show the
-    // same made-up "7/10 Free coffee" card.)
-    final card = _loyaltyCard;
-    if (card == null) return const SizedBox.shrink();
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: LoyaltyStampCard(
-        card: card,
-        onTap: () => context.push('/loyalty-cards'),
       ),
     );
   }
@@ -1181,40 +1289,53 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     final colors = ref.watch(themeProvider).colors;
 
     if (_loading) {
+      final tones = StorefrontTones.of(ref.watch(themeProvider));
+      final safeTop = MediaQuery.paddingOf(context).top;
       return Scaffold(
-        backgroundColor: colors.background,
+        backgroundColor: tones.upperFill,
         body: Column(
+          key: const Key('storefront-loading'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SkeletonBlock(
-              height: 320,
-              width: double.infinity,
-              borderRadius: BorderRadius.zero,
+            Padding(
+              padding: EdgeInsets.fromLTRB(12, safeTop + 4, 12, 16),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SkeletonBlock(
+                    height: 132,
+                    borderRadius: BorderRadius.all(Radius.circular(28)),
+                  ),
+                  SizedBox(height: 14),
+                  Padding(
+                    padding: EdgeInsets.only(left: 92),
+                    child: SkeletonBlock(height: 22, width: 180),
+                  ),
+                  SizedBox(height: 18),
+                  SkeletonBlock(
+                    height: 36,
+                    width: 220,
+                    borderRadius: BorderRadius.all(Radius.circular(18)),
+                  ),
+                ],
+              ),
             ),
             Expanded(
               child: Container(
-                width: double.infinity,
                 decoration: BoxDecoration(
-                  color: colors.card,
+                  color: tones.lowerFill,
                   borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(24),
+                    top: Radius.circular(28),
                   ),
                 ),
                 padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
-                    SizedBox(height: 8),
-                    SkeletonBlock(
-                      height: 44,
-                      width: 200,
-                      borderRadius: BorderRadius.all(Radius.circular(22)),
-                    ),
-                    SizedBox(height: 20),
+                child: const Column(
+                  children: [
                     SkeletonBlock(height: 120),
                     SizedBox(height: 16),
-                    SkeletonBlock(height: 64),
-                    SizedBox(height: 12),
-                    SkeletonBlock(height: 64),
+                    SkeletonBlock(height: 76),
+                    SizedBox(height: 10),
+                    SkeletonBlock(height: 76),
                   ],
                 ),
               ),
@@ -1262,37 +1383,46 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       );
     }
 
-    return MarketStorefrontShell(
+    final experience = _experience;
+    final loyalty = _loyaltyCard;
+    return StorefrontFrame(
       business: business,
-      colors: colors,
       bannerUrl: _bannerUrl,
       locations: _locations,
-      showcaseSlides: _showcaseSlides,
       isFollowing: _isFollowing,
-      unpaidInvoices: _unpaidInvoices,
       // JOYSTICK — the durable bookmark contract (PR #370) through the
       // single canonical seam. Real sessions read/write the server set
       // (canonical BusinessProfile.id keys); demo rides the local
-      // wishlist. Watching here means the Save satellite's state is
-      // always the honest end state, including after exact rollback.
+      // wishlist. Watching here means the Save state is always the honest
+      // end state, including after exact rollback.
       isBookmarked: isBusinessSaved(ref, business),
       onToggleBookmark: () => toggleBusinessSaved(context, ref, business),
       hasCatalog: _hasCatalog,
       catalogLabel: _catalogTabLabel(business.category),
-      productsBuilder: _storefrontProducts,
+      bodyBuilder: (context, lowerColors) => switch (experience) {
+        StorefrontExperience.restaurant => _restaurantBody(
+          context,
+          lowerColors,
+        ),
+        StorefrontExperience.generic => _genericBody(context, lowerColors),
+      },
+      actions: _headerActions(business),
+      loyalty: loyalty == null
+          ? null
+          : LoyaltyStampCard(
+              card: loyalty,
+              onTap: () => context.push('/loyalty-cards'),
+            ),
+      trayLabel: experience == StorefrontExperience.restaurant
+          ? 'Order tray'
+          : 'Cart',
+      onOpenCart: () => context.push(AzRoutes.cart),
       onBack: () => Navigator.maybePop(context),
       onToggleFollow: _toggleFollow,
       onShare: () => _shareBusiness(business),
-      onPrimaryCta: _primaryCtaAction,
       onOpenCatalog: _openCatalogView,
       onOpenReviews: _openReviews,
       onOpenLocations: _locations.length > 1 ? _openLocations : null,
-      onPayInvoice: _unpaidInvoices > 0
-          ? () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const MyInvoicesScreen()),
-            )
-          : null,
       onLaunch: _launch,
     );
   }
@@ -1312,3 +1442,30 @@ String? storePrimaryRoute(BusinessProfile business) =>
       'LOGISTICS' => '/business-market/${business.id}/transit',
       _ => null,
     };
+
+/// The experience a store opens into.
+enum StorefrontExperience {
+  /// The menu book, the dish dossier and the order tray.
+  restaurant,
+
+  /// Popular picks and the catalogue as product tiles.
+  generic,
+}
+
+/// Picks a store's experience from its category and whether it has a menu
+/// or catalogue to show. A restaurant with no menu yet gets the generic page
+/// (with its honest "Menu not yet available"), not an empty book.
+StorefrontExperience storefrontExperienceFor(
+  BusinessProfile business, {
+  required bool hasMenu,
+}) {
+  switch (business.category.trim().toUpperCase()) {
+    case 'FOOD_BEVERAGE':
+    case 'RESTAURANT':
+      return hasMenu
+          ? StorefrontExperience.restaurant
+          : StorefrontExperience.generic;
+    default:
+      return StorefrontExperience.generic;
+  }
+}
