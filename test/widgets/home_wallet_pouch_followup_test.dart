@@ -37,7 +37,6 @@ import 'package:azaman/screens/home_screen.dart';
 import 'package:azaman/services/home_summary_service.dart';
 import 'package:azaman/widgets/home/az_typewriter_heading.dart';
 import 'package:azaman/widgets/home/azm_visa_card.dart';
-import 'package:azaman/widgets/home/home_fit.dart';
 import 'package:azaman/widgets/home/wallet_card_deck.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -379,20 +378,16 @@ void main() {
       expect(hasGlyphSlot(), isTrue);
     });
 
-    testWidgets('the heading meets its minimum height contract (28 on a '
-        'compact phone up to 32 on a tall one) at every phase — a floor, '
-        'never a hard height', (tester) async {
+    testWidgets('the heading meets its minimum height contract (>= 32) at '
+        'every phase — a floor, never a hard height', (tester) async {
       await tester.runAsync(_loadFonts);
       await pumpHeading(tester);
-      // HOME FIT: the floor follows the screen height (900 here), the same
-      // way at every phase of the typewriter.
-      final floor = 28 + (32 - 28) * HomeFit.forHeight(900);
       final h1 = tester.getSize(find.byType(AzTypewriterHeading)).height;
-      expect(h1, greaterThanOrEqualTo(floor - 0.01));
+      expect(h1, greaterThanOrEqualTo(32));
       await tester.pump();
       await tester.pump(const Duration(seconds: 2));
       final h2 = tester.getSize(find.byType(AzTypewriterHeading)).height;
-      expect(h2, greaterThanOrEqualTo(floor - 0.01));
+      expect(h2, greaterThanOrEqualTo(32));
       expect(h2, h1);
     });
   });

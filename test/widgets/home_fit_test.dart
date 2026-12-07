@@ -10,7 +10,8 @@
 // These tests pump the real Home page with a status-bar inset and model the
 // floating nav band the shell paints over it (Home itself never mounts the
 // nav). The band is the 54dp plus control (taller than the 48dp pill) over
-// the gesture-bar inset plus its 8dp gutter.
+// the system bottom bar plus its 8dp gutter. Two bottom bars are covered: a
+// 24dp gesture bar and the 48dp three-button bar the owner's own phone has.
 
 import 'dart:io';
 import 'dart:typed_data';
@@ -43,12 +44,15 @@ const double kFitStatusBar = 24;
 /// The gesture-bar inset the nav band sits above.
 const double kFitGestureInset = 24;
 
+/// The three-button navigation bar inset (the owner's phone).
+const double kFitButtonsInset = 48;
+
 /// The nav band's tallest control (the plus launcher; the pill is 48).
 const double kFitNavControl = 54;
 
 /// Top of the floating nav band on a screen [height] tall.
-double fitNavTop(double height) =>
-    height - kFitGestureInset - 8 - kFitNavControl;
+double fitNavTop(double height, {double bottomInset = kFitGestureInset}) =>
+    height - bottomInset - 8 - kFitNavControl;
 
 bool _fontsLoaded = false;
 Future<void> _loadFace(String family, String path) async {
@@ -121,6 +125,7 @@ Future<void> pumpHomeFit(
   WidgetTester tester, {
   required Size viewport,
   required bool dark,
+  double bottomInset = kFitGestureInset,
 }) async {
   SharedPreferences.setMockInitialValues({
     'has_seen_flippable_card_hint': true,
@@ -149,8 +154,15 @@ Future<void> pumpHomeFit(
   addTearDown(container.dispose);
   final data = MediaQueryData(
     size: viewport,
-    padding: const EdgeInsets.only(top: kFitStatusBar),
-    viewPadding: const EdgeInsets.only(top: kFitStatusBar),
+    // Under the shell (extendBody) the body's padding.bottom is the nav
+    // band; the view padding keeps the system bars.
+    padding: EdgeInsets.only(
+      top: kFitStatusBar,
+      bottom:
+          viewport.height -
+          fitNavTop(viewport.height, bottomInset: bottomInset),
+    ),
+    viewPadding: EdgeInsets.only(top: kFitStatusBar, bottom: bottomInset),
   );
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -186,6 +198,7 @@ class HomeFitGeometry {
       selector = tester.getRect(
         find.byKey(const ValueKey('wallet-select-balance')),
       ),
+      visa = tester.getRect(find.byKey(const ValueKey('wallet-select-visa'))),
       lines = tester.getRect(
         find.byKey(const ValueKey('wallet-modules-bracket')),
       ),
@@ -199,6 +212,10 @@ class HomeFitGeometry {
   final Rect greeting;
   final Rect deckWindow;
   final Rect selector;
+  final Rect visa;
+
+  /// The middle of the gap between the Balance and Visa pills.
+  double get selectorGapCentre => (selector.right + visa.left) / 2;
   final Rect lines;
   final Rect pills;
   final Rect reminders;
@@ -214,17 +231,19 @@ class HomeFitGeometry {
   /// Balance/Visa pills to the top of the curvy lines.
   double get selectorToLines => lines.top - selector.bottom;
 
-  String describe(Size viewport) {
-    final navTop = fitNavTop(viewport.height);
+  String describe(Size viewport, {double bottomInset = kFitGestureInset}) {
+    final navTop = fitNavTop(viewport.height, bottomInset: bottomInset);
     String n(double v) => v.toStringAsFixed(1);
-    return '${viewport.width.toInt()}x${viewport.height.toInt()}: '
+    return '${viewport.width.toInt()}x${viewport.height.toInt()}'
+        '+${bottomInset.toInt()}: '
         'header->greeting ${n(headerToGreeting)}, '
         'greeting->cards ${n(greetingToCards)}, '
         'pills->lines ${n(selectorToLines)}, '
         'lines ${n(lines.height)}, '
         'reminders ${n(reminders.top)}..${n(reminders.bottom)}, '
         'recent ${n(recent.top)}..${n(recent.bottom)}, '
-        'nav top ${n(navTop)}';
+        'nav top ${n(navTop)}, '
+        'pill gap centre ${n(selectorGapCentre)}';
   }
 }
 
@@ -296,4 +315,45 @@ void main() {
     expect(g.reminders.top, greaterThan(g.pills.bottom));
     expect(g.recent.top, greaterThan(g.reminders.bottom));
   });
+
+  for (final viewport in const [Size(360, 800), Size(390, 844)]) {
+    testWidgets('${viewport.width.toInt()}x${viewport.height.toInt()} with '
+        'three-button navigation: the deck still ends above the nav', (
+      tester,
+    ) async {
+      await pumpHomeFit(
+        tester,
+        viewport: viewport,
+        dark: true,
+        bottomInset: kFitButtonsInset,
+      );
+      final g = HomeFitGeometry(tester);
+      // ignore: avoid_print
+      print('HOME FIT ${g.describe(viewport, bottomInset: kFitButtonsInset)}');
+      final navTop = fitNavTop(viewport.height, bottomInset: kFitButtonsInset);
+      expect(
+        g.reminders.bottom,
+        lessThanOrEqualTo(navTop),
+        reason: 'the reminder deck must show fully above the floating nav',
+      );
+      expect(g.recent.top, lessThan(navTop));
+      expect(g.reminders.top, greaterThan(g.pills.bottom));
+      expect(g.recent.top, greaterThan(g.reminders.bottom));
+    });
+  }
+
+  for (final viewport in const [Size(360, 800), Size(390, 844)]) {
+    testWidgets('${viewport.width.toInt()}: the Balance/Visa gap sits on the '
+        'screen centre line, where the curvy lines leave', (tester) async {
+      await pumpHomeFit(tester, viewport: viewport, dark: false);
+      final g = HomeFitGeometry(tester);
+      final centre = viewport.width / 2;
+      expect(g.selectorGapCentre, closeTo(centre, 0.5));
+      // Balance stays left of the line, Visa right of it.
+      expect(g.selector.right, lessThan(centre));
+      expect(g.visa.left, greaterThan(centre));
+      // The lines' node (the band's horizontal centre) is on the same line.
+      expect(g.lines.center.dx, closeTo(centre, 0.5));
+    });
+  }
 }

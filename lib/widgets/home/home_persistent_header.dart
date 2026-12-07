@@ -41,6 +41,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/widgets/home/home_fit.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/motion_tokens.dart';
@@ -68,6 +69,18 @@ class HomePersistentHeader extends ConsumerStatefulWidget {
 
   /// The band's height — also the clearance the Home content reserves.
   static const double bandHeight = 56;
+
+  /// HOME FIT: on a short phone (a three-button bar on 360x800) the band
+  /// gives up [_squeezeTrim] of the air above the bell and the avatar.
+  static const double _squeezeTrim = 6;
+
+  /// The band height for a [HomeFitData.squeeze].
+  static double bandHeightFor(double squeeze) =>
+      bandHeight - _squeezeTrim * squeeze;
+
+  /// The live band height inside Home ([HomeFit]); [bandHeight] elsewhere.
+  static double bandHeightOf(BuildContext context) =>
+      bandHeightFor(HomeFit.of(context).squeeze);
 
   /// Drag distance that maps to a fully revealed notification centre.
   static const double _openFraction = 0.55;
@@ -229,7 +242,12 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
     // The band: one row, two anchors (notification left, profile right) —
     // the same hierarchy the in-flow header had, now pinned.
     final controls = Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        8 - HomePersistentHeader._squeezeTrim * HomeFit.of(context).squeeze,
+        16,
+        4,
+      ),
       child: Row(
         children: [
           const NotificationBell(),
@@ -241,7 +259,7 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
 
     Widget band = SizedBox(
       key: const ValueKey('home-persistent-header'),
-      height: HomePersistentHeader.bandHeight,
+      height: HomePersistentHeader.bandHeightOf(context),
       child: Stack(
         children: [
           // The translucent surface — mounted only once the scroll tint
@@ -327,7 +345,10 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
           child: Opacity(
             opacity: 1 - t,
             child: Transform.translate(
-              offset: Offset(0, -(HomePersistentHeader.bandHeight + 12) * t),
+              offset: Offset(
+                0,
+                -(HomePersistentHeader.bandHeightOf(context) + 12) * t,
+              ),
               child: draggable,
             ),
           ),

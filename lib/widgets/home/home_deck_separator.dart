@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:azaman/providers/theme_provider.dart' show AzamanColors;
+import 'package:azaman/widgets/home/home_fit.dart';
 
 /// PR #142 VISUAL PASS (2026-10-06) — the small section separator that sits
 /// immediately above the Home reminder deck.
@@ -14,6 +15,11 @@ import 'package:azaman/providers/theme_provider.dart' show AzamanColors;
 /// is `bandHeight + separatorHeight`, so this must stay a constant, not
 /// text-intrinsic.
 const double homeDeckSeparatorHeight = 26.0;
+
+/// HOME FIT: how much of the space under the label a short phone (a
+/// three-button bar on 360x800) gives up. Outside Home there is no squeeze
+/// and the separator keeps [homeDeckSeparatorHeight].
+const double _squeezeTrim = 6;
 
 class HomeDeckSeparator extends StatelessWidget {
   const HomeDeckSeparator({
@@ -32,14 +38,15 @@ class HomeDeckSeparator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = colors;
+    final trim = _squeezeTrim * HomeFit.of(context).squeeze;
 
     return Semantics(
       header: true,
       label: label,
       child: SizedBox(
-        height: homeDeckSeparatorHeight,
+        height: homeDeckSeparatorHeight - trim,
         child: Padding(
-          padding: const EdgeInsets.only(bottom: 10),
+          padding: EdgeInsets.only(bottom: 10 - trim),
           child: Row(
             key: ValueKey('home-deck-separator-$label'),
             children: [
