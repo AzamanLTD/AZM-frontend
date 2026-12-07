@@ -2,14 +2,15 @@
 ///
 /// The FRONT squircle (bottom-left) is the group's own photo when it has
 /// one, otherwise its first active member; the BACK squircle (top-right) is
-/// the next face. A missing front photo falls back to calm initials; the
-/// back tile, mostly covered, shows a photo or a plain muted squircle (never
-/// a half-hidden letter, never an invented member).
+/// the next face. Each shows its member's photo, or calm initials when there
+/// is none. The back tile's initial sits in its uncovered top-right corner,
+/// so it is never half hidden. With only one face, the back tile shows the
+/// group's own initial.
 ///
-/// The front squircle is cut out of the back one by a gap in the ground
-/// colour, so the pair reads as two clean tiles. When the group runs a Susu
-/// the gap becomes a thin ring (accent while a cycle is active, muted while
-/// it is being set up): the one place a ring carries meaning.
+/// The front squircle is cut out of the back one by a thin gap in the row's
+/// background colour, so the pair reads as two clean tiles. There is no ring
+/// or border on a group avatar: an active Susu is shown by the coins glyph
+/// in the preview line instead.
 library;
 
 import 'package:flutter/material.dart';
@@ -32,11 +33,18 @@ class GroupIdentityAvatar extends StatelessWidget {
     this.size = 56,
   });
 
-  static const double tileFactor = 0.70;
+  static const double tileFactor = 0.62;
 
-  /// The squircle corner radius relative to the tile (16dp on a 56dp row
-  /// avatar, the same proportion the single avatars use).
+  /// The squircle corner radius relative to the tile (the same proportion
+  /// the single avatars use).
   static const double radiusFactor = 0.29;
+
+  /// The cut-out between the two tiles, in the row's background colour.
+  static const double gap = 2;
+
+  /// Where the back tile's initial sits: in the corner the front tile
+  /// leaves uncovered.
+  static const Alignment backInitialAlignment = Alignment(0.6, -0.6);
 
   @override
   Widget build(BuildContext context) {
@@ -45,19 +53,9 @@ class GroupIdentityAvatar extends StatelessWidget {
     final front = faces.isNotEmpty
         ? faces.first
         : _Face(name: group.name, url: null);
-    final back = faces.length > 1 ? faces[1] : null;
-
-    const gap = 2.5;
-    final ringColor = !group.isSusuEnabled
-        ? tone.lowerFill
-        : (group.isSusuActive ? tone.badgeFill : tone.mutedInk);
-    final ringKey = !group.isSusuEnabled
-        ? null
-        : ValueKey(
-            group.isSusuActive
-                ? 'group_susu_ring_active'
-                : 'group_susu_ring_configuring',
-          );
+    final back = faces.length > 1
+        ? faces[1]
+        : _Face(name: group.name, url: null);
 
     return SizedBox(
       width: size,
@@ -69,11 +67,8 @@ class GroupIdentityAvatar extends StatelessWidget {
             right: 0,
             child: KeyedSubtree(
               key: const ValueKey('group_avatar_back'),
-              // The back tile is mostly covered, so it never carries a
-              // half-hidden initial: a photo when there is one, otherwise
-              // a plain muted tile.
-              child: back?.url == null || back!.url!.isEmpty
-                  ? _blank(tile)
+              child: back.url == null || back.url!.isEmpty
+                  ? _initialTile(back, tile)
                   : _squircle(back, tile),
             ),
           ),
@@ -81,16 +76,13 @@ class GroupIdentityAvatar extends StatelessWidget {
             left: 0,
             bottom: 0,
             child: Container(
-              key: ringKey,
+              key: const ValueKey('group_avatar_gap'),
               padding: const EdgeInsets.all(gap),
               decoration: BoxDecoration(
                 color: tone.lowerFill,
                 borderRadius: BorderRadius.circular(
                   (tile + gap * 2) * radiusFactor,
                 ),
-                border: group.isSusuEnabled
-                    ? Border.all(color: ringColor, width: 1.5)
-                    : null,
               ),
               child: KeyedSubtree(
                 key: const ValueKey('group_avatar_front'),
@@ -127,14 +119,31 @@ class GroupIdentityAvatar extends StatelessWidget {
     fallbackInk: tone.mutedInk,
   );
 
-  Widget _blank(double d) => Container(
-    width: d,
-    height: d,
-    decoration: BoxDecoration(
-      color: tone.muted,
-      borderRadius: BorderRadius.circular(d * radiusFactor),
-    ),
-  );
+  /// The back tile without a photo: the member's initial, placed where the
+  /// front tile does not cover it.
+  Widget _initialTile(_Face f, double d) {
+    final name = f.name.isEmpty ? group.name : f.name;
+    final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
+    return Container(
+      width: d,
+      height: d,
+      alignment: backInitialAlignment,
+      decoration: BoxDecoration(
+        color: tone.muted,
+        borderRadius: BorderRadius.circular(d * radiusFactor),
+      ),
+      child: Text(
+        initial,
+        key: const ValueKey('group_avatar_back_initial'),
+        style: TextStyle(
+          color: tone.mutedInk,
+          fontWeight: FontWeight.w600,
+          fontSize: d * 0.34,
+          height: 1,
+        ),
+      ),
+    );
+  }
 }
 
 class _Face {

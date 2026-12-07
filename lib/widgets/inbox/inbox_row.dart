@@ -49,6 +49,11 @@ class InboxRow extends ConsumerWidget {
   /// The squircle corner radius on a 56dp avatar.
   static const double avatarRadius = 16;
 
+  /// The online ring: a 1.5dp hairline with a 2dp gap to the squircle,
+  /// the same weight as the story ring.
+  static const double onlineRingStroke = 1.5;
+  static const double onlineRingGap = 2;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tone = InboxTone.of(ref.watch(themeProvider));
@@ -249,6 +254,11 @@ class _FriendAvatar extends StatelessWidget {
 
   const _FriendAvatar({required this.entry, required this.tone});
 
+  /// How far the ring's outer edge sits outside the squircle: the gap,
+  /// then the hairline (the border paints inward from this edge).
+  static const double _ringReach =
+      InboxRow.onlineRingGap + InboxRow.onlineRingStroke;
+
   @override
   Widget build(BuildContext context) {
     const size = InboxRow.avatarSize;
@@ -272,18 +282,21 @@ class _FriendAvatar extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Positioned(
-            left: -3.5,
-            top: -3.5,
-            right: -3.5,
-            bottom: -3.5,
+            left: -_ringReach,
+            top: -_ringReach,
+            right: -_ringReach,
+            bottom: -_ringReach,
             child: IgnorePointer(
               child: DecoratedBox(
                 key: const ValueKey('inbox_row_online_ring'),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(
-                    InboxRow.avatarRadius + 3.5,
+                    InboxRow.avatarRadius + _ringReach,
                   ),
-                  border: Border.all(color: tone.onlineRing, width: 1.5),
+                  border: Border.all(
+                    color: tone.onlineRing,
+                    width: InboxRow.onlineRingStroke,
+                  ),
                 ),
               ),
             ),
