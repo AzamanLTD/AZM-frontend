@@ -605,6 +605,12 @@ class BusinessProfile {
   // layer renders a ring ONLY on hasActiveStory.
   final BusinessStoryState? storyState;
 
+  /// The admin-set marketplace banner flag (AZM-backend #448): true while an
+  /// Azaman admin features the business, false when not. Null when the
+  /// payload has no `featured` (an older server): the grid then keeps its
+  /// rhythm instead of guessing.
+  final bool? featured;
+
   List<String> get showcaseUrls {
     if (businessMeta == null || !businessMeta!.containsKey('showcaseUrls'))
       return [];
@@ -660,6 +666,7 @@ class BusinessProfile {
     this.businessMeta,
     this.adAccentColor,
     this.storyState,
+    this.featured,
     required this.username,
     this.description,
     this.website,
@@ -678,11 +685,21 @@ class BusinessProfile {
   /// its loaded catalogue (with server cedi prices) to the vertical stage,
   /// which reads `business.products`.
   BusinessProfile withProducts(List<BusinessProduct> products) =>
+      _copy(products: products);
+
+  /// The same business opened as [category]'s experience: the store
+  /// experience endpoint (AZM-backend #448) can name a vertical other than
+  /// the business's primary category (one of its declared offerings), and
+  /// the experience stage picks its preset from `category`.
+  BusinessProfile withExperienceCategory(String category) =>
+      _copy(category: category);
+
+  BusinessProfile _copy({String? category, List<BusinessProduct>? products}) =>
       BusinessProfile(
         id: id,
         bizId: bizId,
         businessName: businessName,
-        category: category,
+        category: category ?? this.category,
         isVerified: isVerified,
         isSuspended: isSuspended,
         kybStatus: kybStatus,
@@ -702,6 +719,7 @@ class BusinessProfile {
         businessMeta: businessMeta,
         adAccentColor: adAccentColor,
         storyState: storyState,
+        featured: featured,
         username: username,
         description: description,
         website: website,
@@ -712,7 +730,7 @@ class BusinessProfile {
         address: address,
         country: country,
         userProfilePictureUrl: userProfilePictureUrl,
-        products: products,
+        products: products ?? this.products,
         locations: locations,
       );
 
@@ -783,6 +801,7 @@ class BusinessProfile {
       offeredCategories: _toStringList(json['offeredCategories']),
       businessMeta: json['businessMeta'] as Map<String, dynamic>?,
       adAccentColor: json['adAccentColor'] as String?,
+      featured: json['featured'] is bool ? json['featured'] as bool : null,
       storyState: json['storyState'] is Map<String, dynamic>
           ? BusinessStoryState.fromJson(
               json['storyState'] as Map<String, dynamic>,
@@ -1785,4 +1804,45 @@ class UserLoyaltyCard {
       ? (stampsCollected / stampsRequired).clamp(0.0, 1.0)
       : 0.0;
   bool get isComplete => stampsCollected >= stampsRequired;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// StoreExperience — GET /business/:bizId/experience (AZM-backend #448)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Which vertical experience the app opens a store into, as the server says:
+/// `{ success, bizId, vertical, source, options: { escrowProtectionAvailable,
+/// pausedByOwner } }`. [vertical] is a BusinessCategory value or null;
+/// [source] is 'merchant' (the business chose it) or 'category'. Anything
+/// the server did not send stays null — never guessed.
+class StoreExperience {
+  final String? vertical;
+  final String? source;
+  final bool? escrowProtectionAvailable;
+  final bool? pausedByOwner;
+
+  const StoreExperience({
+    this.vertical,
+    this.source,
+    this.escrowProtectionAvailable,
+    this.pausedByOwner,
+  });
+
+  factory StoreExperience.fromJson(Map<String, dynamic> json) {
+    String? text(Object? v) =>
+        v is String && v.trim().isNotEmpty ? v.trim() : null;
+    final options = json['options'];
+    final o = options is Map ? options : const {};
+    final source = text(json['source']);
+    return StoreExperience(
+      vertical: text(json['vertical'])?.toUpperCase(),
+      source: source == 'merchant' || source == 'category' ? source : null,
+      escrowProtectionAvailable: o['escrowProtectionAvailable'] is bool
+          ? o['escrowProtectionAvailable'] as bool
+          : null,
+      pausedByOwner: o['pausedByOwner'] is bool
+          ? o['pausedByOwner'] as bool
+          : null,
+    );
+  }
 }

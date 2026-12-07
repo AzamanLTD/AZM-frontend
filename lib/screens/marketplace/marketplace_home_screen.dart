@@ -1926,8 +1926,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }
 
     final results = _applySortFilter(state.results);
-    // The varied grid: two cards per row, with a full-width banner on a
-    // steady rhythm (every 5th business — the DTO has no featured flag).
+    // The varied grid: two cards per row; admin-featured businesses
+    // (`featured`, AZM-backend #448) are full-width banners. An older
+    // server without the flag keeps the steady rhythm (every 5th).
     final rows = marketplaceGridRows(results);
 
     if (results.isEmpty) {

@@ -12,10 +12,13 @@
 //     columns: the cover fills the card under a colour gradient, the
 //     bookmark is glass, the stats box a translucent outline.
 //
-// Rhythm ([marketplaceGridRows]): the business DTO has no featured or
-// promoted flag, so the grid uses a steady rhythm — every 5th business
-// (two pairs, then a banner) is a banner. The order of results is never
-// changed.
+// Banners ([marketplaceGridRows]): an Azaman admin features a business
+// (`featured: true` on the search payload, AZM-backend #448) and it is drawn
+// as a full-width banner; every other business is a compact card. A banner
+// that comes up while a pair is half full waits until that pair is complete,
+// so no card is left alone in a row. An older server sends no `featured` at
+// all: the grid then keeps its steady rhythm (every 5th business — two
+// pairs, then a banner). Otherwise the order of results is kept.
 //
 // Real data only:
 //   • the cover is the business's own cover/banner image; without one the
@@ -81,33 +84,49 @@ class MarketplaceGridRow {
   bool get isBanner => banner != null;
 }
 
-/// Every [kBannerEvery]th business is a banner (no featured flag exists).
+/// Without a `featured` flag on the payload (an older server), every
+/// [kBannerEvery]th business is a banner.
 const int kBannerEvery = 5;
 
-/// Lays [businesses] out in order: two pairs, then a banner, repeating.
-/// A trailing odd card sits alone in its row (half width).
+/// Lays [businesses] out in order, two cards per row. Banners are the
+/// businesses with `featured == true` when the payload carries the flag
+/// (any business with `featured` non-null); otherwise every
+/// [kBannerEvery]th business. A banner reached mid-pair is placed right
+/// after that pair. A trailing odd card sits alone in its row (half width).
 /// A business listed twice (e.g. a banner and a grid card) gets its Heroes
 /// only on the first card.
 List<MarketplaceGridRow> marketplaceGridRows(List<BusinessProfile> businesses) {
+  final flagged = businesses.any((b) => b.featured != null);
   final rows = <MarketplaceGridRow>[];
   final heroed = <String>{};
   var pending = <BusinessProfile>[];
   var pendingNoHero = <String>{};
+  // Banners reached while a pair is half full; placed after that pair.
+  final waiting = <MarketplaceGridRow>[];
   void flush() {
-    if (pending.isEmpty) return;
-    rows.add(MarketplaceGridRow.pair(pending, withoutHero: pendingNoHero));
-    pending = <BusinessProfile>[];
-    pendingNoHero = <String>{};
+    if (pending.isNotEmpty) {
+      rows.add(MarketplaceGridRow.pair(pending, withoutHero: pendingNoHero));
+      pending = <BusinessProfile>[];
+      pendingNoHero = <String>{};
+    }
+    rows.addAll(waiting);
+    waiting.clear();
   }
 
   for (var i = 0; i < businesses.length; i++) {
     final b = businesses[i];
     final hero = heroed.add(b.id);
-    if ((i + 1) % kBannerEvery == 0) {
-      flush();
-      rows.add(
-        MarketplaceGridRow.banner(b, withoutHero: hero ? const {} : {b.id}),
+    final banner = flagged ? b.featured == true : (i + 1) % kBannerEvery == 0;
+    if (banner) {
+      final row = MarketplaceGridRow.banner(
+        b,
+        withoutHero: hero ? const {} : {b.id},
       );
+      if (pending.isEmpty) {
+        rows.add(row);
+      } else {
+        waiting.add(row);
+      }
       continue;
     }
     pending.add(b);
