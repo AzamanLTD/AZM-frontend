@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/marketplace/store_order_amount.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/socket_service.dart';
@@ -284,7 +285,10 @@ class _OrderCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      '\$${order.amountUsdc.toStringAsFixed(2)}',
+                      // The order's own currency (GH₵ for a cedi order);
+                      // a dash when unreadable, never $0.00.
+                      order.amount?.label((v) => '\$${v.toStringAsFixed(2)}') ??
+                          StoreOrderAmount.unknown,
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w900,
