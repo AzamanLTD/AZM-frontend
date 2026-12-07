@@ -12,6 +12,8 @@ import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/inline_link_preview.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
+import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Callback typedef for swipe-to-reply gesture.
@@ -76,29 +78,23 @@ class _State extends ConsumerState<PremiumMessageBubble>
   bool get _isDeleted => widget.message.isDeleted;
 
   // ── STATUS TICK WIDGET (Telegram 3-state) ──────────────────────────────
-  Widget _statusTick(AzamanColors c) {
+  // Drawn inside the outgoing bubble, so it uses the bubble's own ink.
+  Widget _statusTick(AzamanColors c, ChatTone tone) {
+    final meta = tone.outgoingMeta;
     switch (widget.message.status) {
       case MessageStatus.sending:
         return Icon(
           Icons.access_time_rounded,
           size: 12,
-          color: c.textTertiary.withValues(alpha: 0.5),
+          color: meta.withValues(alpha: 0.6),
         );
       case MessageStatus.sent:
-        return Icon(
-          HugeIconsSolid.checkmarkCircle01,
-          size: 12,
-          color: c.textTertiary,
-        );
+        return Icon(HugeIconsSolid.checkmarkCircle01, size: 12, color: meta);
       case MessageStatus.delivered:
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              HugeIconsSolid.checkmarkCircle01,
-              size: 11,
-              color: c.textTertiary,
-            ),
+            Icon(HugeIconsSolid.checkmarkCircle01, size: 11, color: meta),
             // Overlap the second tick by 3px (a negative SizedBox width
             // trips a constraints assertion in debug builds).
             Transform.translate(
@@ -106,19 +102,24 @@ class _State extends ConsumerState<PremiumMessageBubble>
               child: Icon(
                 HugeIconsSolid.checkmarkCircle01,
                 size: 11,
-                color: c.textTertiary,
+                color: meta,
               ),
             ),
           ],
         );
       case MessageStatus.read:
+        final ink = tone.outgoingInk;
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(HugeIconsSolid.checkmarkCircle02, size: 11, color: c.accent),
+            Icon(HugeIconsSolid.checkmarkCircle02, size: 11, color: ink),
             Transform.translate(
               offset: const Offset(-3, 0),
-              child: Icon(HugeIconsSolid.checkmarkCircle02, size: 11, color: c.accent),
+              child: Icon(
+                HugeIconsSolid.checkmarkCircle02,
+                size: 11,
+                color: ink,
+              ),
             ),
           ],
         );
@@ -131,33 +132,32 @@ class _State extends ConsumerState<PremiumMessageBubble>
   }
 
   // ── REPLY QUOTE HEADER ─────────────────────────────────────────────────
-  Widget _replyHeader(AzamanColors c) {
+  // The quoted message sits inside the bubble as a softer rounded card:
+  // the sender's name and one line of what they said. No side bar.
+  Widget _replyHeader(ChatTone tone) {
     final msg = widget.message;
     if (msg.replyToId == null) return const SizedBox.shrink();
+    final ink = _isMe ? tone.outgoingInk : tone.incomingInk;
     return Container(
+      key: const ValueKey('bubble_reply_quote'),
       margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      padding: const EdgeInsets.fromLTRB(12, 7, 12, 8),
       decoration: BoxDecoration(
-        color: _isMe
-            ? Colors.white.withValues(alpha: 0.15)
-            : c.accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
-        border: Border(
-          left: BorderSide(
-            color: _isMe ? Colors.white.withValues(alpha: 0.6) : c.accent,
-            width: 3,
-          ),
-        ),
+        color: _isMe ? tone.outgoingQuoteFill : tone.incomingQuoteFill,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             msg.replyToSenderName ?? 'Message',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: _isMe ? Colors.white : c.accent,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
+              color: ink,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 2),
@@ -165,12 +165,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
             msg.replyToText ?? '',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: _isMe
-                  ? Colors.white.withValues(alpha: 0.75)
-                  : c.textSecondary,
-              fontSize: 11,
-            ),
+            style: TextStyle(color: ink.withValues(alpha: 0.7), fontSize: 12.5),
           ),
         ],
       ),
@@ -178,7 +173,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
   }
 
   // ── REACTION SHELF ─────────────────────────────────────────────────────
-  Widget _reactionShelf(AzamanColors c) {
+  Widget _reactionShelf(AzamanColors c, ChatTone tone) {
     final reactions = widget.message.reactions;
     if (reactions.isEmpty) return const SizedBox.shrink();
     return Padding(
@@ -197,12 +192,13 @@ class _State extends ConsumerState<PremiumMessageBubble>
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(
-                color: iMine ? c.accent.withValues(alpha: 0.18) : c.softSurface,
+                color: iMine
+                    ? Color.alphaBlend(
+                        tone.accent.withValues(alpha: 0.22),
+                        tone.incomingFill,
+                      )
+                    : tone.incomingFill,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: iMine ? c.accent.withValues(alpha: 0.5) : c.divider,
-                  width: 0.8,
-                ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -212,7 +208,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
                   Text(
                     '${e.value.length}',
                     style: TextStyle(
-                      color: iMine ? c.accent : c.textSecondary,
+                      color: tone.incomingInk.withValues(
+                        alpha: iMine ? 1 : 0.7,
+                      ),
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
@@ -374,7 +372,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
 
   @override
   Widget build(BuildContext context) {
-    final c = ref.watch(themeProvider).colors;
+    final theme = ref.watch(themeProvider);
+    final c = theme.colors;
+    final tone = ChatToneScope.maybeOf(context) ?? ChatTone.of(theme);
     final msg = widget.message;
 
     // Deleted placeholder
@@ -389,9 +389,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               decoration: BoxDecoration(
-                color: c.softSurface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: c.divider, width: 0.8),
+                color: tone.systemFill,
+                borderRadius: BorderRadius.circular(18),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -399,13 +398,13 @@ class _State extends ConsumerState<PremiumMessageBubble>
                   Icon(
                     Icons.not_interested_rounded,
                     size: 13,
-                    color: c.textTertiary,
+                    color: tone.groundSoftInk,
                   ),
                   const SizedBox(width: 6),
                   Text(
                     'This message was deleted',
                     style: TextStyle(
-                      color: c.textTertiary,
+                      color: tone.groundSoftInk,
                       fontSize: 12,
                       fontStyle: FontStyle.italic,
                     ),
@@ -534,148 +533,131 @@ class _State extends ConsumerState<PremiumMessageBubble>
                       // Sender name (groups only)
                       if (!_isMe && widget.showSenderName)
                         Padding(
-                          padding: const EdgeInsets.only(left: 4, bottom: 2),
+                          padding: const EdgeInsets.only(left: 10, bottom: 3),
                           child: Text(
                             msg.senderUsername ?? '',
                             style: TextStyle(
-                              color: c.accent,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
+                              color: tone.groundSoftInk,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
                         ),
 
-                      // Bubble body
+                      // Bubble body: fully rounded (a pill for one line),
+                      // a neutral fill for incoming and the accent for
+                      // outgoing; no tail corner, no drop shadow.
                       AnimatedContainer(
+                        key: const ValueKey('message_bubble_body'),
                         duration: const Duration(milliseconds: 300),
                         curve: Curves.easeInOut,
                         constraints: BoxConstraints(
-                          maxWidth: MediaQuery.of(context).size.width * 0.72,
+                          maxWidth: MediaQuery.of(context).size.width * 0.74,
                         ),
                         decoration: BoxDecoration(
                           color: widget.isHighlighted
-                              ? (c.isDark
-                                    ? c.accent.withValues(alpha: 0.3)
-                                    : c.accent.withValues(alpha: 0.15))
-                              : (_isMe ? c.accent : c.card),
-                          borderRadius: BorderRadius.only(
-                            topLeft: const Radius.circular(18),
-                            topRight: const Radius.circular(18),
-                            bottomLeft: Radius.circular(_isMe ? 18 : 4),
-                            bottomRight: Radius.circular(_isMe ? 4 : 18),
-                          ),
-                          boxShadow: widget.isHighlighted
-                              ? [
-                                  BoxShadow(
-                                    color: c.accent.withValues(alpha: 0.4),
-                                    blurRadius: 16,
-                                    offset: const Offset(0, 0),
-                                    spreadRadius: 2,
-                                  ),
-                                ]
-                              : [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(
-                                      alpha: c.isDark ? 0.3 : 0.06,
-                                    ),
-                                    blurRadius: 8,
-                                    offset: const Offset(0, 2),
-                                  ),
-                                ],
+                              ? Color.alphaBlend(
+                                  tone.accent.withValues(alpha: 0.35),
+                                  _isMe ? tone.outgoingFill : tone.incomingFill,
+                                )
+                              : (_isMe ? tone.outgoingFill : tone.incomingFill),
+                          borderRadius: BorderRadius.circular(_kBubbleRadius),
                         ),
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                          padding: EdgeInsets.fromLTRB(
+                            msg.replyToId != null ? 6 : 14,
+                            msg.replyToId != null ? 6 : 9,
+                            msg.replyToId != null ? 6 : 14,
+                            9,
+                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               // Reply quote
-                              _replyHeader(c),
-                              // Media bubble
-                              if (msg.mediaUrl != null &&
-                                  msg.mediaUrl!.isNotEmpty)
-                                ChatMediaBubble(
-                                  payload: ChatMediaPayload(
-                                    type: (msg.mediaType ?? 'IMAGE')
-                                        .toUpperCase(),
-                                    url: msg.mediaUrl,
-                                    mimeType: msg.mediaMimeType,
-                                    duration: msg.mediaDuration,
-                                    waveformPeaks: msg.waveformPeaks,
-                                    linkPreview: msg.linkPreview != null
-                                        ? LinkPreview.fromJson(msg.linkPreview!)
-                                        : null,
-                                    caption: msg.text.isNotEmpty
-                                        ? msg.text
-                                        : null,
-                                  ),
-                                  isMe: _isMe,
+                              _replyHeader(tone),
+                              Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: msg.replyToId != null ? 8 : 0,
                                 ),
-                              // Text content
-                              if (msg.text.isNotEmpty && msg.mediaUrl == null)
-                                Text(
-                                  msg.text,
-                                  style: TextStyle(
-                                    color: _isMe ? Colors.white : c.textPrimary,
-                                    fontSize: 14.5,
-                                    height: 1.4,
-                                    fontWeight: FontWeight.w400,
-                                  ),
-                                ),
-                              if (msg.text.isNotEmpty && msg.mediaUrl == null)
-                                InlineLinkPreview(text: msg.text, isMe: _isMe),
-                              const SizedBox(height: 4),
-                              // Timestamp + status row
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  if (msg.disappearAfterSeconds != null) ...[
-                                    Icon(
-                                      Icons.timer_outlined,
-                                      size: 11,
-                                      color: _isMe
-                                          ? Colors.white.withValues(alpha: 0.5)
-                                          : c.textTertiary,
-                                    ),
-                                    const SizedBox(width: 3),
-                                  ],
-                                  if (msg.isEdited)
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 4),
-                                      child: Text(
-                                        'edited',
-                                        style: TextStyle(
-                                          color: _isMe
-                                              ? Colors.white.withValues(
-                                                  alpha: 0.6,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    // Media bubble
+                                    if (msg.mediaUrl != null &&
+                                        msg.mediaUrl!.isNotEmpty) ...[
+                                      ChatMediaBubble(
+                                        payload: ChatMediaPayload(
+                                          type: (msg.mediaType ?? 'IMAGE')
+                                              .toUpperCase(),
+                                          url: msg.mediaUrl,
+                                          mimeType: msg.mediaMimeType,
+                                          duration: msg.mediaDuration,
+                                          waveformPeaks: msg.waveformPeaks,
+                                          linkPreview: msg.linkPreview != null
+                                              ? LinkPreview.fromJson(
+                                                  msg.linkPreview!,
                                                 )
-                                              : c.textTertiary,
-                                          fontSize: 10,
-                                          fontStyle: FontStyle.italic,
+                                              : null,
+                                          caption: msg.text.isNotEmpty
+                                              ? msg.text
+                                              : null,
                                         ),
+                                        isMe: _isMe,
                                       ),
-                                    ),
-                                  Text(
-                                    _fmtTime(msg.timestamp),
-                                    style: TextStyle(
-                                      color: _isMe
-                                          ? Colors.white.withValues(alpha: 0.65)
-                                          : c.textTertiary,
-                                      fontSize: 10,
-                                    ),
-                                  ),
-                                  if (_isMe) ...[
-                                    const SizedBox(width: 4),
-                                    _statusTick(c),
+                                      const SizedBox(height: 4),
+                                      Align(
+                                        alignment: Alignment.centerRight,
+                                        widthFactor: 1,
+                                        child: _meta(c, tone),
+                                      ),
+                                    ],
+                                    // Text with the time tucked in at the
+                                    // end of the last line when it fits.
+                                    if (msg.mediaUrl == null)
+                                      Wrap(
+                                        alignment: WrapAlignment.end,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.end,
+                                        spacing: 8,
+                                        runSpacing: 2,
+                                        children: [
+                                          if (msg.text.isNotEmpty)
+                                            Text(
+                                              msg.text,
+                                              style: TextStyle(
+                                                color: _isMe
+                                                    ? tone.outgoingInk
+                                                    : tone.incomingInk,
+                                                fontSize: 15,
+                                                height: 1.35,
+                                                fontWeight: FontWeight.w400,
+                                              ),
+                                            ),
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 1,
+                                            ),
+                                            child: _meta(c, tone),
+                                          ),
+                                        ],
+                                      ),
+                                    if (msg.text.isNotEmpty &&
+                                        msg.mediaUrl == null)
+                                      InlineLinkPreview(
+                                        text: msg.text,
+                                        isMe: _isMe,
+                                      ),
                                   ],
-                                ],
+                                ),
                               ),
                             ],
                           ),
                         ),
                       ),
                       // Reactions shelf (below bubble)
-                      _reactionShelf(c),
+                      _reactionShelf(c, tone),
                     ],
                   ),
                 ),
@@ -687,6 +669,38 @@ class _State extends ConsumerState<PremiumMessageBubble>
     );
   }
 
+  /// The small time / edited / timer / status line inside the bubble.
+  Widget _meta(AzamanColors c, ChatTone tone) {
+    final msg = widget.message;
+    final meta = _isMe ? tone.outgoingMeta : tone.incomingMeta;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (msg.disappearAfterSeconds != null) ...[
+          Icon(Icons.timer_outlined, size: 11, color: meta),
+          const SizedBox(width: 3),
+        ],
+        if (msg.isEdited)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Text(
+              'edited',
+              style: TextStyle(
+                color: meta,
+                fontSize: 10.5,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
+        Text(
+          _fmtTime(msg.timestamp),
+          style: TextStyle(color: meta, fontSize: 10.5, height: 1.2),
+        ),
+        if (_isMe) ...[const SizedBox(width: 4), _statusTick(c, tone)],
+      ],
+    );
+  }
+
   String _fmtTime(DateTime dt) {
     final h = dt.hour == 0 ? 12 : (dt.hour > 12 ? dt.hour - 12 : dt.hour);
     final m = dt.minute.toString().padLeft(2, '0');
@@ -695,6 +709,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
 }
 
 // ── AVATAR CHIP ─────────────────────────────────────────────────────────────
+// The sender's small squircle beside an incoming group bubble.
 class _AvatarChip extends StatelessWidget {
   final String username;
   final String? avatarUrl;
@@ -706,25 +721,13 @@ class _AvatarChip extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    return CircleAvatar(
-      radius: 14,
-      backgroundColor: colors.accent.withValues(alpha: 0.2),
-      backgroundImage: avatarUrl != null && avatarUrl!.isNotEmpty
-          ? NetworkImage(avatarUrl!)
-          : null,
-      child: avatarUrl == null || avatarUrl!.isEmpty
-          ? Text(
-              username.isNotEmpty ? username[0].toUpperCase() : '?',
-              style: TextStyle(
-                color: colors.accent,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-              ),
-            )
-          : null,
-    );
+    return ChatAvatar(imageUrl: avatarUrl, name: username, size: 28);
   }
 }
+
+/// Bubble corner radius: a one-line bubble (about 40dp tall) reads as a
+/// pill, a longer one as a softly rounded card.
+const double _kBubbleRadius = 20;
 
 // ── CONTEXT MENU SHEET ───────────────────────────────────────────────────────
 // Long-press sheet: reaction bar + actions (Reply, Edit, Delete, Copy, Forward)

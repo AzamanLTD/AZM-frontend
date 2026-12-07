@@ -21,6 +21,11 @@ class AzamanSendButton extends StatefulWidget {
   final VoidCallback onSend;
   final bool isDark;
 
+  /// The circle's diameter and outer margin. Defaults keep every existing
+  /// caller unchanged.
+  final double size;
+  final EdgeInsetsGeometry margin;
+
   const AzamanSendButton({
     super.key,
     required this.accentColor,
@@ -28,6 +33,8 @@ class AzamanSendButton extends StatefulWidget {
     required this.fillColor,
     required this.onSend,
     required this.isDark,
+    this.size = 38,
+    this.margin = const EdgeInsets.only(right: 4),
   });
 
   @override
@@ -101,9 +108,9 @@ class _AzamanSendButtonState extends State<AzamanSendButton>
     return GestureDetector(
       onTap: _isAnimating ? null : _handleTap,
       child: Container(
-        width: 38,
-        height: 38,
-        margin: const EdgeInsets.only(right: 4),
+        width: widget.size,
+        height: widget.size,
+        margin: widget.margin,
         decoration: BoxDecoration(
           color: widget.accentColor,
           shape: BoxShape.circle,
