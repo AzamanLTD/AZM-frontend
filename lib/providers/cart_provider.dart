@@ -9,11 +9,20 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/marketplace/store_price.dart'
+    show cediPesewas, pesewasToGhsString;
+import 'package:azaman/utils/az_money.dart';
+
 @immutable
 class CartItem {
   final String productId;
   final String name;
   final double unitPrice;
+
+  /// The line's exact cedi unit price ("55.50": the server's cedi price plus
+  /// any stored option cedi deltas), or null when it is not known. Shown
+  /// only; checkout charges [unitPrice] in USDC.
+  final String? unitPriceGhs;
   final int quantity;
   final String? image_url;
   final String? notes;
@@ -25,6 +34,7 @@ class CartItem {
     required this.name,
     required this.unitPrice,
     required this.quantity,
+    this.unitPriceGhs,
     this.image_url,
     this.notes,
     this.category,
@@ -44,6 +54,7 @@ class CartItem {
     productId: productId,
     name: name,
     unitPrice: unitPrice,
+    unitPriceGhs: unitPriceGhs,
     quantity: quantity ?? this.quantity,
     image_url: image_url,
     notes: notes ?? this.notes,
@@ -62,6 +73,7 @@ class CartItem {
     'productId': productId,
     'name': name,
     'unitPrice': unitPrice,
+    if (unitPriceGhs != null) 'unitPriceGhs': unitPriceGhs,
     'quantity': quantity,
     'imageUrl': image_url,
     'notes': notes,
@@ -82,6 +94,9 @@ class CartItem {
       productId: json['productId'] as String,
       name: json['name'] as String,
       unitPrice: (json['unitPrice'] as num).toDouble(),
+      unitPriceGhs: AzMoney.ghsExact(json['unitPriceGhs'] as String?) == null
+          ? null
+          : (json['unitPriceGhs'] as String).trim(),
       quantity: json['quantity'] as int,
       image_url: json['imageUrl'] as String?,
       notes: json['notes'] as String?,
@@ -117,6 +132,19 @@ class CartState {
   bool get isEmpty => items.isEmpty;
   int get itemCount => items.fold(0, (sum, item) => sum + item.quantity);
   double get subtotal => items.fold(0.0, (sum, item) => sum + item.lineTotal);
+
+  /// The cedi subtotal ("111.00"), exact, only when every line has a cedi
+  /// price; null otherwise (never a partial sum, never a conversion).
+  String? get subtotalGhs {
+    if (items.isEmpty) return null;
+    var pesewas = 0;
+    for (final item in items) {
+      final p = cediPesewas(item.unitPriceGhs);
+      if (p == null) return null;
+      pesewas += p * item.quantity;
+    }
+    return pesewasToGhsString(pesewas);
+  }
 
   List<Map<String, dynamic>> toCheckoutItems() =>
       items.map((item) => item.toCheckoutJson()).toList(growable: false);
@@ -197,6 +225,7 @@ class CartNotifier extends StateNotifier<CartState> {
     required String productId,
     required String name,
     required double unitPrice,
+    String? unitPriceGhs,
     String? imageUrl,
     String? category,
     String? experiencePreset,
@@ -216,6 +245,9 @@ class CartNotifier extends StateNotifier<CartState> {
       productId: productId,
       name: name,
       unitPrice: unitPrice,
+      unitPriceGhs: AzMoney.ghsExact(unitPriceGhs) == null
+          ? null
+          : unitPriceGhs!.trim(),
       quantity: quantity,
       image_url: imageUrl,
       notes: notes,

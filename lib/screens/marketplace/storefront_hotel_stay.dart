@@ -6,11 +6,15 @@
 // with floor, type, capacity, bed and nightly USDC price). The store page
 // reads the SAME inventory and shows it as the stay it is:
 //   • the property at a glance (rooms, floors, what it offers);
-//   • one card per room type: photo, sleeps, bed, "from X USDC / night"
-//     (the lowest server base price of that type's open rooms — never 0,
-//     "Price unavailable" when none is known), how many are open;
-//   • "Choose dates & room" → the booking flow, where the server's stay quote
-//     says what is free for those dates and what the stay costs.
+//   • one card per room type: photo, sleeps, bed, "from GH₵ X / night" when
+//     the hotel has confirmed cedi rates (room priceGhs, backend #447; null
+//     until one exists), else "from X USDC / night" (the lowest server base
+//     price of that type's open rooms — never 0, never converted, "Price
+//     unavailable" when none is known), how many are open;
+//   • a room-type card → the booking flow on that type (the stay quote is
+//     asked for `roomType` only); "Choose dates & room" → the booking flow
+//     on every room. The server's stay quote says what is free for those
+//     dates and what the stay costs.
 // Nothing here books, holds or prices a stay; it only opens the flow that
 // does.
 //
@@ -22,6 +26,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/marketplace/store_price.dart' show cediPesewas;
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -87,8 +92,38 @@ class HotelRoomTypeSummary {
     return lowest(rooms.where((r) => r.isBookable)) ?? lowest(rooms);
   }
 
+  /// The lowest confirmed nightly cedi rate (exact 2dp) among the open
+  /// rooms (else all rooms), or null when no room of this type has one.
+  String? get fromPriceGhs {
+    String? lowest(Iterable<HotelRoom> rs) {
+      String? m;
+      int? mp;
+      for (final r in rs) {
+        final p = cediPesewas(r.priceGhs);
+        if (p == null || p <= 0) continue;
+        if (mp == null || p < mp) {
+          mp = p;
+          m = r.priceGhs;
+        }
+      }
+      return m;
+    }
+
+    return lowest(rooms.where((r) => r.isBookable)) ?? lowest(rooms);
+  }
+
+  /// The hotel's own room-type label for this group (what the stay quote's
+  /// `roomType` matches), or null when the group mixes labels.
+  String? get roomType {
+    final labels = rooms.map((r) => r.roomType).toSet();
+    return labels.length == 1 ? labels.first : null;
+  }
+
+  /// "from GH₵ 450.00 / night" when a cedi rate is known, else
   /// "from 60.00 USDC / night", or "Price unavailable".
   String get priceLabel {
+    final ghs = AzMoney.ghsExact(fromPriceGhs);
+    if (ghs != null) return 'from $ghs / night';
     final p = fromPriceUsdc;
     return p == null
         ? 'Price unavailable'
@@ -123,11 +158,16 @@ class StorefrontHotelStay extends ConsumerWidget {
   /// Opens the booking flow.
   final VoidCallback onBook;
 
+  /// Opens the booking flow on one room type (the hotel's exact label).
+  /// Null: a room-type card opens [onBook].
+  final ValueChanged<String>? onBookRoomType;
+
   const StorefrontHotelStay({
     super.key,
     required this.bizId,
     required this.colors,
     required this.onBook,
+    this.onBookRoomType,
   });
 
   @override
@@ -248,7 +288,7 @@ class StorefrontHotelStay extends ConsumerWidget {
 
   Widget _typeCard(HotelRoomTypeSummary t) {
     final image = t.image;
-    final known = t.fromPriceUsdc != null;
+    final known = t.fromPriceGhs != null || t.fromPriceUsdc != null;
     final details = [
       'Sleeps ${t.maxCapacity}',
       if (t.bed != null) t.bed!,
@@ -265,7 +305,13 @@ class StorefrontHotelStay extends ConsumerWidget {
           key: Key('storefront-hotel-type-${t.type}'),
           onTap: () {
             AzamanHaptics.selection();
-            onBook();
+            final type = t.roomType;
+            final book = onBookRoomType;
+            if (type != null && book != null) {
+              book(type);
+            } else {
+              onBook();
+            }
           },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

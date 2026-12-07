@@ -1,4 +1,10 @@
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/utils/az_money.dart';
+
+/// A server cedi amount: kept only when it is an exact 2dp string ("450.00");
+/// anything else (null, a number, a malformed string) is unknown.
+String? _hotelGhs(Object? v) =>
+    v is String && AzMoney.ghsExact(v) != null ? v.trim() : null;
 
 /// Customer-facing representation of a HotelRoom.
 ///
@@ -16,6 +22,12 @@ class HotelRoom {
   final String status;
   final double basePriceUsdc;
   final double? weekendPriceUsdc;
+
+  /// The nightly cedi rate (backend #447), an exact 2dp string, or null when
+  /// the hotel has no confirmed cedi rate (always null until one exists).
+  /// Never a conversion of [basePriceUsdc].
+  final String? priceGhs;
+  final String? weekendPriceGhs;
   final List<String> amenities;
   final List<String> imageUrls;
 
@@ -33,6 +45,8 @@ class HotelRoom {
     this.floor,
     this.bedConfig,
     this.weekendPriceUsdc,
+    this.priceGhs,
+    this.weekendPriceGhs,
   });
 
   bool get isBookable => status.toUpperCase() == 'AVAILABLE';
@@ -53,6 +67,8 @@ class HotelRoom {
     floor: floor,
     bedConfig: bedConfig,
     weekendPriceUsdc: weekendPriceUsdc,
+    priceGhs: priceGhs,
+    weekendPriceGhs: weekendPriceGhs,
   );
   String get displayType => roomType
       .toLowerCase()
@@ -82,6 +98,8 @@ class HotelRoom {
       weekendPriceUsdc: json['weekendPriceUsdc'] == null
           ? null
           : _hotelToDouble(json['weekendPriceUsdc']),
+      priceGhs: _hotelGhs(json['priceGhs']),
+      weekendPriceGhs: _hotelGhs(json['weekendPriceGhs']),
       amenities: _hotelStrings(json['amenities']),
       imageUrls: _hotelStrings(json['imageUrls']),
     );
@@ -119,6 +137,13 @@ List<String> _hotelStrings(dynamic value) =>
 /// per-night pricing) and whether it can be booked, with the reason if not.
 class RoomQuote {
   final String roomId;
+
+  /// The room's type label (backend #447), or null from an older server.
+  final String? roomType;
+
+  /// The stay's cedi total, exact 2dp, or null (no cedi room rate yet).
+  /// Never a conversion of [totalUsdc].
+  final String? totalGhs;
   final bool bookable;
   final String? reason;
   final double totalUsdc;
@@ -137,6 +162,8 @@ class RoomQuote {
     this.capacity = 1,
     this.feeUsdc,
     this.payTotalUsdc,
+    this.roomType,
+    this.totalGhs,
   });
 
   /// Why the room is greyed out, in a few words.
@@ -151,6 +178,8 @@ class RoomQuote {
 
   factory RoomQuote.fromJson(Map<String, dynamic> json) => RoomQuote(
     roomId: json['roomId']?.toString() ?? '',
+    roomType: json['roomType'] is String ? json['roomType'] as String : null,
+    totalGhs: _hotelGhs(json['totalGhs']),
     bookable: json['bookable'] == true,
     reason: json['reason']?.toString(),
     totalUsdc: double.tryParse('${json['totalUsdc'] ?? 0}') ?? 0,
@@ -203,8 +232,18 @@ class StayTerms {
 
   static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   static const _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   /// "Tue 8 Dec, 00:00" in Ghana time (UTC), the time the backend counts in.
@@ -219,7 +258,9 @@ class StayTerms {
 
   static String _pct(int bps) {
     final p = bps / 100;
-    return p == p.roundToDouble() ? '${p.toInt()}%' : '${p.toStringAsFixed(2)}%';
+    return p == p.roundToDouble()
+        ? '${p.toInt()}%'
+        : '${p.toStringAsFixed(2)}%';
   }
 
   String get lateCancelPct => _pct(lateCancelBps);
@@ -235,10 +276,14 @@ class StayTerms {
   String summaryAt(DateTime now) {
     final String cancel;
     if (hasLateFee && lateFrom != null && !now.isBefore(lateFrom!)) {
-      cancel = 'This stay is already inside the hotel\'s late window: cancelling costs $lateCancelPct of the stay price.';
+      cancel =
+          'This stay is already inside the hotel\'s late window: cancelling costs $lateCancelPct of the stay price.';
     } else if (hasLateFee) {
-      final until = lateFrom != null ? _when(lateFrom!) : '$lateCancelHours hours before the check-in day';
-      cancel = 'Cancel free until $until; after that the hotel keeps $lateCancelPct of the stay price.';
+      final until = lateFrom != null
+          ? _when(lateFrom!)
+          : '$lateCancelHours hours before the check-in day';
+      cancel =
+          'Cancel free until $until; after that the hotel keeps $lateCancelPct of the stay price.';
     } else {
       cancel = 'Cancel before the check-in day and the stay price comes back.';
     }
@@ -264,12 +309,17 @@ class StayQuote {
   final String payAt;
   final Map<String, RoomQuote> rooms;
 
+  /// The room type this quote is limited to (the `roomType` asked for), or
+  /// null for every room (or an older server).
+  final String? roomType;
+
   const StayQuote({
     required this.nights,
     required this.guests,
     required this.rooms,
     this.payAt = 'HOTEL',
     this.terms,
+    this.roomType,
   });
 
   bool get payAtHotel => payAt.toUpperCase() == 'HOTEL';
@@ -287,6 +337,7 @@ class StayQuote {
       payAt: json['payAt']?.toString() ?? 'HOTEL',
       rooms: {for (final r in list) r.roomId: r},
       terms: StayTerms.fromJson(json['terms']),
+      roomType: json['roomType'] is String ? json['roomType'] as String : null,
     );
   }
 }

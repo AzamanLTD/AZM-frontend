@@ -41,6 +41,19 @@ class HotelMarketplaceException implements Exception {
   String toString() => 'HotelMarketplaceException: $message';
 }
 
+/// A plain sentence for a stay quote that failed because of the room type
+/// asked for (backend #447), or null for any other failure.
+String? stayQuoteErrorMessage(Object? error) {
+  final code = error is ApiException ? error.code : null;
+  return switch (code) {
+    'ROOM_TYPE_UNKNOWN' =>
+      'This hotel has no rooms of that type now. Choose from all rooms.',
+    'ROOM_TYPE_INVALID' =>
+      'That room type could not be read. Choose from all rooms.',
+    _ => null,
+  };
+}
+
 class HotelBusinessDetail {
   final BusinessProfile business;
   final List<HotelRoom> rooms;
@@ -54,17 +67,25 @@ class HotelMarketplaceService {
   final ApiClient _client;
 
   /// Each room's exact total and availability for the dates and guests.
+  /// [roomType] (the hotel's own room-type label, exact) limits the quote to
+  /// that type; the server answers 400 ROOM_TYPE_UNKNOWN when the hotel has
+  /// no room of it and 400 ROOM_TYPE_INVALID for a blank or over-long one
+  /// (thrown as [ApiException], see [stayQuoteErrorMessage]).
   Future<StayQuote> stayQuote({
     required String bizId,
     required DateTime checkIn,
     required DateTime checkOut,
     required int guests,
+    String? roomType,
   }) async {
     String d(DateTime t) =>
         '${t.year.toString().padLeft(4, '0')}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+    final type = roomType == null
+        ? ''
+        : '&roomType=${Uri.encodeQueryComponent(roomType)}';
     final response = await _client.get(
       '/marketplace/business/$bizId/stay-quote'
-      '?checkIn=${d(checkIn)}&checkOut=${d(checkOut)}&guests=$guests',
+      '?checkIn=${d(checkIn)}&checkOut=${d(checkOut)}&guests=$guests$type',
     );
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     if (body['success'] != true) {

@@ -70,6 +70,7 @@ class _Hotel extends HotelMarketplaceService {
     required DateTime checkIn,
     required DateTime checkOut,
     required int guests,
+    String? roomType,
   }) async {
     quotes.add('$guests');
     final nights = checkOut.difference(checkIn).inDays;

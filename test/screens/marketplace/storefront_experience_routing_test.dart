@@ -54,10 +54,15 @@ Map<String, dynamic> _product(String id, String name, double usdc) => {
 };
 
 class _Client extends ApiClient {
-  _Client({required this.menu, this.ghsById = const {}});
+  _Client({required this.menu, this.ghsById = const {}, this.menuGhs});
 
   final List<Map<String, dynamic>> menu;
   final Map<String, String> ghsById;
+
+  /// A #447 menu: each item carries priceGhs (this value, or null). Null
+  /// map: an older server's menu with no priceGhs key.
+  final Map<String, String?>? menuGhs;
+  final requested = <String>[];
 
   @override
   Future<http.Response> get(
@@ -65,11 +70,17 @@ class _Client extends ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
   }) async {
+    requested.add(endpoint);
     if (endpoint == '/business/BIZ-TEST01/menu') {
+      final ghs = menuGhs;
       return _json(200, {
         'success': true,
         'sections': const [],
-        'uncategorised': menu,
+        'uncategorised': ghs == null
+            ? menu
+            : [
+                for (final p in menu) {...p, 'priceGhs': ghs[p['id']]},
+              ],
       });
     }
     if (endpoint == '/storefront/biz-1/products') {
@@ -135,6 +146,8 @@ Future<ProviderContainer> _pump(
   required String category,
   List<Map<String, dynamic>>? menu,
   Map<String, String> ghsById = const {},
+  Map<String, String?>? menuGhs,
+  void Function(_Client client)? onClient,
 }) async {
   SharedPreferences.setMockInitialValues({});
   await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -142,7 +155,9 @@ Future<ProviderContainer> _pump(
   final client = _Client(
     menu: menu ?? [_product('p1', 'Jollof rice', 6.5)],
     ghsById: ghsById,
+    menuGhs: menuGhs,
   );
+  onClient?.call(client);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -396,6 +411,33 @@ void main() {
       expect(find.text(AzMoney.ghsExact('450.00')!), findsWidgets);
       expect(find.text('10.00 USDC'), findsWidgets);
       expect(find.text('Price unavailable'), findsNothing);
+    });
+
+    testWidgets('a #447 menu is read as sent: its priceGhs, no second read', (
+      tester,
+    ) async {
+      late _Client client;
+      await _pump(
+        tester,
+        category: 'HEALTH_WELLNESS',
+        menu: [
+          _product('p1', 'Knotless braids', 30),
+          _product('p2', 'Wash and set', 10),
+        ],
+        // The menu's own cedi price wins; a null stays null (USDC shown),
+        // even though the storefront read would have filled it.
+        menuGhs: {'p1': '455.50', 'p2': null},
+        ghsById: {'p1': '450.00', 'p2': '150.00'},
+        onClient: (c) => client = c,
+      );
+      expect(find.text(AzMoney.ghsExact('455.50')!), findsWidgets);
+      expect(find.text(AzMoney.ghsExact('450.00')!), findsNothing);
+      expect(find.text(AzMoney.ghsExact('150.00')!), findsNothing);
+      expect(find.text('10.00 USDC'), findsWidgets);
+      expect(
+        client.requested.where((e) => e == '/storefront/biz-1/products'),
+        isEmpty,
+      );
     });
 
     testWidgets('Info opens the store information sheet', (tester) async {

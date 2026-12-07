@@ -331,9 +331,12 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           (body['uncategorised'] ?? body['uncategorisedProducts'])
               as List<dynamic>? ??
           [];
-      // The menu read carries no cedi prices; the storefront product read
-      // does. Best effort: without it the menu keeps the prices it has.
-      final ghsById = await _serverGhsPrices();
+      // The menu carries each item's cedi price (priceGhs, backend #447).
+      // An older server's menu has none; then the storefront product read
+      // fills them in, best effort (without it the menu keeps its prices).
+      final ghsById = menuCarriesGhsPrices(body)
+          ? const <String, String>{}
+          : await _serverGhsPrices();
       if (!mounted) return;
       setState(() {
         _menuSections = sectionsWithServerGhsPrices(
@@ -578,6 +581,16 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           colors: colors,
           onBook: () {
             if (route != null) context.push(route);
+          },
+          // A room-type card books that type: the stay quote is asked for
+          // it, and the guest books the room they pick.
+          onBookRoomType: (type) {
+            if (route == null) return;
+            context.push(
+              Uri.parse(
+                route,
+              ).replace(queryParameters: {'roomType': type}).toString(),
+            );
           },
         ),
         const SizedBox(height: 16),
