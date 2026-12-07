@@ -18,6 +18,7 @@ import 'package:azaman/widgets/draggable_timer_pill.dart';
 import 'package:azaman/widgets/slide_to_confirm.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/biometric_gate.dart';
+import 'package:azaman/utils/money_refusal_copy.dart';
 import 'package:azaman/config.dart';
 
 import 'package:azaman/screens/trade_summary_screen.dart';
@@ -392,7 +393,6 @@ class _VendorTradeExecutionState extends ConsumerState<VendorTradeExecution> {
                 });
               }
             }
-
           });
         }
       }
@@ -531,12 +531,7 @@ class _VendorTradeExecutionState extends ConsumerState<VendorTradeExecution> {
         // no answer is not a failure: the same key retries the release.
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              moneyOutFailureText(
-                e,
-                action: 'release',
-              ),
-            ),
+            content: Text(moneyRefusalText(e, action: 'release')),
             backgroundColor: e is SecondFactorCancelled ? null : colors.danger,
           ),
         );
@@ -744,12 +739,7 @@ class _VendorTradeExecutionState extends ConsumerState<VendorTradeExecution> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              moneyOutFailureText(
-                e,
-                action: 'acceptance',
-              ),
-            ),
+            content: Text(moneyRefusalText(e, action: 'acceptance')),
             backgroundColor: e is SecondFactorCancelled ? null : Colors.red,
           ),
         );

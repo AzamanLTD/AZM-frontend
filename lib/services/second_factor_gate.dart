@@ -474,7 +474,13 @@ abstract final class SecondFactorGate {
 String? secondFactorStopText(Object error) {
   if (error is SecondFactorStop) return error.message;
   if (error is! ApiException) return null;
-  switch (error.code) {
+  return secondFactorCodeText(error.code);
+}
+
+/// The truthful sentence for a second-factor refusal [code], or null when
+/// [code] is not one. For callers that kept only the server's code.
+String? secondFactorCodeText(String? code) {
+  switch (code) {
     case SecondFactorCodes.totpUnavailable:
     case SecondFactorCodes.stepUpUnavailable:
       return 'Verification is unavailable right now, so this was refused '

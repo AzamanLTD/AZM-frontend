@@ -9,6 +9,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/second_factor_gate.dart';
+import 'package:azaman/utils/money_refusal_copy.dart';
 import 'vendor_ad_creator.dart';
 import 'trade_accounts_screen.dart';
 import 'vendor_trade_execution.dart';
@@ -932,8 +933,9 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
           final exactAmount = exactUsdcAmountText(amountController.text);
-          final enteredAmount =
-              exactAmount == null ? 0.0 : double.parse(exactAmount);
+          final enteredAmount = exactAmount == null
+              ? 0.0
+              : double.parse(exactAmount);
           final isValidAmount =
               exactAmount != null && enteredAmount <= maxAmount;
 
@@ -1232,12 +1234,7 @@ class _VendorDashboardState extends ConsumerState<VendorDashboard>
         // failure (the same key retries it).
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              moneyOutFailureText(
-                e,
-                action: 'transfer',
-              ),
-            ),
+            content: Text(moneyRefusalText(e, action: 'transfer')),
             backgroundColor: e is SecondFactorCancelled ? null : Colors.red,
           ),
         );
