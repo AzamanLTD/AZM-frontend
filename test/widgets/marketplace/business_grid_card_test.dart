@@ -28,6 +28,8 @@ import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/widgets/marketplace/business_grid_card.dart';
+import 'package:azaman/screens/marketplace/storefront_frame.dart'
+    show storefrontCoverHeroTag, storefrontLogoHeroTag;
 
 http.Response _json(int status, Map<String, dynamic> body) => http.Response(
   jsonEncode(body),
@@ -676,6 +678,9 @@ void main() {
       );
       expect(gridCoverHeroTag('bp-1'), 'biz-cover-bp-1');
       expect(gridLogoHeroTag('bp-1'), 'biz-logo-bp-1');
+      // The card and the storefront header share one tag, or nothing flies.
+      expect(gridCoverHeroTag('bp-1'), storefrontCoverHeroTag('bp-1'));
+      expect(gridLogoHeroTag('bp-1'), storefrontLogoHeroTag('bp-1'));
       expect(heroTags(tester).toSet(), {
         'biz-cover-bp-1',
         'biz-logo-bp-1',
