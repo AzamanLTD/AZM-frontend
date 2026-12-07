@@ -132,6 +132,7 @@ class SavedBillAccount {
     this.canQuote = false,
     this.canPay = false,
     this.isPrimary = false,
+    this.reminderDayOfMonth,
   });
 
   final String id;
@@ -139,6 +140,15 @@ class SavedBillAccount {
   final String billerName;
   final String categoryId;
   final String identifierMasked;
+
+  /// The day of the month (1-31) the MEMBER said this bill is usually due.
+  ///
+  /// It is the member's own reminder, never the biller's statement: no
+  /// provider publishes a due date for these services. The server labels it
+  /// `dueReminder.source: "MEMBER"`, and the gateway refuses any other source,
+  /// so nothing here can be mistaken for a provider date. Null means the member
+  /// set none, and then nothing is shown.
+  final int? reminderDayOfMonth;
 
   /// The holder name the PROVIDER returned, or null when no provider lookup
   /// exists for this service yet.
@@ -367,11 +377,25 @@ abstract class BillsGateway {
   /// publishes saves an identifier and answers with a server-made mask, and it
   /// performs no provider lookup. Requiring a lookup here would force every
   /// implementation to invent a holder name to satisfy the type.
+  ///
+  /// [reminderDayOfMonth] is the member's own due-day reminder (1-31), or null
+  /// for none.
   Future<SavedBillAccount> saveAccount({
     required String billerId,
     required String identifier,
     String? alias,
+    int? reminderDayOfMonth,
   });
+
+  /// Set ([dayOfMonth] 1-31) or clear (null) the member's own due-day reminder
+  /// on a saved bill. Like [updateAccount], a gateway that cannot do it refuses
+  /// by name rather than pretending the change happened.
+  Future<SavedBillAccount> setDueReminder({
+    required String accountId,
+    required int? dayOfMonth,
+  }) async => throw const BillsUnavailableException(
+    'Bill reminders are not connected yet.',
+  );
 
   /// Rename a saved bill or (un)mark it primary. The real gateway implements
   /// it against the published PATCH; a demo or test gateway may leave the
@@ -443,9 +467,15 @@ class UnavailableBillsGateway implements BillsGateway {
     required String billerId,
     required String identifier,
     String? alias,
+    int? reminderDayOfMonth,
   }) => _refuse();
 
   @override
+  Future<SavedBillAccount> setDueReminder({
+    required String accountId,
+    required int? dayOfMonth,
+  }) => _refuse();
+
   @override
   Future<SavedBillAccount> updateAccount({
     required String accountId,

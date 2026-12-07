@@ -39,6 +39,9 @@ class _BillsAddAccountScreenState extends ConsumerState<BillsAddAccountScreen> {
   /// Set when the server says this service has no provider lookup yet. It is a
   /// reason, not an error: the account can still be saved, unverified.
   String? _lookupUnavailable;
+
+  /// The member's own due-day reminder (1-31), or null for none.
+  int? _reminderDay;
   bool _loadingBillers = true;
   bool _looking = false;
   bool _saving = false;
@@ -130,16 +133,18 @@ class _BillsAddAccountScreenState extends ConsumerState<BillsAddAccountScreen> {
     if (lookup == null || _saving) return;
     setState(() => _saving = true);
     try {
-      await ref
+      final saved = await ref
           .read(billsGatewayProvider)
           .saveAccount(
             billerId: lookup.billerId,
             identifier: _identifier.text.trim(),
             alias: _alias.text.trim(),
+            reminderDayOfMonth: _reminderDay,
           );
       ref.invalidate(billsHubProvider);
       ref.invalidate(savedBillAccountsProvider);
       if (!mounted) return;
+      _warnIfReminderDropped(saved);
       Navigator.of(context).pop(true);
     } catch (_) {
       if (!mounted) return;
@@ -159,16 +164,18 @@ class _BillsAddAccountScreenState extends ConsumerState<BillsAddAccountScreen> {
     if (biller == null || raw.isEmpty || _saving) return;
     setState(() => _saving = true);
     try {
-      await ref
+      final saved = await ref
           .read(billsGatewayProvider)
           .saveAccount(
             billerId: biller.id,
             identifier: raw,
             alias: _alias.text.trim(),
+            reminderDayOfMonth: _reminderDay,
           );
       ref.invalidate(billsHubProvider);
       ref.invalidate(savedBillAccountsProvider);
       if (!mounted) return;
+      _warnIfReminderDropped(saved);
       Navigator.of(context).pop(true);
     } catch (_) {
       if (!mounted) return;
@@ -177,6 +184,22 @@ class _BillsAddAccountScreenState extends ConsumerState<BillsAddAccountScreen> {
         _error = "We couldn't save that bill. Nothing was charged.";
       });
     }
+  }
+
+  /// The bill is saved either way; if the server did not keep the reminder
+  /// the member asked for, they are told rather than left believing it is set.
+  void _warnIfReminderDropped(SavedBillAccount saved) {
+    if (_reminderDay == null || saved.reminderDayOfMonth == _reminderDay) {
+      return;
+    }
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Bill saved, but the reminder was not kept. Set it again from '
+          'Saved bills.',
+        ),
+      ),
+    );
   }
 
   @override
@@ -336,6 +359,12 @@ class _BillsAddAccountScreenState extends ConsumerState<BillsAddAccountScreen> {
                                   ),
                                 ),
                               ),
+                              const SizedBox(height: 14),
+                              BillsReminderDayField(
+                                value: _reminderDay,
+                                onChanged: (d) =>
+                                    setState(() => _reminderDay = d),
+                              ),
                             ],
                           ),
                         ),
@@ -401,6 +430,12 @@ class _BillsAddAccountScreenState extends ConsumerState<BillsAddAccountScreen> {
                                     color: colors.textTertiary,
                                   ),
                                 ),
+                              ),
+                              const SizedBox(height: 14),
+                              BillsReminderDayField(
+                                value: _reminderDay,
+                                onChanged: (d) =>
+                                    setState(() => _reminderDay = d),
                               ),
                             ],
                           ),

@@ -80,6 +80,7 @@ class _Scripted extends UnavailableBillsGateway {
     required String billerId,
     required String identifier,
     String? alias,
+    int? reminderDayOfMonth,
   }) async {
     savedAliases.add(alias ?? '');
     savedIdentifiers.add(identifier);

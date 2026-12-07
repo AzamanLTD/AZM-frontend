@@ -358,3 +358,76 @@ class BillsPrimaryButton extends StatelessWidget {
     );
   }
 }
+
+/// "1st", "2nd", "3rd", "11th", "22nd", "31st".
+String billDayOrdinal(int day) {
+  final teen = day % 100 >= 11 && day % 100 <= 13;
+  final suffix = teen
+      ? 'th'
+      : switch (day % 10) {
+          1 => 'st',
+          2 => 'nd',
+          3 => 'rd',
+          _ => 'th',
+        };
+  return '$day$suffix';
+}
+
+/// The words for a member's own due-day reminder, wherever it is shown.
+/// "Your reminder" is part of the text on purpose: the day came from the
+/// member, not from the biller.
+String billReminderLabel(int day) =>
+    'Your reminder: the ${billDayOrdinal(day)} of each month';
+
+/// The optional "remind me" picker on the save form.
+///
+/// It is the member's own reminder, and it says so: billers do not send due
+/// dates, so the app never offers one of its own. Null means no reminder.
+class BillsReminderDayField extends StatelessWidget {
+  const BillsReminderDayField({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final int? value;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = billsColors(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'REMIND ME (OPTIONAL)',
+          style: AzText.eyebrow.copyWith(color: colors.textTertiary),
+        ),
+        const SizedBox(height: 4),
+        DropdownButton<int>(
+          key: const ValueKey('bills-reminder-day'),
+          // 0 stands for "no reminder" inside the menu only.
+          value: value ?? 0,
+          isExpanded: true,
+          underline: const SizedBox.shrink(),
+          dropdownColor: colors.card,
+          style: AzText.body.copyWith(color: colors.textPrimary),
+          items: [
+            const DropdownMenuItem(value: 0, child: Text('No reminder')),
+            for (var d = 1; d <= 31; d++)
+              DropdownMenuItem(
+                value: d,
+                child: Text('Due on the ${billDayOrdinal(d)}'),
+              ),
+          ],
+          onChanged: (d) => onChanged(d == null || d == 0 ? null : d),
+        ),
+        Text(
+          'Your own reminder. Billers do not send us due dates, so this is '
+          'the day you tell us. Short months use their last day.',
+          style: AzText.caption.copyWith(color: colors.textTertiary),
+        ),
+      ],
+    );
+  }
+}
