@@ -313,7 +313,7 @@ void main() {
       expect(
         find.byIcon(BusinessCategories.offeringIconFor('HOSPITALITY')),
         findsNWidgets(2),
-        reason: 'primary renders in badge + placeholder only',
+        reason: 'primary renders in the name tag + placeholder only',
       );
     });
 
