@@ -683,7 +683,7 @@ void main() {
     // Semantics continuity: all three actions remain announced.
     final handle = tester.ensureSemantics();
     expect(find.bySemanticsLabel('Save'), findsOneWidget);
-    expect(find.bySemanticsLabel('P2P'), findsOneWidget);
+    expect(find.bySemanticsLabel('P2P'), findsNothing);
     expect(find.bySemanticsLabel('Susu'), findsOneWidget);
     handle.dispose();
   });
@@ -759,14 +759,14 @@ void main() {
     expect(find.byKey(_raisedKeys), findsWidgets);
     expect(find.byKey(_recessedKeys), findsWidgets);
     expect(find.text('Save'), findsOneWidget);
-    expect(find.text('P2P'), findsOneWidget);
+    expect(find.text('P2P'), findsNothing);
     expect(find.text('Susu'), findsOneWidget);
 
     final handle = tester.ensureSemantics();
     // Assistive tech sees exactly one Save/P2P/Susu action — never the
     // doubled subtree of a content-fading cross-fade.
     expect(find.bySemanticsLabel('Save'), findsOneWidget);
-    expect(find.bySemanticsLabel('P2P'), findsOneWidget);
+    expect(find.bySemanticsLabel('P2P'), findsNothing);
     expect(find.bySemanticsLabel('Susu'), findsOneWidget);
     handle.dispose();
 
@@ -775,7 +775,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.byKey(_raisedKeys), findsNothing);
     expect(find.text('Save'), findsOneWidget);
-    expect(find.text('P2P'), findsOneWidget);
+    expect(find.text('P2P'), findsNothing);
     expect(find.text('Susu'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await _flush(tester);

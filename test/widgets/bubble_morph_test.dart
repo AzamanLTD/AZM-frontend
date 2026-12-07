@@ -20,14 +20,12 @@ import 'package:azaman/widgets/navigation/bubble_morph.dart';
 
 const _tags = <String>[
   BubbleMorphTag.save,
-  BubbleMorphTag.p2p,
   BubbleMorphTag.susu,
   BubbleMorphTag.bills,
 ];
 
 final _bubbleKeys = <String>[
   'wallet-module-save',
-  'wallet-module-p2p',
   'wallet-module-susu',
   'wallet-module-bills',
 ];
@@ -129,8 +127,13 @@ void main() {
         .map((h) => h.tag)
         .toList();
 
-    expect(tags.length, 4, reason: 'one flight per bubble');
-    expect(tags.toSet().length, 4, reason: 'two bubbles must not share a tag');
+    // Three bubbles since the P2P pill left Home (owner, 7 Dec 2026).
+    expect(tags.length, kHomeModuleCount, reason: 'one flight per bubble');
+    expect(
+      tags.toSet().length,
+      kHomeModuleCount,
+      reason: 'two bubbles must not share a tag',
+    );
     expect(tags.toSet(), _tags.toSet());
   });
 
@@ -269,7 +272,6 @@ void main() {
   ) async {
     const expected = <String, String>{
       'wallet-module-save': '/savings',
-      'wallet-module-p2p': '/marketplace',
       'wallet-module-bills': '/bills',
     };
 

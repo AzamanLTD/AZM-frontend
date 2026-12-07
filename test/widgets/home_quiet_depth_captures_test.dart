@@ -494,7 +494,7 @@ void _expectOpaque(String name, Uint8List rgba, int width, int height) {
   }
 }
 
-/// The four quick-action bubble rects (Save / P2P / Susu / Bills) in IMAGE pixel
+/// The three quick-action bubble rects (Save / Susu / Bills) in IMAGE pixel
 /// coordinates (rasterised at pixelRatio 2.0). The depth-state key sits
 /// on each pill's backdrop, which is Positioned.fill of the pill's own
 /// stack, so its rect IS the pill.
@@ -503,7 +503,7 @@ List<Rect> _pillRects(WidgetTester tester) {
   if (!tester.any(f)) {
     f = find.byKey(const ValueKey('quiet-depth-recessed'));
   }
-  expect(f, findsExactly(4), reason: 'the four quick-action bubbles');
+  expect(f, findsExactly(3), reason: 'the three quick-action bubbles');
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(_rootKey),
   );
@@ -516,7 +516,7 @@ List<Rect> _pillRects(WidgetTester tester) {
     r.width * 2.0,
     r.height * 2.0,
   );
-  return [for (var i = 0; i < 4; i++) toImagePx(tester.getRect(f.at(i)))];
+  return [for (var i = 0; i < 3; i++) toImagePx(tester.getRect(f.at(i)))];
 }
 
 /// Asserts each pill renders a real icon glyph and a real label:
@@ -1091,10 +1091,9 @@ void main() {
         }
       }
 
-      const labels = ['Save', 'P2P', 'Susu', 'Bills'];
+      const labels = ['Save', 'Susu', 'Bills'];
       const pillKeys = [
         'wallet-module-save',
-        'wallet-module-p2p',
         'wallet-module-susu',
         'wallet-module-bills',
       ];

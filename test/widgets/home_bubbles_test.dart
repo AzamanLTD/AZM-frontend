@@ -1,4 +1,4 @@
-// AZAMAN — HOME PILLS (Save / P2P / Susu / Bills)
+// AZAMAN — HOME PILLS (Save / Susu / Bills)
 //
 // 6 Dec 2026: the owner replaced the round bubbles with Opal-style stadium
 // pills carrying a progress bar when something is active, and no amount.
@@ -22,12 +22,11 @@ import 'package:azaman/widgets/home/wallet_modules.dart';
 
 const _keys = <String>[
   'wallet-module-save',
-  'wallet-module-p2p',
   'wallet-module-susu',
   'wallet-module-bills',
 ];
 
-const _labels = <String>['Save', 'P2P', 'Susu', 'Bills'];
+const _labels = <String>['Save', 'Susu', 'Bills'];
 
 GoRouter _router(List<String> visited) {
   Widget stub(String name) => Scaffold(body: Center(child: Text(name)));
@@ -119,12 +118,12 @@ Widget _host({
 }
 
 void main() {
-  testWidgets('there are exactly four pills, and every label is INSIDE its '
+  testWidgets('there are exactly three pills, and every label is INSIDE its '
       'own pill, beside its icon', (tester) async {
     await tester.pumpWidget(_host(router: _router(<String>[])));
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.byType(HomeActionBubble), findsNWidgets(4));
+    expect(find.byType(HomeActionBubble), findsNWidgets(3));
     for (final key in _keys) {
       expect(find.byKey(ValueKey(key)), findsOneWidget);
     }
@@ -200,7 +199,7 @@ void main() {
 
   for (final width in <double>[320, 360, 390]) {
     for (final brightness in Brightness.values) {
-      testWidgets('four bubbles stay in one row at ${width.toInt()}dp, '
+      testWidgets('three bubbles stay in one row at ${width.toInt()}dp, '
           '${brightness.name}, every text scale', (tester) async {
         tester.view.physicalSize = Size(width * 3, 780 * 3);
         tester.view.devicePixelRatio = 3;
@@ -260,7 +259,7 @@ void main() {
     }
   }
 
-  testWidgets('reduced motion keeps all four bubbles and loses no label', (
+  testWidgets('reduced motion keeps all three bubbles and loses no label', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -268,14 +267,14 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.byType(HomeActionBubble), findsNWidgets(4));
+    expect(find.byType(HomeActionBubble), findsNWidgets(3));
     for (final label in _labels) {
       expect(find.text(label), findsOneWidget);
     }
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Save, P2P and Bills reach exactly the routes they always did', (
+  testWidgets('Save and Bills reach exactly the routes they always did', (
     tester,
   ) async {
     final visited = <String>[];
@@ -290,11 +289,6 @@ void main() {
 
     await tapAndSettle('wallet-module-save');
     expect(visited.last, '/savings');
-
-    await tester.pumpWidget(_host(router: _router(visited)));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tapAndSettle('wallet-module-p2p');
-    expect(visited.last, '/marketplace');
 
     await tester.pumpWidget(_host(router: _router(visited)));
     await tester.pump(const Duration(milliseconds: 300));
@@ -354,24 +348,23 @@ void main() {
               semantics: 'Rent 40 percent saved',
             ),
           ),
-          homeP2pFigureProvider.overrideWithValue(
+          homeSusuFigureProvider.overrideWithValue(ModuleFigure.none),
+          homeBillsFigureProvider.overrideWithValue(
             const ModuleFigure(progress: 2 / 3, caution: true),
           ),
-          homeSusuFigureProvider.overrideWithValue(ModuleFigure.none),
         ],
       ),
     );
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.byKey(const ValueKey('module-arc-Save')), findsOneWidget);
-    expect(find.byKey(const ValueKey('module-arc-P2P')), findsOneWidget);
     expect(find.byKey(const ValueKey('module-arc-Susu')), findsNothing);
-    expect(find.byKey(const ValueKey('module-arc-Bills')), findsNothing);
+    expect(find.byKey(const ValueKey('module-arc-Bills')), findsOneWidget);
 
     final painter =
         tester
                 .widget<CustomPaint>(
-                  find.byKey(const ValueKey('module-arc-P2P')),
+                  find.byKey(const ValueKey('module-arc-Bills')),
                 )
                 .painter
             as ModuleProgressArcPainter;
@@ -379,7 +372,7 @@ void main() {
     expect(
       painter.color.toARGB32() & 0xFFFFFF,
       0xE0A030,
-      reason: 'dispute = caution',
+      reason: 'caution colour',
     );
   });
 
