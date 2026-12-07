@@ -166,6 +166,9 @@ class StorefrontFrame extends ConsumerWidget {
   /// Extra room kept under the experience while the tray is showing.
   static const double trayReserve = 60;
 
+  /// The logo's cut-out against the cover — a hairline, never a frame.
+  static const double logoHairline = 1.5;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
@@ -451,19 +454,17 @@ class _Header extends ConsumerWidget {
     final face = Container(
       width: _logoSize,
       height: _logoSize,
+      // No under-shadow and no thick ring: a hairline cut-out in the page
+      // colour separates the logo from the cover where they overlap.
       decoration: ShapeDecoration(
         shape: ContinuousRectangleBorder(
           borderRadius: BorderRadius.circular(_logoSize * 0.55),
-          side: BorderSide(color: tones.upperFill, width: 3),
+          side: BorderSide(
+            color: tones.upperFill,
+            width: StorefrontFrame.logoHairline,
+          ),
         ),
         color: colors.card,
-        shadows: const [
-          BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 14,
-            offset: Offset(0, 5),
-          ),
-        ],
       ),
       child: ClipPath(
         clipper: ShapeBorderClipper(shape: shape),

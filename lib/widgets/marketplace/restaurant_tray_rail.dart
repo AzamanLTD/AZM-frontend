@@ -8,6 +8,7 @@ import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
@@ -139,8 +140,16 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
               ),
               const SizedBox(width: AzSpace.sm),
               Text(
-                '${cart.subtotal.toStringAsFixed(2)} USDC',
-                style: AzText.money(colors.textPrimary, size: AzText.sizeBodyS),
+                '${AzMoney.amount(cart.subtotal)} USDC',
+                key: const ValueKey('tray-rail-subtotal'),
+                // Normal tracking: the money style's display tracking (-1)
+                // collapses small figures.
+                style: AzText.money(
+                  colors.textPrimary,
+                  size: AzText.sizeBody,
+                  weight: FontWeight.w700,
+                  tracking: 0,
+                ),
               ),
               const SizedBox(width: AzSpace.sm),
               Icon(

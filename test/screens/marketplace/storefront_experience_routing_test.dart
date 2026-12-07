@@ -221,6 +221,56 @@ void main() {
       );
     });
 
+    testWidgets('the logo has a hairline cut-out, no frame, no shadow', (
+      tester,
+    ) async {
+      await _pump(tester, category: 'FOOD_BEVERAGE');
+      final logo = find.byWidgetPredicate(
+        (w) => w is Hero && w.tag == storefrontLogoHeroTag('biz-1'),
+      );
+      final decorations = tester
+          .widgetList<Container>(
+            find.descendant(of: logo, matching: find.byType(Container)),
+          )
+          .map((c) => c.decoration)
+          .whereType<Decoration>()
+          .toList();
+      expect(decorations, isNotEmpty);
+      for (final d in decorations) {
+        if (d is ShapeDecoration) {
+          expect(d.shadows ?? const [], isEmpty, reason: 'no under-shadow');
+          final shape = d.shape;
+          if (shape is OutlinedBorder) {
+            expect(shape.side.width, lessThanOrEqualTo(1.5));
+          }
+        }
+        if (d is BoxDecoration) {
+          expect(d.boxShadow ?? const [], isEmpty, reason: 'no under-shadow');
+          expect((d.border as Border?)?.top.width ?? 0, lessThanOrEqualTo(1.5));
+        }
+      }
+    });
+
+    testWidgets('the tray subtotal uses normal tracking', (tester) async {
+      final container = await _pump(tester, category: 'FOOD_BEVERAGE');
+      container
+          .read(cartProvider.notifier)
+          .addItem(
+            businessProfileId: 'biz-1',
+            businessName: 'Asanka Kitchen',
+            productId: 'p1',
+            name: 'Jollof rice',
+            unitPrice: 5,
+          );
+      await tester.pump(const Duration(milliseconds: 400));
+      final text = tester.widget<Text>(
+        find.byKey(const ValueKey('tray-rail-subtotal')),
+      );
+      expect(text.data, '5.00 USDC');
+      expect(text.style?.letterSpacing ?? 0, 0);
+      container.read(cartProvider.notifier).clearCart();
+    });
+
     testWidgets('another store gets the generic page', (tester) async {
       await _pump(tester, category: 'HEALTH_WELLNESS');
       expect(find.byKey(const Key('storefront-generic')), findsOneWidget);
