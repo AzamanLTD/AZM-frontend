@@ -99,7 +99,7 @@ void main() {
 
   group('fromGroup', () {
     test(
-      'Susu status drives the signal; preview falls back to member count',
+      'Susu status drives the signal; preview falls back to who is in it',
       () {
         expect(
           InboxEntry.fromGroup(_group(susuStatus: 'ACTIVE')).signal,
@@ -111,7 +111,10 @@ void main() {
         );
         final plain = InboxEntry.fromGroup(_group());
         expect(plain.signal, InboxSignal.none);
-        expect(plain.preview, '2 members');
+        // The member count moved beside the group name; the preview now
+        // says who is in the group instead of repeating the count.
+        expect(plain.preview, 'ama, kofi');
+        expect(InboxEntry.activeMemberCount(_group()), 2);
         expect(
           InboxEntry.fromGroup(_group(description: 'Weekly savings')).preview,
           'Weekly savings',

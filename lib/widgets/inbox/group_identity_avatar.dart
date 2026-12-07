@@ -1,188 +1,144 @@
-/// Group identity avatar for inbox rows (Overhaul 04 §5; 07 §4.1 fills in the
-/// full member orbit). Minimal C1 version: the existing bubble logic moved out
-/// of the hub, plus a Susu ring when a Susu cycle is active or configuring.
+/// Group identity avatar for the chat list: two overlapping squircles.
+///
+/// The FRONT squircle (bottom-left) is the group's own photo when it has
+/// one, otherwise its first active member; the BACK squircle (top-right) is
+/// the next face. A missing front photo falls back to calm initials; the
+/// back tile, mostly covered, shows a photo or a plain muted squircle (never
+/// a half-hidden letter, never an invented member).
+///
+/// The front squircle is cut out of the back one by a gap in the ground
+/// colour, so the pair reads as two clean tiles. When the group runs a Susu
+/// the gap becomes a thin ring (accent while a cycle is active, muted while
+/// it is being set up): the one place a ring carries meaning.
 library;
 
 import 'package:flutter/material.dart';
 
 import 'package:azaman/providers/group_chat_provider.dart';
-import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/inbox/inbox_tone.dart';
 
 class GroupIdentityAvatar extends StatelessWidget {
   final GroupSummary group;
-  final AzamanColors colors;
+  final InboxTone tone;
+
+  /// The outer box; each squircle is [tileFactor] of it.
   final double size;
 
   const GroupIdentityAvatar({
     super.key,
     required this.group,
-    required this.colors,
-    this.size = 48,
+    required this.tone,
+    this.size = 56,
   });
+
+  static const double tileFactor = 0.70;
+
+  /// The squircle corner radius relative to the tile (16dp on a 56dp row
+  /// avatar, the same proportion the single avatars use).
+  static const double radiusFactor = 0.29;
 
   @override
   Widget build(BuildContext context) {
-    final core = _core();
-    if (!group.isSusuEnabled)
-      return SizedBox(width: size, height: size, child: core);
-    final ringColor = group.isSusuActive ? colors.accent : colors.textTertiary;
-    return Container(
-      key: ValueKey(
-        group.isSusuActive
-            ? 'group_susu_ring_active'
-            : 'group_susu_ring_configuring',
-      ),
+    final tile = size * tileFactor;
+    final faces = _faces();
+    final front = faces.isNotEmpty
+        ? faces.first
+        : _Face(name: group.name, url: null);
+    final back = faces.length > 1 ? faces[1] : null;
+
+    const gap = 2.5;
+    final ringColor = !group.isSusuEnabled
+        ? tone.lowerFill
+        : (group.isSusuActive ? tone.badgeFill : tone.mutedInk);
+    final ringKey = !group.isSusuEnabled
+        ? null
+        : ValueKey(
+            group.isSusuActive
+                ? 'group_susu_ring_active'
+                : 'group_susu_ring_configuring',
+          );
+
+    return SizedBox(
       width: size,
       height: size,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: ringColor, width: 2),
-      ),
-      child: core,
-    );
-  }
-
-  Widget _core() {
-    final inner = group.isSusuEnabled ? size - 8 : size;
-    final url = group.avatarUrl;
-    if (url != null && url.isNotEmpty) {
-      return ClipOval(
-        child: AzamanNetworkImage(
-          imageUrl: url,
-          fit: BoxFit.cover,
-          width: inner,
-          height: inner,
-          placeholder: (_, __) => _gradientBubble(group.name, inner),
-          errorWidget: (_, __, ___) => _gradientBubble(group.name, inner),
-        ),
-      );
-    }
-    final members = group.members;
-    final big = inner * 0.6;
-    final small = inner * 0.48;
-    return SizedBox(
-      width: inner,
-      height: inner,
       child: Stack(
         children: [
           Positioned(
             top: 0,
-            left: inner * 0.16,
-            child: _gradientBubble(group.name, big),
+            right: 0,
+            child: KeyedSubtree(
+              key: const ValueKey('group_avatar_back'),
+              // The back tile is mostly covered, so it never carries a
+              // half-hidden initial: a photo when there is one, otherwise
+              // a plain muted tile.
+              child: back?.url == null || back!.url!.isEmpty
+                  ? _blank(tile)
+                  : _squircle(back, tile),
+            ),
           ),
-          if (members.isNotEmpty)
-            Positioned(
-              bottom: 2,
-              left: 0,
-              child: _memberBubble(
-                members.first.profilePictureUrl,
-                members.first.username ?? '?',
-                small,
-                colors.accentSecondary,
+          Positioned(
+            left: 0,
+            bottom: 0,
+            child: Container(
+              key: ringKey,
+              padding: const EdgeInsets.all(gap),
+              decoration: BoxDecoration(
+                color: tone.lowerFill,
+                borderRadius: BorderRadius.circular(
+                  (tile + gap * 2) * radiusFactor,
+                ),
+                border: group.isSusuEnabled
+                    ? Border.all(color: ringColor, width: 1.5)
+                    : null,
+              ),
+              child: KeyedSubtree(
+                key: const ValueKey('group_avatar_front'),
+                child: _squircle(front, tile),
               ),
             ),
-          if (members.length > 1)
-            Positioned(
-              bottom: 0,
-              right: 2,
-              child: _memberBubble(
-                members[1].profilePictureUrl,
-                members[1].username ?? '+',
-                small,
-                colors.success,
-              ),
-            )
-          else if (members.length == 1)
-            Positioned(
-              bottom: 0,
-              right: 2,
-              child: _countBubble('+', small, colors.success),
-            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _gradientBubble(String name, double d) {
-    final initial = name.trim().isEmpty ? '#' : name.trim()[0].toUpperCase();
-    return Container(
-      width: d,
-      height: d,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          colors: [colors.accent, colors.accentSecondary],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        border: Border.all(color: colors.surface, width: 2),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        initial,
-        style: TextStyle(
-          color: colors.isDark ? Colors.black : Colors.white,
-          fontWeight: FontWeight.w800,
-          fontSize: d * 0.42,
-        ),
-      ),
-    );
-  }
-
-  Widget _memberBubble(String? url, String name, double d, Color fallback) {
+  /// The group photo first, then active members, each only when real.
+  List<_Face> _faces() {
+    final out = <_Face>[];
+    final url = group.avatarUrl;
     if (url != null && url.isNotEmpty) {
-      return Container(
-        width: d,
-        height: d,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: colors.surface, width: 2),
-        ),
-        child: ClipOval(
-          child: AzamanNetworkImage(
-            imageUrl: url,
-            fit: BoxFit.cover,
-            width: d,
-            height: d,
-            placeholder: (_, __) => _countBubble(
-              name.isEmpty ? '?' : name[0].toUpperCase(),
-              d - 4,
-              fallback,
-            ),
-            errorWidget: (_, __, ___) => _countBubble(
-              name.isEmpty ? '?' : name[0].toUpperCase(),
-              d - 4,
-              fallback,
-            ),
-          ),
-        ),
-      );
+      out.add(_Face(name: group.name, url: url));
     }
-    return _countBubble(
-      name.isEmpty ? '?' : name[0].toUpperCase(),
-      d,
-      fallback,
-    );
+    for (final m in group.members) {
+      if (m.removedAt != null) continue;
+      out.add(_Face(name: m.username ?? '', url: m.profilePictureUrl));
+      if (out.length == 2) break;
+    }
+    return out;
   }
 
-  Widget _countBubble(String char, double d, Color color) => Container(
+  Widget _squircle(_Face f, double d) => ChatAvatar(
+    imageUrl: f.url,
+    name: f.name.isEmpty ? group.name : f.name,
+    size: d,
+    cornerRadius: d * radiusFactor,
+    fallbackFill: tone.muted,
+    fallbackInk: tone.mutedInk,
+  );
+
+  Widget _blank(double d) => Container(
     width: d,
     height: d,
     decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: color,
-      border: Border.all(color: colors.surface, width: 2),
-    ),
-    alignment: Alignment.center,
-    child: Text(
-      char,
-      style: TextStyle(
-        color: colors.isDark ? Colors.black : Colors.white,
-        fontWeight: FontWeight.w800,
-        fontSize: d * 0.4,
-      ),
+      color: tone.muted,
+      borderRadius: BorderRadius.circular(d * radiusFactor),
     ),
   );
+}
+
+class _Face {
+  const _Face({required this.name, required this.url});
+  final String name;
+  final String? url;
 }

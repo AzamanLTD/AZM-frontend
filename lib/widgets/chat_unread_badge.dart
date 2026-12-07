@@ -6,38 +6,65 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 class ChatUnreadBadge extends ConsumerWidget {
   final int count;
   final double fontSize;
-  const ChatUnreadBadge({super.key, required this.count, this.fontSize = 11});
+
+  /// Overrides for a badge that sits on a coloured ground (the chat list's
+  /// lower tone). Null keeps the accent badge.
+  final Color? color;
+  final Color? textColor;
+
+  /// The soft accent glow under the badge. The chat list turns it off: a
+  /// flat badge reads cleaner on the coloured ground.
+  final bool glow;
+
+  /// The elastic pop-in. Off in the chat list, where rows mount as they
+  /// scroll into view and every badge would pop again.
+  final bool entrance;
+
+  const ChatUnreadBadge({
+    super.key,
+    required this.count,
+    this.fontSize = 11,
+    this.color,
+    this.textColor,
+    this.glow = true,
+    this.entrance = true,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
     if (count <= 0) return const SizedBox.shrink();
     final text = count > 99 ? '99+' : count.toString();
-    return Container(
+    final fill = color ?? colors.accent;
+    final badge = Container(
       constraints: BoxConstraints(minWidth: count > 9 ? 24 : 18, minHeight: 18),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: colors.accent,
+        color: fill,
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: colors.accent.withValues(alpha: 0.3),
-            blurRadius: 6,
-            offset: const Offset(0, 1),
-          ),
-        ],
+        boxShadow: glow
+            ? [
+                BoxShadow(
+                  color: fill.withValues(alpha: 0.3),
+                  blurRadius: 6,
+                  offset: const Offset(0, 1),
+                ),
+              ]
+            : null,
       ),
       child: Center(
         child: Text(
           text,
           style: TextStyle(
-            color: colors.isDark ? Colors.black : Colors.white,
+            color: textColor ?? (colors.isDark ? Colors.black : Colors.white),
             fontSize: fontSize,
             fontWeight: FontWeight.w800,
           ),
         ),
       ),
-    ).animate().scale(
+    );
+    if (!entrance) return badge;
+    return badge.animate().scale(
       begin: const Offset(0.5, 0.5),
       end: const Offset(1.0, 1.0),
       duration: 300.ms,

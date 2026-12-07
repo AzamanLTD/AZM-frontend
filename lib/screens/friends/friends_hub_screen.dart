@@ -30,6 +30,8 @@ import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/widgets/inbox/search_friendship.dart';
 import 'package:azaman/screens/person_profile_screen.dart';
 import 'package:azaman/widgets/inbox/inbox_row.dart';
+import 'package:azaman/widgets/inbox/inbox_tone.dart';
+import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/stories/inbox_story_rail_sliver.dart';
 import 'package:azaman/widgets/stories/story_morph_overlay.dart';
 import 'package:azaman/widgets/stories/story_rail_compact.dart';
@@ -393,193 +395,86 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     });
   }
 
+  /// Search is always one field under the title. Tapping (or typing into)
+  /// it enters search mode; the cancel button leaves it.
+  void _startSearch() {
+    if (_isSearching) return;
+    HapticFeedback.selectionClick();
+    if (_railOpen) _closeRail();
+    setState(() => _isSearching = true);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final theme = ref.watch(themeProvider);
+    final tone = InboxTone.of(theme);
+    final colors = tone.upper;
     final provider = ref.watch(friendProvider);
+    // The status bar follows the mode, like the upper section under it.
+    final overlay = colors.isDark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlay.copyWith(statusBarColor: Colors.transparent),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Stack(
           children: [
-            const SizedBox(height: 8),
-
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: [
-                  Expanded(
-                    child:
-                        Text(
-                              'Inbox',
-                              key: const ValueKey('inbox_title'),
-                              style: AzText.titleXl.copyWith(
-                                color: colors.textPrimary,
-                              ),
-                            )
-                            .animate()
-                            .fadeIn(duration: 300.ms)
-                            .slideY(begin: 0.1, end: 0),
-                  ),
-                  ScaleTap(
-                        onTap: () => pushWithVerticalTransition(
-                          context,
-                          const ContactsScreen(),
-                        ),
-                        child: Container(
-                          width: 42,
-                          height: 42,
-                          margin: const EdgeInsets.only(right: 8),
-                          decoration: BoxDecoration(
-                            color: colors.softSurface,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: colors.textTertiary.withValues(
-                                alpha: 0.08,
-                              ),
-                              width: 0.5,
-                            ),
-                          ),
-                          alignment: Alignment.center,
-                          child: Icon(
-                            Icons.contacts_rounded,
-                            color: colors.textPrimary,
-                            size: 18,
-                          ),
-                        ),
-                      )
-                      .animate()
-                      .fadeIn(delay: 60.ms, duration: 300.ms)
-                      .scale(
-                        begin: const Offset(0.8, 0.8),
-                        end: const Offset(1, 1),
+            // Behind everything: the upper tone over the top half and the
+            // lower tone over the bottom half, so an overscroll at either
+            // end shows the tone that belongs there.
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: ColoredBox(
+                        key: const ValueKey('inbox_upper_tone'),
+                        color: tone.upperFill,
                       ),
-                  ScaleTap(
-                        onTap: _openRequestsSheet,
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            Container(
-                              width: 42,
-                              height: 42,
-                              decoration: BoxDecoration(
-                                color: colors.softSurface,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: colors.textTertiary.withValues(
-                                    alpha: 0.08,
-                                  ),
-                                  width: 0.5,
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: Icon(
-                                Icons.person_add_rounded,
-                                color: colors.textPrimary,
-                                size: 20,
-                              ),
-                            ),
-                            if (provider.pendingRequests.isNotEmpty)
-                              Positioned(
-                                top: -2,
-                                right: -2,
-                                child: ChatUnreadBadge(
-                                  count: provider.pendingRequests.length,
-                                  fontSize: 10,
-                                ),
-                              ),
-                          ],
-                        ),
-                      )
-                      .animate()
-                      .fadeIn(delay: 120.ms, duration: 300.ms)
-                      .scale(
-                        begin: const Offset(0.8, 0.8),
-                        end: const Offset(1, 1),
-                      ),
-                  const SizedBox(width: 8),
-                  ScaleTap(
-                        onTap: _toggleSearch,
-                        child: Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: _isSearching
-                                ? colors.accent.withValues(alpha: 0.12)
-                                : colors.softSurface,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: _isSearching
-                                  ? colors.accent.withValues(alpha: 0.2)
-                                  : colors.textTertiary.withValues(alpha: 0.08),
-                              width: 0.5,
-                            ),
-                          ),
-                          alignment: Alignment.center,
-                          child: Icon(
-                            _isSearching
-                                ? HugeIconsSolid.cancel01
-                                : Icons.search_rounded,
-                            color: _isSearching
-                                ? colors.accent
-                                : colors.textPrimary,
-                            size: 20,
-                          ),
-                        ),
-                      )
-                      .animate()
-                      .fadeIn(delay: 180.ms, duration: 300.ms)
-                      .scale(
-                        begin: const Offset(0.8, 0.8),
-                        end: const Offset(1, 1),
-                      ),
-                ],
+                    ),
+                    Expanded(child: ColoredBox(color: tone.lowerFill)),
+                  ],
+                ),
               ),
             ),
-
-            if (_isSearching) ...[
-              const SizedBox(height: 14),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: colors.softSurface,
-                    borderRadius: BorderRadius.circular(14),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ColoredBox(
+                  color: tone.upperFill,
+                  child: SafeArea(
+                    bottom: false,
+                    child: _buildHeader(tone, provider),
                   ),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(
+                ),
+                Expanded(
+                  child: Stack(
                     children: [
-                      Icon(
-                        HugeIconsSolid.search01,
-                        color: colors.textTertiary,
-                        size: 18,
+                      Positioned.fill(
+                        child: _isSearching
+                            ? _buildSearchResults(tone, provider)
+                            : _buildInbox(tone, provider),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: _searchController,
-                          autofocus: true,
-                          onChanged: _onSearchChanged,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w500,
-                          ),
-                          decoration: InputDecoration(
-                            hintText: 'Search by username or ID',
-                            hintStyle: TextStyle(
-                              color: colors.textTertiary,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 12,
+                      // Rows scrolling up ease into the upper tone instead
+                      // of meeting it at a hard edge.
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: 14,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  tone.upperFill,
+                                  tone.upperFill.withValues(alpha: 0),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -587,15 +482,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                     ],
                   ),
                 ),
-              ),
-            ],
-
-            const SizedBox(height: 8),
-
-            Expanded(
-              child: _isSearching
-                  ? _buildSearchResults(colors, provider)
-                  : _buildInbox(colors, provider),
+              ],
             ),
           ],
         ),
@@ -603,7 +490,161 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     );
   }
 
-  Widget _buildSearchResults(AzamanColors colors, FriendProvider provider) {
+  /// Title, the two header actions, and the search field: all on the
+  /// upper tone.
+  Widget _buildHeader(InboxTone tone, FriendProvider provider) {
+    final colors = tone.upper;
+    Widget circle({required IconData icon, double size = 20}) => Container(
+      width: 40,
+      height: 40,
+      decoration: BoxDecoration(color: tone.chipFill, shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: Icon(icon, color: colors.textPrimary, size: size),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Chats',
+                  key: const ValueKey('inbox_title'),
+                  style: AzText.display.copyWith(
+                    color: colors.textPrimary,
+                    fontSize: 30,
+                  ),
+                ).animate().fadeIn(duration: 300.ms).slideY(begin: 0.1, end: 0),
+              ),
+              Semantics(
+                button: true,
+                label: 'Contacts',
+                child: ScaleTap(
+                  onTap: () => pushWithVerticalTransition(
+                    context,
+                    const ContactsScreen(),
+                  ),
+                  child: circle(icon: Icons.contacts_rounded, size: 18),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Semantics(
+                button: true,
+                label: 'Friend requests',
+                child: ScaleTap(
+                  onTap: _openRequestsSheet,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      circle(icon: Icons.person_add_rounded),
+                      if (provider.pendingRequests.isNotEmpty)
+                        Positioned(
+                          top: -2,
+                          right: -2,
+                          child: ChatUnreadBadge(
+                            count: provider.pendingRequests.length,
+                            fontSize: 10,
+                            glow: false,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _buildSearchField(tone),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchField(InboxTone tone) {
+    final colors = tone.upper;
+    return GestureDetector(
+      key: const ValueKey('inbox_search_field'),
+      behavior: HitTestBehavior.opaque,
+      onTap: _startSearch,
+      child: Container(
+        height: 46,
+        decoration: BoxDecoration(
+          color: tone.chipFill,
+          borderRadius: BorderRadius.circular(23),
+        ),
+        padding: const EdgeInsets.only(left: 14, right: 6),
+        child: Row(
+          children: [
+            Icon(Icons.search_rounded, color: colors.textTertiary, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _searchController,
+                onTap: _startSearch,
+                onChanged: (q) {
+                  _startSearch();
+                  _onSearchChanged(q);
+                },
+                textInputAction: TextInputAction.search,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                ),
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  filled: false,
+                  hintText: 'Search by username or ID',
+                  hintStyle: TextStyle(
+                    color: colors.textTertiary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                ),
+              ),
+            ),
+            if (_isSearching)
+              Semantics(
+                button: true,
+                label: 'Close search',
+                child: GestureDetector(
+                  onTap: () {
+                    FocusScope.of(context).unfocus();
+                    _toggleSearch();
+                  },
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    child: Icon(
+                      HugeIconsSolid.cancel01,
+                      color: colors.textSecondary,
+                      size: 18,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSearchResults(InboxTone tone, FriendProvider provider) {
+    return ColoredBox(
+      color: tone.lowerFill,
+      child: _searchResultsBody(tone, provider),
+    );
+  }
+
+  Widget _searchResultsBody(InboxTone tone, FriendProvider provider) {
+    final colors = tone.lower;
     if (provider.isLoading) {
       return Center(
         child: CircularProgressIndicator(color: colors.accent, strokeWidth: 2),
@@ -685,130 +726,128 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
           borderRadius: BorderRadius.circular(16),
           onTap: () => _openPersonFromSearch(user, status),
           child: Container(
-          margin: const EdgeInsets.only(bottom: 4),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16)),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: colors.softSurface,
-                  borderRadius: BorderRadius.circular(14),
+            margin: const EdgeInsets.only(bottom: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(16)),
+            child: Row(
+              children: [
+                ChatAvatar(
+                  imageUrl: user['profilePictureUrl']?.toString(),
+                  name: (user['username'] ?? '?').toString(),
+                  size: 48,
+                  cornerRadius: 14,
+                  fallbackFill: tone.muted,
+                  fallbackInk: tone.mutedInk,
                 ),
-                alignment: Alignment.center,
-                child: Text(
-                  (user['username'] ?? '?')[0].toUpperCase(),
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 17,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      user['username'] ?? 'Unknown',
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                        letterSpacing: -0.2,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user['username'] ?? 'Unknown',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          letterSpacing: -0.2,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      // The handle, never the raw numeric database id.
-                      '@${user['username'] ?? ''}',
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
+                      const SizedBox(height: 1),
+                      Text(
+                        // The handle, never the raw numeric database id.
+                        '@${user['username'] ?? ''}',
+                        style: TextStyle(
+                          color: tone.secondaryInk,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              if (isFriend)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.success.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    'Friends',
-                    style: TextStyle(
-                      color: colors.success,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                )
-              else if (status == SearchFriendship.requestedYou)
-                Container(
-                  key: const ValueKey('search-requested-you'),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: colors.accent.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    'Requested you',
-                    style: TextStyle(color: colors.accent, fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
-                )
-              else if (requestSent)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.softSurface,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    'Sent',
-                    style: TextStyle(
-                      color: colors.textTertiary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                )
-              else
-                GestureDetector(
-                  onTap: () => _showAddFriendDialog(user),
-                  child: Container(
+                if (isFriend)
+                  Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
+                      horizontal: 12,
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
-                      color: colors.accent,
+                      color: colors.success.withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      'Add',
+                      'Friends',
                       style: TextStyle(
-                        color: colors.isDark ? Colors.black : Colors.white,
-                        fontSize: 13,
+                        color: colors.success,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                  )
+                else if (status == SearchFriendship.requestedYou)
+                  Container(
+                    key: const ValueKey('search-requested-you'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      'Requested you',
+                      style: TextStyle(
+                        color: colors.accent,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  )
+                else if (requestSent)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.softSurface,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      'Sent',
+                      style: TextStyle(
+                        color: colors.textTertiary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  )
+                else
+                  GestureDetector(
+                    onTap: () => _showAddFriendDialog(user),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.accent,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        'Add',
+                        style: TextStyle(
+                          color: colors.isDark ? Colors.black : Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            ),
           ),
         );
       },
@@ -823,7 +862,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   // (snap physics: deliberate band resistance, casual flicks spring back);
   // returning to the top stops at CLOSED (offset 0) — no automatic reopen.
 
-  Widget _buildInbox(AzamanColors colors, FriendProvider provider) {
+  Widget _buildInbox(InboxTone tone, FriendProvider provider) {
     final travel = AzMotion.of(context).travel;
     final groupsAsync = ref.watch(groupListProvider);
     final groups = groupsAsync.valueOrNull ?? const <GroupSummary>[];
@@ -831,8 +870,14 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     if (provider.isLoading &&
         provider.friends.isEmpty &&
         (groupsAsync.isLoading || groups.isEmpty)) {
-      return Center(
-        child: CircularProgressIndicator(color: colors.accent, strokeWidth: 2),
+      return ColoredBox(
+        color: tone.lowerFill,
+        child: Center(
+          child: CircularProgressIndicator(
+            color: tone.unreadInk,
+            strokeWidth: 2,
+          ),
+        ),
       );
     }
 
@@ -843,15 +888,22 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     // open row and the collapsed stack while the rail is between detents.
     return Stack(
       children: [
-        Positioned.fill(child: _buildInboxScroll(colors, entries, travel)),
+        Positioned.fill(child: _buildInboxScroll(tone, entries, travel)),
         Positioned.fill(
-          child: StoryMorphOverlay(scroll: _inboxScroll, railScroll: _railHScroll),
+          child: StoryMorphOverlay(
+            scroll: _inboxScroll,
+            railScroll: _railHScroll,
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildInboxScroll(AzamanColors colors, List<InboxEntry> entries, bool travel) {
+  Widget _buildInboxScroll(
+    InboxTone tone,
+    List<InboxEntry> entries,
+    bool travel,
+  ) {
     return CustomScrollView(
       key: const ValueKey('inbox_scroll'),
       controller: _inboxScroll,
@@ -862,41 +914,45 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       ),
       slivers: [
         // Before center → negative offsets → the OPEN detent sits at
-        // minScrollExtent, where the controller starts (UX pass C).
-        InboxStoryRailSliver(
-          controller: _inboxScroll,
-          onOpenGroup: (groups, i) => StoryViewerScreen.open(
-            context,
-            groups: groups,
-            initialGroupIndex: i,
-          ),
-          onCreate: _pickAndCreateStory,
-          railScroll: _railHScroll,
-          // The story hold dial's left (profile) and right (message):
-          // reachable when the author is someone you have a chat with.
-          personActions: StoryPersonActions(
-            canReach: (g) => _friendEntryFor(g.authorId) != null,
-            openProfile: (g) {
-              final e = _friendEntryFor(g.authorId);
-              if (e == null) return;
-              pushWithVerticalTransition(
-                context,
-                ChatProfileScreen(
-                  friendshipId: e.id,
-                  fallbackUsername: e.title,
-                  // From a story there is no chat underneath: Message
-                  // replaces the profile with the conversation.
-                  onMessage: () {
-                    Navigator.of(context).pop();
-                    _openEntry(e);
-                  },
-                ),
-              );
-            },
-            message: (g) {
-              final e = _friendEntryFor(g.authorId);
-              if (e != null) _openEntry(e);
-            },
+        // minScrollExtent, where the controller starts (UX pass C). The
+        // story row belongs to the upper tone.
+        DecoratedSliver(
+          decoration: BoxDecoration(color: tone.upperFill),
+          sliver: InboxStoryRailSliver(
+            controller: _inboxScroll,
+            onOpenGroup: (groups, i) => StoryViewerScreen.open(
+              context,
+              groups: groups,
+              initialGroupIndex: i,
+            ),
+            onCreate: _pickAndCreateStory,
+            railScroll: _railHScroll,
+            // The story hold dial's left (profile) and right (message):
+            // reachable when the author is someone you have a chat with.
+            personActions: StoryPersonActions(
+              canReach: (g) => _friendEntryFor(g.authorId) != null,
+              openProfile: (g) {
+                final e = _friendEntryFor(g.authorId);
+                if (e == null) return;
+                pushWithVerticalTransition(
+                  context,
+                  ChatProfileScreen(
+                    friendshipId: e.id,
+                    fallbackUsername: e.title,
+                    // From a story there is no chat underneath: Message
+                    // replaces the profile with the conversation.
+                    onMessage: () {
+                      Navigator.of(context).pop();
+                      _openEntry(e);
+                    },
+                  ),
+                );
+              },
+              message: (g) {
+                final e = _friendEntryFor(g.authorId);
+                if (e != null) _openEntry(e);
+              },
+            ),
           ),
         ),
         // Center → offset 0 at the top of the viewport.
@@ -908,38 +964,71 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
               // COLLAPSED presentation — as the rail reveals, the strip
               // collapses away, so the open rail is never duplicated by
               // a smaller strip underneath.
-              child: StoryRailCompact(
-                onTap: _openRail,
-                railOpen: _railOpenNotifier,
-                reveal: _inboxScroll,
+              child: ColoredBox(
+                color: tone.upperFill,
+                child: StoryRailCompact(
+                  onTap: _openRail,
+                  railOpen: _railOpenNotifier,
+                  reveal: _inboxScroll,
+                ),
               ),
             ),
-            if (entries.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: _emptyInbox(colors),
-              )
-            else
-              SliverList.separated(
-                itemCount: entries.length,
-                separatorBuilder: (_, __) => _softRule(colors),
-                itemBuilder: (context, i) {
-                  final e = entries[i];
-                  return InboxRow(
-                    entry: e,
-                    onTap: () => _openEntry(e),
-                    // Row actions arrive with 07 (G1); no affordance until then.
-                    onLongPress: null,
-                  );
-                },
+            // The two tones meet softly, as they do on Home.
+            SliverToBoxAdapter(
+              child: SizedBox(
+                key: const ValueKey('inbox_tone_blend'),
+                height: 22,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [tone.upperFill, tone.lowerFill],
+                    ),
+                  ),
+                ),
               ),
-            // Live band clearance — the shell publishes the exact height
-            // (lib/theme/nav_band_clearance.dart), so the last inbox row
-            // clears the pill on every device.
-            SliverPadding(
-              key: const ValueKey('inbox_nav_clearance_sliver'),
-              padding: EdgeInsets.only(
-                bottom: navBandClearance(context) + kNavBandGap,
+            ),
+            DecoratedSliver(
+              key: const ValueKey('inbox_lower_tone'),
+              decoration: BoxDecoration(color: tone.lowerFill),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  if (entries.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _emptyInbox(tone.lower),
+                    )
+                  else
+                    // No dividers: even spacing carries the rhythm.
+                    SliverList.builder(
+                      itemCount: entries.length,
+                      itemBuilder: (context, i) {
+                        final e = entries[i];
+                        return InboxRow(
+                          entry: e,
+                          onTap: () => _openEntry(e),
+                          // Row actions arrive with 07 (G1); no affordance
+                          // until then.
+                          onLongPress: null,
+                        );
+                      },
+                    ),
+                  // Live band clearance — the shell publishes the exact
+                  // height (lib/theme/nav_band_clearance.dart), so the last
+                  // inbox row clears the pill on every device.
+                  SliverPadding(
+                    key: const ValueKey('inbox_nav_clearance_sliver'),
+                    padding: EdgeInsets.only(
+                      bottom: navBandClearance(context) + kNavBandGap,
+                    ),
+                  ),
+                  // A short list still ends on the lower tone.
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: SizedBox.shrink(),
+                  ),
+                ],
               ),
             ),
           ],
@@ -967,7 +1056,10 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   /// A people-search result opens a profile: the full one (with Send and
   /// Message) for a friend, the public one (with Add friend) for anyone
   /// else. Rows used to do nothing on tap.
-  void _openPersonFromSearch(Map<String, dynamic> user, SearchFriendship status) {
+  void _openPersonFromSearch(
+    Map<String, dynamic> user,
+    SearchFriendship status,
+  ) {
     HapticFeedback.selectionClick();
     final rawId = user['id'];
     final id = rawId is int ? rawId : int.tryParse('$rawId');
@@ -1034,22 +1126,6 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       ref.read(friendProvider).fetchUnreadCount();
     });
   }
-
-  /// The soft 1px band between rows (a flat divider read as a hard rule).
-  Widget _softRule(AzamanColors colors) => Container(
-    height: 1,
-    margin: const EdgeInsets.symmetric(horizontal: 2),
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        colors: [
-          Colors.transparent,
-          Colors.black.withValues(alpha: colors.isDark ? 0.35 : 0.07),
-          Colors.transparent,
-        ],
-        stops: const [0.0, 0.5, 1.0],
-      ),
-    ),
-  );
 
   Widget _emptyInbox(AzamanColors colors) {
     return Center(
