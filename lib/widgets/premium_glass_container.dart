@@ -2,9 +2,16 @@
 // =============================================================================
 // PREMIUM GLASS CONTAINER — Reusable glassmorphic surface
 //
-// Wraps content in a BackdropFilter blur + tinted overlay + optional
-// gradient sheen + rounded border. The key visual difference from a
-// plain Container with color: light bends through it.
+// Wraps content in a backdrop blur + tinted overlay + optional gradient
+// sheen + rounded border. The key visual difference from a plain Container
+// with color: light bends through it.
+//
+// The blur itself comes from the shared glass layer ([AzGlassBackdrop]), so
+// "Reduce effects" and high contrast turn it off like every other glass
+// surface. At that solid tier the tint is laid over the theme surface colour
+// (opaque) and the specular streak is dropped. New code should use
+// AzGlassSurface directly; this widget keeps its own paint so the cards that
+// still use it look the same.
 //
 // ── v2 (directional light) ───────────────────────────────────────────────────
 // v1 drew a uniform 0.5px white border and one centred shadow, which reads as
@@ -31,14 +38,14 @@
 //     child: ...
 //   )
 // =============================================================================
-import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import 'package:azaman/theme/az_elevation.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 
 class PremiumGlassContainer extends StatelessWidget {
   final Widget child;
-  final double blur; // sigma for BackdropFilter (default 20)
+  final double blur; // backdrop blur sigma (default 20)
   final double opacity; // overlay tint opacity (default 0.08)
   final Color? tintColor; // override tint color (defaults to white)
   final double borderRadius; // default 20
@@ -155,80 +162,93 @@ class PremiumGlassContainer extends StatelessWidget {
       decoration: BoxDecoration(borderRadius: radius, boxShadow: shadows),
       child: ClipRRect(
         borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: Stack(
-            children: [
-              // 1. Specular streak — drawn FIRST so the translucent tint and
-              //    the content sit on top of it. A highlight painted over text
-              //    would wash the text out.
-              if (directionalLight && specular)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: radius,
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment(0.35, sheenExtent * 2 - 1),
-                          colors: <Color>[
-                            Colors.white.withValues(alpha: sheenOpacity),
-                            Colors.white.withValues(alpha: sheenOpacity * 0.25),
-                            Colors.white.withValues(alpha: 0.0),
-                          ],
-                          stops: const <double>[0.0, 0.35, 1.0],
+        // The blur and the tier rule come from the glass layer: under Reduce
+        // effects or high contrast there is no blur, so the tint turns opaque
+        // and the specular streak is dropped.
+        child: AzGlassBackdrop.builder(
+          sigma: blur,
+          builder: (context, tier) {
+            final solid = tier == AzGlassTier.solid;
+            return Stack(
+              children: [
+                // 1. Specular streak — drawn FIRST so the translucent tint and
+                //    the content sit on top of it. A highlight painted over text
+                //    would wash the text out.
+                if (directionalLight && specular && !solid)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: radius,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment(0.35, sheenExtent * 2 - 1),
+                            colors: <Color>[
+                              Colors.white.withValues(alpha: sheenOpacity),
+                              Colors.white.withValues(
+                                alpha: sheenOpacity * 0.25,
+                              ),
+                              Colors.white.withValues(alpha: 0.0),
+                            ],
+                            stops: const <double>[0.0, 0.35, 1.0],
+                          ),
                         ),
                       ),
                     ),
                   ),
+
+                // 2. Tinted glass body + directional rim.
+                Container(
+                  padding: padding,
+                  decoration: BoxDecoration(
+                    color: solid
+                        ? Color.alphaBlend(
+                            tint.withValues(alpha: opacity),
+                            theme.colorScheme.surface,
+                          )
+                        : tint.withValues(alpha: opacity),
+                    borderRadius: radius,
+                    border: rim,
+                    gradient: gradient,
+                  ),
+                  child: child,
                 ),
 
-              // 2. Tinted glass body + directional rim.
-              Container(
-                padding: padding,
-                decoration: BoxDecoration(
-                  color: tint.withValues(alpha: opacity),
-                  borderRadius: radius,
-                  border: rim,
-                  gradient: gradient,
-                ),
-                child: child,
-              ),
-
-              // 2b. Directional rim. A gradient stroke reads as a single lit
-              //     edge (bright top-left falling to a shaded bottom-right),
-              //     which a per-side `Border` cannot express on a rounded box.
-              if (rim == null)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: ShaderMask(
-                      blendMode: BlendMode.srcIn,
-                      shaderCallback: (Rect rect) => const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: <Color>[Colors.white, Colors.white],
-                      ).createShader(rect),
-                      child: _GradientRim(radius: radius, isDark: isDark),
+                // 2b. Directional rim. A gradient stroke reads as a single lit
+                //     edge (bright top-left falling to a shaded bottom-right),
+                //     which a per-side `Border` cannot express on a rounded box.
+                if (rim == null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ShaderMask(
+                        blendMode: BlendMode.srcIn,
+                        shaderCallback: (Rect rect) => const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: <Color>[Colors.white, Colors.white],
+                        ).createShader(rect),
+                        child: _GradientRim(radius: radius, isDark: isDark),
+                      ),
                     ),
                   ),
-                ),
 
-              // 3. Thickness — a 1px inset hairline along the bottom edge.
-              //    Clipped by the parent ClipRRect so it follows the radius.
-              if (directionalLight)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: IgnorePointer(
-                    child: Container(
-                      height: 1,
-                      color: AzElevation.innerBottomShade(isDark),
+                // 3. Thickness — a 1px inset hairline along the bottom edge.
+                //    Clipped by the parent ClipRRect so it follows the radius.
+                if (directionalLight)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      child: Container(
+                        height: 1,
+                        color: AzElevation.innerBottomShade(isDark),
+                      ),
                     ),
                   ),
-                ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
       ),
     );
