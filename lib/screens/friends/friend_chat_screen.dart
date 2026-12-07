@@ -1095,50 +1095,51 @@ class _ChatHeaderTitle extends ConsumerWidget {
             ],
           ],
         ),
-        const SizedBox(height: 1),
-        // Phase UI-7: trust line is tappable when onTrustTapped is set.
-        // We consume the tap with HitTestBehavior.opaque so it doesn't
-        // bubble up to the AppBar title's parent GestureDetector (which
-        // routes to the full Chat Profile vault screen).
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTrustTapped,
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 220),
-            transitionBuilder: (child, anim) =>
-                FadeTransition(opacity: anim, child: child),
-            child: isFriendTyping
-                ? Text(
-                    'typing…',
-                    key: const ValueKey('typing'),
-                    style: TextStyle(
-                      color: colors.accent,
-                      fontSize: 11,
-                      fontStyle: FontStyle.italic,
+        // The status line shows only when there is something real to say
+        // (typing, or the trust line once it has loaded). With no data it
+        // is hidden, never a dash or a placeholder, and the name sits
+        // vertically centred beside the avatar.
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topLeft,
+          child: !isFriendTyping && metrics == null
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  // Phase UI-7: trust line is tappable when onTrustTapped
+                  // is set. We consume the tap with HitTestBehavior.opaque
+                  // so it doesn't bubble up to the title's parent
+                  // GestureDetector (which routes to the full Chat Profile
+                  // vault screen).
+                  child: GestureDetector(
+                    key: const ValueKey('chat_header_status'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onTrustTapped,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (child, anim) =>
+                          FadeTransition(opacity: anim, child: child),
+                      child: isFriendTyping
+                          ? Text(
+                              'typing…',
+                              key: const ValueKey('typing'),
+                              style: TextStyle(
+                                color: colors.accent,
+                                fontSize: 11,
+                                fontStyle: FontStyle.italic,
+                              ),
+                            )
+                          : _buildTrustLine(metrics!, colors),
                     ),
-                  )
-                : _buildTrustLine(state, metrics, colors),
-          ),
+                  ),
+                ),
         ),
       ],
     );
   }
 
-  Widget _buildTrustLine(
-    ChatTrustMetricsState state,
-    ChatTrustMetrics? metrics,
-    AzamanColors colors,
-  ) {
-    // First-load placeholder — keeps the row height stable so the AppBar
-    // doesn't bounce vertically when the data lands.
-    if (metrics == null) {
-      return Text(
-        state.error != null ? '—' : 'Loading reputation…',
-        key: ValueKey('placeholder-${state.error != null}'),
-        style: TextStyle(color: colors.textTertiary, fontSize: 11),
-      );
-    }
-
+  Widget _buildTrustLine(ChatTrustMetrics metrics, AzamanColors colors) {
     final children = <Widget>[];
 
     if (metrics.rating != null) {

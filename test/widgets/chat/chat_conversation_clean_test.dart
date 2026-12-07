@@ -209,7 +209,8 @@ void main() {
       if (c.decoration == null) continue;
       final r = tester.getRect(find.byWidget(c));
       expect(
-        r.contains(all.topLeft) && r.contains(all.bottomRight - const Offset(1, 1)),
+        r.contains(all.topLeft) &&
+            r.contains(all.bottomRight - const Offset(1, 1)),
         isFalse,
         reason: 'a decorated box wraps the whole composer row',
       );
@@ -291,6 +292,38 @@ void main() {
       expect(r.bottomRight, r.topRight);
       expect((body.decoration! as BoxDecoration).boxShadow, isNull);
     }
+  });
+
+  testWidgets('with no presence data the header hides the status line', (
+    tester,
+  ) async {
+    final c = await _pumpScreen(
+      tester,
+      dark: false,
+      variant: BalanceCardVariant.blue,
+      page: const FriendChatScreen(
+        friendshipId: 'demo-friendship-2',
+        friendUsername: 'Bella',
+        friendId: 2,
+      ),
+    );
+    final header = find.byKey(const ValueKey('chat_header_tone'));
+    // Never a dash or a placeholder under the name.
+    expect(find.descendant(of: header, matching: find.text('—')), findsNothing);
+    expect(
+      find.descendant(of: header, matching: find.textContaining('Loading')),
+      findsNothing,
+    );
+    expect(find.byKey(const ValueKey('chat_header_status')), findsNothing);
+    // The name sits vertically centred with the back button.
+    final name = tester.getCenter(
+      find.descendant(of: header, matching: find.text('Bella')),
+    );
+    final back = tester.getCenter(
+      find.byKey(const ValueKey('chat_header_back')),
+    );
+    expect(name.dy, closeTo(back.dy, 1));
+    await _teardown(tester, c);
   });
 
   for (final dark in [false, true]) {
