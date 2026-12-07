@@ -6,7 +6,9 @@
 // a generic list). These tests pin the wiring on the REAL screen:
 //   • a restaurant with a menu opens into the menu book (BusinessBookTab →
 //     RestaurantNativeMenuJourney), not a flat list;
-//   • a restaurant with no menu yet, and every other store, gets the clean
+//   • a retail store opens onto the shelf (BusinessBookTab → the vertical
+//     stage → RetailCollectionBox) with the rest of its catalogue below;
+//   • a store with no catalogue yet, and every other store, gets the clean
 //     generic page;
 //   • the tray floats only for THIS store's cart lines;
 //   • menu rows carry the server's cedi price from the storefront read.
@@ -20,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/marketplace/experiences/retail/retail_experience.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/screens/marketplace/business_book_tab.dart';
@@ -187,6 +190,17 @@ void main() {
       );
     });
 
+    test('a retail store with a catalogue opens onto the shelf', () {
+      expect(
+        storefrontExperienceFor(biz('RETAIL'), hasMenu: true),
+        StorefrontExperience.retail,
+      );
+      expect(
+        storefrontExperienceFor(biz('RETAIL'), hasMenu: false),
+        StorefrontExperience.generic,
+      );
+    });
+
     test('a store with no experience of its own gets the generic page', () {
       expect(
         storefrontExperienceFor(biz('HEALTH_WELLNESS'), hasMenu: true),
@@ -280,6 +294,48 @@ void main() {
       );
       final deco = box.decoration! as BoxDecoration;
       expect(deco.boxShadow ?? const [], isEmpty);
+      container.read(cartProvider.notifier).clearCart();
+    });
+
+    testWidgets('a retail store opens onto the shelf, cedi first', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        category: 'RETAIL',
+        menu: [
+          _product('p1', 'Kente shirt', 30),
+          _product('p2', 'Tote bag', 10),
+        ],
+        ghsById: {'p1': '450.00'},
+      );
+      expect(find.byKey(const Key('storefront-retail')), findsOneWidget);
+      expect(find.byType(BusinessBookTab), findsOneWidget);
+      expect(find.byType(RetailCollectionBox), findsOneWidget);
+      expect(find.text('GH₵450.00'), findsOneWidget);
+      expect(find.text('10.00 USDC'), findsWidgets);
+      expect(find.text('Price unavailable'), findsNothing);
+      expect(find.byKey(const Key('storefront-generic')), findsNothing);
+
+      container
+          .read(cartProvider.notifier)
+          .addItem(
+            businessProfileId: 'biz-1',
+            businessName: 'Asanka Kitchen',
+            productId: 'p2',
+            name: 'Tote bag',
+            unitPrice: 10,
+          );
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('storefront-tray')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('storefront-tray')),
+          matching: find.byIcon(Icons.shopping_bag_rounded),
+        ),
+        findsOneWidget,
+        reason: 'a shop tray is a bag, not a plate',
+      );
       container.read(cartProvider.notifier).clearCart();
     });
 

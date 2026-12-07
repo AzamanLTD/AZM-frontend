@@ -63,16 +63,20 @@ class _RecordingCartNotifier extends CartNotifier {
   }
 }
 
+/// [price] is the product's USDC price (what the tray holds); the shelf
+/// shows its cedi price, GH₵ 300.00, when it has one.
 RetailProduct _product({
   bool available = true,
   double? price = 25,
+  bool cediShown = true,
   Map<String, dynamic> variants = const {},
 }) {
   return RetailProduct(
     id: 'prod-1',
     name: 'Everyday Bag',
-    price: price,
-    currency: 'GHS',
+    price: cediShown ? (price == null ? null : 300) : price,
+    currency: cediShown ? 'GHS' : 'USDC',
+    priceUsdc: price,
     variants: variants,
     available: available,
   );
@@ -304,5 +308,38 @@ void main() {
     expect(cart.addItemCalls.single['businessProfileId'], 'biz-1');
     // The commit completed — the dossier closes.
     expect(find.text('dossier root'), findsOneWidget);
+  });
+
+  testWidgets('a cedi price is shown, never put in the USDC tray', (
+    tester,
+  ) async {
+    final cart = _RecordingCartNotifier();
+    // The shelf shows GH₵ 300.00 but the tray gets the USDC price.
+    await pumpPicker(tester, cart, _product());
+    await tester.tap(find.text('Add to bag'));
+    await tester.pumpAndSettle();
+    expect(cart.addItemCalls.single['unitPrice'], 25.0);
+  });
+
+  testWidgets('a product with only a cedi price cannot enter the tray', (
+    tester,
+  ) async {
+    final cart = _RecordingCartNotifier();
+    await pumpPicker(
+      tester,
+      cart,
+      const RetailProduct(
+        id: 'prod-1',
+        name: 'Everyday Bag',
+        price: 300,
+        currency: 'GHS',
+      ),
+    );
+    expect(find.text('Not orderable yet'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+    expect(cart.addItemCalls, isEmpty);
   });
 }

@@ -350,20 +350,27 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
     final products = visibleProducts
         .take(6)
         .map((product) {
-          // GHS availability truth (review 2026-10-18): the retail dossier
-          // carries ONLY the authoritative merchant GHS price — the legacy
-          // priceUsdc figure is never a fallback. Without a server-confirmed
-          // GHS price the dossier renders "Price unavailable".
+          // The shelf SHOWS the server's figure, cedi first: the merchant's
+          // exact GHS price when there is one, else the product's USDC
+          // price. Neither (or zero) → "Price unavailable", never 0. The
+          // tray is a USDC cart, so the USDC price travels separately and
+          // is the only figure that ever enters it.
           final ghs = product.priceGhs;
           final ghsValue = ghs != null ? double.tryParse(ghs) : null;
+          final hasGhs = ghsValue != null && ghsValue > 0;
+          final usdc = product.priceUsdc.isFinite && product.priceUsdc > 0
+              ? product.priceUsdc
+              : null;
           return RetailProduct(
             id: product.id,
             name: product.name,
             description: product.description,
-            price: ghsValue,
-            currency: ghsValue != null ? 'GHS' : null,
+            price: hasGhs ? ghsValue : usdc,
+            currency: hasGhs ? 'GHS' : (usdc != null ? 'USDC' : null),
+            priceUsdc: usdc,
             imageUrls: product.imageUrls,
             tags: product.tags,
+            variants: retailSwatchVariants(product),
             available: product.isActive,
           );
         })
@@ -373,14 +380,18 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
       children: [
         _stageHeader(blueprint, title: 'Shop this store'),
         RetailCollectionBox(
+          inset: 16,
           collection: RetailCollection(
             id: 'marketplace-${business.bizId}',
             title: 'Shop the shelf',
             subtitle: 'Items from this store',
             products: products,
           ),
+          // No lift-to-commit here: the shelf sits in a scrolling page, and
+          // a card's vertical drag would take the page's scroll. "Add to
+          // bag" in the dossier is the commit.
           onProductTap: (product) =>
-              _openRetailDetail(context, blueprint, product),
+              _openRetailProduct(context, blueprint, product),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
@@ -403,6 +414,29 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  BusinessProduct? _sourceOf(RetailProduct product) =>
+      business.products.where((p) => p.id == product.id).firstOrNull;
+
+  /// A product with choices the swatches cannot price (a size that costs
+  /// more, a required add-on) opens the store's order sheet, which prices
+  /// every option — never a bag line at the wrong price. Everything else
+  /// opens its dossier.
+  void _openRetailProduct(
+    BuildContext context,
+    MarketplaceExperienceBlueprint blueprint,
+    RetailProduct product,
+  ) {
+    final source = _sourceOf(product);
+    if (source != null &&
+        !retailSwatchesCoverOptions(source) &&
+        onOrderProduct != null) {
+      AzamanHaptics.selection();
+      onOrderProduct!(source);
+      return;
+    }
+    _openRetailDetail(context, blueprint, product);
   }
 
   /// `morph` keeps the shipped behaviour (tap -> full catalog). Every other
@@ -670,4 +704,30 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The product's required, flat-priced variant groups as swatch groups
+/// (`{Size: [S, M, L]}`) for the shelf's dossier. Groups whose options change
+/// the price, and optional add-ons, are left out — see
+/// [retailSwatchesCoverOptions].
+Map<String, dynamic> retailSwatchVariants(BusinessProduct product) {
+  final out = <String, dynamic>{};
+  for (final group in product.optionGroups) {
+    if (!group.isVariant || !group.required || group.options.isEmpty) continue;
+    if (group.options.any((o) => o.priceDelta != 0)) continue;
+    out[group.name] = [for (final o in group.options) o.name];
+  }
+  return out;
+}
+
+/// Whether the shelf's swatches can take every choice this product needs at
+/// its base price: each required group is a flat-priced variant group.
+/// Optional add-ons are simply not offered on the shelf.
+bool retailSwatchesCoverOptions(BusinessProduct product) {
+  for (final group in product.optionGroups) {
+    if (!group.required) continue;
+    if (!group.isVariant) return false;
+    if (group.options.any((o) => o.priceDelta != 0)) return false;
+  }
+  return true;
 }
