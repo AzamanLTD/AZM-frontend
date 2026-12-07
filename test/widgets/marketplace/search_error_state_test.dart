@@ -143,6 +143,11 @@ void main() {
 
   testWidgets('failure: Retry re-fires the real search', (tester) async {
     final notifier = _FailingSearchNotifier();
+    // A phone-sized surface: the header (title + top search) is taller
+    // than the old one, and on the default 800x600 landscape surface the
+    // failure state's Retry sits below the fold.
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await _pumpHome(tester, notifier);
     final before = notifier.calls;
 

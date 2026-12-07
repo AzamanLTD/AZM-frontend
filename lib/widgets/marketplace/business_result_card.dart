@@ -4,13 +4,14 @@
 // The marketplace listing card. Composition per the discovery-redesign
 // spec:
 //
-//   • The business profile is a CIRCULAR avatar that cuts into the
-//     rectangular card's leading edge — a designed, detached notch
-//     (clip geometry is deterministic; see _NotchedCardClipper).
-//   • A small circular badge at the avatar's bottom carries ONLY the
-//     primary category ICON (accurate semantics; no category name
-//     under the image). The canonical BusinessCategories mapping is
-//     the single source of the icon.
+//   • The business profile is a SQUIRCLE avatar (rounded square, ~22%
+//     corner radius — the same profile look as chat) set into a
+//     detached notch in the card (clip geometry is deterministic; see
+//     _NotchedCardClipper). Flat: no shadow under the card, no category
+//     glow behind the avatar, and no category ring — the only ring is
+//     the thin story ring, drawn when a story is actually active.
+//   • The primary category sits ON THE LABEL, as a small tag beside the
+//     name (icon + name from the canonical BusinessCategories mapping).
 //   • Tapping the CARD BODY opens the business's canonical profile
 //     route directly. There is NO inline accordion/dropdown anymore.
 //   • Tapping the AVATAR opens a compact action panel (follow /
@@ -49,21 +50,34 @@ import 'package:azaman/screens/marketplace/leave_review_sheet.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick_delegates.dart';
 
 // ── Published geometry (pinned by tests) ────────────────────────────────────
 
-/// Circular avatar diameter.
-const double kBusinessAvatarDiameter = 56.0;
+/// Squircle avatar side. 62, up from the old 56dp circle: the square
+/// profile reads larger, while the card (label) keeps its size: the
+/// avatar grows into the notch zone, and the text column gives up only
+/// 2dp of air beside it.
+const double kBusinessAvatarDiameter = 62.0;
 
-/// Radial gap between the avatar circle and the story ring — the ring
-/// floats clear of the photo instead of hugging it.
-const double _kStoryRingGap = 3.5;
+/// Corner radius of the squircle avatar, as a share of its side.
+const double kBusinessAvatarCornerRatio = 0.22;
 
-/// Radial clearance between the avatar ring and the notch edge — the
-/// "detached" air that makes the cutout read as designed, not accidental.
-const double kBusinessNotchGap = 6.0;
+/// The story ring's stroke: thin, and only drawn when a story is active.
+const double kBusinessStoryRingWidth = 1.5;
+
+/// The quieter stroke for a story the viewer has already seen.
+const double kBusinessStoryRingSeenWidth = 1.0;
+
+/// Gap between the avatar and the story ring — the ring floats clear of
+/// the photo instead of hugging it.
+const double _kStoryRingGap = 3.0;
+
+/// Clearance between the avatar and the notch edge — the "detached" air
+/// that makes the cutout read as designed, not accidental.
+const double kBusinessNotchGap = 5.0;
 
 /// The avatar's centre, measured from the CARD's leading edge and top.
 ///
@@ -74,8 +88,9 @@ const double kBusinessNotchGap = 6.0;
 /// this constant, so the cut-out and the avatar move together.
 const double kBusinessAvatarCenterInset = 52.0;
 
-/// Circular category badge diameter.
-const double kBusinessBadgeDiameter = 22.0;
+/// The avatar's corner radius.
+const double kBusinessAvatarRadius =
+    kBusinessAvatarDiameter * kBusinessAvatarCornerRatio;
 
 // ── Live open-status (ported verbatim from the retired listing bar) ─────────
 
@@ -155,8 +170,13 @@ class BusinessResultCard extends ConsumerWidget {
     return null; // no invented imagery: the placeholder glyph renders
   }
 
-  Widget _avatarPlaceholder(BusinessCategory cat) => Container(
-    color: cat.color.withValues(alpha: 0.12),
+  // Opaque: the avatar sits in the card's notch, so a see-through tint
+  // would pick up whatever page tone is behind the card.
+  Widget _avatarPlaceholder(BusinessCategory cat, bool isDark) => Container(
+    color: Color.alphaBlend(
+      cat.color.withValues(alpha: 0.14),
+      isDark ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF),
+    ),
     alignment: Alignment.center,
     child: Icon(cat.icon, size: 26, color: cat.color.withValues(alpha: 0.55)),
   );
@@ -239,9 +259,11 @@ class BusinessResultCard extends ConsumerWidget {
       case 'LOGISTICS':
         return 'Scheduled trips & seats';
       default:
+        // The category itself is on the tag beside the name now, so the
+        // empty case says what is true instead of repeating it.
         return products.isNotEmpty
             ? '${products.length} product${products.length == 1 ? '' : 's'} available'
-            : BusinessCategories.fromWire(business.category).label;
+            : 'No products listed yet';
     }
   }
 
@@ -249,7 +271,9 @@ class BusinessResultCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    // Two-tone: inside the Marketplace's lower area the card takes the
+    // area's colours (card-variant tone); elsewhere this is the app theme.
+    final colors = homeColors(context, ref);
     final cat = BusinessCategories.fromWire(business.category);
     final url = _avatarUrl(cat);
 
@@ -272,42 +296,22 @@ class BusinessResultCard extends ConsumerWidget {
               // Stack's loose constraints.
               ConstrainedBox(
                 constraints: const BoxConstraints(minWidth: double.infinity),
-                child: PhysicalShape(
-                  // The notch is subtracted from the card path itself, so
-                  // both the fill and the elevation shadow carry the exact
-                  // designed silhouette.
+                // Flat card: no elevation shadow under it and no category
+                // tint behind the avatar (the owner's "under glow" and
+                // "under shadow"). The notch is cut from the card itself.
+                child: ClipPath(
+                  key: ValueKey('business-card-surface-${business.bizId}'),
                   clipper: const _NotchedCardClipper(
-                    avatarCenter: Offset(
-                      kBusinessAvatarCenterInset,
-                      kBusinessAvatarCenterInset,
-                    ),
-                    notchRadius:
-                        kBusinessAvatarDiameter / 2 + kBusinessNotchGap,
+                    avatarCenterX: kBusinessAvatarCenterInset,
+                    avatarHalfSide: kBusinessAvatarDiameter / 2,
+                    gap: kBusinessNotchGap,
                   ),
-                  elevation: 1.5,
-                  color: colors.card,
-                  shadowColor: Colors.black.withValues(
-                    alpha: colors.isDark ? 0.22 : 0.10,
-                  ),
-                  child: DecoratedBox(
-                    // Subtle category hue tint, blended toward the card
-                    // surface — same brand grammar as the previous bar.
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          cat.color.withValues(
-                            alpha: colors.isDark ? 0.08 : 0.05,
-                          ),
-                          colors.card,
-                        ],
-                        stops: const [0.0, 0.35],
-                      ),
-                    ),
+                  child: ColoredBox(
+                    color: colors.card,
                     child: Padding(
-                      // Content clears the whole avatar + notch zone.
-                      padding: const EdgeInsets.fromLTRB(92, 10, 12, 10),
+                      // Content clears the whole avatar + notch zone (the
+                      // notch ends at 88; 6dp of air before the text).
+                      padding: const EdgeInsets.fromLTRB(94, 10, 12, 10),
                       child: _Body(
                         business: business,
                         cat: cat,
@@ -320,8 +324,7 @@ class BusinessResultCard extends ConsumerWidget {
                   ),
                 ),
               ),
-              // ── The circular avatar (its own action surface) ─────────────
-              // ── The circular avatar (its own action surface) ─────────────
+              // ── The squircle avatar (its own action surface) ─────────────
               // PROFILE LIQUID DIAL (2026-10-27): tap opens the persistent
               // icon-only goo dial (up opens the real catalog destination,
               // down the story viewer only when the AUTHORITATIVE story
@@ -334,13 +337,13 @@ class BusinessResultCard extends ConsumerWidget {
                 top: 0,
                 bottom: 0,
                 child: Center(
-                  child: _AvatarWithBadge(
+                  child: _ProfileAvatar(
                     bizId: business.bizId,
                     saved: isBusinessSaved(ref, business),
                     url: url,
                     cat: cat,
                     colors: colors,
-                    placeholder: _avatarPlaceholder(cat),
+                    placeholder: _avatarPlaceholder(cat, colors.isDark),
                     onTap: () => _openActionPanel(context, business, colors),
                     storyState: business.storyState,
                     joystickActions: _joystickActions(
@@ -414,17 +417,35 @@ class _Body extends StatelessWidget {
           children: [
             Row(
               children: [
+                // The name gives way first (ellipsis); the category tag
+                // beside it keeps its size so the category always reads.
                 Expanded(
-                  child: Text(
-                    business.businessName,
-                    style: TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w800,
-                      color: colors.textPrimary,
-                      height: 1.1,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          business.businessName,
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: colors.textPrimary,
+                            height: 1.1,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (cat.wire != 'OTHER') ...[
+                        const SizedBox(width: 6),
+                        _CategoryTag(
+                          key: ValueKey(
+                            'business-category-tag-${business.bizId}',
+                          ),
+                          cat: cat,
+                          colors: colors,
+                        ),
+                      ],
+                    ],
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -437,18 +458,17 @@ class _Body extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             // Grounded signals only: OFFERING ICONS from the owner-declared
-            // offeredCategories contract (AZM-backend PR #366), verified,
-            // live open status, distance. Workstream D: the PRIMARY category
-            // is communicated ONLY by the circular avatar badge (icon +
-            // semantics label) — no redundant text label here. NO star
-            // rating (records live on the business surfaces). Empty
-            // offeredCategories renders NO chips — that is a valid state.
+            // offeredCategories contract (AZM-backend PR #366), live open
+            // status, distance. The PRIMARY category is the tag beside
+            // the name. NO star rating (records live on the business
+            // surfaces). Empty offeredCategories renders NO chips — that
+            // is a valid state.
             Row(
               children: [
                 // LEGACY-PAYLOAD DEFENSE: chips render only ADDITIONAL
                 // owner-declared offerings; a payload repeating the
                 // primary category inside offeredCategories renders that
-                // value ONLY as the avatar badge, never as a chip.
+                // value ONLY as the name tag, never as a chip.
                 if (business.additionalOfferedCategories.isNotEmpty) ...[
                   Flexible(
                     child: _OfferingChips(
@@ -490,6 +510,51 @@ class _Body extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+// ── Primary category tag (on the label, beside the name) ────────────────────
+
+/// The business's primary category as a small tag beside its name: the
+/// canonical icon and name, tinted with the category colour. Decorative
+/// for screen readers — the card body's label already says the category.
+class _CategoryTag extends StatelessWidget {
+  const _CategoryTag({super.key, required this.cat, required this.colors});
+
+  final BusinessCategory cat;
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    // On the light card the category colour is darkened a touch so the
+    // small text keeps its contrast; on dark cards it reads as is.
+    final ink = colors.isDark
+        ? cat.color
+        : Color.lerp(cat.color, const Color(0xFF15181C), 0.35)!;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(5, 2, 7, 2),
+      decoration: BoxDecoration(
+        color: cat.color.withValues(alpha: colors.isDark ? 0.18 : 0.14),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(cat.icon, size: 11, color: ink),
+          const SizedBox(width: 3),
+          Text(
+            cat.label,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: ink,
+              height: 1.2,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -601,23 +666,16 @@ class _OpenStatusPill extends StatelessWidget {
   }
 }
 
-// ── Circular avatar with the primary-category badge ─────────────────────────
-
-// ── Circular avatar: category badge at 6 o'clock + bookmark state ─────────
+// ── Squircle avatar + bookmark state ────────────────────────────────────────
 //
-// WORKSTREAM G (2026-10-25):
-//   • G3 — the primary-category badge moved from the bottom-RIGHT corner
-//     to the 6 o'clock position: centred on the avatar's vertical axis,
-//     its bottom edge flush with the avatar circle's bottom edge, cut out
-//     of the photo by a card-surface moat so the logo stays dominant.
-//   • G4 — the bookmark INDICATOR sits at the TOP-RIGHT of the profile
-//     picture (never on the card body). It is a state signal, not a
-//     button: it reflects the real savedBusinessesProvider (the app's
-//     saved-business source of truth) and toggling stays in the avatar
-//     action panel. No server bookmark contract exists, so the indicator
-//     claims nothing beyond that provider's state.
-class _AvatarWithBadge extends ConsumerWidget {
-  const _AvatarWithBadge({
+// The profile is a rounded square (the chat profile look), flat, with no
+// category ring: the category is on the label now. The only ring is the
+// thin story ring, drawn when the AUTHORITATIVE story state says a story
+// is active. G4 — the bookmark INDICATOR sits at the TOP-RIGHT of the
+// picture: a state signal from the durable seam, not a button (toggling
+// stays in the avatar action panel).
+class _ProfileAvatar extends ConsumerWidget {
+  const _ProfileAvatar({
     required this.bizId,
     required this.saved,
     required this.url,
@@ -705,30 +763,26 @@ class _AvatarWithBadge extends ConsumerWidget {
                   child: IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(
+                          kBusinessAvatarRadius + _kStoryRingGap,
+                        ),
                         border: Border.all(
                           color: unseen ? colors.accent : colors.divider,
-                          width: unseen ? 2.5 : 2.0,
+                          width: unseen
+                              ? kBusinessStoryRingWidth
+                              : kBusinessStoryRingSeenWidth,
                         ),
                       ),
                     ),
                   ),
                 ),
-              // The circular profile with its polished ring treatment:
-              // card-surface gap ring + category accent.
-              Container(
-                width: d,
-                height: d,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: colors.card,
-                  // REFERENCE FIDELITY — a distinct, BOLD category ring
-                  // around the photo (the reference's ~3px accent ring).
-                  // Flat by design: the reference carries no glow.
-                  border: Border.all(color: cat.color, width: 3),
-                ),
-                padding: const EdgeInsets.all(2), // gap ring
-                child: ClipOval(
+              // The squircle profile: flat, no glow, no shadow, no ring.
+              ClipRRect(
+                key: ValueKey('business-avatar-shape-$bizId'),
+                borderRadius: BorderRadius.circular(kBusinessAvatarRadius),
+                child: SizedBox(
+                  width: d,
+                  height: d,
                   child: url != null
                       ? AzamanNetworkImage(
                           imageUrl: url!,
@@ -737,58 +791,6 @@ class _AvatarWithBadge extends ConsumerWidget {
                           errorWidget: (_, __, ___) => placeholder,
                         )
                       : placeholder,
-                ),
-              ),
-              // G3 — the category badge at 6 o'clock: centred on the
-              // avatar's axis, bottom edge flush with the circle's
-              // bottom edge, cut out of the photo by the card-surface
-              // moat (the outer disc) so it reads as a designed cut-out,
-              // not a sticker. Icon ONLY, accurate semantics, no
-              // category name printed under the image.
-              PositionedDirectional(
-                key: ValueKey('business-avatar-badge-$bizId'),
-                start: (d - kBusinessBadgeDiameter) / 2,
-                bottom: 0,
-                child: Container(
-                  width: kBusinessBadgeDiameter,
-                  height: kBusinessBadgeDiameter,
-                  // The cut-out moat: card-surface separation between
-                  // the badge and the photo behind it.
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: colors.card,
-                  ),
-                  padding: const EdgeInsets.all(2), // moat ring
-                  alignment: Alignment.center,
-                  child: Semantics(
-                    label: 'Category: ${cat.label}',
-                    button: false,
-                    child: Container(
-                      width: kBusinessBadgeDiameter - 4,
-                      height: kBusinessBadgeDiameter - 4,
-                      // REFERENCE FIDELITY — the badge disc is WHITE
-                      // with a DARK monochrome category glyph (#333 in
-                      // the reference), in BOTH themes: a deliberately
-                      // fixed high-contrast cut-out, like the reference
-                      // photo's white disc. In dark mode the white
-                      // disc pops against the photo; in light mode the
-                      // moat ring keeps it separated from the surface.
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white,
-                        border: Border.all(
-                          color: colors.textTertiary.withValues(alpha: 0.4),
-                          width: 0.5,
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        cat.icon,
-                        size: 12,
-                        color: const Color(0xFF333333),
-                      ),
-                    ),
-                  ),
                 ),
               ),
               // G4 — the bookmark indicator at the profile picture's
@@ -808,7 +810,7 @@ class _AvatarWithBadge extends ConsumerWidget {
                       width: 18,
                       height: 18,
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
+                        borderRadius: BorderRadius.circular(6),
                         color: colors.card,
                       ),
                       padding: const EdgeInsets.all(2), // moat ring
@@ -831,20 +833,27 @@ class _AvatarWithBadge extends ConsumerWidget {
 
 // ── The notch clipper ────────────────────────────────────────────────────────
 
-/// A rounded rectangle with a shallow semicircular bite subtracted from
-/// the leading edge, centred on the avatar. Pure path arithmetic — no
-/// painting, no layout side effects; deterministic at every width.
+/// The card's rounded rectangle with a rounded-square hole around the
+/// avatar: the avatar's squircle grown by [gap] on every side, with the
+/// corner radius grown to match, so the air around the photo is even.
+/// The hole is centred vertically on the card (the avatar is centred in
+/// the card's height), so the moat never sits lower than the photo.
+/// Pure path arithmetic — deterministic at every width and height.
 class _NotchedCardClipper extends CustomClipper<Path> {
   const _NotchedCardClipper({
-    required this.avatarCenter,
-    required this.notchRadius,
+    required this.avatarCenterX,
+    required this.avatarHalfSide,
+    required this.gap,
   });
 
-  /// The avatar's centre in the CARD's coordinate space.
-  final Offset avatarCenter;
+  /// The avatar's centre from the CARD's leading edge.
+  final double avatarCenterX;
 
-  /// Avatar radius + the detached gap.
-  final double notchRadius;
+  /// Half the avatar's side.
+  final double avatarHalfSide;
+
+  /// Clearance between the avatar and the hole's edge.
+  final double gap;
 
   @override
   Path getClip(Size size) {
@@ -855,15 +864,25 @@ class _NotchedCardClipper extends CustomClipper<Path> {
           const Radius.circular(kBusinessCardRadius),
         ),
       );
-    final circle = Path()
-      ..addOval(Rect.fromCircle(center: avatarCenter, radius: notchRadius));
-    return Path.combine(PathOperation.difference, card, circle);
+    final hole = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(
+            center: Offset(avatarCenterX, size.height / 2),
+            width: (avatarHalfSide + gap) * 2,
+            height: (avatarHalfSide + gap) * 2,
+          ),
+          const Radius.circular(kBusinessAvatarRadius + kBusinessNotchGap),
+        ),
+      );
+    return Path.combine(PathOperation.difference, card, hole);
   }
 
   @override
   bool shouldReclip(_NotchedCardClipper oldClipper) =>
-      oldClipper.avatarCenter != avatarCenter ||
-      oldClipper.notchRadius != notchRadius;
+      oldClipper.avatarCenterX != avatarCenterX ||
+      oldClipper.avatarHalfSide != avatarHalfSide ||
+      oldClipper.gap != gap;
 }
 
 // ── Avatar action panel (follow / bookmark / rate & review) ────────────────
@@ -1095,10 +1114,12 @@ class _BusinessActionPanelState extends ConsumerState<_BusinessActionPanel> {
                 Container(
                   width: 40,
                   height: 40,
+                  // The same squircle profile shape as the card.
                   decoration: BoxDecoration(
-                    shape: BoxShape.circle,
+                    borderRadius: BorderRadius.circular(
+                      40 * kBusinessAvatarCornerRatio,
+                    ),
                     color: cat.color.withValues(alpha: 0.14),
-                    border: Border.all(color: cat.color, width: 1.5),
                   ),
                   alignment: Alignment.center,
                   child: Icon(cat.icon, size: 20, color: cat.color),

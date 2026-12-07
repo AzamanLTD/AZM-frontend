@@ -2,16 +2,16 @@
 // AZAMAN — BUSINESS RESULT CARD: Workstream D acceptance suite
 //
 // Pins the redesigned marketplace discovery card:
-//   • the avatar is a CIRCLE with the primary-category icon badge attached
-//     at its bottom-right (badge carries the category, not a printed label
-//     under the image)
+//   • the avatar is a SQUIRCLE (rounded square, ~22% radius), flat — no
+//     shadow, no glow, no category ring — and the primary category sits
+//     on the label as a tag beside the name
 //   • the rectangular body opens the business directly through the canonical
 //     /business/:bizId route — NO inline accordion/dropdown expansion
 //   • tapping the avatar opens the actions panel (follow / bookmark /
 //     rate-and-review) wired to the REAL contracts — no fake success
 //   • the bookmark control is REMOVED from the card body (it lives in the
 //     panel now)
-//   • body text never collides with the avatar circle or its notch
+//   • body text never collides with the avatar or its notch
 //   • the card never overflows at 320/360/390dp, at 1.4× text scale,
 //     in light and dark themes
 //   • no guessed secondary-offering icons render (the BusinessProfile DTO
@@ -267,69 +267,99 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('business result card — Workstream D', () {
-    testWidgets('the avatar is circular with the category icon badge '
-        "at 6 o'clock (Workstream G); no category name is printed under "
-        'the image', (tester) async {
+    testWidgets('the avatar is a squircle (rounded square, ~22% radius), '
+        'larger than the old 56dp circle, with no circle clip', (tester) async {
       await _pumpCard(tester, _business());
 
       final avatar = find.byKey(const ValueKey('business-avatar-BIZ-1'));
       expect(avatar, findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('business-avatar-badge-BIZ-1')),
-        findsOneWidget,
-        reason: 'the primary-category badge is attached to the avatar',
-      );
-
-      // Circular geometry: the avatar renders as a Box with equal width
-      // and height (the ring is painted inside that box).
       final rect = tester.getRect(avatar);
-      expect(
-        rect.width,
-        closeTo(rect.height, 0.5),
-        reason: 'the avatar box is square (circle inside)',
-      );
+      expect(rect.width, closeTo(rect.height, 0.5), reason: 'square box');
+      expect(rect.width, greaterThan(56), reason: 'a bit bigger than before');
 
-      // WORKSTREAM G (G3): the badge sits at 6 o'clock — centred on the
-      // avatar's vertical axis, bottom edge flush with the circle's
-      // bottom edge, lower half only, logo still dominant.
-      final badgeRect = tester.getRect(
+      final clip = tester.widget<ClipRRect>(
+        find.byKey(const ValueKey('business-avatar-shape-BIZ-1')),
+      );
+      final radius = (clip.borderRadius as BorderRadius).topLeft.x;
+      expect(
+        radius / kBusinessAvatarDiameter,
+        closeTo(0.22, 0.02),
+        reason: 'squircle corner, not a circle',
+      );
+      expect(
+        find.descendant(of: avatar, matching: find.byType(ClipOval)),
+        findsNothing,
+        reason: 'the circular profile is gone',
+      );
+      // No category ring: the avatar's only possible ring is the story
+      // ring, and this fixture has no active story.
+      expect(
+        find.byKey(const ValueKey('business-story-ring-BIZ-1')),
+        findsNothing,
+      );
+      expect(
         find.byKey(const ValueKey('business-avatar-badge-BIZ-1')),
+        findsNothing,
+        reason: 'the category moved from the avatar badge to the label',
       );
-      expect(
-        (badgeRect.center.dx - rect.center.dx).abs(),
-        lessThan(2.0),
-        reason: "the badge is centred on the avatar's axis (6 o'clock)",
-      );
-      expect(
-        badgeRect.bottom <= rect.bottom + 2,
-        isTrue,
-        reason: 'the badge bottom aligns with the circle bottom',
-      );
-      expect(
-        badgeRect.bottom >= rect.bottom - 2,
-        isTrue,
-        reason: 'the badge does not sink below the circle bottom',
-      );
-      expect(
-        badgeRect.top > rect.center.dy,
-        isTrue,
-        reason: 'the badge is in the lower half of the avatar',
-      );
-      expect(
-        badgeRect.width < rect.width / 2,
-        isTrue,
-        reason: 'the logo stays dominant over the badge',
-      );
+    });
 
-      // The category name is NOT printed as a label under the image —
-      // it lives in the badge's semantics only.
-      final badgeSemantics = tester.firstWidget<Semantics>(
-        find.descendant(
-          of: find.byKey(const ValueKey('business-avatar-badge-BIZ-1')),
-          matching: find.byType(Semantics),
-        ),
+    testWidgets('the card is flat: no BoxShadow, no elevation, no '
+        'category glow anywhere in it', (tester) async {
+      await _pumpCard(tester, _business());
+
+      final card = find.byType(BusinessResultCard);
+      for (final box in tester.widgetList<DecoratedBox>(
+        find.descendant(of: card, matching: find.byType(DecoratedBox)),
+      )) {
+        final deco = box.decoration;
+        if (deco is BoxDecoration) {
+          expect(deco.boxShadow, anyOf(isNull, isEmpty));
+          expect(deco.gradient, isNull, reason: 'no category glow tint');
+        }
+      }
+      for (final c in tester.widgetList<Container>(
+        find.descendant(of: card, matching: find.byType(Container)),
+      )) {
+        final deco = c.decoration;
+        if (deco is BoxDecoration) {
+          expect(deco.boxShadow, anyOf(isNull, isEmpty));
+        }
+      }
+      expect(
+        find.descendant(of: card, matching: find.byType(PhysicalShape)),
+        findsNothing,
+        reason: 'no elevation shadow under the card',
       );
-      expect(badgeSemantics.properties.label, contains('Category:'));
+      expect(
+        find.descendant(of: card, matching: find.byType(PhysicalModel)),
+        findsNothing,
+      );
+    });
+
+    testWidgets('the primary category sits on the label: a tag beside the '
+        'name, inside the card body', (tester) async {
+      await _pumpCard(tester, _business());
+
+      final tag = find.byKey(const ValueKey('business-category-tag-BIZ-1'));
+      expect(tag, findsOneWidget);
+      expect(
+        find.descendant(of: tag, matching: find.text('Restaurants')),
+        findsOneWidget,
+      );
+      // Inside the label (the tappable card body), not on the avatar.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('business-card-body-BIZ-1')),
+          matching: tag,
+        ),
+        findsOneWidget,
+      );
+      // Beside the name, on the same line.
+      final name = tester.getRect(find.text('Palm Court Kitchen'));
+      final tagRect = tester.getRect(tag);
+      expect(tagRect.left, greaterThanOrEqualTo(name.right));
+      expect((tagRect.center.dy - name.center.dy).abs(), lessThan(4));
     });
 
     testWidgets('tapping the body navigates to the canonical business '
@@ -590,8 +620,9 @@ void main() {
       );
     });
 
-    testWidgets('body text never collides with the avatar circle or '
-        'its notch', (tester) async {
+    testWidgets('body text never collides with the avatar or its notch', (
+      tester,
+    ) async {
       await _pumpCard(tester, _business());
 
       final avatar = tester.getRect(
@@ -602,7 +633,7 @@ void main() {
       expect(
         name.left >= avatar.right - 1,
         isTrue,
-        reason: 'the name row starts clear of the avatar circle',
+        reason: 'the name row starts clear of the avatar',
       );
     });
 
@@ -616,31 +647,26 @@ void main() {
       expect(find.byIcon(Icons.restaurant_rounded), findsNothing);
     });
 
-    testWidgets('Workstream D: the visual category text label is GONE '
-        '(primary category lives only in the circular badge)', (tester) async {
+    testWidgets('the category tag names the PRIMARY category only, and '
+        'the screen-reader label still says it', (tester) async {
       await _pumpCard(tester, _business(category: 'HOSPITALITY'));
 
-      // The old textual label beside the name must not render…
-      expect(find.text('Hotels'), findsNothing);
+      expect(find.text('Hotels'), findsOneWidget);
       expect(find.text('Restaurants'), findsNothing);
 
-      // …but the screen-reader contract is PRESERVED: the card still
-      // announces the category in its semantics labels.
-      final semantics = find.bySemanticsLabel(
-        RegExp('Category: Hotels|Hotels'),
-      );
+      final semantics = find.bySemanticsLabel(RegExp('Hotels'));
       expect(semantics, findsWidgets);
     });
 
-    testWidgets('Workstream D: the primary category badge icon is accurate '
-        'for the category', (tester) async {
+    testWidgets('the category tag icon is accurate for the category', (
+      tester,
+    ) async {
       await _pumpCard(tester, _business(category: 'HOSPITALITY'));
-      // Scoped to the BADGE container: the avatar placeholder legitimately
-      // renders the same category icon, so the badge key is the precise
-      // assertion target.
+      // Scoped to the TAG: the avatar placeholder legitimately renders the
+      // same category icon, so the tag key is the precise target.
       expect(
         find.descendant(
-          of: find.byKey(const ValueKey('business-avatar-badge-BIZ-1')),
+          of: find.byKey(const ValueKey('business-category-tag-BIZ-1')),
           matching: find.byIcon(Icons.hotel_outlined),
         ),
         findsOneWidget,
@@ -664,9 +690,9 @@ void main() {
       // the fixture's primary is HOSPITALITY, so a restaurant icon can only
       // come from offeredCategories).
       expect(find.byIcon(Icons.restaurant_outlined), findsOneWidget);
-      // The PRIMARY category icon renders in the badge (plus the avatar
-      // placeholder's copy), not as an offering chip: exactly two, both
-      // owned by the primary HOSPITALITY identity.
+      // The PRIMARY category icon renders in the name tag (plus the
+      // avatar placeholder's copy), not as an offering chip: exactly two,
+      // both owned by the primary HOSPITALITY identity.
       expect(find.byIcon(Icons.hotel_outlined), findsNWidgets(2));
     });
 
@@ -691,8 +717,8 @@ void main() {
         ),
       );
 
-      // The PRIMARY category renders exactly twice: once in the avatar
-      // badge + once in the placeholder copy — NEVER as an offering chip.
+      // The PRIMARY category renders exactly twice: once in the name tag
+      // + once in the placeholder copy — NEVER as an offering chip.
       expect(find.byIcon(Icons.hotel_outlined), findsNWidgets(2));
       // The genuine additional offering still renders its chip.
       expect(find.byIcon(Icons.restaurant_outlined), findsOneWidget);

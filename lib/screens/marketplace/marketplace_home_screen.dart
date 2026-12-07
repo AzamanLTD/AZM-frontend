@@ -3,12 +3,15 @@
 // AZAMAN — MARKETPLACE HOME SCREEN (Redesign, 2026-07-04)
 //
 // Structure (top → bottom):
-//   _header()              — title + view toggle, morphs into an expandable
-//                             search field (tap the search icon; tap the
-//                             back arrow or elsewhere on the page to retract)
-//   _activeCategoryChip()  — shown only when a category is active (clearable)
-//   _resultsBar()          — slim row: count · Sort ▼ · Verified pill · Filter
-//   Expanded(_listMode() or _mapMode())
+//   UPPER PANEL (the mode's tone: white in light, near-black in dark)
+//     _header()            — bold "Marketplace" title + store / orders /
+//                             list-map actions
+//     _topSearch()         — one clean rounded search field bound to the
+//                             AUTHORITATIVE marketplace search provider
+//     stories rail         — scroll-collapsing (Telegram-style)
+//   LOWER AREA (the chosen card colour's tone, as on Home)
+//     _controlRow()        — category dial · Mix · Near You
+//     Expanded(_listMode() / _mapMode() / _mixMode())
 //
 // Category selection now lives entirely in the horizontal _categoryStrip()
 // (the old side endDrawer was removed as redundant, 2026-07-06).
@@ -26,6 +29,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/marketplace_nav_focus.dart';
@@ -102,6 +106,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final _scrollCtrl = ScrollController();
   double _scrollOffset = 0;
+
+  /// The top search field. The provider owns the text; the controller
+  /// mirrors it (so a clear from anywhere empties the field).
+  late final TextEditingController _searchCtrl;
+  late final FocusNode _searchFocus;
 
   // ── WORKSTREAM F1 — the EXPLICIT story-rail expansion state ──────────────
   //
@@ -197,6 +206,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // deep link lands on an already-filtered marketplace rather than flashing
     // "All" and then filtering a frame later.
     _selectedCategory = _validatedInitialCategory();
+    _searchCtrl = TextEditingController(
+      text: ref.read(marketplaceSearchProvider).text,
+    );
+    _searchFocus = FocusNode()
+      ..addListener(() {
+        if (mounted) _binding.onFocus(_searchFocus.hasFocus);
+      });
     _scrollCtrl.addListener(_onScroll);
     _scrollCtrl.addListener(() {
       if (_scrollCtrl.hasClients) {
@@ -262,6 +278,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     WidgetsBinding.instance.removeObserver(this);
     _nearbyTracker?.dispose();
     _debounce?.cancel();
+    _searchFocus.dispose();
+    _searchCtrl.dispose();
     _storyPinCurve.dispose();
     _storyPinCtrl.dispose();
     _scrollCtrl.dispose();
@@ -325,12 +343,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   // No manual toggle or direction detection needed — the height
   // interpolates smoothly with scroll position, just like Telegram.
 
-  /// CORRECTION I: the search field lives in the focused Marketplace nav
-  /// band and writes to the AUTHORITATIVE provider through the SAME
-  /// [MarketplaceSearchBinding] seam this screen always used — no second
-  /// search provider exists. The screen reacts to committed text changes
-  /// with its existing debounced plumbing. Called from build via
-  /// `ref.listen` so the response is part of the normal build cycle.
+  /// The search field sits at the top of this screen and writes to the
+  /// AUTHORITATIVE provider through the SAME [MarketplaceSearchBinding]
+  /// seam — no second search provider exists. The screen reacts to text
+  /// changes with its existing debounced plumbing (live results while
+  /// typing). Called from build via `ref.listen`.
   void _onProviderTextChanged(String text) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), _fireSearch);
@@ -609,13 +626,23 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     context.push('/business/${offer.bizId}');
   }
 
-  /// Clears the AUTHORITATIVE provider — the focused-nav search field
-  /// mirrors the committed text out of it, and the provider listener
-  /// re-fires the results.
+  /// Clears the AUTHORITATIVE provider — the top search field mirrors the
+  /// committed text out of it, and the results re-fire unfiltered.
   void _clearSearch() {
     AzamanHaptics.toggle();
     _debounce?.cancel();
+    _searchFocus.unfocus();
     _binding.clear();
+    _fireSearch();
+  }
+
+  /// Search-key commit from the top field: records the query in the
+  /// provider's recent searches and runs it straight away through this
+  /// screen's own plumbing (which keeps the selected category and the
+  /// Near You / map mode), instead of waiting for the typing debounce.
+  void _submitSearch(String _) {
+    _debounce?.cancel();
+    ref.read(marketplaceSearchProvider.notifier).submit(fetch: false);
     _fireSearch();
   }
 
@@ -623,18 +650,26 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    // TWO-TONE, as on Home: the upper panel (title, search, stories)
+    // follows the MODE — white in light, near-black in dark — and the
+    // rest of the screen sits on the lower tone of the user's chosen card
+    // colour. The lower widgets read [lowerColors] (also published through
+    // [HomePanelScope] for the result cards), so ink stays readable on the
+    // coloured ground.
+    final theme = ref.watch(themeProvider);
+    final panelColors = homePanelColors(theme);
+    final panelFill = panelColors.background;
+    final lowerFill = homeLowerFill(panelColors.isDark, theme.cardVariant);
+    final colors = homeLowerColors(theme);
 
-    // CORRECTION I: the focused-nav search field writes to the AUTHORITATIVE
-    // provider through the SAME [MarketplaceSearchBinding] seam this screen
-    // always used — no second search provider exists. The screen reacts to
-    // committed text changes with its existing debounced plumbing.
+    // The top search field writes to the AUTHORITATIVE provider through
+    // [MarketplaceSearchBinding]; the screen reacts to text changes with
+    // its existing debounced plumbing, and the field mirrors a clear.
     ref.listen(marketplaceSearchProvider.select((s) => s.text), (_, text) {
+      if (_searchCtrl.text != text) _searchCtrl.text = text;
       _onProviderTextChanged(text);
     });
 
-    // Scroll-driven gradient (0 at top → full when scrolled 120px)
-    final expandRatio = (_scrollOffset / 120).clamp(0.0, 1.0);
     // §16 — the story rail's collapse speaks the SAME grammar as chat's
     // story rail; WORKSTREAM F1 layers the explicit pin on top (the pin
     // only ever OPENS — scroll keeps its authority everywhere else).
@@ -655,84 +690,73 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         _handleBack();
       },
       child: Scaffold(
-        backgroundColor: colors.background,
+        key: const ValueKey('marketplace-two-tone'),
+        backgroundColor: lowerFill,
         // FAB removed — store management moved to the storefront button (item 9)
-        body: SafeArea(
-          bottom: false,
-          child: AzPullToRefresh(
-            onRefresh: () async {
-              // WORKSTREAM H: with Mix and the co-activated proximity
-              // feed both live, one deliberate pull refreshes BOTH —
-              // never a silent stale half.
-              if (_mixActive && _nearYouActive) {
-                await Future.wait([
-                  ref.read(marketplaceMixProvider.notifier).retry(),
-                  _fireNearby(),
-                ]);
-              } else if (_mixActive) {
-                await ref.read(marketplaceMixProvider.notifier).retry();
-              } else if (_viewMode == _ViewMode.list) {
-                await (_nearYouActive ? _fireNearby() : _refresh());
-              } else {
-                await _fireNearby();
-              }
-            },
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── Phase 3.4: Collapsible gradient behind header ───────────────
-                Stack(
-                  children: [
-                    // Gradient that fades in as user scrolls
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: AnimatedOpacity(
-                          opacity: expandRatio,
-                          duration: const Duration(milliseconds: 100),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  colors.accent.withValues(alpha: 0.08),
-                                  colors.background,
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    _header(colors),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                // CORRECTION I: tapping anywhere on Marketplace content (while
-                // the user is on this root screen) restores the focused
-                // Marketplace nav — the "…" exit is a presentation change of
-                // the SAME tab, and content interaction brings it back. The
-                // Listener is observational: it never consumes or blocks the
-                // child's own taps and gestures.
-                Expanded(
-                  child: Listener(
-                    behavior: HitTestBehavior.translucent,
-                    onPointerDown: (_) {
-                      if (!ref.read(marketplaceNavFocusProvider)) {
-                        ref.read(marketplaceNavFocusProvider.notifier).state =
-                            true;
-                      }
-                    },
+        body: AzPullToRefresh(
+          onRefresh: () async {
+            // WORKSTREAM H: with Mix and the co-activated proximity
+            // feed both live, one deliberate pull refreshes BOTH —
+            // never a silent stale half.
+            if (_mixActive && _nearYouActive) {
+              await Future.wait([
+                ref.read(marketplaceMixProvider.notifier).retry(),
+                _fireNearby(),
+              ]);
+            } else if (_mixActive) {
+              await ref.read(marketplaceMixProvider.notifier).retry();
+            } else if (_viewMode == _ViewMode.list) {
+              await (_nearYouActive ? _fireNearby() : _refresh());
+            } else {
+              await _fireNearby();
+            }
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // ── UPPER PANEL: the mode's tone, under the status bar too.
+              ColoredBox(
+                key: const ValueKey('marketplace-upper-panel'),
+                color: panelFill,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    top: MediaQuery.paddingOf(context).top,
+                  ),
+                  child: HomePanelScope(
+                    colors: panelColors,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // ── Stories: smooth scroll-driven height (Telegram-style).
-                        //    2026-10-20: Stories stay in their normal position
-                        //    ABOVE the selectors/feed while Mix is active — Mix
-                        //    is an in-place mode of THIS page, not a separate
-                        //    page; the story rail keeps its browse role and its
-                        //    scroll-collapse behavior in both modes.
-                        SizedBox(
+                      children: [_header(panelColors), _topSearch(panelColors)],
+                    ),
+                  ),
+                ),
+              ),
+              // CORRECTION I: tapping anywhere on Marketplace content (while
+              // the user is on this root screen) restores the focused
+              // Marketplace nav — the "…" exit is a presentation change of
+              // the SAME tab, and content interaction brings it back. The
+              // Listener is observational: it never consumes or blocks the
+              // child's own taps and gestures.
+              Expanded(
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: (_) {
+                    if (!ref.read(marketplaceNavFocusProvider)) {
+                      ref.read(marketplaceNavFocusProvider.notifier).state =
+                          true;
+                    }
+                  },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // ── Stories: smooth scroll-driven height (Telegram-
+                      //    style), still on the upper tone. 2026-10-20:
+                      //    Stories stay in their normal position ABOVE the
+                      //    selectors/feed while Mix is active — Mix is an
+                      //    in-place mode of THIS page, not a separate page.
+                      ColoredBox(
+                        color: panelFill,
+                        child: SizedBox(
                           // Testable seam: this box's height IS the rail's
                           // collapsed extent — the child inside the
                           // OverflowBox always lays out at full height and
@@ -759,35 +783,59 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                             ),
                           ),
                         ),
-                        // ── §11: the category SPEED DIAL is the category
-                        // system (radial fan grammar) + Near You as the only
-                        // additional control. §12: no star/featured surface.
-                        // ── I1: the follow-onboarding spotlight card.
-                        //    Renders itself ONLY in the proven-eligible
-                        //    state (authoritative empty follow list,
-                        //    authenticated, not previously dismissed) —
-                        //    every other state is an honest SizedBox
-                        //    that takes no layout space. Non-modal by
-                        //    construction: the marketplace above and
-                        //    below it stays fully interactive.
-                        FollowOnboardingSpotlight(
-                          userId: ref.watch(authProvider).user?.id,
-                          onStart: () => FollowOnboardingSheet.open(context),
+                      ),
+                      // The two tones meet softly, like Home's blend: no
+                      // hard edge, no corner radius.
+                      Container(
+                        key: const ValueKey('marketplace-tone-blend'),
+                        height: 18,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [panelFill, lowerFill],
+                          ),
                         ),
-                        _controlRow(colors),
-                        Expanded(
-                          child: _mixActive
-                              ? _mixMode(colors)
-                              : (_viewMode == _ViewMode.list
-                                    ? _listMode(colors)
-                                    : _mapMode(colors)),
+                      ),
+                      // ── LOWER AREA: the card colour's tone.
+                      Expanded(
+                        child: HomePanelScope(
+                          key: const ValueKey('marketplace-lower-area'),
+                          colors: colors,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // ── §11: the category SPEED DIAL is the
+                              // category system + Near You as the only
+                              // additional control. §12: no star/featured
+                              // surface.
+                              // ── I1: the follow-onboarding spotlight card.
+                              //    Renders itself ONLY in the proven-
+                              //    eligible state; every other state is an
+                              //    honest SizedBox that takes no space.
+                              //    Non-modal by construction.
+                              FollowOnboardingSpotlight(
+                                userId: ref.watch(authProvider).user?.id,
+                                onStart: () =>
+                                    FollowOnboardingSheet.open(context),
+                              ),
+                              _controlRow(colors),
+                              Expanded(
+                                child: _mixActive
+                                    ? _mixMode(colors)
+                                    : (_viewMode == _ViewMode.list
+                                          ? _listMode(colors)
+                                          : _mapMode(colors)),
+                              ),
+                            ],
+                          ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1059,65 +1107,78 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   // ── Header (title + actions) ────────────────────────────────────────────────
 
   Widget _header(AzamanColors colors) {
-    // CORRECTION I: the search affordance no longer lives in this screen —
-    // the focused Marketplace nav band owns the search field, bound to the
-    // AUTHORITATIVE provider. The header keeps the story avatars slot, the
-    // storefront management, order history, and the list/map view toggle.
+    // The bold screen title, like the chat home. When the stories rail has
+    // collapsed on scroll, the collapsed story avatars take the title's
+    // place (tap to expand them in place — the feed is never dragged back
+    // to the top).
     final storyExpandRatio = _storyRailRatio(context);
     final storyCollapsedOpacity = (1.0 - storyExpandRatio).clamp(0.0, 1.0);
+    final showCollapsedStories = storyCollapsedOpacity > 0.5;
 
-    // Review A1 — the collapsed story affordance now renders with the
+    // Review A1 — the collapsed story affordance renders with the
     // CompactStoryRail's OWN AzSpace.xl (20) horizontal padding, exactly
-    // like the chat strip. The header row therefore contributes NO
-    // leading padding: 0 (parent) + 20 (component) = 20, the same
-    // effective ring offset as chat's full-width strip. The trailing 12
-    // stays for the action icons; the rail's own trailing padding keeps
-    // the chevron 20dp inside the affordance's right edge, mirroring
-    // chat's chevron geometry.
+    // like the chat strip, so the row contributes NO leading padding in
+    // that state; the title carries the same 20 itself.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 10, 12, 0),
+      padding: const EdgeInsets.fromLTRB(0, 10, 16, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Collapsed avatars fade in as stories section collapses.
-          if (storyCollapsedOpacity > 0.5)
-            Expanded(
-              child: MarketplaceCollapsedAvatars(
-                // WORKSTREAM F1 — expand IN PLACE; the feed NEVER gets
-                // dragged back to the top.
-                onTap: () => _pinStoriesOpen(context),
-              ),
-            )
-          else
-            const Spacer(),
-          const SizedBox(width: 8),
+          Expanded(
+            child: showCollapsedStories
+                ? MarketplaceCollapsedAvatars(
+                    // WORKSTREAM F1 — expand IN PLACE.
+                    onTap: () => _pinStoriesOpen(context),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.only(left: 20),
+                    // Never truncated: on a narrow phone the title scales
+                    // down a touch instead of losing letters.
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        'Marketplace',
+                        key: const ValueKey('marketplace-title'),
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 27,
+                          letterSpacing: -0.5,
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 6),
 
           // Store management — shows your stores + add button
           _iconAction(
             icon: Icons.storefront_rounded,
-            onTap: () => _showStoreManagementSheet(colors),
+            semanticLabel: 'Your stores',
+            onTap: () =>
+                _showStoreManagementSheet(ref.read(themeProvider).colors),
             colors: colors,
-            activeColor: colors.accent,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
 
           // My Orders
           _iconAction(
             icon: Icons.receipt_long_rounded,
+            semanticLabel: 'Orders and bookings',
             // Orders & bookings: orders, trips, reservations, bills.
             onTap: () => context.push(AzRoutes.ordersBookings),
             colors: colors,
-            activeColor: colors.accent,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
 
           // View mode toggle (list / map)
           Container(
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(color: colors.divider, width: 0.5),
+              color: _mutedFill(colors),
+              borderRadius: BorderRadius.circular(999),
             ),
             child: Row(
               children: [
@@ -1131,24 +1192,108 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
+  /// The top search field — as clean as the chat home's: one rounded
+  /// field on a muted fill, a magnifier, a placeholder, no border. It
+  /// drives the AUTHORITATIVE marketplace search provider (live results
+  /// while typing; the search key commits at once). A clear control shows
+  /// only while there is text.
+  Widget _topSearch(AzamanColors colors) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
+      child: Container(
+        key: const ValueKey('marketplace-top-search-box'),
+        decoration: BoxDecoration(
+          color: _mutedFill(colors),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        padding: const EdgeInsets.only(left: 14, right: 4),
+        child: Row(
+          children: [
+            Icon(Icons.search_rounded, color: colors.textTertiary, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                key: const ValueKey('marketplace-top-search'),
+                controller: _searchCtrl,
+                focusNode: _searchFocus,
+                textInputAction: TextInputAction.search,
+                onChanged: _binding.onChanged,
+                onSubmitted: _submitSearch,
+                onTapOutside: (_) => _searchFocus.unfocus(),
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                ),
+                cursorColor: colors.textPrimary,
+                decoration: InputDecoration(
+                  hintText: 'Search Marketplace',
+                  hintStyle: TextStyle(
+                    color: colors.textTertiary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  isDense: true,
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 13),
+                ),
+              ),
+            ),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _searchCtrl,
+              builder: (context, value, _) {
+                if (value.text.isEmpty) return const SizedBox(width: 10);
+                return Semantics(
+                  button: true,
+                  label: 'Clear search',
+                  child: GestureDetector(
+                    key: const ValueKey('marketplace-top-search-clear'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _clearSearch,
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The muted fill of the header controls and the search field on the
+  /// upper panel: the light theme's soft grey on white; on the near-black
+  /// panel a lifted grey (the dark soft surface is darker than the panel,
+  /// so it would read as a hole).
+  Color _mutedFill(AzamanColors colors) =>
+      colors.isDark ? const Color(0xFF242424) : colors.softSurface;
+
   Widget _viewSeg(IconData icon, _ViewMode mode, AzamanColors colors) {
     final active = _viewMode == mode;
     return ScaleTap(
       onTap: () => _setViewMode(mode),
       child: Container(
         width: 34,
-        height: 30,
+        height: 34,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: active ? colors.accent : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          color: active ? colors.textPrimary : Colors.transparent,
+          shape: BoxShape.circle,
         ),
         child: Icon(
           icon,
           size: 16,
-          color: active
-              ? (colors.isDark ? Colors.black : Colors.white)
-              : colors.textSecondary,
+          color: active ? colors.background : colors.textSecondary,
         ),
       ),
     );
@@ -1156,22 +1301,25 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   Widget _iconAction({
     required IconData icon,
+    required String semanticLabel,
     required VoidCallback onTap,
     required AzamanColors colors,
-    Color? activeColor,
   }) {
-    return ScaleTap(
-      onTap: onTap,
-      child: Container(
-        width: 42,
-        height: 42,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: colors.divider, width: 0.5),
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: ScaleTap(
+        onTap: onTap,
+        child: Container(
+          width: 38,
+          height: 38,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _mutedFill(colors),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, size: 18, color: colors.textPrimary),
         ),
-        child: Icon(icon, size: 20, color: activeColor ?? colors.textSecondary),
       ),
     );
   }

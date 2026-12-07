@@ -8,6 +8,8 @@
 //     the accent border
 //   • hasUnseenStory == null (anonymous viewer) is NEVER treated as
 //     unseen: quiet ring, no "New story" claim
+//   • the ring is thin (1.5dp unseen, 1dp seen) and follows the
+//     squircle avatar's shape
 //   • story availability is never inferred from logo/description/
 //     review/follow fields — only the block draws the ring
 // =============================================================================
@@ -103,7 +105,12 @@ void main() {
     );
     final deco = _ringDecoration(tester);
     expect(deco, isNotNull, reason: 'an active story draws a ring');
-    expect(deco!.border!.top.width, 2.5, reason: 'unseen ring is the bold one');
+    expect(
+      deco!.border!.top.width,
+      kBusinessStoryRingWidth,
+      reason: 'unseen ring is the stronger (still thin) one',
+    );
+    expect(kBusinessStoryRingWidth, lessThanOrEqualTo(1.5));
     final handle = tester.ensureSemantics();
     await tester.pump();
     expect(find.bySemanticsLabel(RegExp('New story')), findsOneWidget);
@@ -125,7 +132,11 @@ void main() {
     );
     final deco = _ringDecoration(tester);
     expect(deco, isNotNull);
-    expect(deco!.border!.top.width, 2.0, reason: 'seen ring is the quiet one');
+    expect(
+      deco!.border!.top.width,
+      kBusinessStoryRingSeenWidth,
+      reason: 'seen ring is the quiet one',
+    );
     final handle = tester.ensureSemantics();
     await tester.pump();
     expect(find.bySemanticsLabel(RegExp(r'\bStory\b')), findsOneWidget);
@@ -150,7 +161,7 @@ void main() {
     expect(deco, isNotNull, reason: 'hasActiveStory is real without a token');
     expect(
       deco!.border!.top.width,
-      2.0,
+      kBusinessStoryRingSeenWidth,
       reason: 'null never gets unseen emphasis',
     );
     final handle = tester.ensureSemantics();
