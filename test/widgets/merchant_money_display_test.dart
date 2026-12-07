@@ -568,8 +568,8 @@ void main() {
     expect(find.text('GH₵ 0.00'), findsNothing);
   });
 
-  testWidgets('dashboard: product row shows the authoritative GH₵ price and '
-      'the separately labelled USDC payable', (tester) async {
+  testWidgets('dashboard: product row shows the cedi price only, never a '
+      'USDC figure', (tester) async {
     await _pumpDashboard(
       tester,
       snapshot: _freshSnapshot(),
@@ -588,14 +588,14 @@ void main() {
     // verbatim, never converted from priceUsdc.
     expect(find.text('GH₵25.50'), findsOneWidget);
     expect(
-      find.text('4.20 USDC payable'),
-      findsOneWidget,
-      reason: 'the payable USDC figure stays a separate labelled fact',
+      find.textContaining('USDC payable'),
+      findsNothing,
+      reason: 'a store owner prices in cedis and never sees USDC',
     );
   });
 
-  testWidgets('dashboard: an absent authoritative GHS price is never '
-      'invented', (tester) async {
+  testWidgets('dashboard: an absent cedi price is never invented and asks '
+      'for one', (tester) async {
     await _pumpDashboard(
       tester,
       snapshot: _freshSnapshot(),
@@ -619,7 +619,33 @@ void main() {
           'no eligible BusinessPrice row means no GHS claim — never a '
           'converted priceUsdc',
     );
-    expect(find.text('4.20 USDC payable'), findsOneWidget);
+    expect(find.text('No cedi price yet · Set a price'), findsOneWidget);
+    expect(find.textContaining('4.20'), findsNothing);
+    expect(find.textContaining('USDC payable'), findsNothing);
+  });
+
+  test('ownerCediPriceText: exact 2dp cedi strings, anything else refused', () {
+    expect(ownerCediPriceText('25'), '25.00');
+    expect(ownerCediPriceText(' 25.5 '), '25.50');
+    expect(ownerCediPriceText('25.55'), '25.55');
+    expect(ownerCediPriceText('0.05'), '0.05');
+    expect(ownerCediPriceText('0'), isNull);
+    expect(ownerCediPriceText('0.00'), isNull);
+    expect(ownerCediPriceText('25.555'), isNull);
+    expect(ownerCediPriceText('-3'), isNull);
+    expect(ownerCediPriceText('1,000'), isNull);
+    expect(ownerCediPriceText(''), isNull);
+    expect(ownerCediPriceText('abc'), isNull);
+  });
+
+  test('ownerCediPriceField: sends priceGhs only when new or changed, never '
+      'priceUsdc', () {
+    expect(ownerCediPriceField('25.5', null), {'priceGhs': '25.50'});
+    expect(ownerCediPriceField('30', '25.50'), {'priceGhs': '30.00'});
+    expect(ownerCediPriceField('25.50', '25.50'), isEmpty);
+    expect(ownerCediPriceField('25.5', '25.50'), isEmpty);
+    expect(ownerCediPriceField('nope', '25.50'), isEmpty);
+    expect(ownerCediPriceField('12', null).containsKey('priceUsdc'), isFalse);
   });
 
   testWidgets('dashboard: display preference changes presentation only, '

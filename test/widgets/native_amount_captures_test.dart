@@ -867,8 +867,11 @@ void main() {
             );
             await t.pump();
             expect(find.text('GH₵18983.93'), findsOneWidget);
-            expect(find.text('1,234.56 USDC payable'), findsOneWidget);
-            expect(find.text('42.50 USDC payable'), findsOneWidget);
+            expect(
+              find.text('No cedi price yet · Set a price'),
+              findsOneWidget,
+            );
+            expect(find.textContaining('USDC payable'), findsNothing);
             expect(t.takeException(), isNull);
           },
         );
