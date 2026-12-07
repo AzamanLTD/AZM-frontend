@@ -328,52 +328,58 @@ class _RestaurantNativeMenuJourneyState
         break;
       }
     }
+    // The title block sits in the upper part of the cover, like a printed
+    // menu's — and clear of the order tray, which floats over the lower
+    // part of a book taller than the screen.
     return _paperSurface(
-      Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (hero?.primaryImage != null)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: AzamanNetworkImage(
-                imageUrl: hero!.primaryImage!,
-                width: 120,
-                height: 120,
-                fit: BoxFit.cover,
+      Align(
+        alignment: const Alignment(0, -0.4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (hero?.primaryImage != null)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: AzamanNetworkImage(
+                  imageUrl: hero!.primaryImage!,
+                  width: 120,
+                  height: 120,
+                  fit: BoxFit.cover,
+                ),
+              )
+            else
+              Icon(
+                Icons.restaurant_menu_rounded,
+                size: 58,
+                color: widget.colors.accent,
               ),
-            )
-          else
-            Icon(
-              Icons.restaurant_menu_rounded,
-              size: 58,
-              color: widget.colors.accent,
+            const SizedBox(height: 16),
+            Text(
+              widget.businessName,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Color(0xFF2D2416),
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+              ),
             ),
-          const SizedBox(height: 16),
-          Text(
-            widget.businessName,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Color(0xFF2D2416),
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
+            const SizedBox(height: 6),
+            Text(
+              'MENU',
+              style: TextStyle(
+                color: widget.colors.accent,
+                fontSize: 12,
+                letterSpacing: 4,
+                fontWeight: FontWeight.w800,
+              ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'MENU',
-            style: TextStyle(
-              color: widget.colors.accent,
-              fontSize: 12,
-              letterSpacing: 4,
-              fontWeight: FontWeight.w800,
+            const SizedBox(height: 22),
+            const Text(
+              'Turn from the edge to browse',
+              style: TextStyle(color: Color(0xFF8B7A5A), fontSize: 11.5),
             ),
-          ),
-          const SizedBox(height: 22),
-          const Text(
-            'Turn from the edge to browse',
-            style: TextStyle(color: Color(0xFF8B7A5A), fontSize: 11.5),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
