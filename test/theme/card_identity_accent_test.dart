@@ -33,13 +33,14 @@ double _contrast(Color a, Color b) {
 
 void main() {
   group('identity table', () {
-    test('1. exactly four card identities, in frozen order', () {
-      expect(BalanceCardVariant.values, hasLength(4));
+    test('1. exactly five card identities, in frozen order', () {
+      expect(BalanceCardVariant.values, hasLength(5));
       expect(BalanceCardVariant.values, [
         BalanceCardVariant.blue,
         BalanceCardVariant.green,
         BalanceCardVariant.dark,
         BalanceCardVariant.red,
+        BalanceCardVariant.plum,
       ]);
     });
 
@@ -48,6 +49,7 @@ void main() {
       expect(BalanceCardVariant.green.storageValue, 'azagreen');
       expect(BalanceCardVariant.dark.storageValue, 'azadark');
       expect(BalanceCardVariant.red.storageValue, 'azared');
+      expect(BalanceCardVariant.plum.storageValue, 'azaplum');
       for (final v in BalanceCardVariant.values) {
         expect(v.label, isNotEmpty);
         // Storage is never an index: renaming/reordering must not remap.
@@ -92,14 +94,14 @@ void main() {
       }
     });
 
-    test('6. the four cards produce four DIFFERENT accents', () {
+    test('6. every card produces a DIFFERENT accent', () {
       for (final isDark in [false, true]) {
         final accents = BalanceCardVariant.values
             .map((v) => brandAccentFor(v, isDark).accent)
             .toSet();
         expect(
           accents,
-          hasLength(4),
+          hasLength(BalanceCardVariant.values.length),
           reason: 'card identity must be distinguishable by accent alone',
         );
       }
@@ -172,7 +174,7 @@ void main() {
         }
         expect(
           seen,
-          hasLength(4),
+          hasLength(BalanceCardVariant.values.length),
           reason: 'each card must visibly recolour the app',
         );
       }
