@@ -6,17 +6,19 @@
 //     String matching the canonical exact-2dp contract is accepted. Numbers,
 //     1dp/3dp, exponents, blanks and wrong types are ABSENT (null), never
 //     stringified and never derived from priceUsdc.
-//   • Rendering preference: a server-confirmed GHS price renders as
-//     "GH₵<exact>"; a product WITHOUT one renders "Price unavailable" —
-//     browse surfaces never fall back to the legacy USDC figure
-//     (review 2026-10-18: the USDC fallback enshrined here earlier was a
-//     presentation lie once GHS became the authoritative merchant price).
+//   • Rendering preference (owner, 7 Dec 2026 — show what the server
+//     sends, cedi first): a server-confirmed GHS price renders as
+//     "GH₵ <exact>"; a product without one shows its USDC price, labelled
+//     "USDC"; neither renders "Price unavailable". Store pages used to say
+//     "Price unavailable" on cards for stores priced only in USDC while the
+//     list beside them showed the USDC price.
 //   • No USDC→GHS conversion ever happens on browse surfaces.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/product_card.dart';
 
 BusinessProduct _product({dynamic priceGhs, double priceUsdc = 13.42}) {
@@ -100,30 +102,51 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('GH₵49.99'), findsOneWidget);
+      expect(find.text(AzMoney.ghsExact('49.99')!), findsOneWidget);
       expect(find.textContaining('USDC'), findsNothing);
     });
 
-    testWidgets(
-      'no GHS price renders "Price unavailable" (no USDC fallback, no conversion)',
-      (tester) async {
-        await tester.pumpWidget(
-          _wrap(
-            Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(
-                width: 170,
-                child: ProductCard(product: _product(), onOrder: (_) {}),
+    testWidgets('no GHS price shows the USDC price the server sent', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 170,
+              child: ProductCard(product: _product(), onOrder: (_) {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('${AzMoney.amount(13.42)} USDC'), findsOneWidget);
+      expect(find.text('Price unavailable'), findsNothing);
+      // No invented cedi figure.
+      expect(find.textContaining('GH₵'), findsNothing);
+    });
+
+    testWidgets('neither price renders "Price unavailable", never 0', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 170,
+              child: ProductCard(
+                product: _product(priceUsdc: 0),
+                onOrder: (_) {},
               ),
             ),
           ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Price unavailable'), findsOneWidget);
-        // No invented GHS figure and no legacy USDC price presentation.
-        expect(find.textContaining('GH₵'), findsNothing);
-        expect(find.textContaining('USDC'), findsNothing);
-      },
-    );
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Price unavailable'), findsOneWidget);
+      expect(find.textContaining('0.00'), findsNothing);
+    });
   });
 }
