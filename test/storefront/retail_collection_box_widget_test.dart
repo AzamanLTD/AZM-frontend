@@ -130,6 +130,7 @@ void main() {
             'id': 'p1',
             'name': 'Everyday Bag',
             'price': 25,
+            'priceUsdc': 25,
             'currency': 'GHS',
             'variants': {
               'Size': ['Small', 'Large'],
@@ -177,7 +178,13 @@ void main() {
       buildWidget(
         cart: cart,
         products: [
-          {'id': 'p1', 'name': 'Everyday Bag', 'price': 25, 'currency': 'GHS'},
+          {
+            'id': 'p1',
+            'name': 'Everyday Bag',
+            'price': 25,
+            'currency': 'GHS',
+            'priceUsdc': 25,
+          },
         ],
       ),
     );
@@ -203,6 +210,7 @@ void main() {
             'id': 'p1',
             'name': 'Everyday Bag',
             'price': 25,
+            'priceUsdc': 25,
             'currency': 'GHS',
             'variants': {
               'Size': ['Small', 'Large'],
@@ -228,7 +236,13 @@ void main() {
         cart: cart,
         businessProfileId: null,
         products: [
-          {'id': 'p1', 'name': 'Everyday Bag', 'price': 25, 'currency': 'GHS'},
+          {
+            'id': 'p1',
+            'name': 'Everyday Bag',
+            'price': 25,
+            'currency': 'GHS',
+            'priceUsdc': 25,
+          },
         ],
       ),
     );
@@ -299,6 +313,7 @@ void main() {
             'id': 'p1',
             'name': 'Everyday Bag',
             'price': 25,
+            'priceUsdc': 25,
             'currency': 'GHS',
             'available': false,
           },
@@ -323,7 +338,13 @@ void main() {
     final cart = _RecordingCartNotifier();
     final products = [
       for (var i = 1; i <= 8; i++)
-        {'id': 'p$i', 'name': 'Item $i', 'price': 10, 'currency': 'GHS'},
+        {
+          'id': 'p$i',
+          'name': 'Item $i',
+          'price': 10,
+          'currency': 'GHS',
+          'priceUsdc': 10,
+        },
     ];
     await tester.pumpWidget(buildWidget(cart: cart, products: products));
 
@@ -344,6 +365,7 @@ void main() {
             'id': 'p1',
             'name': 'Everyday Bag',
             'price': 25,
+            'priceUsdc': 25,
             'currency': 'GHS',
             'available': false,
           },
