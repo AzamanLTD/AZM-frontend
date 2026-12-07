@@ -2,15 +2,20 @@
 // =============================================================================
 // AZAMAN — PRESENCE API GATEWAY (typed, Part 6.3 backend contract)
 //
-// This file defines the CLIENT-SIDE contract only. No backend route is added
-// by this wave, so the production implementation is switched OFF behind the
-// client build gate (AppConfig.presenceApiBuildEnabled).
+// The client side of the server's /api/presence routes. Two switches must
+// both be on before the app shows anything presence-shaped:
+//   * the client build gate (AppConfig.presenceApiBuildEnabled), which says
+//     this binary may talk to the presence API at all, and
+//   * the server flag (GlobalSettings.presenceEnabled), read from
+//     GET /presence/status. That one is the real switch. While it is off,
+//     every other route answers 404 PRESENCE_DISABLED, which this file turns
+//     into [PresenceDisabledException]: "off", never an error to show.
 //
 // FOUR RULES THIS FILE ENFORCES:
-//   1. When the backend endpoints are not deployed, the feature is
-//      UNAVAILABLE — it throws PresenceUnavailableException and the UI stays
-//      invisible. It must never fall back to fabricated candidate stores in a
-//      production build.
+//   1. When presence is off or not deployed, the feature is UNAVAILABLE — it
+//      throws PresenceUnavailableException and the UI stays invisible. It
+//      must never fall back to fabricated candidate stores in a production
+//      build.
 //   2. A presence token is SUPPLEMENTARY CONTEXT, never payment authority.
 //      Nothing here can authorise a charge, bypass step-up authentication, or
 //      imply that a transaction succeeded.
@@ -34,6 +39,9 @@ import 'package:azaman/services/api_client.dart';
 
 import 'beacon_key.dart';
 import 'presence_models.dart';
+import 'presence_session.dart';
+
+export 'presence_session.dart';
 
 /// Thrown when the presence backend is not available in this build.
 class PresenceUnavailableException implements Exception {
@@ -44,6 +52,39 @@ class PresenceUnavailableException implements Exception {
 
   @override
   String toString() => 'PresenceUnavailableException: $reason';
+}
+
+/// The server flag is off (404 PRESENCE_DISABLED). The app treats this as
+/// "presence does not exist right now" and renders nothing — never an error.
+class PresenceDisabledException extends PresenceUnavailableException {
+  const PresenceDisabledException() : super('presence is switched off');
+}
+
+/// The server refused a presence call with a known code, e.g.
+/// CONSENT_REQUIRED, CHALLENGE_INVALID or TOO_MANY_CHALLENGES.
+class PresenceRefusedException implements Exception {
+  const PresenceRefusedException(this.code, {this.statusCode, this.message});
+
+  final String code;
+  final int? statusCode;
+  final String? message;
+
+  bool get isConsentRequired => code == 'CONSENT_REQUIRED';
+  bool get isChallengeInvalid => code == 'CHALLENGE_INVALID';
+  bool get isRateLimited => code == 'TOO_MANY_CHALLENGES' || statusCode == 429;
+
+  @override
+  String toString() => 'PresenceRefusedException($code)';
+}
+
+/// Why this resolve ran. MANUAL is the member pressing the Presence button;
+/// AUTO is one of the foreground triggers (Home mount, resume, refresh).
+enum PresenceTrigger {
+  manual('MANUAL'),
+  auto('AUTO');
+
+  const PresenceTrigger(this.wireName);
+  final String wireName;
 }
 
 // ── Storefront mode ─────────────────────────────────────────────────────────
@@ -96,6 +137,15 @@ class PresenceCandidate {
   final String? storefrontRoute;
   final bool gpsCorroboration;
 
+  /// The public business id used in app routes (`/business/<bizId>`).
+  final String? bizId;
+
+  /// How the server matched this branch: beacon, venue signal or GPS.
+  final PresenceMatchMethod matchedBy;
+
+  /// The business category, as the server sends it.
+  final String? category;
+
   const PresenceCandidate({
     required this.locationId,
     required this.businessId,
@@ -108,12 +158,18 @@ class PresenceCandidate {
     this.proximityHint,
     this.storefrontRoute,
     this.gpsCorroboration = false,
+    this.bizId,
+    this.matchedBy = PresenceMatchMethod.beacon,
+    this.category,
   });
 
   factory PresenceCandidate.fromJson(Map<String, dynamic> json) =>
       PresenceCandidate(
         locationId: '${json['locationId'] ?? ''}',
         businessId: '${json['businessId'] ?? ''}',
+        bizId: json['bizId'] as String?,
+        matchedBy: PresenceMatchMethod.fromWire(json['matchedBy'] as String?),
+        category: json['category'] as String?,
         businessName: '${json['businessName'] ?? ''}',
         branchName: '${json['branchName'] ?? ''}',
         logoUrl: json['logoUrl'] as String?,
@@ -193,10 +249,15 @@ class PresenceResolveResult {
   final String? presenceToken;
   final DateTime? tokenExpiresAt;
 
+  /// The ONE session the server created or refreshed for the best match, or
+  /// null when nothing placed the member.
+  final PresenceSession? session;
+
   const PresenceResolveResult(
     this.candidates, {
     this.presenceToken,
     this.tokenExpiresAt,
+    this.session,
   });
 
   bool get isEmpty => candidates.isEmpty;
@@ -306,6 +367,10 @@ class ServerPresencePreferences {
   final bool nearbyDiscovery;
   final bool notifications;
   final bool personalisation;
+
+  /// "Let the place I'm at see I'm here". Off by default. The business's
+  /// Present-now list shows only customers with this on.
+  final bool shareWithVenue;
   final int consentVersion;
   final DateTime? consentedAt;
 
@@ -313,27 +378,59 @@ class ServerPresencePreferences {
     required this.nearbyDiscovery,
     required this.notifications,
     required this.personalisation,
+    this.shareWithVenue = false,
     this.consentVersion = 0,
     this.consentedAt,
   });
 
+  static const ServerPresencePreferences allOff = ServerPresencePreferences(
+    nearbyDiscovery: false,
+    notifications: false,
+    personalisation: false,
+  );
+
   bool get hasConsent => consentedAt != null && consentVersion > 0;
+
+  /// True when the member has agreed to at least [requiredVersion] and has
+  /// discovery on, so a presence check may run.
+  bool allowsDiscovery(int requiredVersion) =>
+      nearbyDiscovery &&
+      consentVersion >= requiredVersion &&
+      consentVersion > 0;
 
   factory ServerPresencePreferences.fromJson(Map<String, dynamic> json) =>
       ServerPresencePreferences(
         nearbyDiscovery: json['nearbyDiscovery'] == true,
         notifications: json['notifications'] == true,
         personalisation: json['personalisation'] == true,
+        shareWithVenue: json['shareWithVenue'] == true,
         consentVersion: (json['consentVersion'] as num?)?.toInt() ?? 0,
         consentedAt: DateTime.tryParse('${json['consentedAt'] ?? ''}'),
       );
 
-  /// The wire body for an update. Enabling any preference REQUIRES a consent
-  /// version and timestamp; the server rejects an enablement without them.
+  ServerPresencePreferences copyWith({
+    bool? nearbyDiscovery,
+    bool? notifications,
+    bool? personalisation,
+    bool? shareWithVenue,
+    int? consentVersion,
+  }) => ServerPresencePreferences(
+    nearbyDiscovery: nearbyDiscovery ?? this.nearbyDiscovery,
+    notifications: notifications ?? this.notifications,
+    personalisation: personalisation ?? this.personalisation,
+    shareWithVenue: shareWithVenue ?? this.shareWithVenue,
+    consentVersion: consentVersion ?? this.consentVersion,
+    consentedAt: consentedAt,
+  );
+
+  /// The wire body for an update. Enabling anything requires
+  /// `consentVersion >= 1`; the server answers 400 CONSENT_REQUIRED otherwise
+  /// and stamps `consentedAt` itself.
   Map<String, dynamic> toJson() => {
     'nearbyDiscovery': nearbyDiscovery,
     'notifications': notifications,
     'personalisation': personalisation,
+    'shareWithVenue': shareWithVenue,
     'consentVersion': consentVersion,
     if (consentedAt != null)
       'consentedAt': consentedAt!.toUtc().toIso8601String(),
@@ -346,10 +443,12 @@ ServerPresencePreferences serverPreferencesFromLocal(
   PresencePreferences local, {
   required int consentVersion,
   DateTime? consentedAt,
+  bool shareWithVenue = false,
 }) => ServerPresencePreferences(
   nearbyDiscovery: local.nearbyDiscovery,
   notifications: local.presenceNotifications,
   personalisation: local.personalisation,
+  shareWithVenue: shareWithVenue,
   consentVersion: consentVersion,
   consentedAt: consentedAt,
 );
@@ -357,20 +456,34 @@ ServerPresencePreferences serverPreferencesFromLocal(
 // ── The seam ────────────────────────────────────────────────────────────────
 
 abstract class PresenceApiGateway {
-  /// True when a real backend is reachable in this build. The controller
-  /// must not render presence UI when this is false.
+  /// True when this build may talk to the presence API at all (the client
+  /// build gate). The server flag is separate: see [fetchStatus].
   bool get isAvailable;
+
+  /// GET /presence/status. Always answers; `enabled` is the server flag.
+  Future<PresenceStatus> fetchStatus();
 
   Future<PresenceChallenge> requestChallenge();
 
   /// [nonce] proves possession of the challenge the server issued. The server
   /// verifies hash(nonce) and consumes the challenge atomically.
+  ///
+  /// [observations] may be empty: the server still places the member from
+  /// venue signals and [gps].
   Future<PresenceResolveResult> resolve({
     required String challengeId,
     required String nonce,
     required List<BeaconObservation> observations,
     PresenceGpsCorroboration? gps,
+    PresenceTrigger? trigger,
   });
+
+  /// GET /presence/me — the member's current session, if any.
+  Future<PresenceMe> fetchMe();
+
+  /// POST /presence/end — ends every open session of the member. Returns how
+  /// many were ended.
+  Future<int> endPresence();
 
   Future<void> submitEvents(PresenceEventBatch batch);
 
@@ -381,14 +494,61 @@ abstract class PresenceApiGateway {
   );
 }
 
-/// Production gateway. Fails CLOSED when the build gate is off.
+/// The wire body for POST /presence/resolve. One builder, shared by the HTTP
+/// gateway and the fake, so a field rename cannot drift between them.
+Map<String, dynamic> presenceResolveBody({
+  required String challengeId,
+  required String nonce,
+  required List<BeaconObservation> observations,
+  PresenceGpsCorroboration? gps,
+  PresenceTrigger? trigger,
+}) => <String, dynamic>{
+  'challengeId': challengeId,
+  'nonce': nonce,
+  // The wire carries the CANONICAL KEY and a coarse bucket only. No frame
+  // struct, no raw packet, no continuous RSSI stream — the model has no
+  // field for them, which is the strongest form of "cannot upload it".
+  'observations': [
+    for (final o in observations.take(kPresenceMaxObservations))
+      {
+        'beaconKey': canonicalBeaconKey(o.beaconKey) ?? o.beaconKey,
+        'rssiBucket': o.bucket.wireName,
+        'sampleCount': o.sampleCount,
+        'observedAt': o.lastSeenAt.toUtc().toIso8601String(),
+      },
+  ],
+  if (gps != null) 'gps': gps.toJson(),
+  if (trigger != null) 'trigger': trigger.wireName,
+};
+
+/// The server accepts at most 20 observations per resolve.
+const int kPresenceMaxObservations = 20;
+
+/// Parses a resolve response body.
+PresenceResolveResult presenceResolveResultFromJson(Map<String, dynamic> json) {
+  final raw = (json['candidates'] as List?) ?? const [];
+  return PresenceResolveResult(
+    [
+      for (final c in raw)
+        if (c is Map) PresenceCandidate.fromJson(Map<String, dynamic>.from(c)),
+    ],
+    presenceToken: json['presenceToken'] as String?,
+    tokenExpiresAt: DateTime.tryParse('${json['tokenExpiresAt'] ?? ''}'),
+    session: PresenceSession.maybeFromJson(json['session']),
+  );
+}
+
+/// Production gateway. Fails CLOSED when the build gate is off, and maps the
+/// server's 404 PRESENCE_DISABLED to [PresenceDisabledException].
 class HttpPresenceGateway implements PresenceApiGateway {
   HttpPresenceGateway(this._client);
 
   final ApiClient _client;
 
+  /// The effective build gate: the compile-time PRESENCE_API flag (a test
+  /// may override it; production never does).
   @override
-  bool get isAvailable => AppConfig.presenceApiBuildEnabled;
+  bool get isAvailable => AppConfig.presenceApiEnabled;
 
   void _requireAvailable() {
     if (!isAvailable) {
@@ -399,12 +559,46 @@ class HttpPresenceGateway implements PresenceApiGateway {
     }
   }
 
-  @override
-  Future<PresenceChallenge> requestChallenge() async {
+  /// Runs one call and turns the server's presence refusals into typed
+  /// exceptions. Anything else (network, 5xx) is rethrown as it came.
+  Future<T> _call<T>(Future<T> Function() body) async {
     _requireAvailable();
+    try {
+      return await body();
+    } on ApiException catch (e) {
+      final code = e.code ?? '';
+      if (code == 'PRESENCE_DISABLED') {
+        throw const PresenceDisabledException();
+      }
+      if (code.isNotEmpty) {
+        throw PresenceRefusedException(
+          code,
+          statusCode: e.statusCode,
+          message: e.message,
+        );
+      }
+      if (e.statusCode == 429) {
+        throw PresenceRefusedException(
+          'TOO_MANY_CHALLENGES',
+          statusCode: 429,
+          message: e.message,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<PresenceStatus> fetchStatus() => _call(() async {
+    final res = await _client.get('/presence/status');
+    return PresenceStatus.fromJson(_decode(res));
+  });
+
+  @override
+  Future<PresenceChallenge> requestChallenge() => _call(() async {
     final res = await _client.post('/presence/challenge', const {});
     return PresenceChallenge.fromJson(_decode(res));
-  }
+  });
 
   @override
   Future<PresenceResolveResult> resolve({
@@ -412,63 +606,57 @@ class HttpPresenceGateway implements PresenceApiGateway {
     required String nonce,
     required List<BeaconObservation> observations,
     PresenceGpsCorroboration? gps,
-  }) async {
-    _requireAvailable();
-    // The wire carries the CANONICAL KEY and a coarse bucket only. No frame
-    // struct, no raw packet, no continuous RSSI stream — the model has no
-    // field for them, which is the strongest form of "cannot upload it".
-    final body = <String, dynamic>{
-      'challengeId': challengeId,
-      'nonce': nonce,
-      'observations': [
-        for (final o in observations)
-          {
-            'beaconKey': canonicalBeaconKey(o.beaconKey) ?? o.beaconKey,
-            'rssiBucket': o.bucket.wireName,
-            'sampleCount': o.sampleCount,
-            'observedAt': o.lastSeenAt.toUtc().toIso8601String(),
-          },
-      ],
-      if (gps != null) 'gps': gps.toJson(),
-    };
-    final res = await _client.post('/presence/resolve', body);
-    final decoded = _decode(res);
-    final raw = (decoded['candidates'] as List?) ?? const [];
-    return PresenceResolveResult(
-      [
-        for (final c in raw)
-          PresenceCandidate.fromJson(Map<String, dynamic>.from(c as Map)),
-      ],
-      presenceToken: decoded['presenceToken'] as String?,
-      tokenExpiresAt: DateTime.tryParse('${decoded['tokenExpiresAt'] ?? ''}'),
+    PresenceTrigger? trigger,
+  }) => _call(() async {
+    final body = presenceResolveBody(
+      challengeId: challengeId,
+      nonce: nonce,
+      observations: observations,
+      gps: gps,
+      trigger: trigger,
     );
-  }
+    final res = await _client.post('/presence/resolve', body);
+    return presenceResolveResultFromJson(_decode(res));
+  });
 
   @override
-  Future<void> submitEvents(PresenceEventBatch batch) async {
-    _requireAvailable();
+  Future<PresenceMe> fetchMe() => _call(() async {
+    final res = await _client.get('/presence/me');
+    final json = _decode(res);
+    return PresenceMe(
+      enabled: json['enabled'] != false,
+      session: PresenceSession.maybeFromJson(json['session']),
+    );
+  });
+
+  @override
+  Future<int> endPresence() => _call(() async {
+    final res = await _client.post('/presence/end', const {});
+    return (_decode(res)['ended'] as num?)?.toInt() ?? 0;
+  });
+
+  @override
+  Future<void> submitEvents(PresenceEventBatch batch) => _call(() async {
     if (batch.isEmpty) return;
     await _client.post('/presence/events', batch.toJson());
-  }
+  });
 
   @override
-  Future<ServerPresencePreferences> fetchPreferences() async {
-    _requireAvailable();
+  Future<ServerPresencePreferences> fetchPreferences() => _call(() async {
     final res = await _client.get('/presence/preferences');
     return ServerPresencePreferences.fromJson(_decode(res));
-  }
+  });
 
   @override
   Future<ServerPresencePreferences> savePreferences(
     ServerPresencePreferences preferences,
-  ) async {
-    _requireAvailable();
+  ) => _call(() async {
     final res = await _client.put(
       '/presence/preferences',
       preferences.toJson(),
     );
     return ServerPresencePreferences.fromJson(_decode(res));
-  }
+  });
 
   Map<String, dynamic> _decode(http.Response res) {
     final parsed = jsonDecode(res.body);
@@ -476,6 +664,7 @@ class HttpPresenceGateway implements PresenceApiGateway {
       throw const PresenceUnavailableException('malformed presence payload');
     }
     final map = Map<String, dynamic>.from(parsed);
+    // Presence bodies are top-level; an older `data` envelope is still read.
     final data = map['data'];
     return data is Map ? Map<String, dynamic>.from(data) : map;
   }
@@ -483,37 +672,72 @@ class HttpPresenceGateway implements PresenceApiGateway {
 
 /// TEST / DEMO ONLY. Never wired into a production build: the provider below
 /// returns the HTTP gateway, and this class is only constructed explicitly by
-/// tests and the worker-test simulation.
+/// tests, captures and the worker-test simulation.
+///
+/// It behaves like the server: while [enabled] is false every call except
+/// [fetchStatus] throws [PresenceDisabledException]; a challenge needs
+/// discovery consent; resolve returns [session] (or a session built from the
+/// first candidate) and remembers it for [fetchMe].
 class FakePresenceGateway implements PresenceApiGateway {
   FakePresenceGateway({
     List<PresenceCandidate>? candidates,
     this.available = true,
+    this.enabled = true,
     this.presenceToken,
     this.challengeId = 'challenge-test',
     this.nonce = 'nonce-test-123',
     this.failResolve = false,
-  }) : candidates = candidates ?? const <PresenceCandidate>[];
+    this.session,
+    this.consentVersion = kPresenceConsentVersion,
+    this.enforceConsent = false,
+    this.challengeRefusal,
+    ServerPresencePreferences? preferences,
+  }) : candidates = candidates ?? const <PresenceCandidate>[],
+       _prefs = preferences ?? ServerPresencePreferences.allOff;
 
-  final List<PresenceCandidate> candidates;
+  List<PresenceCandidate> candidates;
 
+  /// The client build gate as this fake reports it.
   final bool available;
+
+  /// The server flag as GET /status reports it.
+  bool enabled;
 
   final String? presenceToken;
   final String challengeId;
   final String nonce;
-  final bool failResolve;
+  bool failResolve;
+
+  /// The session the next resolve returns. Null = nothing placed the member.
+  PresenceSession? session;
+
+  /// The consent version GET /status reports.
+  final int consentVersion;
+
+  /// When true, a challenge without discovery consent is refused with
+  /// CONSENT_REQUIRED, as the server does. Off by default so the older
+  /// scan-only tests keep their simple setup.
+  final bool enforceConsent;
+
+  /// When set, the next challenge is refused with this code.
+  String? challengeRefusal;
 
   /// Resolve requests actually issued — proves binding and throttle tests.
   final List<Map<String, dynamic>> resolveRequests = <Map<String, dynamic>>[];
+  int statusCalls = 0;
   int challengeCalls = 0;
   int resolveCalls = 0;
+  int meCalls = 0;
+  int endCalls = 0;
   final List<PresenceEventBatch> submittedBatches = <PresenceEventBatch>[];
+  final List<ServerPresencePreferences> savedPreferences =
+      <ServerPresencePreferences>[];
 
-  ServerPresencePreferences _prefs = const ServerPresencePreferences(
-    nearbyDiscovery: false,
-    notifications: false,
-    personalisation: false,
-  );
+  ServerPresencePreferences _prefs;
+  PresenceSession? _current;
+
+  /// The session the fake currently holds open.
+  PresenceSession? get currentSession => _current;
 
   @override
   bool get isAvailable => available;
@@ -524,10 +748,33 @@ class FakePresenceGateway implements PresenceApiGateway {
     }
   }
 
+  void _requireEnabled() {
+    _requireAvailable();
+    if (!enabled) throw const PresenceDisabledException();
+  }
+
+  @override
+  Future<PresenceStatus> fetchStatus() async {
+    _requireAvailable();
+    statusCalls += 1;
+    return PresenceStatus(enabled: enabled, consentVersion: consentVersion);
+  }
+
   @override
   Future<PresenceChallenge> requestChallenge() async {
-    _requireAvailable();
+    _requireEnabled();
     challengeCalls += 1;
+    final refusal = challengeRefusal;
+    if (refusal != null) {
+      challengeRefusal = null;
+      throw PresenceRefusedException(
+        refusal,
+        statusCode: refusal == 'TOO_MANY_CHALLENGES' ? 429 : 403,
+      );
+    }
+    if (enforceConsent && !_prefs.allowsDiscovery(consentVersion)) {
+      throw const PresenceRefusedException('CONSENT_REQUIRED', statusCode: 403);
+    }
     return PresenceChallenge(
       challengeId: challengeId,
       nonce: nonce,
@@ -541,25 +788,47 @@ class FakePresenceGateway implements PresenceApiGateway {
     required String nonce,
     required List<BeaconObservation> observations,
     PresenceGpsCorroboration? gps,
+    PresenceTrigger? trigger,
   }) async {
-    _requireAvailable();
+    _requireEnabled();
     resolveCalls += 1;
-    resolveRequests.add({
-      'challengeId': challengeId,
-      'nonce': nonce,
-      'observations': observations.map((o) => o.toWire()).toList(),
-      if (gps != null) 'gps': gps.toJson(),
-    });
+    resolveRequests.add(
+      presenceResolveBody(
+        challengeId: challengeId,
+        nonce: nonce,
+        observations: observations,
+        gps: gps,
+        trigger: trigger,
+      ),
+    );
     if (failResolve) {
       throw const PresenceUnavailableException('resolve failed');
     }
+    _current = session;
     return PresenceResolveResult(
       candidates,
       presenceToken: presenceToken,
       tokenExpiresAt: presenceToken == null
           ? null
           : DateTime.now().add(const Duration(minutes: 5)),
+      session: session,
     );
+  }
+
+  @override
+  Future<PresenceMe> fetchMe() async {
+    _requireEnabled();
+    meCalls += 1;
+    return PresenceMe(enabled: true, session: _current);
+  }
+
+  @override
+  Future<int> endPresence() async {
+    _requireEnabled();
+    endCalls += 1;
+    final ended = _current == null ? 0 : 1;
+    _current = null;
+    return ended;
   }
 
   @override
@@ -580,7 +849,24 @@ class FakePresenceGateway implements PresenceApiGateway {
     ServerPresencePreferences preferences,
   ) async {
     _requireAvailable();
-    _prefs = preferences;
+    final enabling =
+        preferences.nearbyDiscovery ||
+        preferences.notifications ||
+        preferences.personalisation ||
+        preferences.shareWithVenue;
+    if (enabling && preferences.consentVersion < 1) {
+      throw const PresenceRefusedException('CONSENT_REQUIRED', statusCode: 400);
+    }
+    savedPreferences.add(preferences);
+    _prefs = ServerPresencePreferences(
+      nearbyDiscovery: preferences.nearbyDiscovery,
+      notifications: preferences.notifications,
+      personalisation: preferences.personalisation,
+      shareWithVenue: preferences.shareWithVenue,
+      consentVersion: preferences.consentVersion,
+      consentedAt: enabling ? DateTime.now() : _prefs.consentedAt,
+    );
+    if (!preferences.nearbyDiscovery) _current = null;
     return _prefs;
   }
 }

@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/presence_preferences_provider.dart';
+import 'package:azaman/providers/presence_session_controller.dart';
 
 class NearbyPreferencesScreen extends ConsumerWidget {
   const NearbyPreferencesScreen({super.key});
@@ -25,7 +26,17 @@ class NearbyPreferencesScreen extends ConsumerWidget {
         children: [
           SwitchListTile(
             value: prefs.nearbyDiscovery,
-            onChanged: notifier.setNearbyDiscovery,
+            onChanged: (value) {
+              notifier.setNearbyDiscovery(value);
+              // Off here is off at the server too, which ends any open
+              // presence session. Turning it on goes through the consent
+              // sheet behind the Home Presence button.
+              if (!value) {
+                ref
+                    .read(presenceSessionControllerProvider.notifier)
+                    .syncDiscoveryOff();
+              }
+            },
             title: const Text('Discover stores near me'),
             subtitle: const Text(
               'Notices a participating store when you choose to check. '

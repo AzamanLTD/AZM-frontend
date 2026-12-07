@@ -315,6 +315,7 @@ class NearbyPresenceController extends StateNotifier<NearbyPresenceState> {
             challengeId: challenge.challengeId,
             nonce: challenge.nonce,
             observations: eligible,
+            trigger: explicit ? PresenceTrigger.manual : PresenceTrigger.auto,
           );
           if (!mounted) return false;
           return _applyCandidates(result.candidates, explicit: explicit);

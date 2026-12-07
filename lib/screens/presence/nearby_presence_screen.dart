@@ -453,9 +453,9 @@ class _StorefrontAction extends StatelessWidget {
       case StorefrontMode.paymentOnly:
         // No branch-payment intent exists yet. Say so; do not invent a
         // payment screen with a made-up amount.
-        return FilledButton.tonal(
+        return const FilledButton.tonal(
           onPressed: null,
-          child: const Text('In-store payment coming soon'),
+          child: Text('In-store payment coming soon'),
         );
     }
   }

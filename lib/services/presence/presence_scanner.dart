@@ -1,17 +1,46 @@
 // lib/services/presence/presence_scanner.dart
 // =============================================================================
-// AZAMAN — PRESENCE SCANNER SEAM
+// AZAMAN — PRESENCE SCANNER SEAM (the beacon scanner)
 //
 // Mirrors the existing NearbyLocationResolver pattern: an abstract seam, one
-// real implementation, one scripted fake. The real one is a STUB in this wave
-// and returns ScanUnsupported — see the honesty note below.
+// production implementation, one scripted fake.
 //
-// HONESTY NOTE (non-negotiable):
-// `PlatformPresenceScanner` returns ScanUnsupported because no BLE scanning
-// package is wired and the physical compatibility spike has not selected a
-// broadcast format. A fake scan proves the CLIENT flow — state machine,
-// privacy gates, throttle, UI — and proves NOTHING about real beacon
-// compatibility, range, or which frame family a given venue broadcasts.
+// THE PRODUCTION SCANNER IS A PLACEHOLDER. Azaman Presence is built for
+// Bluetooth beacons at each branch, and every step around the scan is real:
+// consent, the server challenge, resolve, the session, the Home button and
+// its sheet. Only the radio step waits for the hardware. Until then
+// [PlatformPresenceScanner] reports [ScanUnsupported] and the server places
+// the member from venue signals (open tab, stay check-in, shift) and GPS.
+//
+// HONESTY NOTE (non-negotiable): no BLE package is in the build. A fake scan
+// proves the CLIENT flow — state machine, privacy gates, throttle, UI — and
+// proves NOTHING about real beacon compatibility, range, or which frame
+// family a given venue broadcasts.
+//
+// ── WHERE THE HARDWARE STEP PLUGS IN ────────────────────────────────────────
+// When the beacons arrive, the work left is:
+//   1. Add the chosen BLE plugin and its platform permissions (Android
+//      BLUETOOTH_SCAN is already declared; iOS NSBluetoothAlwaysUsageDescription
+//      is already in Info.plist).
+//   2. Write `class BlePresenceScanner implements BeaconScanner` whose
+//      [PresenceScanner.scan] listens for `tuning.scanWindow`, in the
+//      FOREGROUND only, and returns:
+//        * [ScanFound] with one [BeaconObservation] per beacon heard, its
+//          `beaconKey` built ONLY through `beaconKeyForIBeacon` /
+//          `beaconKeyForEddystoneUid` in beacon_key.dart (the server
+//          canonicalises keys the same way, so the ids printed on the beacon
+//          are the ids registered in the business portal), `rssi` smoothed
+//          over `tuning.smoothingWindow` samples, `proximity` from
+//          `tuning.bucketFor(rssi)`, and `sampleCount` = samples heard;
+//        * [ScanNone] when nothing was heard;
+//        * [ScanBluetoothOff] / [ScanPermissionDenied] /
+//          [ScanPermissionPermanentlyDenied] / [ScanUnsupported] for those
+//          conditions — outcomes, never exceptions.
+//   3. Return it from [presenceScannerProvider] below instead of
+//      [PlatformPresenceScanner].
+// Nothing else changes: the session controller already sends whatever the
+// scanner reports to POST /presence/resolve with the challenge, and the
+// server already matches registered beacon keys first.
 // =============================================================================
 
 import 'dart:async';
@@ -41,9 +70,18 @@ abstract class PresenceScanner {
   Future<void> dispose();
 }
 
-/// The real scanner. NOT IMPLEMENTED in this wave — always Unsupported.
-class PlatformPresenceScanner implements PresenceScanner {
+/// The beacon scanner seam under its product name. Same interface as
+/// [PresenceScanner]; the hardware step implements this.
+typedef BeaconScanner = PresenceScanner;
+
+/// The production scanner for now: a PLACEHOLDER that always reports
+/// [ScanUnsupported] and observes nothing. See the file header for the
+/// hardware step that replaces it.
+class PlatformPresenceScanner implements BeaconScanner {
   const PlatformPresenceScanner();
+
+  /// False until a real radio scanner replaces this placeholder.
+  static const bool scansBeacons = false;
 
   @override
   Future<PresenceScanOutcome> scan({
@@ -208,7 +246,8 @@ class FakePresenceScanner implements PresenceScanner {
 }
 
 /// Overridable so tests and the demo can inject a fake without touching the
-/// production build. Defaults to the honest stub.
-final presenceScannerProvider = Provider<PresenceScanner>((ref) {
+/// production build. Defaults to the honest placeholder; the hardware step
+/// returns its real scanner here.
+final presenceScannerProvider = Provider<BeaconScanner>((ref) {
   return const PlatformPresenceScanner();
 });

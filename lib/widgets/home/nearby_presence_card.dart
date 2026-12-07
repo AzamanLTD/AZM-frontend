@@ -22,6 +22,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/nearby_presence_controller.dart';
+import 'package:azaman/providers/presence_session_controller.dart';
 import 'package:azaman/screens/presence/nearby_selector_sheet.dart';
 import 'package:azaman/services/presence/presence_gateway.dart';
 import 'package:azaman/providers/presence_preferences_provider.dart';
@@ -32,6 +33,10 @@ import 'package:azaman/widgets/home/home_reminder_deck.dart';
 HomeReminderCardData? nearbyPresenceCard(WidgetRef ref, BuildContext context) {
   // 1. The server flag. Off ⇒ the feature does not exist anywhere.
   if (!AppConfig.presenceApiEnabled) return null;
+
+  //    The server flag too: once GET /presence/status says off, nothing.
+  final status = ref.watch(presenceStatusProvider).valueOrNull;
+  if (status != null && !status.enabled) return null;
 
   // 2. The lock. Nothing presence-shaped renders above the lock surface.
   final money = ref.watch(moneyAccessProvider);
