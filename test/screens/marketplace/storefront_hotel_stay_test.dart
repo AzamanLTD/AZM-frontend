@@ -82,8 +82,10 @@ Map<String, dynamic> _roomJson(
   double price, {
   int floor = 1,
   String status = 'AVAILABLE',
+  String? priceGhs,
 }) => {
   'id': id,
+  'priceGhs': ?priceGhs,
   'businessProfileId': 'biz-1',
   'roomNumber': number,
   'roomType': type,
@@ -100,6 +102,7 @@ Future<void> _pump(
   WidgetTester tester,
   List<Map<String, dynamic>>? rooms, {
   VoidCallback? onBook,
+  ValueChanged<HotelRoom>? onBookRoom,
 }) async {
   SharedPreferences.setMockInitialValues({});
   await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -118,6 +121,7 @@ Future<void> _pump(
               bizId: 'BIZ-STAY01',
               colors: ThemeProvider.getColors(AzamanTheme.light),
               onBook: onBook ?? () {},
+              onBookRoom: onBookRoom,
             ),
           ),
         ),
@@ -156,6 +160,28 @@ void main() {
       expect(standard.openCount, 2);
       expect(standard.fromPriceUsdc, 60, reason: 'the closed room is not it');
       expect(standard.priceLabel, 'from 60.00 USDC / night');
+    });
+
+    test('types priced in cedis come first, by their cedi rate', () {
+      HotelRoom cedi(String id, String type, String ghs) => HotelRoom.fromJson({
+        'id': id,
+        'roomNumber': id,
+        'roomType': type,
+        'status': 'AVAILABLE',
+        'priceGhs': ghs,
+      });
+      final types = hotelRoomTypes([
+        _room('1', '101', 'OLD_RATE', 20),
+        cedi('2', 'SUITE', '1200.00'),
+        cedi('3', 'STANDARD', '450.00'),
+        _room('4', '104', 'NO_PRICE', 0),
+      ]);
+      expect(types.map((t) => t.type), [
+        'Standard',
+        'Suite',
+        'Old Rate',
+        'No Price',
+      ]);
     });
 
     test('a zero price is not a price', () {
@@ -205,5 +231,49 @@ void main() {
     expect(find.text('Couldn\'t load the rooms'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text('No rooms listed yet'), findsNothing);
+  });
+
+  group('the building', () {
+    testWidgets('floors top first; an open room opens booking on it', (
+      tester,
+    ) async {
+      final picked = <String>[];
+      await _pump(tester, [
+        _roomJson('1', '101', 'STANDARD', 0, priceGhs: '450.00'),
+        _roomJson('2', '102', 'STANDARD', 0, status: 'MAINTENANCE'),
+        _roomJson('3', '204', 'DELUXE', 0, floor: 2, priceGhs: '900.50'),
+        _roomJson('4', '205', 'DELUXE', 0, floor: 2),
+      ], onBookRoom: (r) => picked.add(r.id));
+
+      expect(find.text('Pick your room'), findsOneWidget);
+      final floor2 = tester.getTopLeft(
+        find.byKey(const ValueKey('hotel-floor-2')),
+      );
+      final floor1 = tester.getTopLeft(
+        find.byKey(const ValueKey('hotel-floor-1')),
+      );
+      expect(floor2.dy, lessThan(floor1.dy), reason: 'top floor first');
+
+      // Cedis exactly; a room with no rate says so (never 0); a room not
+      // open for booking is shown closed.
+      expect(find.text('GH₵\u00a0450'), findsOneWidget);
+      expect(find.text('GH₵\u00a0900.50'), findsOneWidget);
+      expect(find.text('No price'), findsOneWidget);
+      expect(find.text('Closed'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const ValueKey('hotel-room-2')));
+      await tester.tap(find.byKey(const ValueKey('hotel-room-2')));
+      await tester.ensureVisible(find.byKey(const ValueKey('hotel-room-3')));
+      await tester.tap(find.byKey(const ValueKey('hotel-room-3')));
+      expect(picked, ['3']);
+    });
+
+    testWidgets('without a booking route the building is not shown', (
+      tester,
+    ) async {
+      await _pump(tester, [_roomJson('1', '101', 'STANDARD', 60)]);
+      expect(find.text('Pick your room'), findsNothing);
+      expect(find.byKey(const Key('hotel-building')), findsNothing);
+    });
   });
 }

@@ -31,7 +31,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 
 /// Which page's pack to draw.
-enum DoodlePage { home, chat, marketplace, save, susu, bills }
+enum DoodlePage { home, chat, marketplace, save, susu, bills, stay }
 
 /// A season that mixes its own glyphs into every pack.
 enum DoodleSeason { none, christmas, independence, halloween }
@@ -160,6 +160,20 @@ List<DoodleGlyph> doodlePack(DoodlePage page) => switch (page) {
     DoodleIcon(HugeIconsStroke.smartPhone01),
     DoodleIcon(HugeIconsStroke.invoice01),
     DoodleIcon(HugeIconsStroke.receiptDollar),
+  ],
+  // Stay: a hotel stay, from the room key to the beach.
+  DoodlePage.stay => const [
+    DoodleMark(),
+    DoodleWord('Stay'),
+    DoodleWord('Akwaaba'),
+    DoodleWord('₵'),
+    DoodleIcon(HugeIconsStroke.bed),
+    DoodleIcon(HugeIconsStroke.key01),
+    DoodleIcon(HugeIconsStroke.hotel01),
+    DoodleIcon(HugeIconsStroke.luggage01),
+    DoodleIcon(HugeIconsStroke.beach),
+    DoodleIcon(HugeIconsStroke.sun01),
+    DoodleIcon(HugeIconsStroke.swimming),
   ],
 };
 

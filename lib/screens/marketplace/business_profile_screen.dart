@@ -776,6 +776,14 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               ).replace(queryParameters: {'roomType': type}).toString(),
             );
           },
+          // A room picked from the building: the booking flow opens on it.
+          onBookRoom: route == null
+              ? null
+              : (room) => context.push(
+                  Uri.parse(
+                    route,
+                  ).replace(queryParameters: {'roomId': room.id}).toString(),
+                ),
         ),
         const SizedBox(height: 16),
         Padding(

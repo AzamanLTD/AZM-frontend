@@ -311,7 +311,7 @@ class _PlanFootprint extends StatelessWidget {
             ),
           ),
           Text(
-            bookable ? '\$${room.basePriceUsdc.toStringAsFixed(0)}' : '—',
+            bookable ? (room.nightly?.short ?? '—') : '—',
             style: AzText.caption.copyWith(
               color: colors.textTertiary,
               fontSize: 8,

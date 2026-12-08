@@ -295,7 +295,7 @@ class _RoomFootprint extends StatelessWidget {
       button: bookable,
       selected: selected,
       label:
-          '${room.displayType} room ${room.roomNumber}, \$${room.basePriceUsdc.toStringAsFixed(0)} USDC per night${bookable ? '' : ', unavailable'}',
+          '${room.displayType} room ${room.roomNumber}, ${room.nightly == null ? 'no price set' : '${room.nightly!.label} a night'}${bookable ? '' : ', unavailable'}',
       child: GestureDetector(
         onTap: bookable ? onTap : null,
         child: Container(
@@ -328,9 +328,7 @@ class _RoomFootprint extends StatelessWidget {
                 ),
               ),
               Text(
-                bookable
-                    ? '\$${room.basePriceUsdc.toStringAsFixed(0)}'
-                    : 'Unavailable',
+                bookable ? (room.nightly?.short ?? 'No price') : 'Unavailable',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AzText.caption.copyWith(color: colors.textTertiary),
