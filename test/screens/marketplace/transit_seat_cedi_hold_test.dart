@@ -71,19 +71,20 @@ SeatAvailability _availability() {
   );
 }
 
-TransitPaymentQuote _quote({String available = '500.00'}) =>
+/// The server's quote for [seats] seats at GH₵ 150.00 each, 8% fee.
+TransitPaymentQuote _quote({String available = '500.00', int seats = 1}) =>
     TransitPaymentQuote(
-      seatIds: const ['1A'],
+      seatIds: [for (var i = 0; i < seats; i++) 'seat-$i'],
       fareUsdc: 0,
       feeUsdc: 0,
       feePct: 0.08,
       totalUsdc: 0,
       availableUsdc: 0,
-      canPay: double.parse(available) >= 162,
+      canPay: double.parse(available) >= 162 * seats,
       currency: 'GHS',
-      fareGhs: '150.00',
-      feeGhs: '12.00',
-      totalGhs: '162.00',
+      fareGhs: '${150 * seats}.00',
+      feeGhs: '${12 * seats}.00',
+      totalGhs: '${162 * seats}.00',
       availableGhs: available,
       cediPayEnabled: true,
     );
@@ -98,7 +99,10 @@ class _FakeService extends MarketplaceBookingService {
   Future<TransitPaymentQuote> quoteSeats({
     required String tripId,
     required List<String> seatIds,
-  }) async => quote;
+  }) async => _quote(
+    available: quote.availableGhs ?? '500.00',
+    seats: seatIds.isEmpty ? 1 : seatIds.length,
+  );
 
   @override
   Future<BookSeatResult> bookSeats({
