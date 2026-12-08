@@ -27,6 +27,8 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -35,6 +37,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 
@@ -152,7 +155,17 @@ class AzTwoToneFrame extends ConsumerWidget {
     this.onRefresh,
     this.floatingAction,
     this.scrollKey,
+    this.doodles,
   });
+
+  /// The page's doodle pack, drawn on the upper tone only (owner, 8 Dec
+  /// 2026): behind the header and the main controls as one continuous
+  /// pattern, thinning out to nothing before the lower tone starts. Null:
+  /// no doodles.
+  final DoodlePage? doodles;
+
+  /// How far above the lower tone the doodles have thinned out to nothing.
+  static const double doodleFade = 56;
 
   /// The page title, on the upper tone.
   final String title;
@@ -202,7 +215,23 @@ class AzTwoToneFrame extends ConsumerWidget {
           child: ColoredBox(
             key: const ValueKey('two_tone_upper'),
             color: tone.upperFill,
-            child: _onUpper(tone, Builder(builder: (c) => upper(c, tone))),
+            child: doodles == null
+                ? _onUpper(tone, Builder(builder: (c) => upper(c, tone)))
+                : Stack(
+                    children: [
+                      Positioned.fill(
+                        child: _HeaderHeight.listen(
+                          (context, headerHeight) => AzDoodleWallpaper(
+                            page: doodles!,
+                            ink: tone.upper.textPrimary,
+                            originY: headerHeight,
+                            fadeBottom: doodleFade,
+                          ),
+                        ),
+                      ),
+                      _onUpper(tone, Builder(builder: (c) => upper(c, tone))),
+                    ],
+                  ),
           ),
         ),
         SliverToBoxAdapter(
@@ -259,74 +288,89 @@ class AzTwoToneFrame extends ConsumerWidget {
       value: overlay.copyWith(statusBarColor: Colors.transparent),
       child: AzTwoToneScope(
         tone: tone,
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          floatingActionButton: floatingAction,
-          body: Stack(
-            children: [
-              // Behind everything: the upper tone over the top half and the
-              // lower tone over the bottom half.
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: Column(
-                    children: [
-                      Expanded(child: ColoredBox(color: tone.upperFill)),
-                      Expanded(child: ColoredBox(color: tone.lowerFill)),
-                    ],
+        child: _HeaderHeight(
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            floatingActionButton: floatingAction,
+            body: Stack(
+              children: [
+                // Behind everything: the upper tone over the top half and the
+                // lower tone over the bottom half.
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Column(
+                      children: [
+                        Expanded(child: ColoredBox(color: tone.upperFill)),
+                        Expanded(child: ColoredBox(color: tone.lowerFill)),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ColoredBox(
-                    color: tone.upperFill,
-                    child: SafeArea(
-                      bottom: false,
-                      child: _onUpper(
-                        tone,
-                        _Header(
-                          title: title,
-                          titleKey: titleKey,
-                          actions: actions,
-                          showBack: canBack,
-                          onBack: onBack,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ColoredBox(
+                      color: tone.upperFill,
+                      child: _HeaderHeight.measure(
+                        child: Stack(
+                          children: [
+                            if (doodles != null)
+                              Positioned.fill(
+                                child: AzDoodleWallpaper(
+                                  page: doodles!,
+                                  ink: tone.upper.textPrimary,
+                                ),
+                              ),
+                            SafeArea(
+                              bottom: false,
+                              child: _onUpper(
+                                tone,
+                                _Header(
+                                  title: title,
+                                  titleKey: titleKey,
+                                  actions: actions,
+                                  showBack: canBack,
+                                  onBack: onBack,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: Stack(
-                      children: [
-                        Positioned.fill(child: scroll),
-                        // Content scrolling up eases under the header
-                        // instead of meeting it at a hard edge.
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          height: 14,
-                          child: IgnorePointer(
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    tone.upperFill,
-                                    tone.upperFill.withValues(alpha: 0),
-                                  ],
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          Positioned.fill(child: scroll),
+                          // Content scrolling up eases under the header
+                          // instead of meeting it at a hard edge.
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: 14,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      tone.upperFill,
+                                      tone.upperFill.withValues(alpha: 0),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -685,4 +729,94 @@ class _RingPainter extends CustomPainter {
       old.color != color ||
       old.track != track ||
       old.stroke != stroke;
+}
+
+/// The fixed header's height, shared with the scrolling upper section so the
+/// two draw one continuous doodle pattern. Measured after layout (it follows
+/// the text size), so it is right from the second frame on.
+class _HeaderHeight extends StatefulWidget {
+  const _HeaderHeight({required this.child});
+  final Widget child;
+
+  /// Reports [child]'s height as the header's.
+  static Widget measure({required Widget child}) =>
+      _HeaderMeasure(child: child);
+
+  /// Rebuilds [builder] with the header's height.
+  static Widget listen(
+    Widget Function(BuildContext context, double headerHeight) builder,
+  ) => Builder(
+    builder: (context) {
+      final notifier = context
+          .dependOnInheritedWidgetOfExactType<_HeaderHeightScope>()
+          ?.notifier;
+      if (notifier == null) return builder(context, 0);
+      return ValueListenableBuilder<double>(
+        valueListenable: notifier,
+        builder: (context, h, _) => builder(context, h),
+      );
+    },
+  );
+
+  @override
+  State<_HeaderHeight> createState() => _HeaderHeightState();
+}
+
+class _HeaderHeightState extends State<_HeaderHeight> {
+  final ValueNotifier<double> _height = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _height.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _HeaderHeightScope(notifier: _height, child: widget.child);
+}
+
+class _HeaderHeightScope extends InheritedWidget {
+  const _HeaderHeightScope({required this.notifier, required super.child});
+  final ValueNotifier<double> notifier;
+
+  @override
+  bool updateShouldNotify(_HeaderHeightScope old) => old.notifier != notifier;
+}
+
+class _HeaderMeasure extends SingleChildRenderObjectWidget {
+  const _HeaderMeasure({required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderHeaderMeasure(
+    context.dependOnInheritedWidgetOfExactType<_HeaderHeightScope>()?.notifier,
+  );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderHeaderMeasure renderObject,
+  ) {
+    renderObject.notifier = context
+        .dependOnInheritedWidgetOfExactType<_HeaderHeightScope>()
+        ?.notifier;
+  }
+}
+
+class _RenderHeaderMeasure extends RenderProxyBox {
+  _RenderHeaderMeasure(this.notifier);
+  ValueNotifier<double>? notifier;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final n = notifier;
+    final h = size.height;
+    if (n != null && n.value != h) {
+      // Never notify during layout: listeners rebuild next frame.
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (n.value != h) n.value = h;
+      });
+    }
+  }
 }
