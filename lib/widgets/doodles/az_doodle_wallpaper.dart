@@ -210,6 +210,9 @@ class DoodlePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Glyphs near an edge are turned and nudged; never let them draw over
+    // whatever sits above or beside the wallpaper.
+    canvas.clipRect(Offset.zero & size);
     final pack = doodlePack(page);
     final extra = doodleSeasonPack(season);
     final cols = (size.width / cell).ceil() + 1;
