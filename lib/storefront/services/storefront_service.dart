@@ -599,9 +599,13 @@ class StorefrontService {
     FinancialOperationRef? ref,
     String? idempotencyKey,
     String paymentMode = 'DIRECT',
+    String? currency,
   }) async {
     final body = {
       'items': items,
+      // 'GHS': a cedi cart, priced from the store's own cedi prices and paid
+      // from the cedi wallet. Omitted: the USDC cart as before.
+      if (currency != null) 'currency': currency,
       if (customerNotes != null) 'customerNotes': customerNotes,
       if (deliveryNotes != null) 'deliveryNotes': deliveryNotes,
       'paymentMode': paymentMode,

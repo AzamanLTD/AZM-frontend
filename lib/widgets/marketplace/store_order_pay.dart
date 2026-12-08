@@ -14,10 +14,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/marketplace/store_price.dart'
+    show cediPesewas, pesewasToGhsString;
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 
@@ -30,9 +33,17 @@ class StoreOrderPayment {
     required this.storeName,
     this.orderRef,
     this.itemCount,
+    this.amountGhs,
+    this.feeGhs,
   });
 
   final String escrowId;
+
+  /// A cedi order's escrow (currency GHS): its exact cedi amount and fee
+  /// ("111.00"), paid from the cedi wallet. Null for a USDC order.
+  final String? amountGhs;
+  final String? feeGhs;
+  bool get inCedi => amountGhs != null;
   final double amountUsdc;
   final double feeUsdc;
   final String storeName;
@@ -41,6 +52,23 @@ class StoreOrderPayment {
 
   double get totalUsdc =>
       double.parse((amountUsdc + feeUsdc).toStringAsFixed(6));
+
+  /// The exact cedi total of a cedi order ("111.56"), or null.
+  String? get totalGhs {
+    final a = cediPesewas(amountGhs);
+    if (a == null) return null;
+    return pesewasToGhsString(a + (cediPesewas(feeGhs) ?? 0));
+  }
+
+  String _ghs(String? v) => AzMoney.ghsExact(v) ?? 'GH₵ ${v ?? '0.00'}';
+
+  /// What the buyer pays, as shown on the Pay button: "GH₵ 111.56" for a
+  /// cedi order, "$12.56" for a USDC one.
+  String get totalLabel => inCedi ? _ghs(totalGhs) : storeUsdcLabel(totalUsdc);
+  String get amountLabel =>
+      inCedi ? _ghs(amountGhs) : storeUsdcLabel(amountUsdc);
+  String get feeLabel =>
+      inCedi ? _ghs(feeGhs ?? '0.00') : storeUsdcLabel(feeUsdc);
 
   static double _num(Object? v) =>
       v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0);
@@ -63,6 +91,21 @@ class StoreOrderPayment {
     if (id == null || id.isEmpty) return null;
     final business = order['businessProfile'];
     final items = order['items'];
+    final cedi =
+        '${escrow['currency'] ?? order['currency'] ?? ''}'.toUpperCase() ==
+        'GHS';
+    String? exact(Object? v) {
+      if (v == null) return null;
+      final p = cediPesewas(v);
+      return p == null ? null : pesewasToGhsString(p);
+    }
+
+    final amountGhs = cedi
+        ? exact(escrow['amountGhs'] ?? order['amountGhs'])
+        : null;
+    // A cedi order without a readable cedi amount is not offered for payment
+    // here (never shown as 0 or as a USDC figure).
+    if (cedi && amountGhs == null) return null;
     return StoreOrderPayment(
       escrowId: id,
       amountUsdc: _num(escrow['amountUsdc'] ?? order['amountUsdc']),
@@ -73,6 +116,8 @@ class StoreOrderPayment {
           'the store',
       orderRef: order['orderRef']?.toString(),
       itemCount: items is List ? items.length : null,
+      amountGhs: amountGhs,
+      feeGhs: cedi ? (exact(escrow['feeGhs']) ?? '0.00') : null,
     );
   }
 }
@@ -110,7 +155,7 @@ Future<StorePayResult> payStoreOrder(
   })?
   ask,
 }) async {
-  final total = storeUsdcLabel(payment.totalUsdc);
+  final total = payment.totalLabel;
   final approved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
@@ -160,7 +205,7 @@ class StoreOrderPaySummary extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
-    final total = storeUsdcLabel(payment.totalUsdc);
+    final total = payment.totalLabel;
     TextStyle row({bool strong = false}) => TextStyle(
       color: strong ? colors.textPrimary : colors.textSecondary,
       fontSize: strong ? 16 : 14,
@@ -204,11 +249,11 @@ class StoreOrderPaySummary extends ConsumerWidget {
               payment.itemCount == null
                   ? 'Order'
                   : 'Order · ${payment.itemCount} ${payment.itemCount == 1 ? 'item' : 'items'}',
-              storeUsdcLabel(payment.amountUsdc),
+              payment.amountLabel,
             ),
-            line('Azaman fee', storeUsdcLabel(payment.feeUsdc)),
+            line('Azaman fee', payment.feeLabel),
             Divider(color: colors.divider, height: 18),
-            line('Total', '$total USDC', strong: true),
+            line('Total', payment.inCedi ? total : '$total USDC', strong: true),
             const SizedBox(height: 10),
             Text(
               'Paid from your Azaman wallet and held for you. ${payment.storeName} is paid when you tap Got it, '

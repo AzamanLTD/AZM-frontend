@@ -150,7 +150,8 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
       ),
       const SizedBox(width: AzSpace.sm),
       // Cedi leads when every line has a cedi price; the USDC figure beside
-      // it is what checkout charges. Otherwise the USDC total, as before.
+      // it is what a USDC checkout charges. A cedi cart is paid in cedis, so
+      // no USDC figure. Otherwise the USDC total, as before.
       Text(
         AzMoney.ghsExact(cart.subtotalGhs) ??
             '${AzMoney.amount(cart.subtotal)} USDC',
@@ -164,7 +165,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
           tracking: 0,
         ),
       ),
-      if (cart.subtotalGhs != null) ...[
+      if (cart.subtotalGhs != null && !cart.paysInCedi) ...[
         const SizedBox(width: AzSpace.xs),
         Text(
           'pay ${AzMoney.amount(cart.subtotal)} USDC',
