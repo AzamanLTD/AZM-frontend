@@ -57,6 +57,8 @@ import 'package:azaman/experience/demo/demo_guard.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/marketplace_relevance_provider.dart';
 import 'package:azaman/providers/marketplace_resume_provider.dart';
+import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/providers/sonar_preview_provider.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
@@ -112,7 +114,22 @@ List<HomeReminderCardData> homeReminderCards(
   //    visibility ladder holds — the builder returns null otherwise, so an
   //    invisible feature contributes no card and no measurement.
   final nearby = nearbyPresenceCard(ref, context);
-  if (nearby != null) list.add(nearby);
+  if (nearby != null) {
+    list.add(nearby);
+  } else if (ref.watch(sonarPreviewProvider).lastSweepAt != null &&
+      !ref.watch(moneyAccessProvider).isLocked) {
+    // Presence is not live yet, and the member pressed the sonar button:
+    // say honestly what is coming. Never a found store.
+    list.add(
+      const HomeReminderCardData(
+        id: kNearbyPreviewCardId,
+        eyebrow: 'NEARBY',
+        title: 'Nearby stores are coming',
+        subtitle: 'Soon Azaman will know the store you walk into',
+        icon: HugeIconsSolid.radar03,
+      ),
+    );
+  }
 
   // 1. The soonest pending Susu cycle across the caller's ACTIVE Susus.
   final mine = ref.watch(susuListProvider).valueOrNull ?? const <SusuSummary>[];
@@ -521,6 +538,21 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
       if (_frontIdHash != deckHash) {
         _frontIdHash = deckHash;
         _front = cards.isEmpty ? 0 : _front % cards.length;
+      }
+    }
+
+    // A one-shot focus request (the sonar button): bring that card to the
+    // front once it exists, then clear the request.
+    final focusId = ref.watch(reminderDeckFocusProvider);
+    if (focusId != null) {
+      final at = cards.indexWhere((c) => c.id == focusId);
+      if (at >= 0) {
+        _front = at;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          final req = ref.read(reminderDeckFocusProvider.notifier);
+          if (req.state == focusId) req.state = null;
+        });
       }
     }
 

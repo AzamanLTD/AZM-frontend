@@ -27,6 +27,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
@@ -244,13 +245,140 @@ class _RecentBubbleFace extends StatelessWidget {
                 ]
               : null,
         ),
-        child: Text(
-          'Recent',
-          key: selected ? const ValueKey('home-activity-header-title') : null,
-          style: AzText.body.copyWith(
-            color: Color.lerp(idleInk, activeInk, active),
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.1,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Recent',
+              key: selected
+                  ? const ValueKey('home-activity-header-title')
+                  : null,
+              style: AzText.body.copyWith(
+                color: Color.lerp(idleInk, activeInk, active),
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.1,
+              ),
+            ),
+            // Owner direction (8 Dec 2026): the Recent pill points DOWN,
+            // so members see that scrolling on takes them to Recent. The
+            // arrow turns up once the surface has been entered.
+            if (!selected) ...[
+              const SizedBox(width: 6),
+              Transform.rotate(
+                angle: math.pi * active,
+                child: RecentCueChevron(
+                  color: Color.lerp(colors.textSecondary, activeInk, active)!,
+                  bob: active == 0,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The down arrow on the Recent pill. When it first appears it bobs
+/// downward twice (a finite cue, then rest: no endless motion on Home);
+/// with reduced motion it is a still arrow.
+class RecentCueChevron extends StatefulWidget {
+  const RecentCueChevron({super.key, required this.color, this.bob = true});
+
+  final Color color;
+  final bool bob;
+
+  @override
+  State<RecentCueChevron> createState() => _RecentCueChevronState();
+}
+
+class _RecentCueChevronState extends State<RecentCueChevron>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _bob = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1800),
+  );
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    if (widget.bob && AzMotion.of(context).travel) _bob.forward();
+  }
+
+  @override
+  void dispose() {
+    _bob.dispose();
+    super.dispose();
+  }
+
+  /// Two soft dips in the last two thirds of the run (the first third is
+  /// the wait while Home settles).
+  static double _dip(double t) {
+    if (t < 1 / 3) return 0;
+    final u = (t - 1 / 3) * 1.5; // 0..1
+    return math.sin(u * 2 * math.pi * 2).abs() * (1 - u);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _bob,
+      builder: (context, child) => Transform.translate(
+        offset: Offset(0, 3.5 * _dip(_bob.value)),
+        child: child,
+      ),
+      child: Icon(HugeIconsStroke.arrowDown01, size: 16, color: widget.color),
+    );
+  }
+}
+
+/// A floating copy of the Recent pill, shown above the nav band on phones
+/// where the real doorway sits below the fold (owner, 8 Dec 2026: Recent
+/// must be visible). Fades away as the real one scrolls into view.
+class RecentFloatingCue extends ConsumerWidget {
+  const RecentFloatingCue({super.key, required this.onOpen});
+
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = homeColors(context, ref);
+    return ScaleTap(
+      key: const ValueKey('recent_floating_cue'),
+      onTap: () {
+        AzamanHaptics.nav();
+        onOpen();
+      },
+      child: Semantics(
+        button: true,
+        label: 'Recent transactions',
+        excludeSemantics: true,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AzSpace.lg,
+            vertical: AzSpace.sm,
+          ),
+          decoration: BoxDecoration(
+            color: colors.card,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: colors.border, width: 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Recent',
+                style: AzText.caption.copyWith(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(width: 6),
+              RecentCueChevron(color: colors.textSecondary),
+            ],
           ),
         ),
       ),
