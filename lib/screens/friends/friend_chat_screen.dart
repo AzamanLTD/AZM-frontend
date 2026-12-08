@@ -43,16 +43,26 @@ import 'package:azaman/widgets/chat/chat_conversation_header.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:flutter/services.dart';
 
+/// A money or ticket flow to open as soon as the conversation shows, so an
+/// entry point outside the chat (the Recent bubbles, the chat list's action
+/// pills) lands IN the conversation: whatever is sent or requested appears
+/// right there as its money card.
+enum ChatStartAction { send, request, ticket }
+
 class FriendChatScreen extends ConsumerStatefulWidget {
   final String friendshipId;
   final String friendUsername;
   final int friendId;
+
+  /// Opened once, after the first frame. Null opens the plain chat.
+  final ChatStartAction? startAction;
 
   const FriendChatScreen({
     super.key,
     required this.friendshipId,
     required this.friendUsername,
     required this.friendId,
+    this.startAction,
   });
 
   @override
@@ -121,6 +131,21 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
           .read(chatTrustMetricsProvider(widget.friendshipId).notifier)
           .primeIfNeeded();
     });
+
+    final start = widget.startAction;
+    if (start != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        switch (start) {
+          case ChatStartAction.send:
+            _openSendComposer();
+          case ChatStartAction.request:
+            _openRequestModal();
+          case ChatStartAction.ticket:
+            _openTicketSheet();
+        }
+      });
+    }
 
     // Listen for scroll to load more
     _scrollController.addListener(() {
@@ -547,6 +572,18 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
     }
   }
 
+  void _openTicketSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => TicketCreateSheet(
+        friendshipId: widget.friendshipId,
+        peerName: widget.friendUsername,
+      ),
+    );
+  }
+
   /// Request-funds rail: unchanged endpoint, signed-intent confirmation,
   /// biometric/2FA safeguards, fulfill/decline flows. The modal now opens
   /// directly on Request; Send lives in the shared composer.
@@ -891,17 +928,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                 onClearReply: () => setState(() => _replyTo = null),
                 onSendMoney: () => _openSendComposer(),
                 onRequestMoney: _openRequestModal,
-                onTickets: () {
-                  showModalBottomSheet(
-                    context: context,
-                    isScrollControlled: true,
-                    backgroundColor: Colors.transparent,
-                    builder: (_) => TicketCreateSheet(
-                      friendshipId: widget.friendshipId,
-                      peerName: widget.friendUsername,
-                    ),
-                  );
-                },
+                onTickets: _openTicketSheet,
                 onSendText: (text) {
                   ref
                       .read(premiumChatProvider(params).notifier)

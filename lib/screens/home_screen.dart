@@ -755,20 +755,18 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
           body: Stack(
             children: [
               // The lower tone: the card's colour family behind the whole
-              // Home (the black panel covers the top). Fades with the wallet
-              // composition during the handoff to Recent Activity.
+              // Home (the black panel covers the top). Owner (8 Dec 2026):
+              // it STAYS when Recent opens, so Recent reads as an extension
+              // of Home's lower part, never a blank page.
               Positioned.fill(
                 child: IgnorePointer(
-                  child: Opacity(
-                    opacity: (1 - t).clamp(0.0, 1.0),
-                    child: ColoredBox(
-                      color: lowerFill,
-                      // Owner (8 Dec 2026): the Home doodle pack on the
-                      // coloured tone. The upper panel paints over it.
-                      child: AzDoodleWallpaper(
-                        page: DoodlePage.home,
-                        ink: lowerColors.textPrimary,
-                      ),
+                  child: ColoredBox(
+                    color: lowerFill,
+                    // Owner (8 Dec 2026): the Home doodle pack on the
+                    // coloured tone. The upper panel paints over it.
+                    child: AzDoodleWallpaper(
+                      page: DoodlePage.home,
+                      ink: lowerColors.textPrimary,
                     ),
                   ),
                 ),
@@ -1044,13 +1042,15 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                           opacity: t,
                           child: Padding(
                             padding: EdgeInsets.only(top: peekBand),
-                            child: HomeActivitySurface(
-                              onClose: _collapseActivity,
-                              active: walletGone,
-                              headingProgress: t,
-                              armedCue: _handoffArmedDepth,
-                              onTopPullUpdate: _onActivityPullUpdate,
-                              onTopPullEnd: _onActivityPullEnd,
+                            child: lower(
+                              HomeActivitySurface(
+                                onClose: _collapseActivity,
+                                active: walletGone,
+                                headingProgress: t,
+                                armedCue: _handoffArmedDepth,
+                                onTopPullUpdate: _onActivityPullUpdate,
+                                onTopPullEnd: _onActivityPullEnd,
+                              ),
                             ),
                           ),
                         ),

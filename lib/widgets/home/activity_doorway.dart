@@ -40,6 +40,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/activity_actions.dart';
+import 'package:azaman/widgets/home/recent_circles.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 
@@ -446,6 +447,9 @@ class _HomeActivitySurfaceState extends ConsumerState<HomeActivitySurface>
     with SingleTickerProviderStateMixin {
   bool _entered = false;
 
+  /// Owner (8 Dec 2026): All, Sent, Received, Susu, Bills, Stores.
+  RecentFilter _filter = RecentFilter.all;
+
   // ── ENTRANCE CHOREOGRAPHY (EXPERIENCE PASS §8) ──────────────────────────
   // ONE controller drives the whole list: the first rows settle in first
   // and the rest follow with a tiny stagger. No per-row animations, no
@@ -603,9 +607,154 @@ class _HomeActivitySurfaceState extends ConsumerState<HomeActivitySurface>
     return false;
   }
 
+  /// Owner (8 Dec 2026): Recent is more than a list of rows. One scroll:
+  /// people & circles, what is coming up, the filters, then the activity
+  /// grouped by day ("Today", "Yesterday", "Mon 6 Dec").
+  Widget _buildList(
+    AzamanColors colors,
+    List<TransactionRecord> records,
+    TransactionHistoryState history,
+    bool reduceMotion,
+  ) {
+    final now = DateTime.now();
+    final shown = records.where(_filter.matches).toList(growable: false);
+    final items = <Widget Function()>[
+      () => Padding(
+        padding: const EdgeInsets.only(bottom: AzSpace.lg),
+        child: RecentCirclesStrip(colors: colors),
+      ),
+      () => Padding(
+        padding: const EdgeInsets.only(bottom: AzSpace.lg),
+        child: ComingUpStrip(colors: colors),
+      ),
+      () => Padding(
+        padding: const EdgeInsets.only(bottom: AzSpace.md),
+        child: RecentFilterChips(
+          selected: _filter,
+          colors: colors,
+          onChanged: (f) => setState(() => _filter = f),
+        ),
+      ),
+    ];
+
+    if (records.isEmpty) {
+      items.add(
+        () => Padding(
+          padding: const EdgeInsets.all(AzSpace.xxl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Correction B — the exact semantic structure: one bold
+              // centered line, one normal centered line.
+              Text(
+                'Your activity will appear here',
+                key: const ValueKey('home-activity-empty-title'),
+                textAlign: TextAlign.center,
+                style: AzText.titleL.copyWith(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: AzSpace.sm),
+              Text(
+                "Click the plus button and 'Add Money' to make your first deposit to get started.",
+                key: const ValueKey('home-activity-empty-body'),
+                textAlign: TextAlign.center,
+                style: AzText.body.copyWith(color: colors.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else if (shown.isEmpty) {
+      items.add(
+        () => Padding(
+          padding: const EdgeInsets.all(AzSpace.xxl),
+          child: Text(
+            'Nothing under ${_filter.label} yet',
+            key: const ValueKey('home-activity-filter-empty'),
+            textAlign: TextAlign.center,
+            style: AzText.body.copyWith(color: colors.textSecondary),
+          ),
+        ),
+      );
+    } else {
+      String? lastDay;
+      for (var i = 0; i < shown.length; i++) {
+        final txn = shown[i];
+        final day = recentDayLabel(txn.createdAt.toLocal(), now);
+        if (day != lastDay) {
+          lastDay = day;
+          items.add(
+            () => Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AzSpace.lg,
+                AzSpace.sm,
+                AzSpace.lg,
+                AzSpace.xs,
+              ),
+              child: Text(
+                day,
+                style: AzText.caption.copyWith(
+                  color: colors.textSecondary,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ),
+          );
+        }
+        final rowIndex = i;
+        items.add(
+          () => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
+            child: _StaggeredRow(
+              controller: _entrance,
+              index: rowIndex,
+              child: _ActivityActionRow(
+                txn: txn,
+                colors: colors,
+                reduceMotion: reduceMotion,
+              ),
+            ),
+          ),
+        );
+      }
+    }
+
+    // +1 trailing slot while a next page exists: the cursor pagination
+    // (hasMore/nextCursor) continues the list beyond the first page.
+    if (records.isNotEmpty && history.hasMore) {
+      items.add(
+        () => Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
+          child: _LoadMoreTile(
+            key: const ValueKey('home-activity-load-more'),
+            loading: history.isLoading,
+            onLoadMore: () =>
+                ref.read(transactionHistoryProvider.notifier).loadMore(),
+          ),
+        ),
+      );
+    }
+
+    return ListView.builder(
+      key: const ValueKey('home-activity-list'),
+      controller: _listScroll,
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: ClampingScrollPhysics(),
+      ),
+      padding: const EdgeInsets.only(bottom: AzSpace.xxl),
+      itemCount: items.length,
+      itemBuilder: (context, i) => items[i](),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    // Owner (8 Dec 2026): Recent sits on Home's lower tone, so it reads the
+    // lower tone's colours (published by Home through HomePanelScope).
+    final colors = homeColors(context, ref);
     final history = ref.watch(transactionHistoryProvider);
     // UX-CORRECTION §7: economic activity only. The source is the real
     // transaction history (/finance/transactions), and the surface keeps
@@ -666,79 +815,11 @@ class _HomeActivitySurfaceState extends ConsumerState<HomeActivitySurface>
               ),
             ),
           )
-        else if (records.isEmpty)
-          Expanded(
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(AzSpace.xxl),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    // Correction B — the exact semantic structure: one
-                    // bold centered line, one normal centered line.
-                    Text(
-                      'Your activity will appear here',
-                      key: const ValueKey('home-activity-empty-title'),
-                      textAlign: TextAlign.center,
-                      style: AzText.titleL.copyWith(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: AzSpace.sm),
-                    Text(
-                      "Click the plus button and 'Add Money' to make your first deposit to get started.",
-                      key: const ValueKey('home-activity-empty-body'),
-                      textAlign: TextAlign.center,
-                      style: AzText.body.copyWith(color: colors.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          )
         else
           Expanded(
             child: NotificationListener<ScrollNotification>(
               onNotification: _onScrollNotification,
-              child: ListView.builder(
-                key: const ValueKey('home-activity-list'),
-                controller: _listScroll,
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: ClampingScrollPhysics(),
-                ),
-                padding: const EdgeInsets.fromLTRB(
-                  AzSpace.lg,
-                  0,
-                  AzSpace.lg,
-                  AzSpace.xxl,
-                ),
-                // +1 trailing slot while a next page exists: the cursor
-                // pagination (hasMore/nextCursor) continues the list
-                // beyond the first page.
-                itemCount: records.length + (history.hasMore ? 1 : 0),
-                itemBuilder: (context, i) {
-                  if (i == records.length) {
-                    return _LoadMoreTile(
-                      key: const ValueKey('home-activity-load-more'),
-                      loading: history.isLoading,
-                      onLoadMore: () => ref
-                          .read(transactionHistoryProvider.notifier)
-                          .loadMore(),
-                    );
-                  }
-                  return _StaggeredRow(
-                    controller: _entrance,
-                    index: i,
-                    child: _ActivityActionRow(
-                      txn: records[i],
-                      colors: colors,
-                      reduceMotion: reduceMotion,
-                    ),
-                  );
-                },
-              ),
+              child: _buildList(colors, records, history, reduceMotion),
             ),
           ),
       ],
