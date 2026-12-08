@@ -64,8 +64,9 @@ Map<String, dynamic> _stay(
   'reservationRef': 'RES-$id',
   'status': status,
   'customer': {'username': guest},
-  'startDatetime': '2026-12-${startDay}T14:00:00.000Z',
-  'endDatetime': '2026-12-${endDay}T11:00:00.000Z',
+  'startDatetime':
+      '2026-12-${startDay.toString().padLeft(2, '0')}T14:00:00.000Z',
+  'endDatetime': '2026-12-${endDay.toString().padLeft(2, '0')}T11:00:00.000Z',
   'partySize': party,
   'room': {'id': 'room-$room', 'roomNumber': room},
 };
