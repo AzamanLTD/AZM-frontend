@@ -1,24 +1,23 @@
 // =============================================================================
-// YOUR STAY — the guest's own page for one hotel stay.
+// YOUR STAY: the guest's own page for one hotel stay.
 //
 // Opened after booking ("Open your stay" on the arrival sheet) and from the
 // stay's card in Orders & bookings, at /stays/:reservationId. It reads the
 // guest's reservations (GET /api/marketplace/reservations/me) and shows the
-// one asked for:
+// one asked for, on the app's two-tone frame (AzTwoToneFrame, with the stay
+// doodles on the upper tone):
 //
-//   upper panel (the mode's white or black): the hotel, the room, the dates
-//     and nights, the guests, where the stay stands, and the check-in QR
-//     when it can be shown (from 24 hours before check-in, once confirmed);
-//   lower area (the card colour): what the stay costs in its own currency
-//     (cedis for a cedi stay, never 0 for an unknown price), what was paid
-//     and where that money is, and what cancelling would cost.
+//   upper tone: the hotel, the room, the dates and nights, the guests, where
+//     the stay stands, and the check-in QR when it can be shown (from 24
+//     hours before check-in, once confirmed);
+//   lower tone: what the stay costs in its own currency (cedis for a cedi
+//     stay, never 0 for an unknown price), what was paid and where that money
+//     is, and what cancelling would cost.
 //
 // Nothing here is invented: no room, price or payment is shown that the
-// server did not send. The room bill (charges posted to the room) and
-// requests (towels, housekeeping, the front desk) join this page when the
-// server has them; until then the page shows only the stay itself.
+// server did not send.
 //
-// A digital room key would sit in the upper panel beside the check-in QR
+// A digital room key would sit on the upper tone below the check-in QR
 // (see [YourStayScreen.keySlot]); none is issued today.
 // =============================================================================
 
@@ -30,11 +29,10 @@ import 'package:intl/intl.dart';
 
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
-import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
-import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// Where a stay stands, in the guest's words.
 String stayStatusLabel(ReservationSummary r) =>
@@ -99,13 +97,33 @@ String? stayTermsLine(ReservationSummary r, DateTime now) {
   return parts.join(' ');
 }
 
+/// "Deluxe King · Floor 2", or null when the server named neither.
+String? stayRoomDetail(ReservationSummary r) {
+  final type = r.roomType;
+  final words = type == null || type.isEmpty
+      ? null
+      : type
+            .toLowerCase()
+            .split('_')
+            .where((w) => w.isNotEmpty)
+            .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+            .join(' ');
+  final floor = switch (r.roomFloor) {
+    null => null,
+    0 => 'Ground floor',
+    final f => 'Floor $f',
+  };
+  final parts = [?words, ?floor];
+  return parts.isEmpty ? null : parts.join(' · ');
+}
+
 class YourStayScreen extends ConsumerWidget {
   final String reservationId;
 
   /// The clock, for tests; null is now.
   final DateTime? now;
 
-  /// Where a digital room key would show, beside the check-in QR. Null: no
+  /// Where a digital room key would show, below the check-in QR. Null: no
   /// key (none is issued today).
   final Widget Function(ReservationSummary stay)? keySlot;
 
@@ -118,254 +136,106 @@ class YourStayScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = ref.watch(themeProvider);
-    final dark = theme.colors.isDark;
-    final panel = homePanelColors(theme);
-    final lower = homeLowerColors(theme);
     final list = ref.watch(myReservationsProvider);
     final stay = list.valueOrNull
         ?.where((r) => r.id == reservationId)
         .firstOrNull;
+    final clock = now ?? DateTime.now();
+    Future<void> refresh() => ref.refresh(myReservationsProvider.future);
 
-    Widget message(String text, {VoidCallback? retry}) => _Message(
-      key: const Key('your-stay-message'),
-      text: text,
-      colors: panel,
-      retry: retry,
-    );
+    if (stay == null) {
+      return AzTwoToneFrame(
+        key: const Key('your-stay'),
+        doodles: DoodlePage.stay,
+        title: 'Your stay',
+        onRefresh: refresh,
+        upper: (context, tone) => _Message(
+          key: const Key('your-stay-message'),
+          loading: list.isLoading,
+          text: list.hasError
+              ? 'Could not load your stay.'
+              : 'This stay is not in your bookings.',
+          retry: list.hasError
+              ? () => ref.invalidate(myReservationsProvider)
+              : null,
+          tone: tone,
+        ),
+        lower: (context, tone) => const SizedBox(height: AzSpace.xl),
+      );
+    }
 
-    return Scaffold(
+    return AzTwoToneFrame(
       key: const Key('your-stay'),
-      backgroundColor: homeLowerFill(dark, theme.cardVariant),
-      body: stay != null
-          ? RefreshIndicator(
-              onRefresh: () => ref.refresh(myReservationsProvider.future),
-              child: _StayView(
-                stay: stay,
-                panel: panel,
-                lower: lower,
-                panelFill: homePanelFill(dark),
-                now: now ?? DateTime.now(),
-                keySlot: keySlot,
-              ),
-            )
-          : ColoredBox(
-              color: homePanelFill(dark),
-              child: SafeArea(
-                child: Column(
-                  children: [
-                    _TopBar(colors: panel),
-                    Expanded(
-                      child: list.isLoading
-                          ? Center(
-                              child: CircularProgressIndicator(
-                                color: panel.textSecondary,
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : list.hasError
-                          ? message(
-                              'Could not load your stay.',
-                              retry: () =>
-                                  ref.invalidate(myReservationsProvider),
-                            )
-                          : message('This stay is not in your bookings.'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-    );
-  }
-}
-
-class _TopBar extends StatelessWidget {
-  final AzamanColors colors;
-  final Widget? trailing;
-
-  const _TopBar({required this.colors, this.trailing});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 16, 0),
-      child: Row(
-        children: [
-          IconButton(
-            key: const Key('your-stay-back'),
-            tooltip: 'Back',
-            icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-            onPressed: () => context.canPop() ? context.pop() : context.go('/'),
-          ),
-          const Spacer(),
-          ?trailing,
-        ],
-      ),
+      doodles: DoodlePage.stay,
+      title: stay.businessName,
+      titleKey: const Key('your-stay-title'),
+      onRefresh: refresh,
+      upper: (context, tone) =>
+          _Upper(stay: stay, tone: tone, now: clock, keySlot: keySlot),
+      lower: (context, tone) => _Lower(stay: stay, tone: tone, now: clock),
     );
   }
 }
 
 class _Message extends StatelessWidget {
   final String text;
-  final AzamanColors colors;
+  final bool loading;
+  final AzTwoTone tone;
   final VoidCallback? retry;
 
   const _Message({
     super.key,
     required this.text,
-    required this.colors,
+    required this.loading,
+    required this.tone,
     this.retry,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AzSpace.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(HugeIconsStroke.hotel01, size: 32, color: colors.textTertiary),
-            const SizedBox(height: AzSpace.md),
-            Text(
-              text,
-              textAlign: TextAlign.center,
-              style: AzText.body.copyWith(color: colors.textSecondary),
-            ),
-            if (retry != null) ...[
-              const SizedBox(height: AzSpace.sm),
-              TextButton(onPressed: retry, child: const Text('Try again')),
-            ],
-          ],
-        ),
+    final c = tone.upper;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
+      child: Center(
+        child: loading
+            ? CircularProgressIndicator(color: c.textSecondary, strokeWidth: 2)
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    HugeIconsStroke.hotel01,
+                    size: 32,
+                    color: c.textTertiary,
+                  ),
+                  const SizedBox(height: AzSpace.md),
+                  Text(
+                    text,
+                    textAlign: TextAlign.center,
+                    style: AzText.body.copyWith(color: c.textSecondary),
+                  ),
+                  if (retry != null) ...[
+                    const SizedBox(height: AzSpace.sm),
+                    TextButton(
+                      onPressed: retry,
+                      child: const Text('Try again'),
+                    ),
+                  ],
+                ],
+              ),
       ),
     );
   }
 }
 
-class _StayView extends StatelessWidget {
+class _Upper extends StatelessWidget {
   final ReservationSummary stay;
-  final AzamanColors panel;
-  final AzamanColors lower;
-  final Color panelFill;
+  final AzTwoTone tone;
   final DateTime now;
   final Widget Function(ReservationSummary stay)? keySlot;
 
-  const _StayView({
+  const _Upper({
     required this.stay,
-    required this.panel,
-    required this.lower,
-    required this.panelFill,
-    required this.now,
-    required this.keySlot,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final r = stay;
-    final terms = stayTermsLine(r, now);
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.zero,
-      children: [
-        _UpperPanel(
-          stay: r,
-          colors: panel,
-          fill: panelFill,
-          now: now,
-          keySlot: keySlot,
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AzSpace.lg,
-            AzSpace.xl,
-            AzSpace.lg,
-            AzSpace.xxxl,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Section(
-                key: const Key('your-stay-payment'),
-                title: 'Payment',
-                colors: lower,
-                children: [
-                  _Row(
-                    label: r.nights > 0
-                        ? 'Stay · ${r.nights} ${r.nights == 1 ? 'night' : 'nights'}'
-                        : 'Stay',
-                    value: r.price?.label ?? 'No price set',
-                    colors: lower,
-                    valueKey: const Key('your-stay-price'),
-                  ),
-                  if (r.paidTotal != null && r.paidTotal != r.paidPrice)
-                    _Row(
-                      label: 'Paid with the fee',
-                      value: r.paidTotal!.label,
-                      colors: lower,
-                    ),
-                  const SizedBox(height: AzSpace.xs),
-                  Text(
-                    r.paymentLine ??
-                        'Nothing paid in the app. You pay ${r.businessName} at the hotel.',
-                    key: const Key('your-stay-payment-line'),
-                    style: AzText.bodyS.copyWith(
-                      color: lower.textSecondary,
-                      fontFeatures: AzText.tabular,
-                    ),
-                  ),
-                ],
-              ),
-              if (terms != null) ...[
-                const SizedBox(height: AzSpace.md),
-                _Section(
-                  key: const Key('your-stay-terms'),
-                  title: 'If plans change',
-                  colors: lower,
-                  children: [
-                    Text(
-                      terms,
-                      style: AzText.bodyS.copyWith(color: lower.textSecondary),
-                    ),
-                  ],
-                ),
-              ],
-              if (r.bizId != null && r.bizId!.isNotEmpty) ...[
-                const SizedBox(height: AzSpace.md),
-                OutlinedButton.icon(
-                  key: const Key('your-stay-hotel'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: lower.textPrimary,
-                    side: BorderSide(color: lower.border),
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: AzRadius.brMd,
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  onPressed: () => context.push('/business/${r.bizId}'),
-                  icon: const Icon(HugeIconsStroke.store01, size: 18),
-                  label: Text('Open ${r.businessName}'),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _UpperPanel extends StatelessWidget {
-  final ReservationSummary stay;
-  final AzamanColors colors;
-  final Color fill;
-  final DateTime now;
-  final Widget Function(ReservationSummary stay)? keySlot;
-
-  const _UpperPanel({
-    required this.stay,
-    required this.colors,
-    required this.fill,
+    required this.tone,
     required this.now,
     required this.keySlot,
   });
@@ -375,184 +245,173 @@ class _UpperPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = stay;
+    final c = tone.upper;
     final start = r.start?.toLocal();
     final end = r.end?.toLocal();
     final next = stayNextStep(r, now);
+    final detail = stayRoomDetail(r);
     final key = keySlot?.call(r);
-    return Container(
+    return Padding(
       key: const Key('your-stay-panel'),
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: const BorderRadius.vertical(
-          bottom: Radius.circular(AzRadius.xxl),
-        ),
-      ),
-      child: SafeArea(
-        bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _TopBar(
-              colors: colors,
-              trailing: Container(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  r.roomNumber != null && r.roomNumber!.isNotEmpty
+                      ? 'Room ${r.roomNumber}'
+                      : 'Your stay',
+                  key: const Key('your-stay-room'),
+                  style: AzText.display.copyWith(
+                    color: c.textPrimary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Container(
                 key: const Key('your-stay-status'),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 5,
                 ),
-                decoration: BoxDecoration(
-                  color: colors.softSurface,
-                  borderRadius: AzRadius.brPill,
+                decoration: ShapeDecoration(
+                  color: tone.chipFill,
+                  shape: ContinuousRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
                 ),
                 child: Text(
                   stayStatusLabel(r),
                   style: AzText.label.copyWith(
-                    color: colors.textPrimary,
+                    color: c.textPrimary,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AzSpace.lg,
-                AzSpace.xs,
-                AzSpace.lg,
-                AzSpace.xl,
+            ],
+          ),
+          if (detail != null) ...[
+            const SizedBox(height: AzSpace.xxs),
+            Text(detail, style: AzText.body.copyWith(color: c.textSecondary)),
+          ],
+          const SizedBox(height: AzSpace.lg),
+          Container(
+            padding: const EdgeInsets.all(AzSpace.md),
+            decoration: ShapeDecoration(
+              color: tone.chipFill,
+              shape: ContinuousRectangleBorder(
+                borderRadius: BorderRadius.circular(32),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    r.businessName,
-                    style: AzText.bodyL.copyWith(
-                      color: colors.textSecondary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: AzSpace.xxs),
-                  Text(
-                    r.roomNumber != null && r.roomNumber!.isNotEmpty
-                        ? 'Room ${r.roomNumber}'
-                        : 'Your stay',
-                    key: const Key('your-stay-room'),
-                    style: AzText.display.copyWith(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  if (_roomDetail(r) case final detail?) ...[
-                    const SizedBox(height: AzSpace.xxs),
-                    Text(
-                      detail,
-                      style: AzText.body.copyWith(color: colors.textSecondary),
-                    ),
-                  ],
-                  const SizedBox(height: AzSpace.lg),
-                  _Dates(
-                    checkIn: start == null ? '—' : _day.format(start),
-                    checkOut: end == null ? '—' : _day.format(end),
-                    nights: r.nights,
-                    colors: colors,
-                  ),
-                  const SizedBox(height: AzSpace.md),
-                  Row(
+            ),
+            child: Row(
+              children: [
+                _Day(
+                  label: 'CHECK-IN',
+                  value: start == null ? '—' : _day.format(start),
+                  valueKey: const Key('your-stay-check-in'),
+                  colors: c,
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AzSpace.sm),
+                  child: Column(
                     children: [
                       Icon(
-                        HugeIconsStroke.userGroup,
+                        HugeIconsStroke.moon02,
                         size: 16,
-                        color: colors.textTertiary,
+                        color: c.textTertiary,
                       ),
-                      const SizedBox(width: AzSpace.xs),
-                      Expanded(
-                        child: Text(
-                          '${r.partySize} ${r.partySize == 1 ? 'guest' : 'guests'}'
-                          '${r.reservationRef.isEmpty ? '' : ' · ${r.reservationRef}'}',
-                          style: AzText.bodyS.copyWith(
-                            color: colors.textSecondary,
-                            fontFeatures: AzText.tabular,
+                      if (r.nights > 0)
+                        Text(
+                          '${r.nights} ${r.nights == 1 ? 'night' : 'nights'}',
+                          style: AzText.caption.copyWith(
+                            color: c.textSecondary,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                      ),
                     ],
                   ),
-                  if (next != null) ...[
-                    const SizedBox(height: AzSpace.md),
-                    Text(
-                      next,
-                      key: const Key('your-stay-next'),
-                      style: AzText.bodyS.copyWith(color: colors.textSecondary),
-                    ),
-                  ],
-                  if (r.canShowCheckInQr(now)) ...[
-                    const SizedBox(height: AzSpace.md),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton.icon(
-                        key: const Key('your-stay-qr'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: colors.textPrimary,
-                          foregroundColor: fill,
-                          shape: const RoundedRectangleBorder(
-                            borderRadius: AzRadius.brMd,
-                          ),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                        onPressed: () => context.push(
-                          '/marketplace/booking/checkin-qr/${r.id}',
-                        ),
-                        icon: const Icon(HugeIconsStroke.qrCode01, size: 20),
-                        label: const Text('Show check-in QR'),
-                      ),
-                    ),
-                  ],
-                  if (key != null) ...[const SizedBox(height: AzSpace.sm), key],
-                ],
+                ),
+                _Day(
+                  label: 'CHECK-OUT',
+                  value: end == null ? '—' : _day.format(end),
+                  valueKey: const Key('your-stay-check-out'),
+                  colors: c,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AzSpace.md),
+          Row(
+            children: [
+              Icon(HugeIconsStroke.userGroup, size: 16, color: c.textTertiary),
+              const SizedBox(width: AzSpace.xs),
+              Expanded(
+                child: Text(
+                  '${r.partySize} ${r.partySize == 1 ? 'guest' : 'guests'}'
+                  '${r.reservationRef.isEmpty ? '' : ' · ${r.reservationRef}'}',
+                  style: AzText.bodyS.copyWith(
+                    color: c.textSecondary,
+                    fontFeatures: AzText.tabular,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (next != null) ...[
+            const SizedBox(height: AzSpace.md),
+            Text(
+              next,
+              key: const Key('your-stay-next'),
+              style: AzText.bodyS.copyWith(color: c.textSecondary),
+            ),
+          ],
+          if (r.canShowCheckInQr(now)) ...[
+            const SizedBox(height: AzSpace.md),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('your-stay-qr'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: c.textPrimary,
+                  foregroundColor: tone.upperFill,
+                  shape: ContinuousRectangleBorder(
+                    borderRadius: BorderRadius.circular(28),
+                  ),
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                onPressed: () =>
+                    context.push('/marketplace/booking/checkin-qr/${r.id}'),
+                icon: const Icon(HugeIconsStroke.qrCode01, size: 20),
+                label: const Text('Show check-in QR'),
               ),
             ),
           ],
-        ),
+          if (key != null) ...[const SizedBox(height: AzSpace.sm), key],
+        ],
       ),
     );
   }
-
-  /// "Deluxe · Floor 2", or null when the server named neither.
-  static String? _roomDetail(ReservationSummary r) {
-    final type = r.roomType;
-    final words = type == null || type.isEmpty
-        ? null
-        : type
-              .toLowerCase()
-              .split('_')
-              .where((w) => w.isNotEmpty)
-              .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
-              .join(' ');
-    final floor = switch (r.roomFloor) {
-      null => null,
-      0 => 'Ground floor',
-      final f => 'Floor $f',
-    };
-    final parts = [?words, ?floor];
-    return parts.isEmpty ? null : parts.join(' · ');
-  }
 }
 
-class _Dates extends StatelessWidget {
-  final String checkIn;
-  final String checkOut;
-  final int nights;
-  final AzamanColors colors;
+class _Day extends StatelessWidget {
+  final String label;
+  final String value;
+  final Key valueKey;
+  final dynamic colors;
 
-  const _Dates({
-    required this.checkIn,
-    required this.checkOut,
-    required this.nights,
+  const _Day({
+    required this.label,
+    required this.value,
+    required this.valueKey,
     required this.colors,
   });
 
   @override
   Widget build(BuildContext context) {
-    Widget day(String label, String value, Key key) => Expanded(
+    return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -563,7 +422,7 @@ class _Dates extends StatelessWidget {
           const SizedBox(height: AzSpace.xxs),
           Text(
             value,
-            key: key,
+            key: valueKey,
             style: AzText.title.copyWith(
               color: colors.textPrimary,
               fontWeight: FontWeight.w700,
@@ -572,36 +431,102 @@ class _Dates extends StatelessWidget {
         ],
       ),
     );
-    return Container(
-      padding: const EdgeInsets.all(AzSpace.md),
-      decoration: BoxDecoration(
-        color: colors.softSurface,
-        borderRadius: AzRadius.brLg,
-      ),
-      child: Row(
+  }
+}
+
+class _Lower extends StatelessWidget {
+  final ReservationSummary stay;
+  final AzTwoTone tone;
+  final DateTime now;
+
+  const _Lower({required this.stay, required this.tone, required this.now});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = stay;
+    final c = tone.lower;
+    final terms = stayTermsLine(r, now);
+    final state = r.paymentState;
+    final fee = r.paidFee;
+    final paid = r.paidPrice != null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          day('CHECK-IN', checkIn, const Key('your-stay-check-in')),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AzSpace.sm),
-            child: Column(
-              children: [
-                Icon(
-                  HugeIconsStroke.calendar03,
-                  size: 16,
-                  color: colors.textTertiary,
+          _Section(
+            key: const Key('your-stay-payment'),
+            title: 'Payment',
+            tone: tone,
+            children: [
+              _Line(
+                label: r.nights > 0
+                    ? 'Stay · ${r.nights} ${r.nights == 1 ? 'night' : 'nights'}'
+                    : 'Stay',
+                note: state,
+                noteKey: const Key('your-stay-payment-state'),
+                value: r.price?.label ?? 'No price set',
+                valueKey: const Key('your-stay-price'),
+                tone: tone,
+              ),
+              if (paid && fee != null)
+                _Line(
+                  label: 'Azaman fee',
+                  value: fee.label,
+                  valueKey: const Key('your-stay-fee'),
+                  tone: tone,
                 ),
-                if (nights > 0)
-                  Text(
-                    '$nights ${nights == 1 ? 'night' : 'nights'}',
-                    style: AzText.caption.copyWith(
-                      color: colors.textSecondary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+              if (paid && fee != null && r.paidTotal != null) ...[
+                Divider(height: 18, thickness: 1, color: c.divider),
+                _Line(
+                  label: 'Total paid',
+                  value: r.paidTotal!.label,
+                  valueKey: const Key('your-stay-total'),
+                  strong: true,
+                  tone: tone,
+                ),
+              ],
+              if (!paid) ...[
+                const SizedBox(height: AzSpace.xs),
+                Text(
+                  'Nothing paid in the app. You pay ${r.businessName} at the hotel.',
+                  key: const Key('your-stay-payment-line'),
+                  style: AzText.bodyS.copyWith(color: tone.lowerSecondaryInk),
+                ),
+              ],
+            ],
+          ),
+          if (terms != null) ...[
+            const SizedBox(height: AzSpace.md),
+            _Section(
+              key: const Key('your-stay-terms'),
+              title: 'If plans change',
+              tone: tone,
+              children: [
+                Text(
+                  terms,
+                  style: AzText.bodyS.copyWith(color: tone.lowerSecondaryInk),
+                ),
               ],
             ),
-          ),
-          day('CHECK-OUT', checkOut, const Key('your-stay-check-out')),
+          ],
+          if (r.bizId != null && r.bizId!.isNotEmpty) ...[
+            const SizedBox(height: AzSpace.md),
+            OutlinedButton.icon(
+              key: const Key('your-stay-hotel'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: c.textPrimary,
+                side: BorderSide(color: c.border),
+                shape: ContinuousRectangleBorder(
+                  borderRadius: BorderRadius.circular(28),
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+              onPressed: () => context.push('/business/${r.bizId}'),
+              icon: const Icon(HugeIconsStroke.store01, size: 18),
+              label: Text('Open ${r.businessName}'),
+            ),
+          ],
         ],
       ),
     );
@@ -610,13 +535,13 @@ class _Dates extends StatelessWidget {
 
 class _Section extends StatelessWidget {
   final String title;
-  final AzamanColors colors;
+  final AzTwoTone tone;
   final List<Widget> children;
 
   const _Section({
     super.key,
     required this.title,
-    required this.colors,
+    required this.tone,
     required this.children,
   });
 
@@ -624,9 +549,11 @@ class _Section extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(AzSpace.lg),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: AzRadius.brXl,
+      decoration: ShapeDecoration(
+        color: tone.lowerCard,
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(40),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -634,7 +561,7 @@ class _Section extends StatelessWidget {
           Text(
             title,
             style: AzText.title.copyWith(
-              color: colors.textPrimary,
+              color: tone.lower.textPrimary,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -646,37 +573,61 @@ class _Section extends StatelessWidget {
   }
 }
 
-class _Row extends StatelessWidget {
+class _Line extends StatelessWidget {
   final String label;
   final String value;
-  final AzamanColors colors;
+  final String? note;
   final Key? valueKey;
+  final Key? noteKey;
+  final bool strong;
+  final AzTwoTone tone;
 
-  const _Row({
+  const _Line({
     required this.label,
     required this.value,
-    required this.colors,
+    required this.tone,
+    this.note,
     this.valueKey,
+    this.noteKey,
+    this.strong = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final c = tone.lower;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AzSpace.xxs),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Text(
-              label,
-              style: AzText.body.copyWith(color: colors.textSecondary),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: AzText.body.copyWith(
+                    color: strong ? c.textPrimary : tone.lowerSecondaryInk,
+                    fontWeight: strong ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+                if (note != null)
+                  Text(
+                    note!,
+                    key: noteKey,
+                    style: AzText.caption.copyWith(
+                      color: tone.lowerSecondaryInk,
+                    ),
+                  ),
+              ],
             ),
           ),
           Text(
             value,
             key: valueKey,
             style: AzText.body.copyWith(
-              color: colors.textPrimary,
-              fontWeight: FontWeight.w700,
+              color: c.textPrimary,
+              fontWeight: strong ? FontWeight.w800 : FontWeight.w700,
               fontFeatures: AzText.tabular,
             ),
           ),

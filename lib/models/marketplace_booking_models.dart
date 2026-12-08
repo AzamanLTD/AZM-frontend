@@ -951,6 +951,32 @@ class ReservationSummary {
     return (kept: StayPrice.of(usdc: kept), back: StayPrice.of(usdc: back));
   }
 
+  /// The Azaman fee paid on top of the stay in the app, in the stay's
+  /// currency; null when none was paid.
+  StayPrice? get paidFee =>
+      isCedi ? StayPrice.of(ghs: feeGhs) : StayPrice.of(usdc: feeUsdc);
+
+  /// Where the stay's money is, as a short phrase ("Held until you check
+  /// in"), or null when nothing was paid in the app.
+  String? get paymentState {
+    if (paidPrice == null) return null;
+    return switch (escrowStatus) {
+      'FUNDED' || 'IN_PROGRESS' || 'PENDING_SETTLEMENT'
+          when checkedInByIdCheck =>
+        'Held until you confirm it was you',
+      'FUNDED' ||
+      'IN_PROGRESS' ||
+      'PENDING_SETTLEMENT' => 'Held until you check in',
+      'SETTLED' || 'RELEASED' => 'Paid to the hotel at check-in',
+      'REFUNDED' || 'EXPIRED'
+          when status.toUpperCase() == 'CANCELLED_BUSINESS' =>
+        'Refunded with the fee: the hotel cancelled',
+      'REFUNDED' || 'EXPIRED' => 'Refunded',
+      'DISPUTED' || 'ADMIN_REVIEW' => 'Under review',
+      _ => null,
+    };
+  }
+
   /// The payment in one line ("Paid GH₵ 900.00 · held until you check in"),
   /// or null when nothing was paid in the app.
   String? get paymentLine {

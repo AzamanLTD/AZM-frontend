@@ -111,12 +111,16 @@ void main() {
     expect(find.text('2 guests · RES-7Q2K'), findsOneWidget);
     expect(find.text('Confirmed'), findsOneWidget);
 
+    // The payment, stated plainly: the stay and where its money is, the
+    // Azaman fee, and the total paid.
+    expect(find.text('Stay · 2 nights'), findsOneWidget);
     expect(find.text('GH₵${_nb}900.00'), findsOneWidget);
+    expect(find.text('Held until you check in'), findsOneWidget);
+    expect(find.text('Azaman fee'), findsOneWidget);
+    expect(find.text('GH₵${_nb}9.00'), findsOneWidget);
+    expect(find.text('Total paid'), findsOneWidget);
     expect(find.text('GH₵${_nb}909.00'), findsOneWidget);
-    expect(
-      find.text('Paid GH₵${_nb}900.00 · held until you check in'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Paid with the fee'), findsNothing);
     expect(find.textContaining('USDC'), findsNothing);
     expect(
       find.text(
@@ -159,6 +163,8 @@ void main() {
     );
     expect(find.byKey(const Key('your-stay-qr')), findsNothing);
     expect(find.text('No price set'), findsOneWidget);
+    expect(find.text('Azaman fee'), findsNothing);
+    expect(find.text('Total paid'), findsNothing);
     expect(find.textContaining('0.00'), findsNothing);
     expect(
       find.text(
