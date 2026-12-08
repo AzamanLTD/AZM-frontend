@@ -3,7 +3,7 @@ name: Regenerate goldens on Linux (temporary)
 # TEMPORARY, removed in the commit that brings the rendered captures in.
 # Renders every screen capture on the Linux runner with the same pinned
 # Flutter as Flutter Quality, and uploads only the PNGs that changed, for
-# review and a deliberate commit. Read-only; it pushes nothing.
+# review and a deliberate commit. Read-only; it pushes nothing. (2nd run)
 
 on:
   push:
