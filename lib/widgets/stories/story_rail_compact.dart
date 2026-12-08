@@ -179,11 +179,17 @@ class StoryRailCompact extends ConsumerWidget {
   /// open rail — no second smaller story surface is ever visible.
   final ScrollController? reveal;
 
+  /// The chat list shows the collapsed stories in the title's place (as
+  /// the marketplace does): the strip keeps its height, shows only while
+  /// the rail is closed, and its chevron sits beside the label.
+  final bool inTitle;
+
   const StoryRailCompact({
     super.key,
     required this.onTap,
     this.railOpen,
     this.reveal,
+    this.inTitle = false,
   });
 
   static const double height = 40;
@@ -213,7 +219,7 @@ class StoryRailCompact extends ConsumerWidget {
       ],
       label: unseen > 0 ? '$unseen new' : 'Stories',
       onTap: onTap,
-      chevronAtEnd: true,
+      chevronAtEnd: !inTitle,
     );
 
     final rail = reveal;
@@ -243,6 +249,13 @@ class StoryRailCompact extends ConsumerWidget {
                 // flies these same avatars (the strip keeps collapsing its
                 // height so the list moves with the flight).
                 final flying = StoryMorphOverlay.inFlight(extent);
+                if (inTitle) {
+                  final hidden = flying || extent > 0.5;
+                  return Opacity(
+                    opacity: hidden ? 0 : 1,
+                    child: IgnorePointer(ignoring: hidden, child: child),
+                  );
+                }
                 return Opacity(
                   opacity: flying ? 0 : 1 - collapse,
                   child: IgnorePointer(
