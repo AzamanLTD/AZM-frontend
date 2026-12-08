@@ -652,8 +652,17 @@ class StaffAccess {
   ];
   bool get canShootProducts => canAny(productPhotoRights);
 
+  /// Waiting tables: the floor on their phone (AZM-backend
+  /// /api/dine-in/floor). restaurant.dinein.manage covered tabs before the
+  /// waiter's own right existed, so either one opens the floor.
+  static const waiterRights = [
+    'restaurant.floor.serve',
+    'restaurant.dinein.manage',
+  ];
+  bool get canWaitTables => canAny(waiterRights);
+
   /// Whether any job with a screen in the app is theirs.
-  bool get hasWorkInApp => canCheckIn || canShootProducts;
+  bool get hasWorkInApp => canCheckIn || canShootProducts || canWaitTables;
 }
 
 final businessServiceProvider = Provider<BusinessService>(

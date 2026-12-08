@@ -5,10 +5,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/photo_studio/product_photos_screen.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
@@ -463,6 +465,25 @@ class _WorkSection extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
+          if (access.canWaitTables) ...[
+            _WorkTile(
+              tileKey: const ValueKey('work-floor'),
+              colors: colors,
+              icon: HugeIconsStroke.diningTable,
+              title: 'Floor',
+              body:
+                  'Your tables: confirm dishes to the kitchen, serve what is ready',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => WaiterFloorScreen(
+                    businessName: access.business.businessName,
+                  ),
+                ),
+              ),
+            ),
+            if (access.canCheckIn || access.canShootProducts)
+              const SizedBox(height: 10),
+          ],
           if (access.canCheckIn)
             _WorkTile(
               tileKey: const ValueKey('work-checkin'),
@@ -472,16 +493,20 @@ class _WorkSection extends ConsumerWidget {
               body: 'Scan a guest or passenger code, or find them by AZM-ID',
               onTap: () => context.push('/marketplace/business/checkin'),
             ),
-          if (access.canCheckIn && access.canShootProducts) const SizedBox(height: 10),
+          if (access.canCheckIn && access.canShootProducts)
+            const SizedBox(height: 10),
           if (access.canShootProducts)
             _WorkTile(
               tileKey: const ValueKey('work-product-photos'),
               colors: colors,
               icon: Icons.add_a_photo_rounded,
               title: 'Product photos',
-              body: 'Take a product\'s picture, cut out the background and upload it',
+              body:
+                  'Take a product\'s picture, cut out the background and upload it',
               onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ProductPhotosScreen()),
+                MaterialPageRoute<void>(
+                  builder: (_) => const ProductPhotosScreen(),
+                ),
               ),
             ),
         ],

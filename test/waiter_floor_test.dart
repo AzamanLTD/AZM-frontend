@@ -1,0 +1,407 @@
+// The waiter's floor: my tables first, the next thing to do on each table,
+// the buzz from the pass, and one table's confirm / decline / serve, all
+// answered by a stand-in server in the shapes AZM-backend
+// services/dineInFloorService.js sends.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/floor_models.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/services/socket_service.dart';
+
+import 'fixtures/floor_fixtures.dart';
+
+http.Response _json(int status, Map<String, dynamic> body) => http.Response(
+  jsonEncode(body),
+  status,
+  headers: {'content-type': 'application/json'},
+);
+
+final _now = DateTime.utc(2026, 12, 8, 13, 0);
+
+/// A server the test can inspect: what it was asked, and what it answers.
+class _Server {
+  final requests = <String>[];
+  final bodies = <String, dynamic>{};
+  Map<String, dynamic> floor;
+  Map<String, http.Response Function(Map<String, dynamic> body)> posts = {};
+  Map<String, Map<String, dynamic>> tables = {};
+
+  _Server(this.floor);
+
+  MockClient get client => MockClient((req) async {
+    final path = req.url.path.replaceFirst(RegExp(r'^.*/api'), '');
+    requests.add('${req.method} $path');
+    final body = req.body.isEmpty
+        ? <String, dynamic>{}
+        : Map<String, dynamic>.from(jsonDecode(req.body) as Map);
+    bodies['${req.method} $path'] = body;
+    if (req.method == 'GET' && path == '/dine-in/floor') {
+      return _json(200, {'success': true, 'floor': floor});
+    }
+    if (req.method == 'GET' && path.startsWith('/dine-in/floor/tabs/')) {
+      final id = path.split('/').last;
+      final t =
+          tables[id] ??
+          (floor['tables'] as List).cast<Map<String, dynamic>>().firstWhere(
+            (x) => x['tabId'] == id,
+          );
+      return _json(200, {'success': true, 'table': t});
+    }
+    final handler = posts['${req.method} $path'];
+    if (handler != null) {
+      final res = handler(body);
+      // Like the real server, a change shows on the next floor read too.
+      final answer = jsonDecode(res.body);
+      if (res.statusCode == 200 && answer is Map && answer['table'] is Map) {
+        final t = Map<String, dynamic>.from(answer['table'] as Map);
+        floor = {
+          ...floor,
+          'tables': [
+            for (final x in (floor['tables'] as List))
+              (x as Map)['tabId'] == t['tabId'] ? t : x,
+          ],
+        };
+        tables[t['tabId'] as String] = t;
+      }
+      return res;
+    }
+    return _json(404, {
+      'success': false,
+      'code': 'NOT_IN_TEST',
+      'message': path,
+    });
+  });
+}
+
+Future<void> _pump(WidgetTester tester, _Server server) async {
+  tester.view.physicalSize = const Size(390, 1400);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  SharedPreferences.setMockInitialValues({});
+  final tp = ThemeProvider();
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        themeProvider.overrideWith((ref) => tp),
+        apiClientProvider.overrideWithValue(ApiClient(client: server.client)),
+      ],
+      child: MaterialApp(
+        home: WaiterFloorScreen(
+          businessName: 'Auntie Muni\'s Kitchen',
+          clock: () => _now,
+        ),
+      ),
+    ),
+  );
+  await _settle(tester);
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const secureStorage = MethodChannel(
+    'plugins.it_nomads.com/flutter_secure_storage',
+  );
+  setUp(() {
+    SocketService.instance.disconnect();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorage, (call) async => null);
+  });
+
+  testWidgets(
+    'my tables come first, each with the next thing to do; the counts are mine',
+    (tester) async {
+      final server = _Server(floorFixture());
+      await _pump(tester, server);
+
+      expect(find.text('Floor'), findsOneWidget);
+      expect(find.text('My tables'), findsOneWidget);
+      expect(find.text('Nobody\'s tables'), findsOneWidget);
+      expect(find.text('Other waiters'), findsOneWidget);
+      // Ready to serve: 2 jollof; to confirm: 3 banku. Only my tables count.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('floor-ready')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('floor-to-confirm')),
+          matching: find.text('3'),
+        ),
+        findsOneWidget,
+      );
+
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('floor-quick-mine-ready')),
+          matching: find.text('Serve'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('floor-quick-mine-wait')),
+          matching: find.text('Confirm'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('floor-quick-free')),
+          matching: find.text('Take'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('floor-quick-theirs')), findsNothing);
+      // A table the server cannot total in cedis shows no amount, never 0.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('floor-table-theirs')),
+          matching: find.text('—'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('GH₵ 0'), findsNothing);
+      expect(find.text('GH₵ 110.50'), findsOneWidget);
+      // The floor follows the kitchen room while it is open.
+      expect(SocketService.instance.kitchenJoinedForTesting, isTrue);
+      expect(SocketService.instance.floorListenerCount, 1);
+    },
+  );
+
+  testWidgets(
+    'Serve marks the table\'s ready dishes served and shows what the server answered',
+    (tester) async {
+      final server = _Server(floorFixture());
+      final served = table(
+        tabId: 'mine-ready',
+        label: 'T4',
+        waiterId: 31,
+        waiterName: 'kojo',
+        mine: true,
+        total: '110.50',
+        lines: [line('l1', 'Jollof', 2, 'SERVED', '70.00')],
+      );
+      server.posts['POST /dine-in/floor/tabs/mine-ready/served'] = (_) => _json(
+        200,
+        {'success': true, 'served': [], 'notReady': [], 'table': served},
+      );
+      await _pump(tester, server);
+
+      await tester.tap(find.byKey(const ValueKey('floor-quick-mine-ready')));
+      await _settle(tester);
+      expect(
+        server.requests,
+        contains('POST /dine-in/floor/tabs/mine-ready/served'),
+      );
+      expect(
+        server.bodies['POST /dine-in/floor/tabs/mine-ready/served'],
+        isEmpty,
+      );
+      expect(
+        find.byKey(const ValueKey('floor-quick-mine-ready')),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets('taking a table someone just took says who has it', (
+    tester,
+  ) async {
+    final server = _Server(floorFixture());
+    server.posts['POST /dine-in/floor/tabs/free/claim'] = (_) => _json(409, {
+      'success': false,
+      'code': 'TAB_HAS_WAITER',
+      'message': 'Another waiter has just taken this table.',
+      'waiter': {'id': 44, 'username': 'efua'},
+    });
+    await _pump(tester, server);
+    await tester.tap(find.byKey(const ValueKey('floor-quick-free')));
+    await _settle(tester);
+    expect(find.text('efua has this table.'), findsOneWidget);
+  });
+
+  testWidgets('the pass buzzes the waiter; the banner opens that table', (
+    tester,
+  ) async {
+    final server = _Server(floorFixture());
+    await _pump(tester, server);
+    SocketService.instance.dispatchTestEvent('waiter_pass_ready', {
+      'tabId': 'mine-ready',
+      'tableLabel': 'T4',
+      'text': 'T4: Jollof x2 ready',
+    });
+    await _settle(tester);
+    expect(find.text('T4: Jollof x2 ready'), findsOneWidget);
+    // The event also re-reads the floor.
+    expect(
+      server.requests.where((r) => r == 'GET /dine-in/floor').length,
+      greaterThanOrEqualTo(2),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('floor-buzz')));
+    await _settle(tester);
+    expect(find.byKey(const Key('waiter-table')), findsOneWidget);
+    expect(find.byKey(const ValueKey('serve-all')), findsOneWidget);
+  });
+
+  testWidgets(
+    'one table: confirm one ticket, decline, serve a dish; the bar takes or gives back',
+    (tester) async {
+      final server = _Server(floorFixture());
+      final confirmed = table(
+        tabId: 'mine-wait',
+        label: 'T7',
+        waiterId: 31,
+        waiterName: 'kojo',
+        mine: true,
+        lines: [line('l3', 'Banku', 3, 'SENT', '60.00')],
+      );
+      server.posts['POST /dine-in/floor/tabs/mine-wait/confirm'] = (_) =>
+          _json(200, {
+            'success': true,
+            'confirmed': ['k9'],
+            'table': confirmed,
+          });
+      await _pump(tester, server);
+
+      await tester.tap(find.byKey(const ValueKey('floor-table-mine-wait')));
+      await _settle(tester);
+      expect(find.text('Waiting for you'), findsOneWidget);
+      expect(find.text('Banku ×3'), findsOneWidget);
+      expect(find.byKey(const ValueKey('decline-k9')), findsOneWidget);
+      expect(find.byKey(const ValueKey('table-release')), findsOneWidget);
+      expect(find.byKey(const ValueKey('table-assign')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('confirm-k9')));
+      await _settle(tester);
+      expect(server.bodies['POST /dine-in/floor/tabs/mine-wait/confirm'], {
+        'orderIds': ['k9'],
+      });
+      expect(find.text('Waiting for you'), findsNothing);
+      expect(find.text('In the kitchen'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a table the floor cannot total says Amount unknown', (
+    tester,
+  ) async {
+    final server = _Server(floorFixture());
+    await _pump(tester, server);
+    await tester.tap(find.byKey(const ValueKey('floor-table-theirs')));
+    await _settle(tester);
+    expect(find.text('Amount unknown'), findsOneWidget);
+    // Someone else's table: no take, no give back, no add dishes.
+    expect(find.byKey(const ValueKey('table-claim')), findsNothing);
+    expect(find.byKey(const ValueKey('table-release')), findsNothing);
+    expect(find.byKey(const ValueKey('table-add-dishes')), findsNothing);
+  });
+
+  testWidgets('a failed floor read says so and retries, never an empty floor', (
+    tester,
+  ) async {
+    var fail = true;
+    final client = MockClient((req) async {
+      if (fail) {
+        return _json(503, {'success': false, 'message': 'Service unavailable'});
+      }
+      return _json(200, {'success': true, 'floor': floorFixture()});
+    });
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          themeProvider.overrideWith((ref) => ThemeProvider()),
+          apiClientProvider.overrideWithValue(ApiClient(client: client)),
+        ],
+        child: MaterialApp(home: WaiterFloorScreen(clock: () => _now)),
+      ),
+    );
+    await _settle(tester);
+    expect(find.text('My tables'), findsNothing);
+    expect(find.byKey(const ValueKey('floor-retry')), findsOneWidget);
+    fail = false;
+    await tester.tap(find.byKey(const ValueKey('floor-retry')));
+    await _settle(tester);
+    expect(find.text('My tables'), findsOneWidget);
+  });
+
+  test('waiter rights open the floor tile; kitchen rights alone do not', () {
+    StaffAccess access(Set<String> p) => StaffAccess(
+      business: BusinessProfile.fromJson({
+        'id': 'bp',
+        'bizId': 'B',
+        'userId': 1,
+        'businessName': 'X',
+        'category': 'FOOD_BEVERAGE',
+      }),
+      permissions: p,
+    );
+    expect(access({'restaurant.floor.serve'}).canWaitTables, isTrue);
+    expect(access({'restaurant.dinein.manage'}).canWaitTables, isTrue);
+    expect(
+      access({
+        'restaurant.kitchen.manage',
+        'restaurant.kitchen.view',
+      }).canWaitTables,
+      isFalse,
+    );
+    expect(access({'restaurant.floor.serve'}).hasWorkInApp, isTrue);
+  });
+
+  test('floor models: badge, counts and unknown amounts', () {
+    final snap = FloorSnapshot.fromJson(floorFixture());
+    expect(snap.mine.map((t) => t.badge), ['T4', 'T7']);
+    expect(snap.readyForMe, 2);
+    expect(snap.toConfirmForMe, 3);
+    expect(snap.byTab('theirs')!.totalGhs, isNull);
+    expect(floorCedi(null), 'Amount unknown');
+    expect(
+      FloorTable.fromJson({
+        'tabId': 'x',
+        'table': {'label': 'Table 12'},
+      }).badge,
+      '12',
+    );
+    expect(
+      FloorTable.fromJson({
+        'tabId': 'x',
+        'walkIn': true,
+        'guestLabel': 'Ama Serwaa',
+      }).badge,
+      'AS',
+    );
+    expect(
+      FloorTable.fromJson({
+        'tabId': 'x',
+        'lines': [
+          {'tabItemId': 'a', 'kitchenState': 'SOMETHING_NEW'},
+        ],
+      }).lines.single.kitchenState,
+      isNull,
+    );
+  });
+}
