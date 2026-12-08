@@ -38,6 +38,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/theme/az_space.dart';
 
@@ -124,6 +125,7 @@ class SusuHubScreen extends ConsumerWidget {
     final myId = ref.watch(authProvider).user?.id;
 
     return AzTwoToneFrame(
+      doodles: DoodlePage.susu,
       title: 'Susu',
       titleKey: const ValueKey('susu-title'),
       scrollKey: const ValueKey('susu-scroll'),
