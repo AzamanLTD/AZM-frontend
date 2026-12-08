@@ -55,6 +55,12 @@ class SocketService {
       <void Function(Map<String, dynamic>)>{};
   final Set<void Function(Map<String, dynamic>)> _tabKitchenListeners =
       <void Function(Map<String, dynamic>)>{};
+  // Store orders: shop_order_new (staff, in the store's orders room) and
+  // shop_order_updated (staff, and the customer through their user room).
+  // Each listener gets the payload and the event name.
+  final Set<void Function(Map<String, dynamic>, String)> _shopOrderListeners =
+      <void Function(Map<String, dynamic>, String)>{};
+  bool _businessOrdersJoined = false;
   void Function(Map<String, dynamic>)? _onBusinessOrderDelivered;
   void Function(Map<String, dynamic>)? _onOrderLocation;
   void Function(Map<String, dynamic>)? _onOrderStatus;
@@ -114,6 +120,16 @@ class SocketService {
   void removeTabKitchenUpdatedListener(
     void Function(Map<String, dynamic>) cb,
   ) => _tabKitchenListeners.remove(cb);
+
+  /// shop_order_new { orderId, orderRef, itemCount, fulfilment, currency,
+  /// amount } and shop_order_updated { orderId, orderRef, fulfilment, stage,
+  /// stageAt, status }.
+  void onShopOrderEvent(void Function(Map<String, dynamic>, String) cb) =>
+      _shopOrderListeners.add(cb);
+  void removeShopOrderEventListener(
+    void Function(Map<String, dynamic>, String) cb,
+  ) => _shopOrderListeners.remove(cb);
+
   void onBusinessOrderDelivered(void Function(Map<String, dynamic>) cb) =>
       _onBusinessOrderDelivered = cb;
   void onOrderLocation(void Function(Map<String, dynamic>) cb) =>
@@ -229,6 +245,12 @@ class SocketService {
   int get tabKitchenListenerCount => _tabKitchenListeners.length;
 
   @visibleForTesting
+  int get shopOrderListenerCount => _shopOrderListeners.length;
+
+  @visibleForTesting
+  bool get businessOrdersJoinedForTesting => _businessOrdersJoined;
+
+  @visibleForTesting
   Set<String> get joinedDineInTabRoomsForTesting =>
       Set.unmodifiable(_joinedDineInTabRooms);
 
@@ -256,6 +278,10 @@ class SocketService {
         break;
       case 'tab_kitchen_updated':
         _dispatchMapListeners(_tabKitchenListeners, data, event);
+        break;
+      case 'shop_order_new':
+      case 'shop_order_updated':
+        _dispatchShopOrder(data, event);
         break;
       default:
         throw ArgumentError.value(event, 'event', 'Unsupported test event');
@@ -444,6 +470,14 @@ class SocketService {
       ),
     );
     socket.on(
+      'shop_order_new',
+      (data) => _dispatchShopOrder(data, 'shop_order_new'),
+    );
+    socket.on(
+      'shop_order_updated',
+      (data) => _dispatchShopOrder(data, 'shop_order_updated'),
+    );
+    socket.on(
       'dine_in_tab_finalized',
       (data) => _dispatchMapListeners(
         _dineInTabEventListeners,
@@ -554,6 +588,7 @@ class SocketService {
     for (final id in _joinedDineInTabRooms) {
       _emitTabRoom(socket, 'join_dinein_tab', id);
     }
+    if (_businessOrdersJoined) _emitOrdersRoom(socket, 'join_business_orders');
   }
 
   void joinTradeRoom(String tradeId) {
@@ -611,6 +646,52 @@ class SocketService {
     if (!_joinedDineInTabRooms.remove(tabId)) return;
     final socket = _socket;
     if (socket != null) _emitTabRoom(socket, 'leave_dinein_tab', tabId);
+  }
+
+  /// The store's orders room, while the staff orders screen is open. The
+  /// server picks the room from the signed-in person's own business and
+  /// their orders rights; a refused join leaves the screen on its refresh.
+  void joinBusinessOrdersRoom() {
+    if (_businessOrdersJoined) return;
+    _businessOrdersJoined = true;
+    final socket = _socket;
+    if (socket != null) _emitOrdersRoom(socket, 'join_business_orders');
+  }
+
+  void leaveBusinessOrdersRoom() {
+    if (!_businessOrdersJoined) return;
+    _businessOrdersJoined = false;
+    final socket = _socket;
+    if (socket != null) _emitOrdersRoom(socket, 'leave_business_orders');
+  }
+
+  void _emitOrdersRoom(io.Socket socket, String event) {
+    socket.emitWithAck(
+      event,
+      <String, dynamic>{},
+      ack: ([dynamic reply]) {
+        if (!AppConfig.enableNetworkLogs) return;
+        final ok = reply is Map && reply['ok'] == true;
+        if (!ok) debugPrint('[SocketService] $event refused: $reply');
+      },
+    );
+  }
+
+  void _dispatchShopOrder(dynamic data, String event) {
+    try {
+      final payload = _toMap(data);
+      for (final cb in List<void Function(Map<String, dynamic>, String)>.from(
+        _shopOrderListeners,
+      )) {
+        try {
+          cb(payload, event);
+        } catch (e) {
+          debugPrint('[SocketService] $event listener error: $e');
+        }
+      }
+    } catch (e) {
+      debugPrint('[SocketService] $event parse error: $e');
+    }
   }
 
   /// The tab room events take an ack ({ ok, rooms } or { ok: false, code }).
