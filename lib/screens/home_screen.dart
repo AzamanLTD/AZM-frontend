@@ -58,6 +58,7 @@ import 'package:azaman/widgets/home/visa_transfer_seam_control.dart';
 import 'package:azaman/widgets/home/wallet_modules.dart';
 import 'package:azaman/widgets/home/activity_doorway.dart';
 import 'package:azaman/widgets/home/home_reminder_deck.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/home/home_fit.dart';
 
@@ -723,7 +724,15 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                 child: IgnorePointer(
                   child: Opacity(
                     opacity: (1 - t).clamp(0.0, 1.0),
-                    child: ColoredBox(color: lowerFill),
+                    child: ColoredBox(
+                      color: lowerFill,
+                      // Owner (8 Dec 2026): the Home doodle pack on the
+                      // coloured tone. The upper panel paints over it.
+                      child: AzDoodleWallpaper(
+                        page: DoodlePage.home,
+                        ink: lowerColors.textPrimary,
+                      ),
+                    ),
                   ),
                 ),
               ),

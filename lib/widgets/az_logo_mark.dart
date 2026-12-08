@@ -22,6 +22,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+/// The brand mark's three parts as one path, in its SVG viewBox
+/// coordinates ([azLogoViewBox]). For painters that draw the mark many
+/// times (e.g. the doodle wallpaper) without a widget per mark.
+Path azLogoPath() => Path()
+  ..addPath(_AzLogoPainter.path1, Offset.zero)
+  ..addPath(_AzLogoPainter.path2, Offset.zero)
+  ..addPath(_AzLogoPainter.path3, Offset.zero);
+
+/// The viewBox [azLogoPath] is drawn in.
+const Rect azLogoViewBox = Rect.fromLTWH(20, 20, 569, 553);
+
 class AzLogoMark extends StatelessWidget {
   /// Per-part fill opacities in LOGICAL SEGMENT order: index 0 = part1 (top
   /// peak), 1 = part2 (middle band), 2 = part3 (base). 0 = outline only.
