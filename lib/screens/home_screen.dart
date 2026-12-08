@@ -59,6 +59,7 @@ import 'package:azaman/widgets/home/visa_transfer_seam_control.dart';
 import 'package:azaman/widgets/home/wallet_modules.dart';
 import 'package:azaman/widgets/home/activity_doorway.dart';
 import 'package:azaman/widgets/home/home_reminder_deck.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/home/home_fit.dart';
 
@@ -754,15 +755,11 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
           body: Stack(
             children: [
               // The lower tone: the card's colour family behind the whole
-              // Home (the black panel covers the top). Fades with the wallet
-              // composition during the handoff to Recent Activity.
+              // Home (the black panel covers the top). Owner (8 Dec 2026):
+              // it STAYS when Recent opens, so Recent reads as an extension
+              // of Home's lower part, never a blank page.
               Positioned.fill(
-                child: IgnorePointer(
-                  child: Opacity(
-                    opacity: (1 - t).clamp(0.0, 1.0),
-                    child: ColoredBox(color: lowerFill),
-                  ),
-                ),
+                child: IgnorePointer(child: ColoredBox(color: lowerFill)),
               ),
               // PR 1a — the panel colour continues under the status bar, and
               // leaves with the wallet composition during the handoff.
@@ -1035,13 +1032,15 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                           opacity: t,
                           child: Padding(
                             padding: EdgeInsets.only(top: peekBand),
-                            child: HomeActivitySurface(
-                              onClose: _collapseActivity,
-                              active: walletGone,
-                              headingProgress: t,
-                              armedCue: _handoffArmedDepth,
-                              onTopPullUpdate: _onActivityPullUpdate,
-                              onTopPullEnd: _onActivityPullEnd,
+                            child: lower(
+                              HomeActivitySurface(
+                                onClose: _collapseActivity,
+                                active: walletGone,
+                                headingProgress: t,
+                                armedCue: _handoffArmedDepth,
+                                onTopPullUpdate: _onActivityPullUpdate,
+                                onTopPullEnd: _onActivityPullEnd,
+                              ),
                             ),
                           ),
                         ),
@@ -1261,6 +1260,20 @@ class _HomeUpperPanel extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
+            ),
+            // Owner (8 Dec 2026): the Home doodle pack sits on this upper
+            // tone (white or black), never on the coloured lower tone where
+            // the information is. It fades out with the panel's blend.
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: 0,
+              child: AzDoodleWallpaper(
+                page: DoodlePage.home,
+                ink: colors.textPrimary,
+                fadeBottom: fadeInside,
               ),
             ),
             // The card's colour glowing faintly behind it (both modes).

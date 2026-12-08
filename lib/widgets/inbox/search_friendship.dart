@@ -20,7 +20,9 @@ SearchFriendship searchFriendshipState(Map<String, dynamic> user) {
     case 'ACCEPTED':
       return SearchFriendship.friends;
     case 'PENDING':
-      return iSent ? SearchFriendship.requestSent : SearchFriendship.requestedYou;
+      return iSent
+          ? SearchFriendship.requestSent
+          : SearchFriendship.requestedYou;
     case 'BLOCKED':
       return SearchFriendship.unavailable;
   }

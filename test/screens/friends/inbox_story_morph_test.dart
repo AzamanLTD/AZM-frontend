@@ -121,11 +121,13 @@ final _scroll = find.byKey(const ValueKey('inbox_scroll'));
 
 void main() {
   Finder ringsIn(Finder scope) => find.descendant(
-        of: scope,
-        matching: find.byKey(const ValueKey('story-ring-paint')),
-      );
+    of: scope,
+    matching: find.byKey(const ValueKey('story-ring-paint')),
+  );
 
-  testWidgets('open end: the flight lands exactly on the real row', (tester) async {
+  testWidgets('open end: the flight lands exactly on the real row', (
+    tester,
+  ) async {
     await _pump(tester);
     final origin = tester.getTopLeft(_scroll);
     final rail = find.byKey(const ValueKey('inbox_story_rail_list'));
@@ -134,59 +136,104 @@ void main() {
     // Item 1 is story group 0 (item 0 is My story).
     final real = tester.getCenter(ringsIn(rail).at(1));
     final geo = origin + StoryMorphGeometry.rowCentre(1);
-    expect((real - geo).distance, lessThan(1.0), reason: 'no jump at the open end');
+    expect(
+      (real - geo).distance,
+      lessThan(1.0),
+      reason: 'no jump at the open end',
+    );
   });
 
-  testWidgets('collapsed end: the flight lands exactly on the real stack', (tester) async {
+  testWidgets('collapsed end: the flight lands exactly on the real stack', (
+    tester,
+  ) async {
     final c = await _pump(tester);
     await tester.drag(_scroll, const Offset(0, -150));
     await tester.pumpAndSettle();
     expect(c.offset, 0);
-    final origin = tester.getTopLeft(_scroll);
+    // The collapsed stack sits in the title's place, in the header.
     final strip = find.byKey(const ValueKey('inbox_story_rail_compact'));
+    final origin = tester.getTopLeft(strip);
+    expect(
+      origin.dy,
+      lessThan(tester.getTopLeft(_scroll).dy),
+      reason: 'the stack is above the list, in the header',
+    );
     for (var j = 0; j < 3; j++) {
       final real = tester.getCenter(ringsIn(strip).at(j));
       final geo = origin + StoryMorphGeometry.stackCentre(j);
-      expect((real - geo).distance, lessThan(1.0), reason: 'slot $j has no jump at the closed end');
+      expect(
+        (real - geo).distance,
+        lessThan(1.0),
+        reason: 'slot $j has no jump at the closed end',
+      );
     }
   });
 
-  testWidgets('mid-drag: the real row hides and the same avatars fly between ends', (tester) async {
-    final c = await _pump(tester);
-    final g = await tester.startGesture(tester.getCenter(_scroll));
-    for (var i = 1; i <= 4; i++) {
-      await g.moveBy(const Offset(0, -15), timeStamp: Duration(milliseconds: 16 * i));
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    final p = StoryMorphOverlay.progressOf(c);
-    expect(StoryMorphOverlay.inFlight(p), isTrue, reason: 'the rail is between detents');
+  testWidgets(
+    'mid-drag: the real row hides and the same avatars fly between ends',
+    (tester) async {
+      final c = await _pump(tester);
+      final g = await tester.startGesture(tester.getCenter(_scroll));
+      for (var i = 1; i <= 4; i++) {
+        await g.moveBy(
+          const Offset(0, -15),
+          timeStamp: Duration(milliseconds: 16 * i),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final p = StoryMorphOverlay.progressOf(c);
+      expect(
+        StoryMorphOverlay.inFlight(p),
+        isTrue,
+        reason: 'the rail is between detents',
+      );
 
-    // The real row is hidden (nothing is drawn twice).
-    final railOpacity = tester.widget<Opacity>(find
-        .ancestor(of: find.byKey(const ValueKey('inbox_story_rail_list')), matching: find.byType(Opacity))
-        .first);
-    expect(railOpacity.opacity, 0);
+      // The real row is hidden (nothing is drawn twice).
+      final railOpacity = tester.widget<Opacity>(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('inbox_story_rail_list')),
+              matching: find.byType(Opacity),
+            )
+            .first,
+      );
+      expect(railOpacity.opacity, 0);
 
-    // The overlay flies one ring per story group plus My story.
-    final overlay = find.byType(StoryMorphOverlay);
-    final fliers = ringsIn(overlay);
-    expect(tester.widgetList(fliers).length, 4);
+      // The overlay flies one ring per story group plus My story.
+      final overlay = find.byType(StoryMorphOverlay);
+      final fliers = ringsIn(overlay);
+      expect(tester.widgetList(fliers).length, 4);
 
-    // Group 0 sits between its stack slot and its row place.
-    final origin = tester.getTopLeft(_scroll);
-    final ring = fliers.at(2); // painted back to front: groups 2,1,0 then me
-    final centre = tester.getCenter(ring) - origin;
-    final from = StoryMorphGeometry.stackCentre(0);
-    final to = StoryMorphGeometry.rowCentre(1);
-    expect(centre.dy, inInclusiveRange(from.dy - 1, to.dy + 1));
-    final size = tester.getSize(ring).width;
-    expect(size, inExclusiveRange(24, 64), reason: 'it is mid-flight, between the two sizes');
+      // Group 0 sits between its stack slot and its row place.
+      final rowOrigin = tester.getTopLeft(_scroll);
+      final stackOrigin = tester.getTopLeft(
+        find.byKey(const ValueKey('inbox_story_rail_compact')),
+      );
+      final ring = fliers.at(2); // painted back to front: groups 2,1,0 then me
+      final centre = tester.getCenter(ring);
+      final from = stackOrigin + StoryMorphGeometry.stackCentre(0);
+      final to = rowOrigin + StoryMorphGeometry.rowCentre(1);
+      expect(centre.dy, inInclusiveRange(from.dy - 1, to.dy + 1));
+      final size = tester.getSize(ring).width;
+      expect(
+        size,
+        inExclusiveRange(24, 64),
+        reason: 'it is mid-flight, between the two sizes',
+      );
 
-    await g.up(timeStamp: const Duration(milliseconds: 90));
-    await tester.pumpAndSettle();
-    expect(StoryMorphOverlay.inFlight(StoryMorphOverlay.progressOf(c)), isFalse);
-    expect(tester.widgetList(ringsIn(overlay)).length, 0, reason: 'at rest the real widgets are back');
-  });
+      await g.up(timeStamp: const Duration(milliseconds: 90));
+      await tester.pumpAndSettle();
+      expect(
+        StoryMorphOverlay.inFlight(StoryMorphOverlay.progressOf(c)),
+        isFalse,
+      );
+      expect(
+        tester.widgetList(ringsIn(overlay)).length,
+        0,
+        reason: 'at rest the real widgets are back',
+      );
+    },
+  );
 
   test('items further along the row trail, and names arrive late', () {
     expect(StoryMorphGeometry.itemProgress(0.5, 0), 0.5);

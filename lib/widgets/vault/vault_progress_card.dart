@@ -50,9 +50,12 @@ class VaultProgressCard extends ConsumerWidget {
     final now = nowFn?.call() ?? DateTime.now();
     final remaining = vault.maturityDate.difference(now);
     final accent = isActive ? colors.accent : colors.textTertiary;
-    const rate = 0.08;
-    final daysTotal = vault.maturityDate.difference(vault.startDate).inDays;
-    final projected = vault.targetAmountUsdc * rate * (daysTotal / 365);
+    // Yield is shown only as the server reports it: the amount already
+    // earned. There used to be a "Projected" figure here computed from a
+    // fixed 8% the app made up; no server publishes that rate, so it went.
+    final earned = vault.yieldEnabled && vault.yieldEarnedUsdc > 0
+        ? vault.yieldEarnedUsdc
+        : null;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -206,15 +209,17 @@ class VaultProgressCard extends ConsumerWidget {
                               amountUsdc: vault.currentAmountUsdc,
                               railNote: 'vault balance held in USDC',
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              "Projected: +${projected.toStringAsFixed(2)} USDC by ${_shortDate(vault.maturityDate)}",
-                              style: TextStyle(
-                                color: colors.success,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                            if (earned != null) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Yield earned: +${earned.toStringAsFixed(2)} USDC',
+                                style: TextStyle(
+                                  color: colors.success,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ),
@@ -243,24 +248,6 @@ class VaultProgressCard extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  String _shortDate(DateTime dt) {
-    final months = [
-      "Jan",
-      "Feb",
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Oct",
-      "Nov",
-      "Dec",
-    ];
-    return "${dt.day} ${months[dt.month - 1]} ${dt.year}";
   }
 
   String _statusLine(Duration remaining) {
