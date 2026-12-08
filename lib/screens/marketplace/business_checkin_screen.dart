@@ -19,6 +19,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'package:azaman/providers/marketplace_booking_provider.dart';
+import 'package:azaman/providers/currency_provider.dart';
+import 'package:azaman/utils/merchant_cedi.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
@@ -82,7 +84,12 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
         // Boarding rules are a business setting (owner or settings rights);
         // staff scanning at the door do not get the switch.
         actions: [
-          if (ref.watch(staffAccessProvider).asData?.value?.can('settings.manage') ?? true)
+          if (ref
+                  .watch(staffAccessProvider)
+                  .asData
+                  ?.value
+                  ?.can('settings.manage') ??
+              true)
             IconButton(
               key: const ValueKey('boarding-rules'),
               tooltip: 'Boarding rules',
@@ -456,7 +463,7 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
                         ),
                       ),
                       subtitle: Text(
-                        '${_formatDate(res.startDatetime)} \u00b7 \$${res.amountUsdc.toStringAsFixed(2)}',
+                        '${_formatDate(res.startDatetime)} \u00b7 ${_reservationCedis(res.amountUsdc)}',
                         style: TextStyle(
                           color: colors.textSecondary,
                           fontSize: 12,
@@ -700,6 +707,19 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
         ),
       ),
     );
+  }
+
+  /// A reservation's amount in cedis. Reservations are still kept in USDC
+  /// only, so this is its cedi value at the server rate, marked ≈; with no
+  /// usable rate it is a dash and "Rate unavailable", never USDC.
+  String _reservationCedis(double amountUsdc) {
+    final rate = MerchantCedi.usableRate(
+      ref.watch(fxRateProvider).asData?.value,
+    );
+    final figure = MerchantCedi.of(usdc: amountUsdc, rate: rate);
+    return figure.unavailable
+        ? '${figure.text} (${MerchantCedi.rateUnavailable})'
+        : figure.text;
   }
 
   String _formatDate(DateTime dt) {

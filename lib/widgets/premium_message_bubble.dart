@@ -14,6 +14,8 @@ import 'package:azaman/widgets/inline_link_preview.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/models/shared_bill_models.dart';
+import 'package:azaman/widgets/shared_bill/bill_pay_request_card.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 /// Callback typedef for swipe-to-reply gesture.
@@ -412,6 +414,30 @@ class _State extends ConsumerState<PremiumMessageBubble>
                 ],
               ),
             ),
+          ],
+        ),
+      );
+    }
+
+    // "Pay for me": a friend's bill to pay in their name.
+    if (msg.kind == MessageKind.billPayRequest &&
+        BillPayRequest.fromMessageMetadata(msg.metadata) != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        child: Row(
+          mainAxisAlignment: _isMe
+              ? MainAxisAlignment.end
+              : MainAxisAlignment.start,
+          children: [
+            if (!_isMe && widget.showAvatar) ...[
+              _AvatarChip(
+                username: msg.senderUsername ?? '?',
+                avatarUrl: msg.senderAvatar,
+                colors: c,
+              ),
+              const SizedBox(width: 6),
+            ],
+            BillPayRequestCard(message: msg, isMe: _isMe),
           ],
         ),
       );

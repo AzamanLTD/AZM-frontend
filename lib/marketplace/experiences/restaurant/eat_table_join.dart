@@ -57,6 +57,8 @@ String eatTableJoinRefusal(String? code, String serverMessage) {
           'Please ask a waiter.';
     case 'TABLE_OCCUPIED':
       return 'Someone is already seated at that table. Please ask a waiter.';
+    case 'REMOVED_FROM_TABLE':
+      return "The host took you off this table's bill. Please ask a waiter.";
     case 'OPEN_TAB_ELSEWHERE':
       return 'You already have a bill open at another table here.';
     case 'TABLE_UNAVAILABLE':

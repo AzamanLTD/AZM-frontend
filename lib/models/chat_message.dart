@@ -24,6 +24,9 @@ enum MessageKind {
   // animated money card instead of a plain text bubble (2026-07-06).
   peerTransfer,
   transferRequest,
+  // "Pay for me": a friend's restaurant bill (or their part of it) sent to
+  // be paid from your wallet in their name (BILL_PAY_REQUEST).
+  billPayRequest,
 }
 
 class ChatReaction {
@@ -248,6 +251,8 @@ class ChatMessage {
         return MessageKind.peerTransfer;
       case 'TRANSFER_REQUEST':
         return MessageKind.transferRequest;
+      case 'BILL_PAY_REQUEST':
+        return MessageKind.billPayRequest;
       case 'TICKET_LINK':
         return MessageKind.ticketLink;
       case 'SUSU_EVENT':

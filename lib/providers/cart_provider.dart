@@ -180,8 +180,15 @@ class CartState {
     businessProfileId: json['businessProfileId'] as String?,
     businessName: json['businessName'] as String?,
     experiencePreset: json['experiencePreset'] as String?,
+    // A saved line without a USDC price above zero (a cedi-only product an
+    // older build added at 0) is dropped, not restored at 0: checkout would
+    // refuse it, and the cart must never show it as free.
     items: (json['items'] as List? ?? [])
         .whereType<Map>()
+        .where((e) {
+          final p = e['unitPrice'];
+          return p is num && p.isFinite && p > 0;
+        })
         .map((e) => CartItem.fromJson(Map<String, dynamic>.from(e)))
         .toList(),
   );

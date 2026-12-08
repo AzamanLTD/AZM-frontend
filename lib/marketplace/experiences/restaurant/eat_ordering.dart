@@ -132,9 +132,7 @@ class EatOrdering {
     }
     final dish = dishes[product.id];
     final unitPrice = dish == null
-        ? (product.priceUsdc.isFinite && product.priceUsdc > 0
-              ? product.priceUsdc
-              : null)
+        ? product.knownPriceUsdc
         : restaurantEffectiveUnitPrice(
             dish: dish,
             fallbackPrice: product.priceUsdc,

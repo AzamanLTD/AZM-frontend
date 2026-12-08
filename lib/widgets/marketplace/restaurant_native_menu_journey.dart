@@ -1055,11 +1055,13 @@ class _RestaurantNativeMenuJourneyState
   /// deltas — yields `null`. The detail must never substitute 0.00 for an
   /// unknown price, and Add must stay disabled while the price is unknown.
   double? _unitPrice(RestaurantDish dish, BusinessProduct product) {
-    // BusinessProduct.priceUsdc is non-nullable, so the effective base price
-    // is unknown only when it resolves non-finite or <= 0 (unconfigured
-    // catalog price) — both fail closed below.
+    // BusinessProduct.priceUsdc is null when the server sent no USDC price
+    // (a cedi-only product); that, a non-finite or a non-positive base all
+    // fail closed below.
     final basePrice = dish.price ?? product.priceUsdc;
-    if (!basePrice.isFinite || basePrice <= 0) return null;
+    if (basePrice == null || !basePrice.isFinite || basePrice <= 0) {
+      return null;
+    }
     var total = basePrice;
     for (final variant in dish.variants) {
       if (variant.name == _size) total += variant.priceDelta;

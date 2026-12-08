@@ -20,6 +20,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/marketplace/store_order_amount.dart';
 import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/utils/merchant_cedi.dart';
+import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -308,8 +310,42 @@ class _BusinessDashboardScreenState
     );
   }
 
+  /// An order's amount in cedis: a cedi order's own amount as it is; a
+  /// USDC (or legacy) order as its cedi value at the rate, marked ≈; a dash
+  /// when the amount cannot be read or there is no rate. Never USDC.
+  String _orderCedis(BusinessOrder o) {
+    final a = o.amount;
+    if (a == null) return StoreOrderAmount.unknown;
+    if (a.isGhs) return a.label((_) => StoreOrderAmount.unknown);
+    return MerchantCedi.of(usdc: a.usdc, rate: _rate).text;
+  }
+
+  /// The cedis per USDC to convert USDC-only figures with, or null.
+  double? get _rate =>
+      MerchantCedi.usableRate(ref.watch(fxRateProvider).asData?.value);
+
+  /// Completed-order revenue in cedis: the real cedi part plus the USDC part
+  /// converted at the rate (≈ when there is one). An older stats answer with
+  /// no per-currency split is USDC only.
+  CediFigure _revenueFigure(BusinessStats? s, double? rate) {
+    if (s == null) return CediFigure.none;
+    return MerchantCedi.of(
+      ghs: s.revenueGhs,
+      usdc: s.revenueUsdc ?? s.totalRevenue,
+      rate: rate,
+    );
+  }
+
   Widget _statsGrid(AzamanColors colors) {
     final s = _stats;
+    final rate = _rate;
+    final revenue = _revenueFigure(s, rate);
+    final orderCount = s == null
+        ? 0
+        : (s.ghsOrders + s.usdcOrders > 0
+              ? s.ghsOrders + s.usdcOrders
+              : s.completedOrders);
+    final average = MerchantCedi.average(revenue, orderCount);
     final cards = [
       _StatData(
         'Total Orders',
@@ -323,22 +359,23 @@ class _BusinessDashboardScreenState
         Icons.check_circle_outline,
         colors.success,
       ),
-      // Currency verified from the backend aggregation contract
-      // (services/businessOrderService.js getBusinessStats): totalRevenue
-      // is _sum.amountUsdc over COMPLETED BusinessOrders and avgOrderValue
-      // is that sum / completedOrders — both USDC-denominated. Rendered
-      // grouped with an explicit denomination, never bare digits.
+      // Cedis only (owner rule, 7 Dec 2026). The backend sends completed
+      // revenue per currency (getBusinessStats `revenue`): the cedi part is
+      // real, the USDC part is converted at the server rate and marks the
+      // figure ≈; with no usable rate it is a dash, never 0 or USDC.
       _StatData(
         'Revenue',
-        '${AzMoney.amount(s?.totalRevenue ?? 0)} USDC',
+        revenue.text,
         Icons.account_balance_wallet_outlined,
         colors.success,
+        note: revenue.unavailable ? MerchantCedi.rateUnavailable : null,
       ),
       _StatData(
         'Avg Order',
-        '${AzMoney.amount(s?.avgOrderValue ?? 0)} USDC',
+        average.text,
         Icons.show_chart,
         colors.warning,
+        note: average.unavailable ? MerchantCedi.rateUnavailable : null,
       ),
     ];
     // Narrow screens need taller cards: at 320dp the two-column card is
@@ -374,17 +411,24 @@ class _BusinessDashboardScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              // FittedBox keeps grouped figures like '12,345.67 USDC'
-              // fully visible on narrow cards instead of clipping.
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  data.value,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w900,
+              // A fixed-height row: the figure scales down to fit, so a
+              // long cedi figure, or the "≈" and "₵" glyphs coming from a
+              // fallback font with a taller line, never grow the card. With
+              // no rate the dash and "Rate unavailable" share the row.
+              SizedBox(
+                height: 24,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    data.note == null
+                        ? data.value
+                        : '${data.value}  ${data.note}',
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
                 ),
               ),
@@ -531,10 +575,7 @@ class _BusinessDashboardScreenState
                         ),
                       ),
                       Text(
-                        // The order's own currency: a cedi order is not
-                        // "0.00 USDC". Unreadable: a dash, never 0.
-                        o.amount?.label((v) => '${AzMoney.amount(v)} USDC') ??
-                            StoreOrderAmount.unknown,
+                        _orderCedis(o),
                         style: TextStyle(
                           color: colors.accent,
                           fontSize: 13,
@@ -560,16 +601,24 @@ class _BusinessDashboardScreenState
   Widget _revenueChart(AzamanColors colors) {
     final series = BusinessDashboardScreen.sevenDayRevenueSeries(_stats);
     if (series.isEmpty) return const SizedBox.shrink();
-    final peak = series.fold<double>(
-      0,
-      (max, b) => b.revenue > max ? b.revenue : max,
-    );
-    final bars = series.asMap().entries.map((entry) {
+    // Each day in cedis: its real cedi takings plus its USDC takings
+    // converted at the server rate. A day that needs converting with no
+    // usable rate cannot be drawn honestly: the chart says so instead.
+    final rate = _rate;
+    final days = [
+      for (final d in series)
+        MerchantCedi.of(ghs: d.ghs, usdc: d.usdc, rate: rate),
+    ];
+    final unavailable = days.any((d) => d.unavailable);
+    final approx = days.any((d) => d.approx);
+    final values = [for (final d in days) d.amount ?? 0.0];
+    final peak = values.fold<double>(0, (max, v) => v > max ? v : max);
+    final bars = values.asMap().entries.map((entry) {
       return BarChartGroupData(
         x: entry.key,
         barRods: [
           BarChartRodData(
-            toY: entry.value.revenue,
+            toY: entry.value,
             color: colors.accent,
             width: 18,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
@@ -603,81 +652,90 @@ class _BusinessDashboardScreenState
           ),
           const SizedBox(height: 4),
           Text(
-            'USDC  ·  completed orders, last 7 days',
+            '${approx ? '${MerchantCedi.approxSign} ' : ''}GH₵  ·  completed orders, last 7 days',
             style: TextStyle(color: colors.textTertiary, fontSize: 11),
           ),
           const SizedBox(height: 16),
-          SizedBox(
-            height: 140,
-            child: BarChart(
-              BarChartData(
-                maxY: maxY,
-                barGroups: bars,
-                borderData: FlBorderData(show: false),
-                gridData: FlGridData(
-                  show: true,
-                  drawVerticalLine: false,
-                  horizontalInterval: maxY / 4,
-                  getDrawingHorizontalLine: (_) =>
-                      FlLine(color: colors.divider, strokeWidth: 1),
-                ),
-                titlesData: FlTitlesData(
-                  topTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
+          if (unavailable)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Text(
+                '${MerchantCedi.dash}  ${MerchantCedi.rateUnavailable}',
+                style: TextStyle(color: colors.textTertiary, fontSize: 13),
+              ),
+            )
+          else
+            SizedBox(
+              height: 140,
+              child: BarChart(
+                BarChartData(
+                  maxY: maxY,
+                  barGroups: bars,
+                  borderData: FlBorderData(show: false),
+                  gridData: FlGridData(
+                    show: true,
+                    drawVerticalLine: false,
+                    horizontalInterval: maxY / 4,
+                    getDrawingHorizontalLine: (_) =>
+                        FlLine(color: colors.divider, strokeWidth: 1),
                   ),
-                  rightTitles: const AxisTitles(
-                    sideTitles: SideTitles(showTitles: false),
-                  ),
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 36,
-                      getTitlesWidget: (value, meta) => Text(
-                        AzMoney.amount(value, decimals: 0),
-                        style: TextStyle(
-                          color: colors.textTertiary,
-                          fontSize: 10,
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    rightTitles: const AxisTitles(
+                      sideTitles: SideTitles(showTitles: false),
+                    ),
+                    leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 36,
+                        getTitlesWidget: (value, meta) => Text(
+                          AzMoney.amount(value, decimals: 0),
+                          style: TextStyle(
+                            color: colors.textTertiary,
+                            fontSize: 10,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  bottomTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: 30,
-                      getTitlesWidget: (value, _) {
-                        final i = value.toInt();
-                        if (i < 0 || i >= series.length) {
-                          return const SizedBox.shrink();
-                        }
-                        // Backend-rendered bucket label ('Oct 21'), not a
-                        // local weekday guess: the dated series is authoritative.
-                        return Text(
-                          series[i].label,
-                          style: TextStyle(
-                            color: colors.textTertiary,
-                            fontSize: 9,
-                          ),
-                        );
-                      },
+                    bottomTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                        showTitles: true,
+                        reservedSize: 30,
+                        getTitlesWidget: (value, _) {
+                          final i = value.toInt();
+                          if (i < 0 || i >= series.length) {
+                            return const SizedBox.shrink();
+                          }
+                          // Backend-rendered bucket label ('Oct 21'), not a
+                          // local weekday guess: the dated series is authoritative.
+                          return Text(
+                            series[i].label,
+                            style: TextStyle(
+                              color: colors.textTertiary,
+                              fontSize: 9,
+                            ),
+                          );
+                        },
+                      ),
                     ),
                   ),
-                ),
-                barTouchData: BarTouchData(
-                  touchTooltipData: BarTouchTooltipData(
-                    getTooltipItem: (group, _, rod, __) => BarTooltipItem(
-                      '${AzMoney.amount(rod.toY)} USDC',
-                      TextStyle(
-                        color: colors.isDark ? Colors.black : Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                  barTouchData: BarTouchData(
+                    touchTooltipData: BarTouchTooltipData(
+                      getTooltipItem: (group, _, rod, __) => BarTooltipItem(
+                        days[group.x].text,
+                        TextStyle(
+                          color: colors.isDark ? Colors.black : Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -753,41 +811,34 @@ class _BusinessDashboardScreenState
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        // Listing-price contract (backend BusinessPrice,
-                        // BE PR #359): priceGhs is the authoritative
-                        // server-confirmed GHS price — an exact 2dp string
-                        // shown verbatim. It is NEVER derived from
-                        // priceUsdc; when no eligible row exists there is
-                        // no GHS claim, only the labelled USDC payable.
-                        // Wrap, not Row: at 320dp the authoritative GHS
-                        // figure plus the USDC payable label exceed the
-                        // row and clipped (23px overflow). Wrapping moves
-                        // the payable label to its own line instead of
-                        // truncating either amount.
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 2,
-                          children: [
-                            if (p.priceGhs != null)
-                              Text(
-                                'GH₵${p.priceGhs}',
-                                style: TextStyle(
-                                  color: colors.accent,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            Text(
-                              '${AzMoney.amount(p.priceUsdc)} USDC payable',
+                        // The owner prices in cedis (owner rule, 7 Dec
+                        // 2026): priceGhs is the server-confirmed cedi
+                        // price, an exact 2dp string shown verbatim. A USDC
+                        // figure the server may still hold for an older
+                        // item is never shown. With no cedi price yet the
+                        // row says so and offers to set one.
+                        if (p.priceGhs != null)
+                          Text(
+                            'GH₵${p.priceGhs}',
+                            style: TextStyle(
+                              color: colors.accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          )
+                        else
+                          GestureDetector(
+                            key: ValueKey('product-${p.id}-set-cedi-price'),
+                            onTap: () => _openProductEditor(existing: p),
+                            child: Text(
+                              'No cedi price yet · Set a price',
                               style: TextStyle(
-                                color: p.priceGhs != null
-                                    ? colors.textTertiary
-                                    : colors.accent,
-                                fontSize: 11,
+                                color: colors.warning,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
                       ],
                     ),
                   ),
@@ -877,7 +928,10 @@ class _StatData {
   final String value;
   final IconData icon;
   final Color tint;
-  _StatData(this.label, this.value, this.icon, this.tint);
+
+  /// A short note under the label ("Rate unavailable"), or null.
+  final String? note;
+  _StatData(this.label, this.value, this.icon, this.tint, {this.note});
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -910,9 +964,8 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
     super.initState();
     final e = widget.existing;
     _nameCtrl = TextEditingController(text: e?.name ?? '');
-    _priceCtrl = TextEditingController(
-      text: e?.priceUsdc.toStringAsFixed(2) ?? '',
-    );
+    // Cedis only: the confirmed cedi price, or empty when there is none yet.
+    _priceCtrl = TextEditingController(text: e?.priceGhs ?? '');
     _descCtrl = TextEditingController(text: e?.description ?? '');
     _deliveryCtrl = TextEditingController(text: e?.estimatedDelivery ?? '');
     _imageUrl = e?.primaryImage;
@@ -944,14 +997,12 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
-    // CONTRACT GAP (documented, not worked around): the seller editor can
-    // only manage priceUsdc. The authoritative merchant GHS price
-    // (BusinessPrice, BE PR #359) has NO merchant write surface in the
-    // products API — it arrives from admin/migration configuration, and
-    // this payload deliberately does not invent a GHS write.
+    // The owner's price is in cedis: priceGhs, an exact 2dp string, which
+    // the server saves as the owner's confirmed price in the same write.
+    // No USDC figure is sent. An unchanged price is not sent again.
     final data = <String, dynamic>{
       'name': _nameCtrl.text.trim(),
-      'priceUsdc': double.tryParse(_priceCtrl.text.trim()) ?? 0,
+      ...ownerCediPriceField(_priceCtrl.text, widget.existing?.priceGhs),
       if (_descCtrl.text.trim().isNotEmpty)
         'description': _descCtrl.text.trim(),
       if (_deliveryCtrl.text.trim().isNotEmpty)
@@ -1075,6 +1126,27 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
                     ),
                   ),
                 ),
+                if (widget.existing != null &&
+                    widget.existing!.priceGhs == null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    key: const ValueKey('product-editor-no-cedi-price'),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colors.warning.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      'No cedi price yet. Give this item its price in GH₵ '
+                      'to sell it at the till and to customers paying in '
+                      'cedis.',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _nameCtrl,
@@ -1095,12 +1167,10 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
                     ),
                   ],
                   style: TextStyle(color: colors.textPrimary),
-                  decoration: _dec(colors, 'Price (USDC)'),
-                  validator: (v) {
-                    final p = double.tryParse((v ?? '').trim());
-                    if (p == null || p <= 0) return 'Enter a valid price';
-                    return null;
-                  },
+                  decoration: _dec(colors, 'Price (GH₵)'),
+                  validator: (v) => ownerCediPriceText(v ?? '') == null
+                      ? 'Enter the price in cedis, above 0'
+                      : null,
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
@@ -1164,6 +1234,29 @@ class _ProductEditorSheetState extends ConsumerState<_ProductEditorSheet> {
       borderSide: BorderSide.none,
     ),
   );
+}
+
+/// The owner's cedi price as the server takes it: an exact 2dp string
+/// ("25" → "25.00", "25.5" → "25.50"), or null when [input] is not an
+/// amount above zero with at most two decimals. Never a binary fraction.
+String? ownerCediPriceText(String input) {
+  final m = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(input.trim());
+  if (m == null) return null;
+  final whole = int.tryParse(m.group(1)!);
+  if (whole == null) return null;
+  final frac = (m.group(2) ?? '').padRight(2, '0');
+  if (whole == 0 && frac == '00') return null;
+  return '$whole.$frac';
+}
+
+/// The `priceGhs` entry of a product write: present when the typed price is
+/// new or differs from [current] (each one sent is a new confirmed price on
+/// the server), empty otherwise. Never a USDC figure.
+@visibleForTesting
+Map<String, dynamic> ownerCediPriceField(String input, String? current) {
+  final text = ownerCediPriceText(input);
+  if (text == null || text == current) return const {};
+  return {'priceGhs': text};
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

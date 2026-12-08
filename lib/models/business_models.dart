@@ -838,7 +838,11 @@ class BusinessProduct {
   final String? locationId;
   final String? deliveryTerms;
   final String? estimatedDelivery;
-  final double priceUsdc;
+
+  /// The product's USDC price, or null when the server sent none. Since
+  /// merchants price in cedis (backend #450) a cedi-only product has no USDC
+  /// price: unknown, never 0.
+  final double? priceUsdc;
   // Authoritative server-confirmed merchant GHS price (exact 2dp string from
   // the product's eligible current BusinessPrice row — BE PR #359). Null when
   // no authoritative GHS price exists; NEVER a converted priceUsdc.
@@ -869,7 +873,7 @@ class BusinessProduct {
     required this.businessProfileId,
     required this.name,
     required this.slug,
-    required this.priceUsdc,
+    this.priceUsdc,
     this.priceGhs,
     required this.totalRevenue,
     required this.imageUrls,
@@ -901,6 +905,14 @@ class BusinessProduct {
 
   bool get hasOptions => optionGroups.isNotEmpty;
 
+  /// [priceUsdc] when it is a real price (finite, above zero), else null.
+  /// The parser already maps a missing price to null; this also covers a
+  /// product built in code with 0.
+  double? get knownPriceUsdc {
+    final p = priceUsdc;
+    return p != null && p.isFinite && p > 0 ? p : null;
+  }
+
   factory BusinessProduct.fromJson(Map<String, dynamic> json) {
     return BusinessProduct(
       id: json['id'].toString(),
@@ -912,7 +924,7 @@ class BusinessProduct {
       locationId: json['locationId']?.toString(),
       deliveryTerms: json['deliveryTerms']?.toString(),
       estimatedDelivery: json['estimatedDelivery']?.toString(),
-      priceUsdc: _toDouble(json['priceUsdc']),
+      priceUsdc: _positivePriceOrNull(json['priceUsdc']),
       // Strict parse: only a non-empty String matching the canonical exact
       // 2dp GHS contract is accepted. Numbers, malformed values and blank
       // strings are treated as absent (null) — never stringified, never
@@ -931,6 +943,13 @@ class BusinessProduct {
       soldOut: json['soldOut'] == true,
       preparationMins: _positiveIntOrNull(json['preparationMins']),
     );
+  }
+
+  /// A USDC price the server sent: a finite number above zero. Absent,
+  /// null, blank, zero or garbage is unknown (null), never 0.
+  static double? _positivePriceOrNull(Object? v) {
+    final d = _toDoubleOrNull(v);
+    return d != null && d.isFinite && d > 0 ? d : null;
   }
 
   static int? _positiveIntOrNull(Object? v) {
@@ -1611,6 +1630,15 @@ class BusinessStats {
   /// series instead. Defaults to empty so older backend responses still parse.
   final List<DailyRevenue> revenueByDay;
 
+  /// Completed-order revenue per currency (the backend's `revenue`:
+  /// { GHS, USDC, counts }). Cedis are real; USDC is converted for display.
+  /// An older answer without it is read as USDC only ([totalRevenue] over
+  /// [completedOrders]).
+  final double? revenueGhs;
+  final double? revenueUsdc;
+  final int ghsOrders;
+  final int usdcOrders;
+
   const BusinessStats({
     required this.totalOrders,
     required this.completedOrders,
@@ -1621,6 +1649,10 @@ class BusinessStats {
     required this.avgOrderValue,
     required this.recentOrders,
     this.revenueByDay = const [],
+    this.revenueGhs,
+    this.revenueUsdc,
+    this.ghsOrders = 0,
+    this.usdcOrders = 0,
   });
 
   BusinessStats copyWith({
@@ -1636,6 +1668,10 @@ class BusinessStats {
     avgOrderValue: avgOrderValue,
     recentOrders: recentOrders ?? this.recentOrders,
     revenueByDay: revenueByDay ?? this.revenueByDay,
+    revenueGhs: revenueGhs,
+    revenueUsdc: revenueUsdc,
+    ghsOrders: ghsOrders,
+    usdcOrders: usdcOrders,
   );
 
   factory BusinessStats.fromJson(Map<String, dynamic> json) {
@@ -1643,13 +1679,25 @@ class BusinessStats {
         .whereType<Map<String, dynamic>>()
         .map(BusinessOrder.fromJson)
         .toList();
+    final perCurrency = json['revenue'];
+    final counts = perCurrency is Map ? perCurrency['counts'] : null;
+    final totalRevenue = _toDouble(json['totalRevenue']);
+    final completedOrders = _toInt(json['completedOrders']);
     return BusinessStats(
+      revenueGhs: perCurrency is Map
+          ? _toDoubleOrNull(perCurrency['GHS'])
+          : null,
+      revenueUsdc: perCurrency is Map
+          ? _toDoubleOrNull(perCurrency['USDC'])
+          : totalRevenue,
+      ghsOrders: counts is Map ? _toInt(counts['GHS']) : 0,
+      usdcOrders: counts is Map ? _toInt(counts['USDC']) : completedOrders,
       totalOrders: _toInt(json['totalOrders']),
-      completedOrders: _toInt(json['completedOrders']),
+      completedOrders: completedOrders,
       pendingOrders: _toInt(json['pendingOrders']),
       disputedOrders: _toInt(json['disputedOrders']),
       cancelledOrders: _toInt(json['cancelledOrders']),
-      totalRevenue: _toDouble(json['totalRevenue']),
+      totalRevenue: totalRevenue,
       avgOrderValue: _toDouble(json['avgOrderValue']),
       recentOrders: recent,
       revenueByDay: (json['revenueByDay'] as List? ?? const [])
@@ -1670,17 +1718,31 @@ class DailyRevenue {
   final String label;
   final double revenue;
 
+  /// The day's takings per currency (the backend's `byCurrency`): null is no
+  /// activity in that currency. Without `byCurrency` the day is USDC only
+  /// ([revenue]).
+  final double? ghs;
+  final double? usdc;
+
   const DailyRevenue({
     required this.date,
     required this.label,
     required this.revenue,
-  });
+    this.ghs,
+    double? usdc,
+  }) : usdc = usdc ?? revenue;
 
-  factory DailyRevenue.fromJson(Map<String, dynamic> json) => DailyRevenue(
-    date: (json['date'] ?? '').toString(),
-    label: (json['label'] ?? '').toString(),
-    revenue: _toDouble(json['revenue']),
-  );
+  factory DailyRevenue.fromJson(Map<String, dynamic> json) {
+    final by = json['byCurrency'];
+    final revenue = _toDouble(json['revenue']);
+    return DailyRevenue(
+      date: (json['date'] ?? '').toString(),
+      label: (json['label'] ?? '').toString(),
+      revenue: revenue,
+      ghs: by is Map ? _toDoubleOrNull(by['GHS']) : null,
+      usdc: by is Map ? (_toDoubleOrNull(by['USDC']) ?? 0) : revenue,
+    );
+  }
 }
 
 class DineInTabModel {

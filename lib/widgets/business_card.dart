@@ -132,7 +132,7 @@ class BusinessCard extends ConsumerWidget {
   }
 
   Widget _infoSection(WidgetRef ref, AzamanColors colors) {
-    final fromPrice = _cheapestPrice();
+    final showsPrice = _hasActiveProduct();
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
       child: Column(
@@ -191,7 +191,7 @@ class BusinessCard extends ConsumerWidget {
               ),
             ],
           ),
-          if (fromPrice != null) ...[
+          if (showsPrice) ...[
             const SizedBox(height: 8),
             Text.rich(
               TextSpan(
@@ -392,13 +392,10 @@ class BusinessCard extends ConsumerWidget {
     );
   }
 
-  /// Cheapest active product price — used for the "from X USDC" anchor.
-  double? _cheapestPrice() {
-    final active = business.products.where((p) => p.isActive).toList();
-    if (active.isEmpty) return null;
-    active.sort((a, b) => a.priceUsdc.compareTo(b.priceUsdc));
-    return active.first.priceUsdc;
-  }
+  /// Whether the store has an active product, so the card has a price line
+  /// to show (the cedi "from" price, or "Price unavailable"). The USDC price
+  /// is not read: a cedi-only product has none, and it used to read as 0.
+  bool _hasActiveProduct() => business.products.any((p) => p.isActive);
 
   /// Cheapest authoritative merchant GHS price across active products
   /// (server-confirmed BusinessPrice rows only — never a converted USDC

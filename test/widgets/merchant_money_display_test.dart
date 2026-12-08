@@ -33,6 +33,7 @@ import 'package:azaman/screens/marketplace/cart_screen.dart';
 import 'package:azaman/screens/marketplace/receipt_screen.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/services/storefront_service.dart';
+import 'package:azaman/utils/merchant_cedi.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/currency_math.dart';
 
@@ -491,27 +492,84 @@ void main() {
 
   // ── Business dashboard ─────────────────────────────────────────────────────
 
-  testWidgets('dashboard: revenue and avg order are grouped with an explicit '
-      'USDC denomination (backend-verified)', (tester) async {
+  testWidgets('dashboard: revenue and avg order are cedis only — a USDC-only '
+      'aggregate is its ≈ cedi value at the server rate', (tester) async {
     await _pumpDashboard(
       tester,
       snapshot: _freshSnapshot(),
       products: [_dashboardProduct(priceGhs: '25.50')],
     );
 
-    // The aggregation contract (businessOrderService.getBusinessStats) sums
-    // BusinessOrder.amountUsdc — USDC-denominated, verified at source.
-    expect(find.text('12,345.67 USDC'), findsOneWidget);
-    expect(find.text('617.28 USDC'), findsOneWidget);
-    expect(
-      find.textContaining('12345.67'),
-      findsNothing,
-      reason: 'no raw ungrouped rendering of the aggregates',
-    );
+    // An answer with no per-currency split is USDC only: converted, ≈.
+    final revenue = MerchantCedi.of(usdc: 12345.67, rate: 15.38);
+    expect(find.text(revenue.text), findsOneWidget);
+    expect(find.text(MerchantCedi.average(revenue, 20).text), findsOneWidget);
+    expect(find.textContaining('12,345.67 USDC'), findsNothing);
+    expect(find.textContaining('617.28'), findsNothing);
   });
 
-  testWidgets('dashboard: product row shows the authoritative GH₵ price and '
-      'the separately labelled USDC payable', (tester) async {
+  testWidgets('dashboard: real cedi revenue plus converted USDC is one ≈ '
+      'total; cedi-only revenue is exact', (tester) async {
+    const mixed = BusinessStats(
+      totalOrders: 4,
+      completedOrders: 3,
+      pendingOrders: 0,
+      disputedOrders: 0,
+      cancelledOrders: 0,
+      totalRevenue: 10,
+      avgOrderValue: 10,
+      recentOrders: [],
+      revenueGhs: 300,
+      revenueUsdc: 10,
+      ghsOrders: 2,
+      usdcOrders: 1,
+    );
+    await _pumpDashboard(tester, snapshot: _freshSnapshot(), stats: mixed);
+    final total = MerchantCedi.of(ghs: 300, usdc: 10, rate: 15.38);
+    expect(total.text, startsWith('≈ GH₵ '));
+    expect(find.text(total.text), findsOneWidget);
+
+    const cediOnly = BusinessStats(
+      totalOrders: 2,
+      completedOrders: 2,
+      pendingOrders: 0,
+      disputedOrders: 0,
+      cancelledOrders: 0,
+      totalRevenue: 0,
+      avgOrderValue: 0,
+      recentOrders: [],
+      revenueGhs: 300,
+      revenueUsdc: 0,
+      ghsOrders: 2,
+    );
+    // A fresh screen: the dashboard reads its stats once, when it opens.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpDashboard(tester, snapshot: _freshSnapshot(), stats: cediOnly);
+    expect(find.text('GH₵ 300.00'), findsOneWidget);
+    expect(find.text('GH₵ 150.00'), findsOneWidget);
+  });
+
+  testWidgets('dashboard: with a stale rate a converted figure is a dash with '
+      '"Rate unavailable", never 0 or USDC', (tester) async {
+    final old = _freshSnapshot();
+    final stale = FxRateSnapshot(
+      ghsPerUsdc: old.ghsPerUsdc,
+      source: old.source,
+      lastSync: old.fetchedAt.subtract(const Duration(days: 2)),
+      fetchedAt: old.fetchedAt,
+    );
+    await _pumpDashboard(tester, snapshot: stale);
+    // Revenue and average: a dash with "Rate unavailable" on the figure's row.
+    expect(
+      find.text('${MerchantCedi.dash}  ${MerchantCedi.rateUnavailable}'),
+      findsAtLeastNWidgets(2),
+    );
+    expect(find.textContaining('USDC'), findsNothing);
+    expect(find.text('GH₵ 0.00'), findsNothing);
+  });
+
+  testWidgets('dashboard: product row shows the cedi price only, never a '
+      'USDC figure', (tester) async {
     await _pumpDashboard(
       tester,
       snapshot: _freshSnapshot(),
@@ -530,14 +588,14 @@ void main() {
     // verbatim, never converted from priceUsdc.
     expect(find.text('GH₵25.50'), findsOneWidget);
     expect(
-      find.text('4.20 USDC payable'),
-      findsOneWidget,
-      reason: 'the payable USDC figure stays a separate labelled fact',
+      find.textContaining('USDC payable'),
+      findsNothing,
+      reason: 'a store owner prices in cedis and never sees USDC',
     );
   });
 
-  testWidgets('dashboard: an absent authoritative GHS price is never '
-      'invented', (tester) async {
+  testWidgets('dashboard: an absent cedi price is never invented and asks '
+      'for one', (tester) async {
     await _pumpDashboard(
       tester,
       snapshot: _freshSnapshot(),
@@ -550,14 +608,44 @@ void main() {
       const Offset(0, -300),
     );
     await tester.pump();
+    final productRow = find.ancestor(
+      of: find.text('4.20 USDC payable'),
+      matching: find.byType(Row),
+    );
     expect(
-      find.textContaining('GH₵'),
+      find.descendant(of: productRow, matching: find.textContaining('GH₵')),
       findsNothing,
       reason:
           'no eligible BusinessPrice row means no GHS claim — never a '
           'converted priceUsdc',
     );
-    expect(find.text('4.20 USDC payable'), findsOneWidget);
+    expect(find.text('No cedi price yet · Set a price'), findsOneWidget);
+    expect(find.textContaining('4.20'), findsNothing);
+    expect(find.textContaining('USDC payable'), findsNothing);
+  });
+
+  test('ownerCediPriceText: exact 2dp cedi strings, anything else refused', () {
+    expect(ownerCediPriceText('25'), '25.00');
+    expect(ownerCediPriceText(' 25.5 '), '25.50');
+    expect(ownerCediPriceText('25.55'), '25.55');
+    expect(ownerCediPriceText('0.05'), '0.05');
+    expect(ownerCediPriceText('0'), isNull);
+    expect(ownerCediPriceText('0.00'), isNull);
+    expect(ownerCediPriceText('25.555'), isNull);
+    expect(ownerCediPriceText('-3'), isNull);
+    expect(ownerCediPriceText('1,000'), isNull);
+    expect(ownerCediPriceText(''), isNull);
+    expect(ownerCediPriceText('abc'), isNull);
+  });
+
+  test('ownerCediPriceField: sends priceGhs only when new or changed, never '
+      'priceUsdc', () {
+    expect(ownerCediPriceField('25.5', null), {'priceGhs': '25.50'});
+    expect(ownerCediPriceField('30', '25.50'), {'priceGhs': '30.00'});
+    expect(ownerCediPriceField('25.50', '25.50'), isEmpty);
+    expect(ownerCediPriceField('25.5', '25.50'), isEmpty);
+    expect(ownerCediPriceField('nope', '25.50'), isEmpty);
+    expect(ownerCediPriceField('12', null).containsKey('priceUsdc'), isFalse);
   });
 
   testWidgets('dashboard: display preference changes presentation only, '
@@ -570,8 +658,11 @@ void main() {
     );
 
     // The GHS display preference is a PERSONAL-rail concept; business
-    // aggregates and listing prices do not convert or estimate on it.
-    expect(find.text('12,345.67 USDC'), findsOneWidget);
+    // aggregates are cedis regardless of it.
+    expect(
+      find.text(MerchantCedi.of(usdc: 12345.67, rate: 15.38).text),
+      findsOneWidget,
+    );
     await tester.dragUntilVisible(
       find.text('MY PRODUCTS'),
       find.byType(Scrollable).first,
@@ -694,7 +785,12 @@ void main() {
 
     // Scope is truthful: this is ORDER revenue from completed orders.
     expect(find.text('7-Day Order Revenue'), findsOneWidget);
-    expect(find.text('USDC  ·  completed orders, last 7 days'), findsOneWidget);
+    // In cedis: the fixture's days are USDC, converted at the rate (≈).
+    expect(
+      find.text('≈ GH₵  ·  completed orders, last 7 days'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('USDC'), findsNothing);
 
     // All seven dated buckets show the backend-rendered labels, zero-revenue
     // days included, with no weekday guessing and no clock dependency.
@@ -726,8 +822,14 @@ void main() {
       const Offset(0, -300),
     );
     await tester.pump();
-    expect(find.text('777.77 USDC'), findsOneWidget);
-    expect(find.text('888.88 USDC'), findsOneWidget);
-    expect(find.text('999.99 USDC'), findsOneWidget);
+    // Each in cedis at the rate, marked ≈ (they are USDC orders).
+    final rate = _freshSnapshot().ghsPerUsdc;
+    for (final usdc in [777.77, 888.88, 999.99]) {
+      expect(
+        find.text(MerchantCedi.of(usdc: usdc, rate: rate).text),
+        findsOneWidget,
+      );
+    }
+    expect(find.textContaining('USDC'), findsNothing);
   });
 }
