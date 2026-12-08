@@ -30,13 +30,16 @@ import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/home_screen.dart';
 import 'package:azaman/widgets/notification_bell.dart';
+
 import 'dart:ui' show ImageByteFormat;
+
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../support/money_access_test_support.dart';
 
 const _rootKey = ValueKey('home-header-capture-root');
@@ -179,9 +182,8 @@ Future<Uint8List> _capture(
     final dir = Directory('.screenshots/home_header')
       ..createSync(recursive: true);
     await File('${dir.path}/$name.png').writeAsBytes(png.buffer.asUint8List());
-    rgba = (await image.toByteData(
-      format: ImageByteFormat.rawRgba,
-    ))!.buffer.asUint8List();
+    rgba = (await image.toByteData(format: ImageByteFormat.rawRgba))!.buffer
+        .asUint8List();
   });
   // Every pixel opaque: the capture must never composite over a clear
   // buffer.
@@ -203,6 +205,33 @@ Future<Uint8List> _capture(
 /// Mean absolute per-channel difference between two captures over a
 /// horizontal band strip (logical [yFrom, yTo], full width inset by 12
 /// to avoid the notch's rounded corners).
+/// Share (0..1) of the strip's pixels whose mean channel change between
+/// [a] and [b] is more than 2 (a visible change, not rounding noise).
+double _bandChangedShare(
+  Uint8List a,
+  Uint8List b,
+  double width, {
+  required int yFrom,
+  required int yTo,
+}) {
+  final px = (width * 2).round();
+  var changed = 0;
+  var count = 0;
+  for (var y = yFrom * 2; y < yTo * 2; y++) {
+    for (var x = 24; x < px - 24; x++) {
+      final i = (y * px + x) * 4;
+      final d =
+          ((a[i] - b[i]).abs() +
+              (a[i + 1] - b[i + 1]).abs() +
+              (a[i + 2] - b[i + 2]).abs()) /
+          3;
+      if (d > 2) changed++;
+      count++;
+    }
+  }
+  return changed / count;
+}
+
 double _bandDelta(
   Uint8List a,
   Uint8List b,
@@ -285,13 +314,25 @@ void main() {
         // visibly differ between rest and scroll in both themes.
         // (The strip avoids the notch: 8..40 logical px, within the
         // band's controls region.)
+        // Two measures, because the band's own controls (bell, presence
+        // rescan, avatar) look the same at rest and scrolled and so dilute
+        // the average, most on a narrow dark screen: the mean change must
+        // be clear of noise, and a large share of the strip must change.
         final delta = _bandDelta(top, frosted, w, yFrom: 8, yTo: 40);
+        final share = _bandChangedShare(top, frosted, w, yFrom: 8, yTo: 40);
         expect(
           delta,
-          greaterThan(2.0),
+          greaterThan(1.5),
           reason:
               '$themeName ${w.round()}dp: the frosted band must differ '
               'visibly from the resting band (mean channel delta $delta)',
+        );
+        expect(
+          share,
+          greaterThan(0.3),
+          reason:
+              '$themeName ${w.round()}dp: the frost must cover the band, '
+              'not a few pixels (changed share $share)',
         );
       });
     }
