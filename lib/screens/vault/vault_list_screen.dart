@@ -27,6 +27,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/vault/vault_progress_card.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class VaultListScreen extends ConsumerWidget {
@@ -50,6 +51,7 @@ class VaultListScreen extends ConsumerWidget {
         pushWithVerticalTransition(context, const SharedVaultScreen());
 
     return AzTwoToneFrame(
+      doodles: DoodlePage.save,
       title: 'Vaults',
       titleKey: const ValueKey('vaults-title'),
       scrollKey: const ValueKey('vaults-scroll'),

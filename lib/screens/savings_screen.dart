@@ -14,6 +14,7 @@ import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/savings_goal_sheet.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 // =============================================================================
@@ -62,6 +63,7 @@ class _SavingsScreenState extends ConsumerState<SavingsScreen> {
     // Material host every Text needs (without one, Text falls back to the
     // debug style: yellow double underline + monospace).
     return AzTwoToneFrame(
+      doodles: DoodlePage.save,
       title: 'Save',
       titleKey: const ValueKey('savings-title'),
       scrollKey: const ValueKey('savings-scroll'),

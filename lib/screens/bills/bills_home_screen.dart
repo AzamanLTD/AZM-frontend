@@ -33,6 +33,7 @@ import 'package:azaman/widgets/bills/bills_ui.dart';
 import 'package:azaman/widgets/home/home_module_figures.dart'
     show billReminderCycle;
 import 'package:azaman/widgets/home/money_lock_surface.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class BillsHomeScreen extends ConsumerStatefulWidget {
@@ -119,6 +120,7 @@ class _BillsFrame extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AzTwoToneFrame(
+      doodles: DoodlePage.bills,
       title: 'Bills',
       titleKey: const ValueKey('bills-title'),
       scrollKey: const ValueKey('bills-scroll'),
@@ -529,6 +531,10 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
               ),
             ),
           ),
+
+          // The locked note replaces YOUR BILLS without that section's own
+          // spacing; give it air before the next heading.
+          if (!canViewMoney) const SizedBox(height: 20),
 
           // ── Find a biller ─────────────────────────────────────────────
           BillsSection(
