@@ -143,8 +143,8 @@ void main() {
       _product('p2', 'Tote bag', usdc: 10),
     ]);
     expect(find.byType(RetailCollectionBox), findsOneWidget);
-    expect(find.text('GH₵450.00'), findsOneWidget);
-    expect(find.text('10.00 USDC'), findsOneWidget);
+    expect(find.text('GH₵ 450.00'), findsOneWidget);
+    expect(find.text('10.00 USDC'), findsOneWidget);
     expect(find.text('Price unavailable'), findsNothing);
   });
 

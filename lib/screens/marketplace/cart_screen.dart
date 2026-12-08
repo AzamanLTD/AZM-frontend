@@ -33,6 +33,9 @@ import 'package:azaman/storefront/services/storefront_service.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
+import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart';
 
@@ -498,49 +501,166 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       MotionTokens.standard,
     );
 
+    // Two-tone, like the rest of the app: the store and the total on the
+    // mode's panel, the lines and details on the card-colour tone.
+    AzamanColors lowerColors(AzTwoTone tone) =>
+        tone.lower.copyWith(surface: tone.lowerCard, divider: tone.lowerTrack);
+
     return Scaffold(
       backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        title: AnimatedSwitcher(
-          duration: motion,
-          switchInCurve: MotionTokens.enter,
-          switchOutCurve: MotionTokens.exit,
-          child: Text(presentation.title, key: ValueKey(presentation.title)),
-        ),
-        leading: IconButton(
-          icon: const Icon(HugeIconsStroke.arrowLeft01),
-          onPressed: () => Navigator.pop(context),
-        ),
+      body: AzTwoToneFrame(
+        title: presentation.title,
+        titleKey: const ValueKey('cart-title'),
+        showBack: true,
+        onBack: () => Navigator.pop(context),
         actions: [
           if (!cart.isEmpty)
-            IconButton(
-              key: const Key('cart-keep-for-later'),
-              tooltip: 'Keep for later',
-              icon: Icon(HugeIconsStroke.bookmark01, color: colors.textPrimary),
-              onPressed: _keepForLater,
-            ),
-          if (!cart.isEmpty)
-            IconButton(
-              tooltip: 'Clear ${presentation.itemWord.toLowerCase()}',
-              icon: Icon(HugeIconsStroke.delete01, color: colors.danger),
-              onPressed: _confirmClearCart,
+            AzFrameIconButton(
+              key: const Key('cart-clear'),
+              icon: HugeIconsStroke.delete01,
+              label: 'Clear ${presentation.itemWord.toLowerCase()}',
+              onTap: _confirmClearCart,
             ),
         ],
+        upper: (context, tone) => cart.isEmpty
+            ? const SizedBox(height: 8)
+            : _buildUpper(tone, cart, presentation, motion),
+        lower: (context, tone) => cart.isEmpty
+            ? _buildEmptyState(lowerColors(tone), presentation)
+            : _buildCartList(lowerColors(tone), cart, presentation),
       ),
-      body: cart.isEmpty
-          ? _buildEmptyState(colors, presentation)
-          : _buildCartList(colors, cart, presentation),
       bottomNavigationBar: cart.isEmpty
           ? null
-          : _buildCheckoutBar(colors, cart, presentation),
+          : _buildCheckoutBar(
+              AzTwoTone.of(ref.watch(themeProvider)),
+              cart,
+              presentation,
+            ),
+    );
+  }
+
+  /// The upper tone: which store this is, the total, and keeping the
+  /// basket for later.
+  Widget _buildUpper(
+    AzTwoTone tone,
+    CartState cart,
+    _CartPresentation presentation,
+    Duration motion,
+  ) {
+    final ink = tone.upper.textPrimary;
+    final soft = tone.upper.textSecondary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (cart.businessName != null)
+            Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: ShapeDecoration(
+                    color: tone.chipFill,
+                    shape: ContinuousRectangleBorder(
+                      borderRadius: BorderRadius.circular(22),
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(presentation.icon, size: 19, color: ink),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        cart.businessName!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          color: ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        presentation.merchantHint,
+                        style: TextStyle(fontSize: 12, color: soft),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          const SizedBox(height: 18),
+          Text(
+            'Total',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: soft,
+            ),
+          ),
+          const SizedBox(height: 2),
+          AnimatedSwitcher(
+            duration: motion,
+            child: Text(
+              cart.totalLabel ?? '—',
+              key: ValueKey('cart-upper-total:${cart.totalLabel}'),
+              style: AzText.display.copyWith(color: ink, fontSize: 32),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '${cart.itemCount} ${cart.itemCount == 1 ? "item" : "items"}',
+            style: TextStyle(fontSize: 13, color: soft),
+          ),
+          const SizedBox(height: 14),
+          Semantics(
+            button: true,
+            label: 'Save this ${presentation.itemWord.toLowerCase()} for later',
+            excludeSemantics: true,
+            child: ScaleTap(
+              key: const Key('cart-keep-for-later'),
+              onTap: _keepForLater,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                decoration: ShapeDecoration(
+                  color: tone.chipFill,
+                  shape: const StadiumBorder(),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(HugeIconsStroke.bookmark01, size: 16, color: ink),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Save for later',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _buildEmptyState(AzamanColors colors, _CartPresentation presentation) {
     return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 40),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -584,208 +704,166 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     CartState cart,
     _CartPresentation presentation,
   ) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 108),
-      children: [
-        if (cart.businessName != null)
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ...cart.items.map(
+            (item) => _CartTile(
+              item: item,
+              colors: colors,
+              onIncrement: () {
+                AzamanHaptics.toggle();
+                ref.read(cartProvider.notifier).incrementLine(item.lineKey);
+              },
+              onDecrement: () {
+                AzamanHaptics.toggle();
+                ref.read(cartProvider.notifier).decrementLine(item.lineKey);
+              },
+              onRemove: () {
+                AzamanHaptics.nav();
+                ref.read(cartProvider.notifier).removeLine(item.lineKey);
+              },
+            ),
+          ),
+          const SizedBox(height: 16),
+          _SectionHeader(title: presentation.detailsTitle, colors: colors),
+          const SizedBox(height: 8),
           Container(
-            padding: const EdgeInsets.all(14),
-            margin: const EdgeInsets.only(bottom: 12),
             decoration: BoxDecoration(
               color: colors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: colors.divider.withValues(alpha: 0.6)),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.divider.withValues(alpha: 0.55)),
             ),
-            child: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: colors.accent.withValues(alpha: 0.10),
-                    shape: BoxShape.circle,
-                  ),
+            child: TextField(
+              controller: _deliveryAddressCtrl,
+              maxLines: 2,
+              decoration: InputDecoration(
+                hintText: 'Delivery address (optional)',
+                hintStyle: TextStyle(color: colors.textTertiary, fontSize: 14),
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.all(14),
+                prefixIcon: Padding(
+                  padding: const EdgeInsets.only(left: 12, top: 12, bottom: 12),
                   child: Icon(
-                    presentation.icon,
-                    size: 19,
+                    HugeIconsStroke.location01,
+                    size: 20,
                     color: colors.accent,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        cart.businessName!,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        presentation.merchantHint,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: colors.textTertiary,
-                        ),
-                      ),
-                    ],
+              ),
+              style: TextStyle(color: colors.textPrimary, fontSize: 14),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            decoration: BoxDecoration(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.divider.withValues(alpha: 0.55)),
+            ),
+            child: TextField(
+              controller: _orderNotesCtrl,
+              maxLines: 2,
+              decoration: InputDecoration(
+                hintText: presentation.notesHint,
+                hintStyle: TextStyle(color: colors.textTertiary, fontSize: 14),
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.all(14),
+                prefixIcon: Padding(
+                  padding: const EdgeInsets.only(left: 12, top: 12, bottom: 12),
+                  child: Icon(
+                    HugeIconsStroke.pencilEdit01,
+                    size: 20,
+                    color: colors.accent,
                   ),
                 ),
+              ),
+              style: TextStyle(color: colors.textPrimary, fontSize: 14),
+            ),
+          ),
+          const SizedBox(height: 20),
+          _SectionHeader(title: presentation.summaryTitle, colors: colors),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: colors.divider.withValues(alpha: 0.55)),
+            ),
+            child: Column(
+              children: [
+                _SummaryRow(
+                  label: 'Subtotal',
+                  value: cart.totalLabel ?? '—',
+                  colors: colors,
+                ),
+                const SizedBox(height: 8),
+                _SummaryRow(
+                  label: 'Items',
+                  value:
+                      '${cart.itemCount} ${cart.itemCount == 1 ? "item" : "items"}',
+                  colors: colors,
+                ),
+                const SizedBox(height: 10),
+                Divider(color: colors.divider, height: 1),
+                const SizedBox(height: 10),
+                AnimatedSwitcher(
+                  duration: MotionTokens.accessibleDuration(
+                    context,
+                    MotionTokens.microInteraction,
+                  ),
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: ScaleTransition(scale: animation, child: child),
+                  ),
+                  child: _SummaryRow(
+                    key: ValueKey(cart.totalLabel),
+                    label: 'Total',
+                    value: cart.totalLabel ?? '—',
+                    colors: colors,
+                    isBold: true,
+                  ),
+                ),
+                if (cart.checkoutCurrency == 'USDC')
+                  // A USDC cart: a live labelled cedi estimate gives the payer
+                  // cedi context. Absent (never a guess) when the rate is not
+                  // usable.
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: AmountEntryEquivalent(
+                      amountUsdc: cart.subtotal,
+                      railNote: 'payable in USDC',
+                    ),
+                  )
+                else if (cart.checkoutCurrency == null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      'Some items are priced only in cedis and others only in USDC. '
+                      'Order them separately.',
+                      key: const ValueKey('cart-mixed-currency'),
+                      style: TextStyle(fontSize: 12.5, color: colors.danger),
+                    ),
+                  ),
               ],
             ),
           ),
-        ...cart.items.map(
-          (item) => _CartTile(
-            item: item,
-            colors: colors,
-            onIncrement: () {
-              AzamanHaptics.toggle();
-              ref.read(cartProvider.notifier).incrementLine(item.lineKey);
-            },
-            onDecrement: () {
-              AzamanHaptics.toggle();
-              ref.read(cartProvider.notifier).decrementLine(item.lineKey);
-            },
-            onRemove: () {
-              AzamanHaptics.nav();
-              ref.read(cartProvider.notifier).removeLine(item.lineKey);
-            },
-          ),
-        ),
-        const SizedBox(height: 16),
-        _SectionHeader(title: presentation.detailsTitle, colors: colors),
-        const SizedBox(height: 8),
-        Container(
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: colors.divider.withValues(alpha: 0.55)),
-          ),
-          child: TextField(
-            controller: _deliveryAddressCtrl,
-            maxLines: 2,
-            decoration: InputDecoration(
-              hintText: 'Delivery address (optional)',
-              hintStyle: TextStyle(color: colors.textTertiary, fontSize: 14),
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.all(14),
-              prefixIcon: Padding(
-                padding: const EdgeInsets.only(left: 12, top: 12, bottom: 12),
-                child: Icon(
-                  HugeIconsStroke.location01,
-                  size: 20,
-                  color: colors.accent,
-                ),
-              ),
-            ),
-            style: TextStyle(color: colors.textPrimary, fontSize: 14),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: colors.divider.withValues(alpha: 0.55)),
-          ),
-          child: TextField(
-            controller: _orderNotesCtrl,
-            maxLines: 2,
-            decoration: InputDecoration(
-              hintText: presentation.notesHint,
-              hintStyle: TextStyle(color: colors.textTertiary, fontSize: 14),
-              border: InputBorder.none,
-              contentPadding: const EdgeInsets.all(14),
-              prefixIcon: Padding(
-                padding: const EdgeInsets.only(left: 12, top: 12, bottom: 12),
-                child: Icon(
-                  HugeIconsStroke.pencilEdit01,
-                  size: 20,
-                  color: colors.accent,
-                ),
-              ),
-            ),
-            style: TextStyle(color: colors.textPrimary, fontSize: 14),
-          ),
-        ),
-        const SizedBox(height: 20),
-        _SectionHeader(title: presentation.summaryTitle, colors: colors),
-        const SizedBox(height: 8),
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: colors.divider.withValues(alpha: 0.55)),
-          ),
-          child: Column(
-            children: [
-              _SummaryRow(
-                label: 'Subtotal',
-                value: cart.totalLabel ?? '—',
-                colors: colors,
-              ),
-              const SizedBox(height: 8),
-              _SummaryRow(
-                label: 'Items',
-                value:
-                    '${cart.itemCount} ${cart.itemCount == 1 ? "item" : "items"}',
-                colors: colors,
-              ),
-              const SizedBox(height: 10),
-              Divider(color: colors.divider, height: 1),
-              const SizedBox(height: 10),
-              AnimatedSwitcher(
-                duration: MotionTokens.accessibleDuration(
-                  context,
-                  MotionTokens.microInteraction,
-                ),
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: animation,
-                  child: ScaleTransition(scale: animation, child: child),
-                ),
-                child: _SummaryRow(
-                  key: ValueKey(cart.totalLabel),
-                  label: 'Total',
-                  value: cart.totalLabel ?? '—',
-                  colors: colors,
-                  isBold: true,
-                ),
-              ),
-              if (cart.checkoutCurrency == 'USDC')
-                // A USDC cart: a live labelled cedi estimate gives the payer
-                // cedi context. Absent (never a guess) when the rate is not
-                // usable.
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: AmountEntryEquivalent(
-                    amountUsdc: cart.subtotal,
-                    railNote: 'payable in USDC',
-                  ),
-                )
-              else if (cart.checkoutCurrency == null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Some items are priced only in cedis and others only in USDC. '
-                    'Order them separately.',
-                    key: const ValueKey('cart-mixed-currency'),
-                    style: TextStyle(fontSize: 12.5, color: colors.danger),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _buildCheckoutBar(
-    AzamanColors colors,
+    AzTwoTone tone,
     CartState cart,
     _CartPresentation presentation,
   ) {
@@ -793,19 +871,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       context,
       MotionTokens.control,
     );
+    // The bar sits on the lower tone; the button is drawn in that tone's ink.
+    final ink = tone.lowerInk;
     return SafeArea(
       top: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-        decoration: BoxDecoration(
-          color: colors.surface,
-          border: Border(
-            top: BorderSide(
-              color: colors.divider.withValues(alpha: 0.65),
-              width: 0.5,
-            ),
-          ),
-        ),
+        color: tone.lowerFill,
         child: SizedBox(
           width: double.infinity,
           height: 56,
@@ -815,20 +887,22 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 ? null
                 : _placeOrder,
             style: FilledButton.styleFrom(
-              backgroundColor: colors.accent,
-              foregroundColor: colors.isDark ? Colors.black : Colors.white,
+              backgroundColor: ink,
+              foregroundColor: tone.lowerFill,
+              disabledBackgroundColor: ink.withValues(alpha: 0.28),
+              disabledForegroundColor: tone.lowerFill.withValues(alpha: 0.8),
               shape: const StadiumBorder(),
             ),
             icon: AnimatedSwitcher(
               duration: duration,
               child: _isPlacingOrder
-                  ? const SizedBox(
-                      key: ValueKey('loading'),
+                  ? SizedBox(
+                      key: const ValueKey('loading'),
                       width: 20,
                       height: 20,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Colors.white,
+                        color: tone.lowerFill,
                       ),
                     )
                   : Icon(
@@ -937,8 +1011,8 @@ class _CartPresentation {
           title: 'Your cart',
           itemWord: 'Cart',
           merchantHint: 'Your selected items',
-          detailsTitle: 'Delivery Details',
-          summaryTitle: 'Order Summary',
+          detailsTitle: 'Delivery details',
+          summaryTitle: 'Order summary',
           notesHint: 'Order notes, preferences…',
           checkoutLabel: 'Place order',
           emptyTitle: 'Your cart is empty',
