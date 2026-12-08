@@ -144,7 +144,7 @@ List<HubTask> hubTasks({
     out.add(
       HubTask(
         kind: HubTaskKind.payOrder,
-        title: 'Pay ${payment.totalLabel}',
+        title: payment.canPay ? 'Pay ${payment.totalLabel}' : 'Pay',
         detail: '${payment.storeName} · not paid yet',
         tab: HubTab.orders,
         id: o['id']?.toString(),

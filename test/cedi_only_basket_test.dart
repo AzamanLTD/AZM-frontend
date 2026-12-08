@@ -32,6 +32,8 @@ import 'package:azaman/storefront/services/storefront_service.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 
+import 'support/money_access_test_support.dart';
+
 final _noon = DateTime(2026, 12, 8, 12);
 
 BusinessProduct _dish(String id, {double? usdc, String? ghs}) =>
@@ -327,6 +329,75 @@ void main() {
       expect(payment.totalLabel, AzMoney.ghsExact('91.46'));
       expect(payment.amountLabel, AzMoney.ghsExact('91.00'));
       expect(payment.feeLabel, AzMoney.ghsExact('0.46'));
+    });
+
+    test('a cedi order whose payload has no feeGhs: the fee and total are '
+        'unknown, never 0, and it cannot be paid', () {
+      final payment = StoreOrderPayment.fromOrder({
+        'status': 'AWAITING_PAYMENT',
+        'currency': 'GHS',
+        'escrow': {
+          'id': 'e1',
+          'status': 'DRAFT',
+          'currency': 'GHS',
+          'amountGhs': '91.00',
+        },
+      })!;
+      expect(payment.inCedi, isTrue);
+      expect(payment.feeGhs, isNull);
+      expect(payment.totalGhs, isNull);
+      expect(payment.amountLabel, AzMoney.ghsExact('91.00'));
+      expect(payment.feeLabel, StoreOrderPayment.unknown);
+      expect(payment.totalLabel, StoreOrderPayment.unknown);
+      expect(payment.canPay, isFalse);
+      for (final label in [payment.feeLabel, payment.totalLabel]) {
+        expect(label, isNot(contains('0.00')));
+      }
+    });
+
+    test('an unreadable cedi fee is unknown too', () {
+      final payment = StoreOrderPayment.fromOrder({
+        'status': 'AWAITING_PAYMENT',
+        'escrow': {
+          'id': 'e1',
+          'status': 'DRAFT',
+          'currency': 'GHS',
+          'amountGhs': '91.00',
+          'feeGhs': 'abc',
+        },
+      })!;
+      expect(payment.feeLabel, StoreOrderPayment.unknown);
+      expect(payment.totalLabel, StoreOrderPayment.unknown);
+      expect(payment.canPay, isFalse);
+    });
+
+    testWidgets('the pay sheet shows the unknown fee and total and offers no '
+        'Pay button', (tester) async {
+      final payment = StoreOrderPayment.fromOrder({
+        'status': 'AWAITING_PAYMENT',
+        'escrow': {
+          'id': 'e1',
+          'status': 'DRAFT',
+          'currency': 'GHS',
+          'amountGhs': '91.00',
+        },
+      }, storeName: 'Kitchen')!;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [unlockedMoneyAccess()],
+          child: MaterialApp(
+            home: Scaffold(body: StoreOrderPaySummary(payment: payment)),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Total not available yet'), findsOneWidget);
+      expect(find.textContaining('0.00'), findsNothing);
+      expect(find.text(StoreOrderPayment.unknown), findsNWidgets(2));
+      final button = tester.widget<FilledButton>(
+        find.byKey(const ValueKey('store-pay-confirm')),
+      );
+      expect(button.onPressed, isNull);
     });
 
     test('a cedi order with no readable cedi amount is not offered', () {

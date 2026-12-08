@@ -33,42 +33,53 @@ class StoreOrderPayment {
     required this.storeName,
     this.orderRef,
     this.itemCount,
+    this.inCedi = false,
     this.amountGhs,
     this.feeGhs,
   });
 
   final String escrowId;
-
-  /// A cedi order's escrow (currency GHS): its exact cedi amount and fee
-  /// ("111.00"), paid from the cedi wallet. Null for a USDC order.
-  final String? amountGhs;
-  final String? feeGhs;
-  bool get inCedi => amountGhs != null;
   final double amountUsdc;
   final double feeUsdc;
   final String storeName;
   final String? orderRef;
   final int? itemCount;
 
+  /// A cedi order's escrow (currency GHS), paid from the cedi wallet.
+  final bool inCedi;
+
+  /// The cedi order's exact amount and fee ("111.00") as the server sent
+  /// them, or null when missing or unreadable. Never filled in with 0.
+  final String? amountGhs;
+  final String? feeGhs;
+
   double get totalUsdc =>
       double.parse((amountUsdc + feeUsdc).toStringAsFixed(6));
 
-  /// The exact cedi total of a cedi order ("111.56"), or null.
+  /// The exact cedi total of a cedi order ("111.56"), or null when the
+  /// amount or the fee is unknown: no total is computed from a missing part.
   String? get totalGhs {
     final a = cediPesewas(amountGhs);
-    if (a == null) return null;
-    return pesewasToGhsString(a + (cediPesewas(feeGhs) ?? 0));
+    final f = cediPesewas(feeGhs);
+    if (a == null || f == null) return null;
+    return pesewasToGhsString(a + f);
   }
 
-  String _ghs(String? v) => AzMoney.ghsExact(v) ?? 'GH₵ ${v ?? '0.00'}';
+  /// Shown wherever a cedi figure is unknown.
+  static const unknown = '—';
+
+  static String _ghs(String? v) => AzMoney.ghsExact(v) ?? unknown;
+
+  /// Whether the buyer can be asked to pay: a cedi order only when its
+  /// total is known.
+  bool get canPay => !inCedi || totalGhs != null;
 
   /// What the buyer pays, as shown on the Pay button: "GH₵ 111.56" for a
-  /// cedi order, "$12.56" for a USDC one.
+  /// cedi order ("—" when unknown), "$12.56" for a USDC one.
   String get totalLabel => inCedi ? _ghs(totalGhs) : storeUsdcLabel(totalUsdc);
   String get amountLabel =>
       inCedi ? _ghs(amountGhs) : storeUsdcLabel(amountUsdc);
-  String get feeLabel =>
-      inCedi ? _ghs(feeGhs ?? '0.00') : storeUsdcLabel(feeUsdc);
+  String get feeLabel => inCedi ? _ghs(feeGhs) : storeUsdcLabel(feeUsdc);
 
   static double _num(Object? v) =>
       v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0);
@@ -116,8 +127,9 @@ class StoreOrderPayment {
           'the store',
       orderRef: order['orderRef']?.toString(),
       itemCount: items is List ? items.length : null,
+      inCedi: cedi,
       amountGhs: amountGhs,
-      feeGhs: cedi ? (exact(escrow['feeGhs']) ?? '0.00') : null,
+      feeGhs: cedi ? exact(escrow['feeGhs']) : null,
     );
   }
 }
@@ -163,7 +175,9 @@ Future<StorePayResult> payStoreOrder(
     backgroundColor: ref.read(themeProvider).colors.surface,
     builder: (_) => StoreOrderPaySummary(payment: payment),
   );
-  if (approved != true || !context.mounted) return StorePayResult.notPaid;
+  if (approved != true || !context.mounted || !payment.canPay) {
+    return StorePayResult.notPaid;
+  }
 
   var short = false;
   final paid = await withSecondFactor<bool>(
@@ -271,8 +285,14 @@ class StoreOrderPaySummary extends ConsumerWidget {
                 child: FilledButton(
                   key: const ValueKey('store-pay-confirm'),
                   style: FilledButton.styleFrom(shape: const StadiumBorder()),
-                  onPressed: () => Navigator.of(context).pop(true),
-                  child: Text('Pay $total'),
+                  // A cedi total that is not known is never paid: the
+                  // buyer is not asked to approve an amount nobody can see.
+                  onPressed: payment.canPay
+                      ? () => Navigator.of(context).pop(true)
+                      : null,
+                  child: Text(
+                    payment.canPay ? 'Pay $total' : 'Total not available yet',
+                  ),
                 ),
               ),
             ),

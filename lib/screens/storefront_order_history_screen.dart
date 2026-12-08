@@ -441,7 +441,7 @@ class _OrderCard extends ConsumerWidget {
             FilledButton(
               key: ValueKey('order-pay-$id'),
               onPressed: busy ? null : onPay,
-              child: Text('Pay ${payment.totalLabel}'),
+              child: Text(payment.canPay ? 'Pay ${payment.totalLabel}' : 'Pay'),
             ),
           ],
         );
