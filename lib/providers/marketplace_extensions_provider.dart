@@ -107,6 +107,7 @@ class DineInTabNotifier extends StateNotifier<AsyncValue<DineInTab?>> {
   final SocketService _socket;
   final String _tabId;
   late final void Function(Map<String, dynamic>) _dineInSocketListener;
+  late final void Function(Map<String, dynamic>) _kitchenSocketListener;
   int _loadGeneration = 0;
 
   DineInTabNotifier(this._api, this._socket, this._tabId)
@@ -115,23 +116,76 @@ class DineInTabNotifier extends StateNotifier<AsyncValue<DineInTab?>> {
       if (!mounted) return;
       final eventTabId = payload['tabId']?.toString();
       if (eventTabId == null || eventTabId != _tabId) return;
+      // dine_in_item_added { tabId, item }: a line the bill already holds
+      // only moves its kitchen state; a new line needs the server's totals.
+      final item = payload['item'];
+      if (item is Map && item['id'] != null) {
+        final id = item['id'].toString();
+        final applied = _applyKitchenStates([
+          TabKitchenLine(
+            tabItemId: id,
+            kitchenState: KitchenState.parse(item['kitchenState']),
+          ),
+        ], keepWhenMissing: true);
+        if (applied) return;
+      }
       // Socket payloads are convergence signals only. The canonical API fetch
       // remains the source of truth for the current tab state and payment data.
-      loadTab(_tabId);
+      loadTab(_tabId, quiet: true);
+    };
+    _kitchenSocketListener = (payload) {
+      if (!mounted) return;
+      final update = TabKitchenUpdate.fromPayload(payload);
+      if (update == null || update.tabId != _tabId) return;
+      if (!_applyKitchenStates(update.lines)) loadTab(_tabId, quiet: true);
     };
     _socket.onDineInTabEvent(_dineInSocketListener);
+    _socket.onTabKitchenUpdated(_kitchenSocketListener);
   }
 
   @override
   void dispose() {
     _socket.removeDineInTabEventListener(_dineInSocketListener);
+    _socket.removeTabKitchenUpdatedListener(_kitchenSocketListener);
     super.dispose();
   }
 
-  Future<void> loadTab(String tabId) async {
+  /// Updates the kitchen state of the lines the bill holds, in place.
+  /// False when there is no loaded tab or a line is not on it (the caller
+  /// refetches). [keepWhenMissing]: an unparsable state leaves the line as is.
+  bool _applyKitchenStates(
+    List<TabKitchenLine> lines, {
+    bool keepWhenMissing = false,
+  }) {
+    final tab = state.valueOrNull;
+    if (tab == null) return false;
+    final match = matchKitchenLines(tab.items.map((i) => i.id), lines);
+    if (match.hasUnknownLine) return false;
+    var changed = false;
+    final next = <DineInTabItem>[];
+    for (final item in tab.items) {
+      final named = match.states.containsKey(item.id);
+      final incoming = match.states[item.id];
+      if (!named ||
+          incoming == item.kitchenState ||
+          (keepWhenMissing && incoming == null)) {
+        next.add(item);
+        continue;
+      }
+      changed = true;
+      next.add(item.withKitchenState(incoming));
+    }
+    if (changed) state = AsyncValue.data(tab.withItems(next));
+    return true;
+  }
+
+  /// [quiet]: a live refresh keeps the bill on screen while it reloads and
+  /// keeps it if the reload fails (the periodic refresh tries again).
+  Future<void> loadTab(String tabId, {bool quiet = false}) async {
     if (!mounted || tabId != _tabId) return;
     final generation = ++_loadGeneration;
-    state = const AsyncValue.loading();
+    final showLoading = !quiet || state.valueOrNull == null;
+    if (showLoading) state = const AsyncValue.loading();
     try {
       final res = await _api.get('/dine-in/tabs/$tabId');
       final body = jsonDecode(res.body);
@@ -139,7 +193,7 @@ class DineInTabNotifier extends StateNotifier<AsyncValue<DineInTab?>> {
       state = AsyncValue.data(DineInTab.fromJson(body['tab']));
     } catch (e, st) {
       if (!mounted || generation != _loadGeneration) return;
-      state = AsyncValue.error(e, st);
+      if (showLoading) state = AsyncValue.error(e, st);
     }
   }
 
