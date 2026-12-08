@@ -161,6 +161,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 : '$_checkoutActionId.direct',
             ref: mode == 'ESCROW' ? _checkoutRef : _directCheckoutRef,
             paymentMode: mode,
+            currency: cart.checkoutCurrency,
           );
 
       Map<String, dynamic> result;
@@ -669,7 +670,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             children: [
               _SummaryRow(
                 label: 'Subtotal',
-                value: '${AzMoney.amount(cart.subtotal)} USDC',
+                value: cart.totalLabel,
                 colors: colors,
               ),
               const SizedBox(height: 8),
@@ -692,9 +693,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   child: ScaleTransition(scale: animation, child: child),
                 ),
                 child: _SummaryRow(
-                  key: ValueKey(cart.subtotal),
+                  key: ValueKey(cart.totalLabel),
                   label: 'Total',
-                  value: '${AzMoney.amount(cart.subtotal)} USDC',
+                  value: cart.totalLabel,
                   colors: colors,
                   isBold: true,
                 ),
@@ -702,15 +703,17 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               // D2 merchant honesty: the payable figure is USDC-native; a
               // live labelled GHS estimate gives the payer cedi context.
               // Absent (never a guess) when the rate is not usable.
-              Align(
-                alignment: Alignment.centerLeft,
-                child: AmountEntryEquivalent(
-                  amountUsdc: cart.subtotal,
-                  // Checkout prep, not settlement: nothing has been paid
-                  // until the order flow completes.
-                  railNote: 'payable in USDC',
+              // A cedi cart is payable in cedis: no estimate beside it.
+              if (!cart.paysInCedi)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AmountEntryEquivalent(
+                    amountUsdc: cart.subtotal,
+                    // Checkout prep, not settlement: nothing has been paid
+                    // until the order flow completes.
+                    railNote: 'payable in USDC',
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -783,9 +786,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       ),
                     )
                   : Text(
-                      '${presentation.checkoutLabel} · ${AzMoney.amount(cart.subtotal)} USDC',
+                      '${presentation.checkoutLabel} · ${cart.totalLabel}',
                       key: ValueKey(
-                        '${presentation.checkoutLabel}:${cart.subtotal}',
+                        '${presentation.checkoutLabel}:${cart.totalLabel}',
                       ),
                       style: const TextStyle(
                         fontSize: 15.5,
@@ -950,7 +953,9 @@ class _CartTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${AzMoney.amount(item.unitPrice)} USDC each',
+                    item.unitPrice != null
+                        ? '${AzMoney.amount(item.unitPrice!)} USDC each'
+                        : '${AzMoney.ghsExact(item.unitPriceGhs) ?? 'Price unavailable'} each',
                     style: TextStyle(fontSize: 13, color: colors.textTertiary),
                   ),
                   if (item.variants.isNotEmpty) ...[

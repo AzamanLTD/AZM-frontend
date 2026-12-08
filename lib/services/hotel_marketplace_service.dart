@@ -155,6 +155,7 @@ class HotelMarketplaceService {
     FinancialOperationRef? ref,
     bool payWithWallet = false,
     double? expectedTotalUsdc,
+    String? expectedTotalGhs,
     Map<String, int>? expectedTerms,
     Map<String, String>? secondFactor,
   }) async {
@@ -169,7 +170,12 @@ class HotelMarketplaceService {
       // journal scrubs the factor (DurableOperationRegistry).
       if (payWithWallet) ...{
         'payWith': 'WALLET',
-        'expectedTotalUsdc': (expectedTotalUsdc ?? 0).toStringAsFixed(6),
+        // A stay priced in cedis is paid from the cedi wallet: the guest
+        // approves the quote's payTotalGhs exactly. Otherwise USDC.
+        if (expectedTotalGhs != null)
+          'expectedTotalGhs': expectedTotalGhs
+        else
+          'expectedTotalUsdc': (expectedTotalUsdc ?? 0).toStringAsFixed(6),
         // The cancellation terms the guest was shown (stay-quote terms).
         'expectedTerms': ?expectedTerms,
         ...?secondFactor,

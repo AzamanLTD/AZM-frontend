@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 
+import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -228,6 +229,38 @@ class FriendProvider with ChangeNotifier {
       notifyListeners();
     } catch (e) {
       debugPrint('FriendProvider.fetchPendingRequests error: $e');
+    }
+  }
+
+  /// Mutes or archives one chat in this member's own list. The list
+  /// changes at once and goes back if the server refuses.
+  Future<void> setChatPreference(
+    String friendshipId, {
+    bool? muted,
+    bool? archived,
+  }) async {
+    final i = friends.indexWhere(
+      (f) => (f['friendshipId'] ?? f['id'])?.toString() == friendshipId,
+    );
+    if (i < 0) return;
+    final before = friends[i];
+    friends[i] = {...before, 'muted': ?muted, 'archived': ?archived};
+    notifyListeners();
+    try {
+      final res = await apiClient.put(
+        '/friends/$friendshipId/chat-preferences',
+        {'muted': ?muted, 'archived': ?archived},
+      );
+      if (res.statusCode != 200) {
+        throw Exception('Chat preference refused (${res.statusCode})');
+      }
+    } catch (e) {
+      final j = friends.indexWhere(
+        (f) => (f['friendshipId'] ?? f['id'])?.toString() == friendshipId,
+      );
+      if (j >= 0) friends[j] = before;
+      notifyListeners();
+      rethrow;
     }
   }
 

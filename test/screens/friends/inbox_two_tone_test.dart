@@ -84,12 +84,11 @@ Future<ProviderContainer> _pump(
   return container;
 }
 
-Color _lowerTone(WidgetTester tester) {
-  final sliver = tester.widget<DecoratedSliver>(
-    find.byKey(const ValueKey('inbox_lower_tone')),
-  );
-  return (sliver.decoration as BoxDecoration).color!;
-}
+/// The list's ground: painted behind the scroll view (with the chat
+/// doodles), so the rows sit straight on it.
+Color _lowerTone(WidgetTester tester) => tester
+    .widget<ColoredBox>(find.byKey(const ValueKey('inbox_lower_ground')))
+    .color;
 
 Color _upperTone(WidgetTester tester) => tester
     .widget<ColoredBox>(find.byKey(const ValueKey('inbox_upper_tone')))

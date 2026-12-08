@@ -759,17 +759,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
               // it STAYS when Recent opens, so Recent reads as an extension
               // of Home's lower part, never a blank page.
               Positioned.fill(
-                child: IgnorePointer(
-                  child: ColoredBox(
-                    color: lowerFill,
-                    // Owner (8 Dec 2026): the Home doodle pack on the
-                    // coloured tone. The upper panel paints over it.
-                    child: AzDoodleWallpaper(
-                      page: DoodlePage.home,
-                      ink: lowerColors.textPrimary,
-                    ),
-                  ),
-                ),
+                child: IgnorePointer(child: ColoredBox(color: lowerFill)),
               ),
               // PR 1a — the panel colour continues under the status bar, and
               // leaves with the wallet composition during the handoff.
@@ -1270,6 +1260,20 @@ class _HomeUpperPanel extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
+            ),
+            // Owner (8 Dec 2026): the Home doodle pack sits on this upper
+            // tone (white or black), never on the coloured lower tone where
+            // the information is. It fades out with the panel's blend.
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: 0,
+              child: AzDoodleWallpaper(
+                page: DoodlePage.home,
+                ink: colors.textPrimary,
+                fadeBottom: fadeInside,
               ),
             ),
             // The card's colour glowing faintly behind it (both modes).

@@ -138,11 +138,6 @@ class EatOrdering {
             fallbackPrice: product.priceUsdc,
             selections: selections,
           );
-    if (unitPrice == null) {
-      AzamanHaptics.warn();
-      _say(context, 'No price for ${product.name} yet, so it was not added.');
-      return;
-    }
     final unitPriceGhs = dish == null
         ? product.priceGhs
         : restaurantEffectiveUnitPriceGhs(
@@ -151,6 +146,31 @@ class EatOrdering {
             productPriceUsdc: product.priceUsdc,
             selections: selections,
           );
+    // Cedi is the restaurant's own price: a dish priced in cedis only goes
+    // in at its cedi price, and the basket is then paid in cedis. Only a
+    // dish with no price at all is refused.
+    final basket = ref.read(cartProvider);
+    final probe = basket.businessProfileId == business.id
+        ? basket
+        : CartState.empty;
+    final refusal = probe.refusalFor(
+      unitPrice: unitPrice,
+      unitPriceGhs: unitPriceGhs,
+    );
+    if (refusal == 'no price') {
+      AzamanHaptics.warn();
+      _say(context, 'No price for ${product.name} yet, so it was not added.');
+      return;
+    }
+    if (refusal != null) {
+      AzamanHaptics.warn();
+      _say(
+        context,
+        '${product.name} cannot share this basket: one of them is priced in '
+        'cedis only. Check out first, then add it.',
+      );
+      return;
+    }
 
     bool put() => ref
         .read(cartProvider.notifier)

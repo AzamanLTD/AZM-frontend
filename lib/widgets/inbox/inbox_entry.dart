@@ -30,7 +30,11 @@ class InboxEntry {
 
   /// From the chat-actions gateway (07); false until G1 lands.
   final bool pinned;
+
+  /// The member's own choices for this chat (server-held): muted chats
+  /// send no notifications; archived chats move under "Archived".
   final bool muted;
+  final bool archived;
   final InboxSignal signal;
 
   /// The latest message mentions the current user by `@username`.
@@ -54,6 +58,7 @@ class InboxEntry {
     this.unread = 0,
     this.pinned = false,
     this.muted = false,
+    this.archived = false,
     this.signal = InboxSignal.none,
     this.mentioned = false,
     this.friendId,
@@ -130,6 +135,8 @@ class InboxEntry {
       mentioned:
           currentUsername.isNotEmpty && preview.contains('@$currentUsername'),
       friendId: friendId,
+      muted: friend['muted'] == true,
+      archived: friend['archived'] == true,
       isOnline: f['isOnline'] == true,
       isVerifiedVendor: f['isVerifiedVendor'] == true,
     );
@@ -164,6 +171,8 @@ class InboxEntry {
         : (g.isSusuConfiguring
               ? InboxSignal.susuConfiguring
               : InboxSignal.none),
+    muted: g.muted,
+    archived: g.archived,
     group: g,
   );
 

@@ -24,9 +24,15 @@ import 'package:go_router/go_router.dart';
 
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
+import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/inbox/inbox_action_pills.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
+import 'package:azaman/widgets/inbox/inbox_swipe_row.dart';
+import 'package:azaman/widgets/send/recipient_selector_sheet.dart';
+import 'package:azaman/screens/group_chat/group_create_screen.dart';
 import 'package:azaman/widgets/inbox/search_friendship.dart';
 import 'package:azaman/screens/person_profile_screen.dart';
 import 'package:azaman/widgets/inbox/inbox_row.dart';
@@ -72,6 +78,19 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   /// Starts OPEN — the rail's default state (UX pass C).
   final ValueNotifier<bool> _railOpenNotifier = ValueNotifier<bool>(true);
 
+  /// The title's place, where the collapsed stories sit; and the scroll
+  /// view's frame. The story morph flies between the two.
+  final GlobalKey _titleSlotKey = GlobalKey(debugLabel: 'inbox_title_slot');
+  final GlobalKey _scrollAnchorKey = GlobalKey(
+    debugLabel: 'inbox_scroll_frame',
+  );
+
+  /// The one row left open by a swipe; opening another closes it.
+  final ValueNotifier<String?> _openRow = ValueNotifier<String?>(null);
+
+  /// Archived chats show under their own row at the top of the list.
+  bool _showArchived = false;
+
   @override
   void initState() {
     super.initState();
@@ -88,6 +107,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     _inboxScroll.dispose();
     _railHScroll.dispose();
     _railOpenNotifier.dispose();
+    _openRow.dispose();
     super.dispose();
   }
 
@@ -444,9 +464,25 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
               children: [
                 ColoredBox(
                   color: tone.upperFill,
-                  child: SafeArea(
-                    bottom: false,
-                    child: _buildHeader(tone, provider),
+                  child: Stack(
+                    children: [
+                      // Owner (8 Dec 2026): the chat doodle pack on the
+                      // upper tone (white or black), never on the coloured
+                      // tone under the conversations.
+                      Positioned.fill(
+                        child: AzDoodleWallpaper(
+                          page: DoodlePage.chat,
+                          ink: tone.upper.textPrimary,
+                          // Thinned out to nothing above the pills' lower
+                          // edge, so the conversations start on a clean tone.
+                          fadeBottom: 72,
+                        ),
+                      ),
+                      SafeArea(
+                        bottom: false,
+                        child: _buildHeader(tone, provider),
+                      ),
+                    ],
                   ),
                 ),
                 Expanded(
@@ -484,14 +520,27 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                 ),
               ],
             ),
+            // Telegram-style stories: while the rail is between its open
+            // row and the stack in the title's place, the same avatars fly
+            // between the two.
+            if (!_isSearching)
+              Positioned.fill(
+                child: StoryMorphOverlay(
+                  scroll: _inboxScroll,
+                  railScroll: _railHScroll,
+                  rowAnchor: _scrollAnchorKey,
+                  stackAnchor: _titleSlotKey,
+                ),
+              ),
           ],
         ),
       ),
     );
   }
 
-  /// Title, the two header actions, and the search field: all on the
-  /// upper tone.
+  /// Title (or the collapsed stories in its place), the two header
+  /// actions, the search field and the action pills: all on the upper
+  /// tone.
   Widget _buildHeader(InboxTone tone, FriendProvider provider) {
     final colors = tone.upper;
     Widget circle({required IconData icon, double size = 20}) => Container(
@@ -502,63 +551,292 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       child: Icon(icon, color: colors.textPrimary, size: size),
     );
 
+    final title = Padding(
+      padding: const EdgeInsets.only(left: 20),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            'Chats',
+            key: const ValueKey('inbox_title'),
+            maxLines: 1,
+            style: AzText.display.copyWith(
+              color: colors.textPrimary,
+              fontSize: 30,
+            ),
+          ),
+        ),
+      ),
+    ).animate().fadeIn(duration: 300.ms).slideY(begin: 0.1, end: 0);
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+      padding: const EdgeInsets.fromLTRB(0, 10, 0, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Padding(
+            padding: const EdgeInsets.only(right: 20),
+            child: Row(
+              children: [
+                // Like the marketplace: when the story rail collapses, its
+                // stack takes the title's place; tap it to open the rail.
+                Expanded(
+                  child: SizedBox(
+                    key: _titleSlotKey,
+                    height: StoryRailCompact.height,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        AnimatedBuilder(
+                          animation: _inboxScroll,
+                          builder: (context, child) {
+                            final p = StoryMorphOverlay.progressOf(
+                              _inboxScroll,
+                            );
+                            return Opacity(
+                              opacity: ((p - 0.5) / 0.5).clamp(0.0, 1.0),
+                              child: child,
+                            );
+                          },
+                          child: title,
+                        ),
+                        StoryRailCompact(
+                          onTap: _openRail,
+                          railOpen: _railOpenNotifier,
+                          reveal: _inboxScroll,
+                          inTitle: true,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: 'Contacts',
+                  child: ScaleTap(
+                    onTap: () => pushWithVerticalTransition(
+                      context,
+                      const ContactsScreen(),
+                    ),
+                    child: circle(icon: Icons.contacts_rounded, size: 18),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Semantics(
+                  button: true,
+                  label: 'Friend requests',
+                  child: ScaleTap(
+                    onTap: _openRequestsSheet,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        circle(icon: Icons.person_add_rounded),
+                        if (provider.pendingRequests.isNotEmpty)
+                          Positioned(
+                            top: -2,
+                            right: -2,
+                            child: ChatUnreadBadge(
+                              count: provider.pendingRequests.length,
+                              fontSize: 10,
+                              glow: false,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: _buildSearchField(tone),
+          ),
+          if (!_isSearching) ...[
+            const SizedBox(height: 12),
+            InboxActionPills(tone: tone, onAction: _onAction),
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ── Action pills ─────────────────────────────────────────────────────────
+
+  void _onAction(InboxAction a) {
+    switch (a) {
+      case InboxAction.send:
+        _pickFriendThen(ChatStartAction.send);
+      case InboxAction.request:
+        _pickFriendThen(ChatStartAction.request);
+      case InboxAction.ticket:
+        _pickFriendThen(ChatStartAction.ticket);
+      case InboxAction.scan:
+        _pickFriendThen(ChatStartAction.send, scan: true);
+      case InboxAction.group:
+        pushWithVerticalTransition(context, const GroupCreateScreen());
+      case InboxAction.susu:
+        context.push(AzRoutes.susuHub);
+    }
+  }
+
+  /// Asks who it is for (friends, search or a scanned code), then opens
+  /// that chat on the action's sheet. Money moves only between friends, so
+  /// someone not connected is told so and nothing opens.
+  Future<void> _pickFriendThen(
+    ChatStartAction action, {
+    bool scan = false,
+  }) async {
+    final picked = await showRecipientSelectorSheet(
+      context,
+      openScannerOnShow: scan,
+    );
+    if (picked == null || !mounted) return;
+    final friendshipId = picked.friendshipId;
+    final name = picked.username ?? picked.displayName ?? 'them';
+    if (friendshipId == null || friendshipId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Add $name as a friend first to chat and pay.')),
+      );
+      return;
+    }
+    final entry = InboxEntry(
+      kind: InboxKind.friend,
+      id: friendshipId,
+      title: picked.username ?? name,
+      friendId: picked.userId,
+    );
+    _openEntry(entry, startAction: action);
+  }
+
+  // ── Swipe actions ────────────────────────────────────────────────────────
+
+  Future<void> _setPreference(
+    InboxEntry e, {
+    bool? muted,
+    bool? archived,
+  }) async {
+    try {
+      if (e.kind == InboxKind.group) {
+        await ref
+            .read(groupListProvider.notifier)
+            .setChatPreference(e.id, muted: muted, archived: archived);
+      } else {
+        await ref
+            .read(friendProvider)
+            .setChatPreference(e.id, muted: muted, archived: archived);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Couldn't save that. Try again.")),
+      );
+    }
+  }
+
+  void _toggleMute(InboxEntry e) {
+    _setPreference(e, muted: !e.muted);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(e.muted ? '${e.title} unmuted' : '${e.title} muted'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _toggleArchive(InboxEntry e) {
+    final archiving = !e.archived;
+    _setPreference(e, archived: archiving);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(archiving ? 'Chat archived' : 'Chat moved back'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () => _setPreference(e, archived: !archiving),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(InboxEntry e) {
+    return InboxSwipeRow(
+      key: ValueKey('inbox_swipe_${e.kind.name}_${e.id}'),
+      rowId: '${e.kind.name}:${e.id}',
+      openRow: _openRow,
+      muted: e.muted,
+      archived: e.archived,
+      onMute: () => _toggleMute(e),
+      onArchive: () => _toggleArchive(e),
+      onSend: e.kind == InboxKind.friend
+          ? () => _openEntry(e, startAction: ChatStartAction.send)
+          : null,
+      child: InboxRow(entry: e, onTap: () => _openEntry(e), onLongPress: null),
+    );
+  }
+
+  Widget _archivedRow(InboxTone tone, int count) {
+    final colors = tone.lower;
+    return Semantics(
+      button: true,
+      label: _showArchived
+          ? 'Archived, $count. Tap to hide'
+          : 'Archived, $count. Tap to show',
+      excludeSemantics: true,
+      child: InkWell(
+        key: const ValueKey('inbox_archived_row'),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          setState(() => _showArchived = !_showArchived);
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AzSpace.lg + 4,
+            vertical: 12,
+          ),
+          child: Row(
             children: [
-              Expanded(
-                child: Text(
-                  'Chats',
-                  key: const ValueKey('inbox_title'),
-                  style: AzText.display.copyWith(
-                    color: colors.textPrimary,
-                    fontSize: 30,
-                  ),
-                ).animate().fadeIn(duration: 300.ms).slideY(begin: 0.1, end: 0),
-              ),
-              Semantics(
-                button: true,
-                label: 'Contacts',
-                child: ScaleTap(
-                  onTap: () => pushWithVerticalTransition(
-                    context,
-                    const ContactsScreen(),
-                  ),
-                  child: circle(icon: Icons.contacts_rounded, size: 18),
+              SizedBox(
+                width: InboxRow.avatarSize,
+                child: Icon(
+                  HugeIconsSolid.archive02,
+                  size: 22,
+                  color: colors.textSecondary,
                 ),
               ),
-              const SizedBox(width: 8),
-              Semantics(
-                button: true,
-                label: 'Friend requests',
-                child: ScaleTap(
-                  onTap: _openRequestsSheet,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      circle(icon: Icons.person_add_rounded),
-                      if (provider.pendingRequests.isNotEmpty)
-                        Positioned(
-                          top: -2,
-                          right: -2,
-                          child: ChatUnreadBadge(
-                            count: provider.pendingRequests.length,
-                            fontSize: 10,
-                            glow: false,
-                          ),
-                        ),
-                    ],
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  'Archived',
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
                   ),
+                ),
+              ),
+              Text(
+                '$count',
+                style: TextStyle(
+                  color: colors.textSecondary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 6),
+              AnimatedRotation(
+                turns: _showArchived ? 0.5 : 0,
+                duration: MotionTokens.standard,
+                child: Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 20,
+                  color: colors.textTertiary,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          _buildSearchField(tone),
-        ],
+        ),
       ),
     );
   }
@@ -883,16 +1161,44 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
 
     final entries = _entries(provider, groups);
 
-    // Telegram-style stories: the scroll view moves the list and snaps the
-    // rail; the morph layer above it flies the same avatars between the
-    // open row and the collapsed stack while the rail is between detents.
+    // The list's ground sits behind the scroll view, so the doodles stay
+    // put while the rows move over them (the morph layer that flies the
+    // story avatars is mounted over the whole screen, in build).
     return Stack(
       children: [
-        Positioned.fill(child: _buildInboxScroll(tone, entries, travel)),
         Positioned.fill(
-          child: StoryMorphOverlay(
-            scroll: _inboxScroll,
-            railScroll: _railHScroll,
+          child: ColoredBox(
+            key: const ValueKey('inbox_lower_ground'),
+            color: tone.lowerFill,
+          ),
+        ),
+        // Pulled past the open rail, the gap above it stays the upper
+        // tone, as before.
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: AnimatedBuilder(
+            animation: _inboxScroll,
+            builder: (context, _) {
+              var gap = 0.0;
+              if (_inboxScroll.hasClients) {
+                final pos = _inboxScroll.position;
+                if (pos.hasContentDimensions && pos.hasPixels) {
+                  gap = (pos.minScrollExtent - pos.pixels).clamp(0.0, 400.0);
+                }
+              }
+              return SizedBox(
+                height: gap,
+                child: ColoredBox(color: tone.upperFill),
+              );
+            },
+          ),
+        ),
+        Positioned.fill(
+          child: KeyedSubtree(
+            key: _scrollAnchorKey,
+            child: _buildInboxScroll(tone, entries, travel),
           ),
         ),
       ],
@@ -904,6 +1210,14 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     List<InboxEntry> entries,
     bool travel,
   ) {
+    final active = [
+      for (final e in entries)
+        if (!e.archived) e,
+    ];
+    final archived = [
+      for (final e in entries)
+        if (e.archived) e,
+    ];
     return CustomScrollView(
       key: const ValueKey('inbox_scroll'),
       controller: _inboxScroll,
@@ -959,20 +1273,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
         SliverMainAxisGroup(
           key: _centerKey,
           slivers: [
-            SliverToBoxAdapter(
-              // CORRECTION J: the compact strip is the story rail's
-              // COLLAPSED presentation — as the rail reveals, the strip
-              // collapses away, so the open rail is never duplicated by
-              // a smaller strip underneath.
-              child: ColoredBox(
-                color: tone.upperFill,
-                child: StoryRailCompact(
-                  onTap: _openRail,
-                  railOpen: _railOpenNotifier,
-                  reveal: _inboxScroll,
-                ),
-              ),
-            ),
+            // The collapsed stories live in the title's place (header),
+            // so nothing of the rail sits between it and the list.
             // The two tones meet softly, as they do on Home.
             SliverToBoxAdapter(
               child: SizedBox(
@@ -989,47 +1291,46 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                 ),
               ),
             ),
-            DecoratedSliver(
+            // The lower tone itself is painted behind the scroll view (with
+            // the doodles); the rows sit straight on it.
+            SliverMainAxisGroup(
               key: const ValueKey('inbox_lower_tone'),
-              decoration: BoxDecoration(color: tone.lowerFill),
-              sliver: SliverMainAxisGroup(
-                slivers: [
-                  if (entries.isEmpty)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: _emptyInbox(tone.lower),
-                    )
-                  else
-                    // No dividers: even spacing carries the rhythm.
-                    SliverList.builder(
-                      itemCount: entries.length,
-                      itemBuilder: (context, i) {
-                        final e = entries[i];
-                        return InboxRow(
-                          entry: e,
-                          onTap: () => _openEntry(e),
-                          // Row actions arrive with 07 (G1); no affordance
-                          // until then.
-                          onLongPress: null,
-                        );
-                      },
-                    ),
-                  // Live band clearance — the shell publishes the exact
-                  // height (lib/theme/nav_band_clearance.dart), so the last
-                  // inbox row clears the pill on every device.
-                  SliverPadding(
-                    key: const ValueKey('inbox_nav_clearance_sliver'),
-                    padding: EdgeInsets.only(
-                      bottom: navBandClearance(context) + kNavBandGap,
-                    ),
+              slivers: [
+                if (archived.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: _archivedRow(tone, archived.length),
                   ),
-                  // A short list still ends on the lower tone.
-                  const SliverFillRemaining(
+                if (archived.isNotEmpty && _showArchived)
+                  SliverList.builder(
+                    itemCount: archived.length,
+                    itemBuilder: (context, i) => _row(archived[i]),
+                  ),
+                if (active.isEmpty && archived.isEmpty)
+                  SliverFillRemaining(
                     hasScrollBody: false,
-                    child: SizedBox.shrink(),
+                    child: _emptyInbox(tone.lower),
+                  )
+                else
+                  // No dividers: even spacing carries the rhythm.
+                  SliverList.builder(
+                    itemCount: active.length,
+                    itemBuilder: (context, i) => _row(active[i]),
                   ),
-                ],
-              ),
+                // Live band clearance — the shell publishes the exact
+                // height (lib/theme/nav_band_clearance.dart), so the last
+                // inbox row clears the pill on every device.
+                SliverPadding(
+                  key: const ValueKey('inbox_nav_clearance_sliver'),
+                  padding: EdgeInsets.only(
+                    bottom: navBandClearance(context) + kNavBandGap,
+                  ),
+                ),
+                // A short list still ends on the lower tone.
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: SizedBox.shrink(),
+                ),
+              ],
             ),
           ],
         ),
@@ -1107,8 +1408,9 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     return null;
   }
 
-  void _openEntry(InboxEntry e) {
+  void _openEntry(InboxEntry e, {ChatStartAction? startAction}) {
     HapticFeedback.selectionClick();
+    _openRow.value = null;
     if (e.kind == InboxKind.group) {
       pushWithVerticalTransition(context, GroupChatScreen(groupId: e.id));
       return;
@@ -1119,6 +1421,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
         friendshipId: e.id,
         friendUsername: e.title,
         friendId: e.friendId ?? 0,
+        startAction: startAction,
       ),
     ).then((_) {
       if (!mounted) return;
