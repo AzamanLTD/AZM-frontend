@@ -84,6 +84,8 @@ class _FakeStorefront extends StorefrontService {
     String? idempotencyKey,
     String paymentMode = 'DIRECT',
     String? currency,
+    String? fulfilment,
+    String? addressId,
   }) async {
     modes.add(paymentMode);
     currencies.add(currency);

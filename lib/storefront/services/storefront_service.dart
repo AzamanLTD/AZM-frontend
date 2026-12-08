@@ -602,6 +602,11 @@ class StorefrontService {
     String? idempotencyKey,
     String paymentMode = 'DIRECT',
     String? currency,
+    // Shop stage 4: PICKUP or DELIVERY, and the saved address a delivery
+    // goes to. Left out (both null) the body is byte-identical to before,
+    // so the server's checkout fingerprint is unchanged for other stores.
+    String? fulfilment,
+    String? addressId,
   }) async {
     final body = {
       'items': items,
@@ -609,6 +614,8 @@ class StorefrontService {
       if (customerNotes != null) 'customerNotes': customerNotes,
       if (deliveryNotes != null) 'deliveryNotes': deliveryNotes,
       'paymentMode': paymentMode,
+      if (fulfilment != null) 'fulfilment': fulfilment,
+      if (addressId != null) 'addressId': addressId,
     };
     // r42 OPERATION-INSTANCE MODEL: the body's legacy `idempotencyKey`
     // field carries the durable instance key. EITHER the caller passes a
