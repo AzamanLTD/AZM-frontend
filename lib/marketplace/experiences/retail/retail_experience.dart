@@ -435,11 +435,42 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
           ),
         ),
         if (widget.onSeeAll != null)
-          TextButton(
-            key: Key('retail-shelf-see-all-${widget.collection.id}'),
-            onPressed: widget.onSeeAll,
-            child: Text(
-              'See all ${widget.totalCount ?? widget.collection.products.length}',
+          // In the ink of the tone the shelf sits on, as Eat's section
+          // links are: never an accent that fights the lower tone.
+          Semantics(
+            button: true,
+            label:
+                'See all ${widget.totalCount ?? widget.collection.products.length} '
+                'in ${widget.collection.title}',
+            excludeSemantics: true,
+            child: InkWell(
+              key: Key('retail-shelf-see-all-${widget.collection.id}'),
+              onTap: widget.onSeeAll,
+              customBorder: const StadiumBorder(),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AzSpace.sm,
+                  vertical: AzSpace.xs,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'See all ${widget.totalCount ?? widget.collection.products.length}',
+                      style: AzText.caption.copyWith(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      HugeIconsStroke.arrowRight01,
+                      size: 16,
+                      color: colors.textPrimary,
+                    ),
+                  ],
+                ),
+              ),
             ),
           )
         else if (widget.collection.products.length > 1)
