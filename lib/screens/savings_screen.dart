@@ -2,20 +2,33 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/savings_overview_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/vault/vault_list_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/savings_goal_sheet.dart';
-import 'package:azaman/widgets/scale_tap.dart';
-import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
-import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+
+// =============================================================================
+// SAVE — the member's savings, in Home's two tones.
+//
+// Upper (the mode's panel): the total saved in cedi, the next deposit the
+// server has scheduled, and the four things this page is for (deposit, new
+// goal, vaults, susu) as one row of actions.
+// Lower (the card's tone): every goal as a card with a progress ring.
+//
+// Figures come from the savings overview only (GET /savings/overview). An
+// unknown figure is a dash, never 0; a failed read says so; a ring is drawn
+// only when both the saved and the target amounts are known AND money is
+// visible; MoneyText hides every amount while money is locked.
+// =============================================================================
 
 class SavingsScreen extends ConsumerStatefulWidget {
   const SavingsScreen({super.key});
@@ -45,274 +58,258 @@ class _SavingsScreenState extends ConsumerState<SavingsScreen> {
   @override
   Widget build(BuildContext context) {
     // SavingsScreen is mounted bare by the /savings route (Home "Save" ->
-    // context.push('/savings')). Without its own Scaffold there is NO
-    // Material ancestor, so every Text falls back to Flutter's debug style:
-    // yellow double underline + monospace. The Scaffold below is that
-    // Material host; bottom:false because the contextual nav band is
-    // rendered above the navigator by the MaterialApp builder.
-    final colors = ref.watch(themeProvider).colors;
-    return Scaffold(
-      backgroundColor: colors.surface,
-      body: SafeArea(bottom: false, child: _buildBody(colors)),
-    );
-  }
-
-  Widget _buildBody(AzamanColors colors) {
-    if (_isLoading && _overview == null) {
-      return const SkeletonList(itemHeight: 100, count: 4);
-    }
-
-    return AzPullToRefresh(
-      color: colors.accent,
+    // context.push('/savings')). The frame owns a Scaffold, which is the
+    // Material host every Text needs (without one, Text falls back to the
+    // debug style: yellow double underline + monospace).
+    return AzTwoToneFrame(
+      title: 'Save',
+      titleKey: const ValueKey('savings-title'),
+      scrollKey: const ValueKey('savings-scroll'),
       onRefresh: _fetchOverview,
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 100),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildHeader(colors),
-            const SizedBox(height: 16),
-            _buildBalance(colors),
-            const SizedBox(height: 12),
-            _buildCurrencyPill(colors),
-            const SizedBox(height: 32),
-            _buildSectionLabel(colors, 'Here are some things you can do'),
-            const SizedBox(height: 16),
-            _buildActionGrid(colors),
-            const SizedBox(height: 32),
-            _buildSectionLabel(colors, 'Your savings goals'),
-            const SizedBox(height: 16),
-            _buildGoalsRow(colors),
-          ],
-        ),
-      ),
+      upper: (context, tone) => _buildUpper(tone),
+      lower: (context, tone) => _buildLower(tone),
     );
   }
 
-  Widget _buildHeader(AzamanColors colors) {
-    final username = ref.watch(authProvider).user?.username ?? '';
-    final greeting = username.isEmpty ? 'Hi there,' : 'Hi $username,';
+  // ── UPPER ──────────────────────────────────────────────────────────────
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Text(
-            greeting,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: colors.textSecondary,
-              fontSize: 15,
-              fontWeight: FontWeight.w500,
-              letterSpacing: -0.2,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildBalance(AzamanColors colors) {
+  Widget _buildUpper(AzTwoTone tone) {
+    final colors = tone.upper;
+    final loading = _isLoading && _overview == null;
     // An unknown total is a dash, never 0.00: a missing or failed overview
     // must not tell the member they have saved nothing. MoneyText masks the
     // figure while money is locked (this screen is reachable from search
     // and notifications without passing Home).
     final total = (_overview?['totalSavedGhs'] as num?)?.toDouble();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        MoneyText(
-          total == null ? '—' : _formatAmount(total),
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 40,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -1.0,
-            height: 1.0,
-          ),
-        ),
-        if (_failed) ...[
-          const SizedBox(height: 8),
+    final next = _nextDue();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Text(
-            "Couldn't load your savings. Pull down to try again.",
-            key: const ValueKey('savings-load-failed'),
-            style: TextStyle(color: colors.textSecondary, fontSize: 13),
+            'Total saved',
+            style: AzText.bodyS.copyWith(
+              color: colors.textSecondary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                'GHS',
+                style: AzText.money(
+                  colors.textSecondary,
+                  size: 17,
+                  weight: FontWeight.w700,
+                  tracking: 0,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: loading
+                    ? _LoadingBar(color: tone.chipFill, width: 160, height: 34)
+                    : FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: MoneyText(
+                          total == null ? '—' : _formatAmount(total),
+                          key: const ValueKey('savings-total'),
+                          style: AzText.money(
+                            colors.textPrimary,
+                            size: 40,
+                            tracking: -1.2,
+                          ),
+                        ),
+                      ),
+              ),
+            ],
+          ),
+          if (_failed) ...[
+            const SizedBox(height: 8),
+            Text(
+              "Couldn't load your savings. Pull down to try again.",
+              key: const ValueKey('savings-load-failed'),
+              style: AzText.bodyS.copyWith(color: colors.textSecondary),
+            ),
+          ] else if (next != null) ...[
+            const SizedBox(height: 10),
+            _NextDepositLine(
+              colors: colors,
+              chipFill: tone.chipFill,
+              name: next.name,
+              amount: next.amount == null ? null : _formatAmount(next.amount!),
+              when: _shortDate(next.due),
+            ),
+          ],
+          const SizedBox(height: 24),
+          AzFrameActionRow(
+            children: [
+              AzFrameAction(
+                key: const ValueKey('savings-action-deposit'),
+                icon: HugeIconsSolid.moneyAdd01,
+                label: 'Deposit',
+                semanticLabel: 'Deposit money into your savings',
+                primary: true,
+                onTap: () => context.push('/deposit'),
+              ),
+              AzFrameAction(
+                key: const ValueKey('savings-action-new-goal'),
+                icon: HugeIconsSolid.flag01,
+                label: 'New goal',
+                semanticLabel: 'Create a savings goal',
+                onTap: _showCreateGoalSheet,
+              ),
+              AzFrameAction(
+                key: const ValueKey('savings-action-vaults'),
+                icon: HugeIconsSolid.safeBox,
+                label: 'Vaults',
+                semanticLabel: 'Open your vaults',
+                onTap: () => pushWithVerticalTransition(
+                  context,
+                  const VaultListScreen(),
+                ),
+              ),
+              AzFrameAction(
+                key: const ValueKey('savings-action-susu'),
+                icon: HugeIconsSolid.userGroup,
+                label: 'Susu',
+                semanticLabel: 'Open your Susu groups',
+                onTap: () => context.push('/susu'),
+              ),
+            ],
           ),
         ],
-      ],
-    );
-  }
-
-  Widget _buildCurrencyPill(AzamanColors colors) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const Text('\u{1F1EC}\u{1F1ED}', style: TextStyle(fontSize: 18)),
-        const SizedBox(width: 6),
-        Text(
-          'GHS',
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.2,
-          ),
-        ),
-        const SizedBox(width: 2),
-        Icon(Icons.arrow_downward, color: colors.textTertiary, size: 16),
-      ],
-    );
-  }
-
-  Widget _buildSectionLabel(AzamanColors colors, String text) {
-    return Text(
-      text,
-      style: TextStyle(
-        color: colors.textTertiary,
-        fontSize: 14,
-        fontWeight: FontWeight.w500,
-        letterSpacing: -0.2,
       ),
     );
   }
 
-  Widget _buildActionGrid(AzamanColors colors) {
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: _ActionCard(
-                colors: colors,
-                icon: Icons.flag_outlined,
-                tint: colors.textPrimary,
-                background: colors.accent.withValues(alpha: 0.07),
-                title: 'New goal',
-                subtitle: 'Save toward a target amount',
-                onTap: () => _showCreateGoalSheet(colors),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _ActionCard(
-                colors: colors,
-                icon: Icons.lock_outline,
-                tint: colors.textPrimary,
-                background: colors.success.withValues(alpha: 0.08),
-                title: 'Open a vault',
-                subtitle: 'Lock funds, earn rewards',
-                onTap: () {
-                  pushWithVerticalTransition(context, const VaultListScreen());
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: _ActionCard(
-                colors: colors,
-                icon: Icons.group_outlined,
-                tint: colors.textPrimary,
-                background: colors.warning.withValues(alpha: 0.10),
-                title: 'Join a Susu',
-                subtitle: 'Group rotational savings',
-                onTap: () => context.push('/susu'),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _ActionCard(
-                colors: colors,
-                icon: Icons.account_balance_wallet_outlined,
-                tint: colors.textPrimary,
-                background: colors.softSurface,
-                title: 'Quick deposit',
-                subtitle: 'Add money to your savings',
-                onTap: () => context.push('/deposit'),
-              ),
-            ),
-          ],
-        ),
-      ],
+  /// The soonest deposit the server lists as due (`upcomingDues`, the next
+  /// seven days). Nothing is derived on the device.
+  ({String name, double? amount, DateTime due})? _nextDue() {
+    final raw = _overview?['upcomingDues'];
+    if (raw is! List || raw.isEmpty) return null;
+    final first = raw.first;
+    if (first is! Map) return null;
+    final due = DateTime.tryParse('${first['dueDate'] ?? ''}');
+    if (due == null) return null;
+    return (
+      name: first['name']?.toString() ?? 'Goal',
+      amount: (first['amount'] as num?)?.toDouble(),
+      due: due.toLocal(),
     );
   }
 
-  Widget _buildGoalsRow(AzamanColors colors) {
-    final goals = (_overview?['goals'] as List?) ?? [];
+  // ── LOWER ──────────────────────────────────────────────────────────────
+
+  Widget _buildLower(AzTwoTone tone) {
+    final goals = SavingsOverview(_overview ?? const {}).goals;
     final canViewMoney = ref.watch(
       moneyAccessProvider.select((m) => m.canViewMoney),
     );
-    if (_failed) {
+    final loading = _isLoading && _overview == null;
+
+    Widget content;
+    if (loading) {
+      content = Column(
+        children: [
+          for (var i = 0; i < 3; i++) ...[
+            _LoadingBar(color: tone.lowerCard, height: 84),
+            const SizedBox(height: 10),
+          ],
+        ],
+      );
+    } else if (_failed) {
       // Unknown is not "no goals": say it could not load instead of
-      // showing an empty row with only Add.
-      return Text(
-        'Your goals could not be loaded.',
-        key: const ValueKey('savings-goals-failed'),
-        style: TextStyle(color: colors.textSecondary, fontSize: 13),
+      // showing an empty list.
+      content = AzFrameCard(
+        child: Text(
+          'Your goals could not be loaded.',
+          key: const ValueKey('savings-goals-failed'),
+          style: AzText.body.copyWith(color: tone.lowerSecondaryInk),
+        ),
+      );
+    } else if (goals.isEmpty) {
+      content = AzFrameCard(
+        key: const ValueKey('savings-goals-empty'),
+        onTap: _showCreateGoalSheet,
+        semanticLabel: 'No goals yet. Create a savings goal',
+        child: Row(
+          children: [
+            Icon(HugeIconsSolid.flag01, color: tone.lowerInk, size: 20),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'No goals yet. Set a target and save toward it.',
+                style: AzText.body.copyWith(color: tone.lowerInk),
+              ),
+            ),
+            Icon(HugeIconsSolid.arrowRight01, color: tone.lowerInk, size: 18),
+          ],
+        ),
+      );
+    } else {
+      content = Column(
+        children: [
+          for (final goal in goals) ...[
+            _GoalCard(
+              tone: tone,
+              goal: goal,
+              canViewMoney: canViewMoney,
+              formatAmount: _formatAmount,
+              formatDate: _shortDate,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                SavingsGoalSheet.show(
+                  context,
+                  goal: goal,
+                  onChanged: _fetchOverview,
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+          ],
+        ],
       );
     }
 
-    return SizedBox(
-      height: 100,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        itemCount: goals.length + 1,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return _GoalCircle(
-              colors: colors,
-              isAdd: true,
-              label: 'Add',
-              onTap: () => _showCreateGoalSheet(colors),
-            );
-          }
-          final goal = Map<String, dynamic>.from(goals[index - 1] as Map);
-          final name = goal['name']?.toString() ?? 'Goal';
-          // Progress is a ratio of a balance: hidden while money is locked,
-          // and unknown (no ring, no percent) when either figure is missing.
-          // It is never computed against an invented target.
-          final current = (goal["currentAmountGhs"] as num?)?.toDouble();
-          final target = (goal["targetAmountGhs"] as num?)?.toDouble();
-          final progress =
-              canViewMoney && current != null && target != null && target > 0
-              ? (current / target).clamp(0.0, 1.0)
-              : null;
-          return _GoalCircle(
-            colors: colors,
-            label: name.split(' ').first,
-            initials: _initials(name),
-            progress: progress,
-            onTap: () {
-              HapticFeedback.selectionClick();
-              SavingsGoalSheet.show(
-                context,
-                goal: goal,
-                onChanged: _fetchOverview,
-              );
-            },
-          );
-        },
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AzFrameSectionLabel(
+            'Your goals',
+            trailing: goals.isEmpty ? null : '${goals.length}',
+          ),
+          content,
+        ],
       ),
     );
   }
 
-  String _initials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty);
-    if (parts.isEmpty) return '?';
-    final buffer = StringBuffer();
-    for (final part in parts.take(2)) {
-      buffer.write(part[0].toUpperCase());
-    }
-    return buffer.toString();
-  }
+  static const List<String> _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
 
-  String _formatAmount(double value) {
+  static String _shortDate(DateTime d) => '${d.day} ${_months[d.month - 1]}';
+
+  static String _formatAmount(double value) {
     final fixed = value.toStringAsFixed(2);
     final parts = fixed.split('.');
     final intPart = parts[0];
@@ -324,7 +321,7 @@ class _SavingsScreenState extends ConsumerState<SavingsScreen> {
     return '${buffer.toString()}.${parts[1]}';
   }
 
-  void _showCreateGoalSheet(AzamanColors colors) {
+  void _showCreateGoalSheet() {
     HapticFeedback.mediumImpact();
     // NEW-B: Panel weight. A four-field form with a keyboard and a Create
     // commit — past the whisper ceiling, and the commit must survive the
@@ -413,13 +410,15 @@ class _CreateGoalSheetState extends ConsumerState<_CreateGoalSheet> {
       }
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Error: $e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Error: $e')));
       }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
@@ -533,37 +532,6 @@ class _CreateGoalSheetState extends ConsumerState<_CreateGoalSheet> {
                     colors: colors,
                     isLocked: _isLocked,
                     onChanged: (value) => setState(() => _isLocked = value),
-                  ),
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: _isSubmitting ? null : _submit,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: colors.accent,
-                        foregroundColor: primaryTextOnAccent,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      child: _isSubmitting
-                          ? SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: primaryTextOnAccent,
-                              ),
-                            )
-                          : const Text(
-                              'Create goal',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
-                              ),
-                            ),
-                    ),
                   ),
                 ],
               ),
@@ -821,183 +789,230 @@ class _LockGoalCard extends StatelessWidget {
   }
 }
 
-class _ActionCard extends StatelessWidget {
-  final AzamanColors colors;
-  final IconData icon;
-  final Color tint;
-  final Color background;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  const _ActionCard({
+/// The next deposit the server lists, as one quiet line under the total.
+class _NextDepositLine extends StatelessWidget {
+  const _NextDepositLine({
     required this.colors,
-    required this.icon,
-    required this.tint,
-    required this.background,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
+    required this.chipFill,
+    required this.name,
+    required this.amount,
+    required this.when,
   });
+
+  final AzamanColors colors;
+  final Color chipFill;
+  final String name;
+
+  /// Formatted, or null when unknown.
+  final String? amount;
+  final String when;
 
   @override
   Widget build(BuildContext context) {
-    return ScaleTap(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: AspectRatio(
-        aspectRatio: 1.12,
-        child: Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(22),
+    final style = AzText.bodyS.copyWith(
+      color: colors.textSecondary,
+      fontWeight: FontWeight.w600,
+    );
+    return Container(
+      key: const ValueKey('savings-next-deposit'),
+      padding: const EdgeInsets.fromLTRB(10, 6, 12, 6),
+      decoration: BoxDecoration(
+        color: chipFill,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            HugeIconsSolid.calendar03,
+            size: 14,
+            color: colors.textSecondary,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, color: tint, size: 26),
-              const Spacer(),
-              Text(
-                title,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                subtitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: colors.textTertiary,
-                  fontSize: 12.5,
-                  height: 1.3,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-            ],
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              'Next deposit $when · $name',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
           ),
-        ),
+          if (amount != null) ...[
+            Text(' · GHS ', style: style),
+            MoneyText(amount!, style: style),
+          ],
+        ],
       ),
     );
   }
 }
 
-class _GoalCircle extends StatelessWidget {
-  final AzamanColors colors;
-  final String label;
-  final String? initials;
-  final bool isAdd;
-
-  /// 0..1, or null when it is unknown or hidden: the ring shows its track
-  /// only and no percent badge is drawn.
-  final double? progress;
-  final VoidCallback onTap;
-
-  const _GoalCircle({
-    required this.colors,
-    required this.label,
+/// One savings goal on the lower tone: a progress ring, the name, the saved
+/// and target amounts, and what happens next.
+class _GoalCard extends StatelessWidget {
+  const _GoalCard({
+    required this.tone,
+    required this.goal,
+    required this.canViewMoney,
+    required this.formatAmount,
+    required this.formatDate,
     required this.onTap,
-    this.initials,
-    this.isAdd = false,
-    this.progress,
   });
+
+  final AzTwoTone tone;
+  final Map<String, dynamic> goal;
+  final bool canViewMoney;
+  final String Function(double) formatAmount;
+  final String Function(DateTime) formatDate;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return ScaleTap(
+    final name = goal['name']?.toString() ?? 'Goal';
+    final status = goal['status']?.toString().toUpperCase();
+    final locked = goal['isLocked'] == true;
+    // Progress is a ratio of a balance: hidden while money is locked, and
+    // unknown (no arc, no percent) when either figure is missing. It is never
+    // computed against an invented target.
+    final current = (goal['currentAmountGhs'] as num?)?.toDouble();
+    final target = (goal['targetAmountGhs'] as num?)?.toDouble();
+    final progress =
+        canViewMoney && current != null && target != null && target > 0
+        ? (current / target).clamp(0.0, 1.0)
+        : null;
+    final due = DateTime.tryParse('${goal['nextDueDate'] ?? ''}')?.toLocal();
+    final statusWord = switch (status) {
+      'PAUSED' => 'Paused',
+      'COMPLETED' => 'Reached',
+      'CANCELLED' => 'Closed',
+      _ => null,
+    };
+    final ink = tone.lowerInk;
+    final secondary = tone.lowerSecondaryInk;
+    final amountStyle = AzText.money(
+      secondary,
+      size: 13,
+      weight: FontWeight.w600,
+      tracking: 0,
+      height: 1.3,
+    );
+
+    Widget amounts;
+    if (!canViewMoney) {
+      amounts = Text(
+        'Amounts hidden while locked',
+        style: AzText.bodyS.copyWith(color: secondary),
+      );
+    } else if (current == null) {
+      amounts = Text('Saved amount unknown', style: amountStyle);
+    } else {
+      amounts = Text(
+        target == null || target <= 0
+            ? 'GHS ${formatAmount(current)} saved'
+            : 'GHS ${formatAmount(current)} of ${formatAmount(target)}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: amountStyle,
+      );
+    }
+
+    final nextLine =
+        statusWord ??
+        (status == 'ACTIVE' && due != null
+            ? 'Next deposit ${formatDate(due)}'
+            : null);
+
+    return AzFrameCard(
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.only(right: 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: 68,
-              height: 68,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  if (!isAdd)
-                    SizedBox(
-                      width: 68,
-                      height: 68,
-                      child: CircularProgressIndicator(
-                        value: progress?.clamp(0.0, 1.0) ?? 0.0,
-                        strokeWidth: 3.5,
-                        color: colors.accent,
-                        backgroundColor: colors.softSurface,
-                      ),
+      semanticLabel: [
+        name,
+        if (progress != null) '${(progress * 100).toInt()} percent saved',
+        if (nextLine != null) nextLine,
+      ].join(', '),
+      padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+      child: Row(
+        children: [
+          AzProgressRing(
+            progress: progress,
+            color: ink,
+            track: tone.lowerTrack,
+            size: 54,
+            child: progress == null
+                ? Icon(HugeIconsSolid.flag01, size: 18, color: secondary)
+                : Text(
+                    '${(progress * 100).toInt()}%',
+                    style: AzText.money(
+                      ink,
+                      size: 12.5,
+                      weight: FontWeight.w800,
+                      tracking: -0.2,
                     ),
-                  Container(
-                    width: 56,
-                    height: 56,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: isAdd
-                          ? colors.softSurface
-                          : colors.accent.withValues(alpha: 0.14),
-                    ),
-                    child: isAdd
-                        ? Icon(Icons.add, color: colors.textSecondary, size: 24)
-                        : Text(
-                            initials ?? "?",
-                            style: TextStyle(
-                              color: colors.accent,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
                   ),
-                  if (!isAdd && progress != null)
-                    Positioned(
-                      bottom: 2,
-                      right: 2,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 1,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.accent,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          "${(progress! * 100).toInt()}%",
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 8,
-                            fontWeight: FontWeight.w800,
-                          ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AzText.title.copyWith(
+                          color: ink,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
                         ),
                       ),
                     ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              width: 68,
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: colors.textSecondary,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
+                    if (locked) ...[
+                      const SizedBox(width: 6),
+                      Icon(HugeIconsSolid.lockKey, size: 13, color: secondary),
+                    ],
+                  ],
                 ),
-              ),
+                const SizedBox(height: 3),
+                amounts,
+                if (nextLine != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    nextLine,
+                    style: AzText.bodyS.copyWith(color: secondary),
+                  ),
+                ],
+              ],
             ),
-          ],
+          ),
+          const SizedBox(width: 8),
+          Icon(HugeIconsSolid.arrowRight01, size: 18, color: secondary),
+        ],
+      ),
+    );
+  }
+}
+
+/// A still placeholder while the first read is in flight. No shimmer: an
+/// endless animation would keep a settled frame from ever arriving.
+class _LoadingBar extends StatelessWidget {
+  const _LoadingBar({required this.color, this.width, required this.height});
+
+  final Color color;
+  final double? width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width ?? double.infinity,
+      height: height,
+      decoration: ShapeDecoration(
+        color: color,
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(height > 40 ? 40 : 18),
         ),
       ),
     );

@@ -138,8 +138,8 @@ DateTime _dueDateIn(int year, int month, int day) {
 }
 
 /// The cycle a member's due day puts [now] in: the previous due date and the
-/// next one (today counts as "next" until the day is over).
-@visibleForTesting
+/// next one (today counts as "next" until the day is over). Shared with the
+/// Bills hub, which shows the same member-set reminder in words.
 ({DateTime previous, DateTime next}) billReminderCycle(int day, DateTime now) {
   final today = DateTime.utc(now.year, now.month, now.day);
   final thisMonth = _dueDateIn(now.year, now.month, day);
