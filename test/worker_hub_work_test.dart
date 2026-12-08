@@ -103,6 +103,20 @@ void main() {
     expect(find.byKey(const ValueKey('work-pair-portal')), findsNothing);
   });
 
+  testWidgets('a waiter gets the floor and can pair, the tiles apart', (
+    tester,
+  ) async {
+    await _pump(tester, _access({'restaurant.dinein.manage'}));
+    final floor = find.byKey(const ValueKey('work-floor'));
+    final pair = find.byKey(const ValueKey('work-pair-portal'));
+    expect(floor, findsOneWidget);
+    expect(pair, findsOneWidget);
+    expect(
+      tester.getTopLeft(pair).dy - tester.getBottomLeft(floor).dy,
+      greaterThanOrEqualTo(10),
+    );
+  });
+
   testWidgets('no staff access (an older backend): no work tile', (
     tester,
   ) async {

@@ -652,6 +652,15 @@ class StaffAccess {
   ];
   bool get canShootProducts => canAny(productPhotoRights);
 
+  /// Waiting tables: the floor on their phone (AZM-backend
+  /// /api/dine-in/floor). restaurant.dinein.manage covered tabs before the
+  /// waiter's own right existed, so either one opens the floor.
+  static const waiterRights = [
+    'restaurant.floor.serve',
+    'restaurant.dinein.manage',
+  ];
+  bool get canWaitTables => canAny(waiterRights);
+
   /// Pairing this phone with the business portal as its scanner: for staff
   /// whose job involves scanning at a counter (the till, stock, tables,
   /// check-in, cargo, product photos). Someone who may only see their shifts
@@ -668,7 +677,8 @@ class StaffAccess {
   bool get canPairWithPortal => canAny(pairWithPortalRights);
 
   /// Whether any job with a screen in the app is theirs.
-  bool get hasWorkInApp => canCheckIn || canShootProducts || canPairWithPortal;
+  bool get hasWorkInApp =>
+      canCheckIn || canShootProducts || canWaitTables || canPairWithPortal;
 }
 
 final businessServiceProvider = Provider<BusinessService>(

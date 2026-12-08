@@ -6,10 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:azaman/screens/worker/portal_companion_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/photo_studio/product_photos_screen.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
@@ -464,6 +466,25 @@ class _WorkSection extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
+          if (access.canWaitTables) ...[
+            _WorkTile(
+              tileKey: const ValueKey('work-floor'),
+              colors: colors,
+              icon: HugeIconsStroke.diningTable,
+              title: 'Floor',
+              body:
+                  'Your tables: confirm dishes to the kitchen, serve what is ready',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => WaiterFloorScreen(
+                    businessName: access.business.businessName,
+                  ),
+                ),
+              ),
+            ),
+            if (access.canCheckIn || access.canShootProducts)
+              const SizedBox(height: 10),
+          ],
           if (access.canCheckIn)
             _WorkTile(
               tileKey: const ValueKey('work-checkin'),
@@ -490,12 +511,14 @@ class _WorkSection extends ConsumerWidget {
               ),
             ),
           if (access.canPairWithPortal) ...[
-            if (access.canCheckIn || access.canShootProducts)
+            if (access.canWaitTables ||
+                access.canCheckIn ||
+                access.canShootProducts)
               const SizedBox(height: 10),
             _WorkTile(
               tileKey: const ValueKey('work-pair-portal'),
               colors: colors,
-              icon: Icons.phonelink_rounded,
+              icon: HugeIconsStroke.smartPhone01,
               title: 'Pair with the portal',
               body: 'Use this phone as the portal\'s scanner for your shift',
               onTap: () => Navigator.of(context).push(
