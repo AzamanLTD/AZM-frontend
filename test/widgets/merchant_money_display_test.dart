@@ -549,6 +549,13 @@ void main() {
     expect(find.text('GH₵ 150.00'), findsOneWidget);
   });
 
+  testWidgets('dashboard: a shop gets the Till quick action', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 2400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await _pumpDashboard(tester, snapshot: _freshSnapshot());
+    expect(find.text('Till'), findsOneWidget);
+  });
+
   testWidgets('dashboard: with a stale rate a converted figure is a dash with '
       '"Rate unavailable", never 0 or USDC', (tester) async {
     final old = _freshSnapshot();

@@ -96,6 +96,13 @@ void main() {
       find.text('See the orders being packed and collected'),
       findsOneWidget,
     );
+    // Seeing orders is not ringing up sales.
+    expect(find.byKey(const ValueKey('work-till')), findsNothing);
+  });
+
+  testWidgets('staff who work orders get the till tile', (tester) async {
+    await _pump(tester, _access({'orders.view', 'orders.manage'}));
+    expect(find.byKey(const ValueKey('work-till')), findsOneWidget);
   });
 
   testWidgets('no staff access (an older backend): no work tile', (
