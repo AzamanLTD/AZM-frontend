@@ -9,6 +9,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
@@ -120,7 +121,7 @@ class RetailEditorialCard extends StatelessWidget {
             ),
             const SizedBox(height: AzSpace.xxs),
             Text(
-              priceGhs == null ? 'Price unavailable' : 'GH₵$priceGhs',
+              AzMoney.ghsExact(priceGhs) ?? 'Price unavailable',
               style: priceGhs == null
                   ? AzText.caption.copyWith(color: colors.textTertiary)
                   : AzText.money(
