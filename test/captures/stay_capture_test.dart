@@ -30,6 +30,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/hotel_marketplace_service.dart';
+import 'package:azaman/models/room_bill_models.dart';
+import 'package:azaman/services/room_bill_service.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 
 import '../goldens/golden_harness.dart';
@@ -92,32 +94,91 @@ class _Client extends ApiClient {
   }
 }
 
-ReservationSummary _stay() => ReservationSummary.fromJson({
-  'id': 'res-1',
-  'reservationRef': 'RES-7Q2K',
-  'status': 'CONFIRMED',
-  'startDatetime': DateTime(2026, 12, 11, 14).toUtc().toIso8601String(),
-  'endDatetime': DateTime(2026, 12, 13, 11).toUtc().toIso8601String(),
-  'partySize': 2,
-  'currency': 'GHS',
-  'amountGhs': '1800.00',
-  'amountUsdc': '0',
-  'businessProfile': {
-    'businessName': 'Labadi Beach Hotel',
-    'bizId': 'BIZ-H',
-    'category': 'HOSPITALITY',
-  },
-  'room': {
-    'id': 'room-204',
-    'roomNumber': '204',
-    'roomType': 'DELUXE_KING',
-    'floor': 2,
-  },
-  'escrow': {'status': 'FUNDED', 'amountGhs': '1800.00', 'feeGhs': '18.00'},
-  'metadata': {
-    'stayTerms': {'lateCancelHours': 48, 'lateCancelBps': 2000},
-  },
-});
+// The couple's room bill on Saturday: the nights (paid at the hotel), dinner
+// to the room, the minibar, and lunch at the restaurant charged to the room.
+class _RoomBills extends RoomBillService {
+  _RoomBills() : super(ApiClient());
+
+  @override
+  Future<RoomBill> bill(String reservationId) async => RoomBill.fromJson({
+    'enabled': true,
+    'status': 'OPEN',
+    'tabId': 'tab-9',
+    'label': 'Room 204',
+    'settled': false,
+    'host': {'id': 1, 'username': 'Ama'},
+    'companions': [
+      {'id': 2, 'username': 'Kofi'},
+    ],
+    'items': [
+      {
+        'id': 'l2',
+        'name': 'Jollof with chicken',
+        'quantity': 2,
+        'lineTotalGhs': '170.00',
+        'orderedBy': {'id': 2, 'username': 'Kofi'},
+      },
+      {
+        'id': 'l3',
+        'name': 'Minibar',
+        'quantity': 1,
+        'lineTotalGhs': '45.00',
+        'orderedBy': null,
+      },
+      {
+        'id': 'l4',
+        'name': 'Lunch at the Pool Bar',
+        'quantity': 1,
+        'lineTotalGhs': '96.50',
+        'orderedBy': null,
+      },
+    ],
+    'totals': {
+      'subtotalGhs': '311.50',
+      'taxTotalGhs': '0.00',
+      'totalGhs': '311.50',
+    },
+    'viewer': {
+      'role': 'HOST',
+      'canAddCompanion': true,
+      'canOrder': true,
+      'canPay': false,
+    },
+  });
+}
+
+ReservationSummary _stay({String status = 'CONFIRMED'}) =>
+    ReservationSummary.fromJson({
+      'id': 'res-1',
+      'reservationRef': 'RES-7Q2K',
+      'status': status,
+      'startDatetime': DateTime(2026, 12, 11, 14).toUtc().toIso8601String(),
+      'endDatetime': DateTime(2026, 12, 13, 11).toUtc().toIso8601String(),
+      'partySize': 2,
+      'currency': 'GHS',
+      'amountGhs': '1800.00',
+      'amountUsdc': '0',
+      'businessProfile': {
+        'businessName': 'Labadi Beach Hotel',
+        'bizId': 'BIZ-H',
+        'category': 'HOSPITALITY',
+      },
+      'room': {
+        'id': 'room-204',
+        'roomNumber': '204',
+        'roomType': 'DELUXE_KING',
+        'floor': 2,
+      },
+      // Checked in: the stay's price has been paid to the hotel.
+      'escrow': {
+        'status': status == 'CHECKED_IN' ? 'SETTLED' : 'FUNDED',
+        'amountGhs': '1800.00',
+        'feeGhs': '18.00',
+      },
+      'metadata': {
+        'stayTerms': {'lateCancelHours': 48, 'lateCancelBps': 2000},
+      },
+    });
 
 Future<void> _fonts() async {
   await loadGoldenFonts();
@@ -159,7 +220,7 @@ Future<void> _shot(
   );
 
   final Widget body = switch (shot) {
-    'your_stay' => YourStayScreen(
+    'your_stay' || 'room_bill' => YourStayScreen(
       reservationId: 'res-1',
       now: DateTime(2026, 12, 11, 9),
     ),
@@ -191,7 +252,12 @@ Future<void> _shot(
     ProviderScope(
       overrides: [
         themeProvider.overrideWith((ref) => theme),
-        myReservationsProvider.overrideWith((ref) async => [_stay()]),
+        myReservationsProvider.overrideWith(
+          (ref) async => [
+            _stay(status: shot == 'room_bill' ? 'CHECKED_IN' : 'CONFIRMED'),
+          ],
+        ),
+        roomBillServiceProvider.overrideWithValue(_RoomBills()),
         hotelMarketplaceServiceProvider.overrideWithValue(
           HotelMarketplaceService(apiClient: _Client()),
         ),
@@ -209,6 +275,10 @@ Future<void> _shot(
   for (var i = 0; i < 20; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
+  if (shot == 'room_bill') {
+    await tester.ensureVisible(find.byKey(const Key('room-bill')));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
   if (shot == 'building') {
     await tester.ensureVisible(find.text('Pick your room'));
     await tester.pump(const Duration(milliseconds: 100));
@@ -224,7 +294,7 @@ Future<void> _shot(
 }
 
 void main() {
-  for (final shot in ['your_stay', 'building']) {
+  for (final shot in ['your_stay', 'room_bill', 'building']) {
     for (final dark in [false, true]) {
       testWidgets(
         'Stay, $shot, ${dark ? 'dark' : 'light'}',
