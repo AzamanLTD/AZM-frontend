@@ -39,6 +39,7 @@ import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/quiet_depth.dart';
@@ -181,6 +182,11 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
   final GlobalKey _walletModulesKey = GlobalKey();
   final GlobalKey _doorwayKey = GlobalKey();
 
+  /// Owner direction (8 Dec 2026): Recent must be visible. True while the
+  /// real doorway sits (mostly) below the visible band, so a floating copy
+  /// of the pill shows above the nav band.
+  final ValueNotifier<bool> _recentCueShown = ValueNotifier<bool>(false);
+
   /// Part 6.6 §E: Home mount + resume triggers. Non-blocking and gated by
   /// the controller, exactly like every other trigger path.
   NearbyScanTriggers? _nearbyTriggers;
@@ -241,6 +247,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     _doorwayGapTimer = null;
     _headerTint.dispose();
     _scrollOffset.dispose();
+    _recentCueShown.dispose();
     _handoff.dispose();
     super.dispose();
   }
@@ -373,6 +380,35 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     } else {
       _doorwayGapPasses = 0;
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _updateRecentCue();
+    });
+  }
+
+  /// Owner (8 Dec 2026): Recent must be visible. When the real doorway
+  /// touches the floating nav pill (or sits below the screen), the pill
+  /// PARKS just above the nav instead: the real one hides and a copy shows
+  /// at the same left edge; as the member scrolls the real one clears the
+  /// nav and takes over again.
+  void _updateRecentCue() {
+    final ctx = _doorwayKey.currentContext;
+    final fold = _visibleBandHeight;
+    if (ctx == null || fold == null) return;
+    final scrollable = Scrollable.maybeOf(ctx);
+    final scrollBox = scrollable?.context.findRenderObject();
+    final doorwayBox = ctx.findRenderObject();
+    if (scrollBox is! RenderBox ||
+        doorwayBox is! RenderBox ||
+        !scrollBox.attached ||
+        !doorwayBox.attached) {
+      return;
+    }
+    final bottom =
+        doorwayBox.localToGlobal(Offset.zero).dy -
+        scrollBox.localToGlobal(Offset.zero).dy +
+        doorwayBox.size.height;
+    final navTop = fold - navBandClearance(context);
+    _recentCueShown.value = bottom > navTop - AzSpace.xs;
   }
 
   double? _projectedDeckBottom() {
@@ -500,6 +536,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     if (n is ScrollUpdateNotification) {
       _headerTint.value = (n.metrics.pixels / 48).clamp(0.0, 1.0);
       _scrollOffset.value = n.metrics.pixels;
+      _updateRecentCue();
     }
     // Committed: the activity surface owns all gestures now.
     if (_handoff.value >= 1.0) return false;
@@ -943,11 +980,30 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                             child: _stage(
                                               5,
                                               lower(
-                                                RecentActivityDoorway(
-                                                  onOpen: _enterActivity,
-                                                  progress: t,
-                                                  armed: _handoffArmedDepth,
-                                                  reduceMotion: reduceMotion,
+                                                // Hidden while it is parked
+                                                // above the nav (see
+                                                // _updateRecentCue).
+                                                ValueListenableBuilder<bool>(
+                                                  valueListenable:
+                                                      _recentCueShown,
+                                                  builder:
+                                                      (
+                                                        context,
+                                                        parked,
+                                                        child,
+                                                      ) => Opacity(
+                                                        opacity:
+                                                            parked && t == 0
+                                                            ? 0
+                                                            : 1,
+                                                        child: child,
+                                                      ),
+                                                  child: RecentActivityDoorway(
+                                                    onOpen: _enterActivity,
+                                                    progress: t,
+                                                    armed: _handoffArmedDepth,
+                                                    reduceMotion: reduceMotion,
+                                                  ),
                                                 ),
                                               ),
                                               reduceMotion,
@@ -989,6 +1045,42 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                             ),
                           ),
                         ),
+                      ),
+                    ),
+
+                    // ── The floating Recent pill (owner, 8 Dec 2026) ─────────────
+                    // Only while the real doorway is below the fold and Home is
+                    // at rest; it fades out as the real pill scrolls in.
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: navBandClearance(context) + AzSpace.sm,
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: _recentCueShown,
+                        builder: (context, shown, _) {
+                          // Built only while shown, so it never doubles the
+                          // Recent button for screen readers or finders.
+                          if (!shown || t != 0) return const SizedBox.shrink();
+                          return TweenAnimationBuilder<double>(
+                            tween: Tween(begin: 0, end: 1),
+                            duration: reduceMotion
+                                ? Duration.zero
+                                : MotionTokens.control,
+                            builder: (context, v, child) =>
+                                Opacity(opacity: v, child: child),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Padding(
+                                padding: const EdgeInsets.only(
+                                  left: AzSpace.lg,
+                                ),
+                                child: RecentFloatingCue(
+                                  onOpen: _enterActivity,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
 
