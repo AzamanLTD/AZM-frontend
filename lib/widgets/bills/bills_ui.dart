@@ -11,14 +11,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 
 /// The palette for a Bills surface.
+///
+/// Inside a two-tone page (the Bills hub's lower tone) the page publishes the
+/// colours of the ground the widget sits on through [HomePanelScope], and
+/// those win, so a card reads on the card-colour tone.
 ///
 /// The app installs [AzamanColors] as a ThemeExtension, and these widgets are
 /// also used by tests that mount a bare `MaterialApp`, so the palette is read
 /// from the app's theme provider when the extension is absent rather than
 /// crashing on a null.
 AzamanColors billsColors(BuildContext context) {
+  final ground = HomePanelScope.maybeOf(context);
+  if (ground != null) return ground;
   final extension = Theme.of(context).extension<AzamanColors>();
   if (extension != null) return extension;
   return ProviderScope.containerOf(
