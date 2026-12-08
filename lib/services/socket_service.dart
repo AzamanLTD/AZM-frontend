@@ -37,6 +37,7 @@ class SocketService {
   final Set<String> _joinedFriendRooms = <String>{};
   final Set<String> _joinedGroupRooms = <String>{};
   final Set<String> _joinedOrderRooms = <String>{};
+  final Set<String> _joinedDineInTabRooms = <String>{};
 
   void Function(double, double, String, String)? _onAzmReward;
   void Function(double, double, String, String)? _onAzmSpend;
@@ -51,6 +52,8 @@ class SocketService {
   void Function(Map<String, dynamic>)? _onBizNotification;
   void Function(int)? _onBizNotificationsUpdated;
   final Set<void Function(Map<String, dynamic>)> _dineInTabEventListeners =
+      <void Function(Map<String, dynamic>)>{};
+  final Set<void Function(Map<String, dynamic>)> _tabKitchenListeners =
       <void Function(Map<String, dynamic>)>{};
   void Function(Map<String, dynamic>)? _onBusinessOrderDelivered;
   void Function(Map<String, dynamic>)? _onOrderLocation;
@@ -104,6 +107,13 @@ class SocketService {
       _dineInTabEventListeners.add(cb);
   void removeDineInTabEventListener(void Function(Map<String, dynamic>) cb) =>
       _dineInTabEventListeners.remove(cb);
+
+  /// tab_kitchen_updated { tabId, lines: [{ tabItemId, kitchenState, ... }] }
+  void onTabKitchenUpdated(void Function(Map<String, dynamic>) cb) =>
+      _tabKitchenListeners.add(cb);
+  void removeTabKitchenUpdatedListener(
+    void Function(Map<String, dynamic>) cb,
+  ) => _tabKitchenListeners.remove(cb);
   void onBusinessOrderDelivered(void Function(Map<String, dynamic>) cb) =>
       _onBusinessOrderDelivered = cb;
   void onOrderLocation(void Function(Map<String, dynamic>) cb) =>
@@ -216,6 +226,13 @@ class SocketService {
   int get dineInTabListenerCount => _dineInTabEventListeners.length;
 
   @visibleForTesting
+  int get tabKitchenListenerCount => _tabKitchenListeners.length;
+
+  @visibleForTesting
+  Set<String> get joinedDineInTabRoomsForTesting =>
+      Set.unmodifiable(_joinedDineInTabRooms);
+
+  @visibleForTesting
   void dispatchTestEvent(String event, dynamic data) {
     switch (event) {
       case 'new_trade_request':
@@ -236,6 +253,9 @@ class SocketService {
       case 'dine_in_tab_finalized':
       case 'dine_in_tab_paid':
         _dispatchMapListeners(_dineInTabEventListeners, data, event);
+        break;
+      case 'tab_kitchen_updated':
+        _dispatchMapListeners(_tabKitchenListeners, data, event);
         break;
       default:
         throw ArgumentError.value(event, 'event', 'Unsupported test event');
@@ -416,6 +436,14 @@ class SocketService {
       ),
     );
     socket.on(
+      'tab_kitchen_updated',
+      (data) => _dispatchMapListeners(
+        _tabKitchenListeners,
+        data,
+        'tab_kitchen_updated',
+      ),
+    );
+    socket.on(
       'dine_in_tab_finalized',
       (data) => _dispatchMapListeners(
         _dineInTabEventListeners,
@@ -522,6 +550,10 @@ class SocketService {
     }
     for (final id in _joinedOrderRooms)
       socket.emit('join_order', {'orderId': id});
+    // Rooms do not survive a reconnect: rejoin every open table bill.
+    for (final id in _joinedDineInTabRooms) {
+      _emitTabRoom(socket, 'join_dinein_tab', id);
+    }
   }
 
   void joinTradeRoom(String tradeId) {
@@ -568,6 +600,33 @@ class SocketService {
     _joinedOrderRooms.remove(orderId);
   }
 
+  /// Live kitchen updates for a table bill while its screen is open.
+  void joinDineInTabRoom(String tabId) {
+    if (!_joinedDineInTabRooms.add(tabId)) return;
+    final socket = _socket;
+    if (socket != null) _emitTabRoom(socket, 'join_dinein_tab', tabId);
+  }
+
+  void leaveDineInTabRoom(String tabId) {
+    if (!_joinedDineInTabRooms.remove(tabId)) return;
+    final socket = _socket;
+    if (socket != null) _emitTabRoom(socket, 'leave_dinein_tab', tabId);
+  }
+
+  /// The tab room events take an ack ({ ok, rooms } or { ok: false, code }).
+  /// A refused join leaves the screen on its periodic refresh.
+  void _emitTabRoom(io.Socket socket, String event, String tabId) {
+    socket.emitWithAck(
+      event,
+      {'tabId': tabId},
+      ack: ([dynamic reply]) {
+        if (!AppConfig.enableNetworkLogs) return;
+        final ok = reply is Map && reply['ok'] == true;
+        if (!ok) debugPrint('[SocketService] $event refused: $reply');
+      },
+    );
+  }
+
   void joinUserRoom(String userId) {
     _currentUserId = userId;
     _socket?.emit('join_user_room', {'userId': userId});
@@ -612,6 +671,7 @@ class SocketService {
     _joinedFriendRooms.clear();
     _joinedGroupRooms.clear();
     _joinedOrderRooms.clear();
+    _joinedDineInTabRooms.clear();
     _bizNotificationDeduper.clear();
     _clearCallbacks();
   }
@@ -627,6 +687,7 @@ class SocketService {
     _onBizNotification = null;
     _onBizNotificationsUpdated = null;
     _dineInTabEventListeners.clear();
+    _tabKitchenListeners.clear();
     _onBusinessOrderDelivered = null;
     _onOrderLocation = null;
     _onOrderStatus = null;

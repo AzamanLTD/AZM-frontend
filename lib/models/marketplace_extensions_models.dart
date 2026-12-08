@@ -3,6 +3,10 @@
 // AZAMAN — MARKETPLACE EXTENSIONS MODELS (v2, 2026-07-03)
 // =============================================================================
 
+import 'package:azaman/models/kitchen_state.dart';
+
+export 'package:azaman/models/kitchen_state.dart';
+
 double _decimalToDouble(dynamic value) {
   if (value == null) return 0;
   if (value is num) return value.toDouble();
@@ -129,6 +133,28 @@ class DineInTab {
     this.billRequestedAt,
   });
 
+  /// This tab with its lines replaced (kitchen states updated live).
+  DineInTab withItems(List<DineInTabItem> next) => DineInTab(
+    id: id,
+    status: status,
+    openedAt: openedAt,
+    subtotal: subtotal,
+    taxTotal: taxTotal,
+    tip: tip,
+    grandTotal: grandTotal,
+    invoiceRef: invoiceRef,
+    businessName: businessName,
+    businessProfileId: businessProfileId,
+    businessBizId: businessBizId,
+    businessLogoUrl: businessLogoUrl,
+    tableId: tableId,
+    tableLabel: tableLabel,
+    locationId: locationId,
+    items: next,
+    currency: currency,
+    billRequestedAt: billRequestedAt,
+  );
+
   factory DineInTab.fromJson(Map<String, dynamic> json) {
     final ghs = '${json['currency'] ?? ''}'.toUpperCase() == 'GHS';
     String col(String name) => ghs ? '${name}Ghs' : '${name}Usdc';
@@ -179,6 +205,9 @@ class DineInTabItem {
   final double lineTotal;
   final DateTime addedAt;
 
+  /// Where this dish is in the kitchen; null when the backend does not say.
+  final KitchenState? kitchenState;
+
   DineInTabItem({
     required this.id,
     required this.name,
@@ -186,7 +215,19 @@ class DineInTabItem {
     required this.quantity,
     required this.lineTotal,
     required this.addedAt,
+    this.kitchenState,
   });
+
+  /// This line with its kitchen state replaced (null clears it).
+  DineInTabItem withKitchenState(KitchenState? state) => DineInTabItem(
+    id: id,
+    name: name,
+    unitPrice: unitPrice,
+    quantity: quantity,
+    lineTotal: lineTotal,
+    addedAt: addedAt,
+    kitchenState: state,
+  );
 
   /// [ghs]: the tab is a cedi tab, so the line reads its *Ghs columns.
   factory DineInTabItem.fromJson(
@@ -199,6 +240,7 @@ class DineInTabItem {
     quantity: _jsonInt(json['quantity'], fallback: 1),
     lineTotal: _decimalToDouble(json[ghs ? 'lineTotalGhs' : 'lineTotalUsdc']),
     addedAt: DateTime.parse(json['addedAt']),
+    kitchenState: KitchenState.parse(json['kitchenState']),
   );
 }
 

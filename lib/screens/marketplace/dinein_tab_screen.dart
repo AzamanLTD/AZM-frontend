@@ -28,6 +28,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/dinein_restaurant_ordering_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/shared_bill_service.dart';
+import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
@@ -44,12 +45,17 @@ class DineInTabScreen extends ConsumerStatefulWidget {
 class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     with WidgetsBindingObserver {
   Timer? _refreshTimer;
+  late final SocketService _socket;
   DineInTab? _lastTab;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Live kitchen states for this bill while it is open; the socket
+    // service rejoins the room after every reconnect.
+    _socket = ref.read(socketServiceProvider);
+    _socket.joinDineInTabRoom(widget.tabId);
     _refreshTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!mounted) return;
       _refresh();
@@ -59,6 +65,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _socket.leaveDineInTabRoom(widget.tabId);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -95,7 +102,9 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       final receipt = await withSecondFactor<BillReceipt>(
         context,
         initial: secondFactorKindFor(ref.read(authProvider).user),
-        title: (table.bill?.shares.length ?? 0) > 1 ? 'Pay your share' : 'Pay the bill',
+        title: (table.bill?.shares.length ?? 0) > 1
+            ? 'Pay your share'
+            : 'Pay the bill',
         actionLabel: 'Pay ${ghs(amount)}',
         detail: table.businessName,
         attempt: (factor) => service.payMyShare(
@@ -338,7 +347,9 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     if (!mounted) return;
     messenger.showSnackBar(
       SnackBar(
-        content: Text(refused ?? 'Asked for the bill. Your waiter is bringing it.'),
+        content: Text(
+          refused ?? 'Asked for the bill. Your waiter is bringing it.',
+        ),
       ),
     );
   }
@@ -483,6 +494,14 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                               ),
                             ),
                           ),
+                          if (item.kitchenState != null) ...[
+                            KitchenStatePill(
+                              key: ValueKey('kitchen-state-${item.id}'),
+                              state: item.kitchenState!,
+                              colors: colors,
+                            ),
+                            const SizedBox(width: 8),
+                          ],
                           Text(
                             tab.money(item.lineTotal),
                             style: TextStyle(
@@ -676,9 +695,8 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                 child: Text(
                   switch (table.status) {
                     'OPEN' => 'Eating',
-                    'FINALIZED' => (table.bill?.isPaid ?? false)
-                        ? 'Paid'
-                        : 'Bill ready',
+                    'FINALIZED' =>
+                      (table.bill?.isPaid ?? false) ? 'Paid' : 'Bill ready',
                     'CLOSED' => 'Paid',
                     _ => table.status,
                   },
@@ -744,16 +762,20 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
         ),
       ),
     );
-    Widget secondary(String label, IconData icon, VoidCallback? onTap, Key key) =>
-        Expanded(
-          child: OutlinedButton.icon(
-            key: key,
-            style: billSecondaryButton(context, c),
-            onPressed: onTap,
-            icon: Icon(icon, size: 17),
-            label: Text(label),
-          ),
-        );
+    Widget secondary(
+      String label,
+      IconData icon,
+      VoidCallback? onTap,
+      Key key,
+    ) => Expanded(
+      child: OutlinedButton.icon(
+        key: key,
+        style: billSecondaryButton(context, c),
+        onPressed: onTap,
+        icon: Icon(icon, size: 17),
+        label: Text(label),
+      ),
+    );
 
     if (table.status == 'OPEN') {
       return Column(
@@ -762,13 +784,21 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
           Row(
             children: [
               if (hasMenu) ...[
-                secondary('Menu', HugeIconsStroke.menuRestaurant, _browseMenu,
-                    const ValueKey('dinein-browse-menu')),
+                secondary(
+                  'Menu',
+                  HugeIconsStroke.menuRestaurant,
+                  _browseMenu,
+                  const ValueKey('dinein-browse-menu'),
+                ),
                 const SizedBox(width: 8),
               ],
               if (tab.billRequestedAt == null)
-                secondary('Request bill', HugeIconsStroke.invoice01,
-                    _requestBill, const ValueKey('dinein-request-bill'))
+                secondary(
+                  'Request bill',
+                  HugeIconsStroke.invoice01,
+                  _requestBill,
+                  const ValueKey('dinein-request-bill'),
+                )
               else
                 Expanded(
                   child: Container(
@@ -890,7 +920,12 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       return Column(mainAxisSize: MainAxisSize.min, children: children);
     }
     if (mine == null) {
-      children.add(note('Nothing on this bill is yours to pay.', key: const Key('bill-nothing-mine')));
+      children.add(
+        note(
+          'Nothing on this bill is yours to pay.',
+          key: const Key('bill-nothing-mine'),
+        ),
+      );
       if (table.canPayRest && restLeft) children.add(payRest(primary: true));
       return Column(mainAxisSize: MainAxisSize.min, children: children);
     }
@@ -920,7 +955,10 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       );
     }
     // The host's "Change split" sits on the bill card itself.
-    final showRest = table.canPayRest && !onlyPart && pesewas(rest) > pesewas(mine.amountGhs);
+    final showRest =
+        table.canPayRest &&
+        !onlyPart &&
+        pesewas(rest) > pesewas(mine.amountGhs);
     children.add(
       Row(
         children: [
@@ -932,8 +970,12 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
           ),
           if (showRest) ...[
             const SizedBox(width: 8),
-            secondary('Pay the rest', HugeIconsStroke.wallet01, () => _payRest(table),
-                const Key('bill-pay-rest')),
+            secondary(
+              'Pay the rest',
+              HugeIconsStroke.wallet01,
+              () => _payRest(table),
+              const Key('bill-pay-rest'),
+            ),
           ],
         ],
       ),
@@ -955,5 +997,46 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       ),
     );
     return Column(mainAxisSize: MainAxisSize.min, children: children);
+  }
+}
+
+/// Where a dish is in the kitchen, as a small tinted pill on its bill line.
+class KitchenStatePill extends StatelessWidget {
+  final KitchenState state;
+  final AzamanColors colors;
+
+  const KitchenStatePill({
+    super.key,
+    required this.state,
+    required this.colors,
+  });
+
+  Color _tone() => switch (state.tone) {
+    KitchenTone.quiet => colors.textTertiary,
+    KitchenTone.waiting => colors.warning,
+    KitchenTone.active => colors.accent,
+    KitchenTone.ready => colors.success,
+    KitchenTone.done => colors.textSecondary,
+    KitchenTone.problem => colors.danger,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = _tone();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: tone.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        state.customerLabel,
+        style: TextStyle(
+          fontSize: 11,
+          color: tone,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
   }
 }

@@ -2,8 +2,9 @@
 // =============================================================================
 // AZAMAN PRESENCE — the Home top-bar button and its sheet.
 //
-//   * absent (zero size, no request) while the build gate or the server flag
-//     is off;
+//   * while the build gate or the server flag is off, the sonar PREVIEW
+//     shows instead (owner, 8 Dec 2026) and a tap makes no request;
+//   * nothing at all on a locked app;
 //   * present between the notification bell and the profile avatar, the
 //     bell's size, when presence is on;
 //   * a tap gives a haptic and runs a fresh check;
@@ -72,6 +73,7 @@ const PresenceSession _staff = PresenceSession(
 );
 
 final _button = find.byKey(const ValueKey('home-presence-button'));
+final _preview = find.byKey(const ValueKey('home-sonar-preview'));
 
 Future<FakePresenceGateway> _pump(
   WidgetTester tester, {
@@ -173,22 +175,43 @@ Future<List<MethodCall>> _recordHaptics(WidgetTester tester) async {
 
 void main() {
   group('visibility', () {
-    testWidgets('build gate off: no button and no request', (tester) async {
+    testWidgets('build gate off: the sonar preview shows, and a tap makes '
+        'no request', (tester) async {
       final gateway = await _pump(tester, gate: false, session: _customer);
       expect(_button, findsNothing);
-      expect(gateway.statusCalls, 0);
+      expect(_preview, findsOneWidget);
       expect(find.byType(NotificationBell), findsOneWidget);
+      final haptics = await _recordHaptics(tester);
+
+      await tester.tap(_preview);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        find.descendant(of: _preview, matching: find.byType(CustomPaint)),
+        findsWidgets,
+      );
+      await tester.pumpAndSettle();
+
+      expect(haptics, isNotEmpty);
+      expect(gateway.statusCalls, 0);
+      expect(gateway.challengeCalls, 0);
+      expect(gateway.resolveCalls, 0);
     });
 
-    testWidgets('server flag off: no button, no challenge', (tester) async {
+    testWidgets('server flag off: the sonar preview, no challenge', (
+      tester,
+    ) async {
       final gateway = await _pump(tester, enabled: false, session: _customer);
       expect(_button, findsNothing);
+      expect(_preview, findsOneWidget);
+      await tester.tap(_preview);
+      await tester.pumpAndSettle();
       expect(gateway.challengeCalls, 0);
     });
 
-    testWidgets('locked app: no button', (tester) async {
+    testWidgets('locked app: no sonar button of either kind', (tester) async {
       await _pump(tester, unlock: false, session: _customer);
       expect(_button, findsNothing);
+      expect(_preview, findsNothing);
     });
 
     testWidgets('on: between the bell and the avatar, the bell\'s size', (
