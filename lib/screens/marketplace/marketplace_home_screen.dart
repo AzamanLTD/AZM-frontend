@@ -28,6 +28,7 @@ import 'package:geolocator/geolocator.dart';
 
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/glass/az_glass_surface.dart';
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
@@ -704,150 +705,170 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         key: const ValueKey('marketplace-two-tone'),
         backgroundColor: lowerFill,
         // FAB removed — store management moved to the storefront button (item 9)
-        body: AzPullToRefresh(
-          onRefresh: () async {
-            // WORKSTREAM H: with Mix and the co-activated proximity
-            // feed both live, one deliberate pull refreshes BOTH —
-            // never a silent stale half.
-            if (_mixActive && _nearYouActive) {
-              await Future.wait([
-                ref.read(marketplaceMixProvider.notifier).retry(),
-                _fireNearby(),
-              ]);
-            } else if (_mixActive) {
-              await ref.read(marketplaceMixProvider.notifier).retry();
-            } else if (_viewMode == _ViewMode.list) {
-              await (_nearYouActive ? _fireNearby() : _refresh());
-            } else {
-              await _fireNearby();
-            }
-          },
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // ── UPPER PANEL: the mode's tone, under the status bar too.
-              ColoredBox(
-                key: const ValueKey('marketplace-upper-panel'),
-                color: panelFill,
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    top: MediaQuery.paddingOf(context).top,
-                  ),
-                  child: HomePanelScope(
-                    colors: panelColors,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [_header(panelColors), _topSearch(panelColors)],
+        body: Stack(
+          children: [
+            // Owner (8 Dec 2026): the marketplace doodle pack (the five
+            // verticals) on the coloured tone; the upper panel covers it.
+            Positioned.fill(
+              child: AzDoodleWallpaper(
+                page: DoodlePage.marketplace,
+                ink: colors.textPrimary,
+              ),
+            ),
+            AzPullToRefresh(
+              onRefresh: () async {
+                // WORKSTREAM H: with Mix and the co-activated proximity
+                // feed both live, one deliberate pull refreshes BOTH —
+                // never a silent stale half.
+                if (_mixActive && _nearYouActive) {
+                  await Future.wait([
+                    ref.read(marketplaceMixProvider.notifier).retry(),
+                    _fireNearby(),
+                  ]);
+                } else if (_mixActive) {
+                  await ref.read(marketplaceMixProvider.notifier).retry();
+                } else if (_viewMode == _ViewMode.list) {
+                  await (_nearYouActive ? _fireNearby() : _refresh());
+                } else {
+                  await _fireNearby();
+                }
+              },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // ── UPPER PANEL: the mode's tone, under the status bar too.
+                  ColoredBox(
+                    key: const ValueKey('marketplace-upper-panel'),
+                    color: panelFill,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        top: MediaQuery.paddingOf(context).top,
+                      ),
+                      child: HomePanelScope(
+                        colors: panelColors,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _header(panelColors),
+                            _topSearch(panelColors),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-              // CORRECTION I: tapping anywhere on Marketplace content (while
-              // the user is on this root screen) restores the focused
-              // Marketplace nav — the "…" exit is a presentation change of
-              // the SAME tab, and content interaction brings it back. The
-              // Listener is observational: it never consumes or blocks the
-              // child's own taps and gestures.
-              Expanded(
-                child: Listener(
-                  behavior: HitTestBehavior.translucent,
-                  onPointerDown: (_) {
-                    if (!ref.read(marketplaceNavFocusProvider)) {
-                      ref.read(marketplaceNavFocusProvider.notifier).state =
-                          true;
-                    }
-                  },
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // ── Stories: smooth scroll-driven height (Telegram-
-                      //    style), still on the upper tone. 2026-10-20:
-                      //    Stories stay in their normal position ABOVE the
-                      //    selectors/feed while Mix is active — Mix is an
-                      //    in-place mode of THIS page, not a separate page.
-                      ColoredBox(
-                        color: panelFill,
-                        child: SizedBox(
-                          // Testable seam: this box's height IS the rail's
-                          // collapsed extent — the child inside the
-                          // OverflowBox always lays out at full height and
-                          // is clipped away, so assertions must read HERE.
-                          key: const ValueKey('marketplace_story_rail_extent'),
-                          height: StoryRailCollapse.extentPx * storyExpandRatio,
-                          width: double.infinity,
-                          child: ClipRect(
-                            child: OverflowBox(
-                              alignment: Alignment.topCenter,
-                              minHeight: StoryRailCollapse.extentPx,
-                              maxHeight: StoryRailCollapse.extentPx,
-                              child: Opacity(
-                                opacity: storyExpandRatio.clamp(0.0, 1.0),
-                                child: MarketplaceExpandedStories(
-                                  onOpenBusiness: (bizId) {
-                                    _openBusinessStories(context, bizId);
-                                  },
-                                  onBrowsePressed: () {
-                                    setState(() => _selectedCategory = null);
-                                  },
+                  // CORRECTION I: tapping anywhere on Marketplace content (while
+                  // the user is on this root screen) restores the focused
+                  // Marketplace nav — the "…" exit is a presentation change of
+                  // the SAME tab, and content interaction brings it back. The
+                  // Listener is observational: it never consumes or blocks the
+                  // child's own taps and gestures.
+                  Expanded(
+                    child: Listener(
+                      behavior: HitTestBehavior.translucent,
+                      onPointerDown: (_) {
+                        if (!ref.read(marketplaceNavFocusProvider)) {
+                          ref.read(marketplaceNavFocusProvider.notifier).state =
+                              true;
+                        }
+                      },
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // ── Stories: smooth scroll-driven height (Telegram-
+                          //    style), still on the upper tone. 2026-10-20:
+                          //    Stories stay in their normal position ABOVE the
+                          //    selectors/feed while Mix is active — Mix is an
+                          //    in-place mode of THIS page, not a separate page.
+                          ColoredBox(
+                            color: panelFill,
+                            child: SizedBox(
+                              // Testable seam: this box's height IS the rail's
+                              // collapsed extent — the child inside the
+                              // OverflowBox always lays out at full height and
+                              // is clipped away, so assertions must read HERE.
+                              key: const ValueKey(
+                                'marketplace_story_rail_extent',
+                              ),
+                              height:
+                                  StoryRailCollapse.extentPx * storyExpandRatio,
+                              width: double.infinity,
+                              child: ClipRect(
+                                child: OverflowBox(
+                                  alignment: Alignment.topCenter,
+                                  minHeight: StoryRailCollapse.extentPx,
+                                  maxHeight: StoryRailCollapse.extentPx,
+                                  child: Opacity(
+                                    opacity: storyExpandRatio.clamp(0.0, 1.0),
+                                    child: MarketplaceExpandedStories(
+                                      onOpenBusiness: (bizId) {
+                                        _openBusinessStories(context, bizId);
+                                      },
+                                      onBrowsePressed: () {
+                                        setState(
+                                          () => _selectedCategory = null,
+                                        );
+                                      },
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                      // The two tones meet softly, like Home's blend: no
-                      // hard edge, no corner radius.
-                      Container(
-                        key: const ValueKey('marketplace-tone-blend'),
-                        height: 18,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [panelFill, lowerFill],
-                          ),
-                        ),
-                      ),
-                      // ── LOWER AREA: the card colour's tone.
-                      Expanded(
-                        child: HomePanelScope(
-                          key: const ValueKey('marketplace-lower-area'),
-                          colors: colors,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // ── §11: the category SPEED DIAL is the
-                              // category system + Near You as the only
-                              // additional control. §12: no star/featured
-                              // surface.
-                              // ── I1: the follow-onboarding spotlight card.
-                              //    Renders itself ONLY in the proven-
-                              //    eligible state; every other state is an
-                              //    honest SizedBox that takes no space.
-                              //    Non-modal by construction.
-                              FollowOnboardingSpotlight(
-                                userId: ref.watch(authProvider).user?.id,
-                                onStart: () =>
-                                    FollowOnboardingSheet.open(context),
+                          // The two tones meet softly, like Home's blend: no
+                          // hard edge, no corner radius.
+                          Container(
+                            key: const ValueKey('marketplace-tone-blend'),
+                            height: 18,
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [panelFill, lowerFill],
                               ),
-                              _controlRow(colors),
-                              Expanded(
-                                child: _mixActive
-                                    ? _mixMode(colors)
-                                    : (_viewMode == _ViewMode.list
-                                          ? _listMode(colors)
-                                          : _mapMode(colors)),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
+                          // ── LOWER AREA: the card colour's tone.
+                          Expanded(
+                            child: HomePanelScope(
+                              key: const ValueKey('marketplace-lower-area'),
+                              colors: colors,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  // ── §11: the category SPEED DIAL is the
+                                  // category system + Near You as the only
+                                  // additional control. §12: no star/featured
+                                  // surface.
+                                  // ── I1: the follow-onboarding spotlight card.
+                                  //    Renders itself ONLY in the proven-
+                                  //    eligible state; every other state is an
+                                  //    honest SizedBox that takes no space.
+                                  //    Non-modal by construction.
+                                  FollowOnboardingSpotlight(
+                                    userId: ref.watch(authProvider).user?.id,
+                                    onStart: () =>
+                                        FollowOnboardingSheet.open(context),
+                                  ),
+                                  _controlRow(colors),
+                                  Expanded(
+                                    child: _mixActive
+                                        ? _mixMode(colors)
+                                        : (_viewMode == _ViewMode.list
+                                              ? _listMode(colors)
+                                              : _mapMode(colors)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
