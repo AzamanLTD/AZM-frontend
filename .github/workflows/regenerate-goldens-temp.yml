@@ -2,7 +2,7 @@ name: Regenerate till captures on Linux (temporary)
 
 # TEMPORARY, removed in the commit that brings the rendered captures in.
 # Renders the shop till captures and the merchant dashboard goldens on the
-# Linux runner with the same pinned Flutter as Flutter Quality (second run), and uploads
+# Linux runner with the same pinned Flutter as Flutter Quality (third run), and uploads
 # only the PNGs that changed. Read-only; it pushes nothing.
 
 on:

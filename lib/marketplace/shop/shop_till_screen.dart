@@ -492,14 +492,19 @@ class _PayButton extends StatelessWidget {
     return FilledButton.icon(
       onPressed: onTap,
       icon: Icon(icon, size: 20),
-      label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      // Only size and weight: the button's own text style keeps the font.
+      label: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+      ),
       style: FilledButton.styleFrom(
         backgroundColor: fill,
         foregroundColor: fg,
         disabledBackgroundColor: fill.withValues(alpha: 0.35),
         disabledForegroundColor: fg.withValues(alpha: 0.7),
         minimumSize: const Size.fromHeight(56),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         shape: const StadiumBorder(),
       ),
     );
