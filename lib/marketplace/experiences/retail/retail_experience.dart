@@ -178,20 +178,19 @@ class RetailProduct {
       ? 'Price unavailable'
       : 'Add to bag';
 
+  /// The price as the app's one money formatter writes it, the same as the
+  /// cart: "GH₵ 1,850.00", with thousands separators. A verified cedi price
+  /// is shown digit for digit.
   String get formattedPrice {
+    final exactGhs = AzMoney.ghsExact(priceGhs);
+    if (exactGhs != null) return exactGhs;
     if (price == null) return 'Price unavailable';
-    if ((currency?.toUpperCase() ?? '') == 'USDC') {
-      return '${AzMoney.amount(price!)} USDC';
+    final code = currency?.trim().toUpperCase() ?? '';
+    if (code == 'GHS') return AzMoney.ghs(price!);
+    if (code == 'USDC' || code == 'USD' || code.isEmpty) {
+      return AzMoney.usdc(price!);
     }
-    final symbol = switch (currency?.toUpperCase()) {
-      'GHS' => 'GH₵',
-      'NGN' => '₦',
-      'USD' => r'$',
-      'EUR' => '€',
-      'GBP' => '£',
-      _ => currency?.isNotEmpty == true ? '${currency!} ' : '',
-    };
-    return '$symbol${price!.toStringAsFixed(2)}';
+    return '$code${AzMoney.nbsp}${AzMoney.amount(price!)}';
   }
 
   static double? _toDouble(dynamic value) {

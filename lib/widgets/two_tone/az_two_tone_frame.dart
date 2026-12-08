@@ -1,0 +1,688 @@
+/// THE TWO-TONE FRAME.
+///
+/// One frame for every page that wears Home's two tones (owner, 7 Dec 2026:
+/// "otherwise it will just seem like we glued different apps together"):
+///
+///   * the UPPER section (back, title, header buttons and the page's main
+///     controls) sits on the mode's panel colour: white in light mode,
+///     near-black in dark mode ([homePanelFill]);
+///   * the LOWER section (the page's list) sits on the tone that follows the
+///     member's card colour ([homeLowerFill]), with Home's lower ink;
+///   * the two meet in a soft 22dp blend, as the chat list does;
+///   * behind everything the background is split in two halves, so an
+///     overscroll at either end shows the tone that belongs there;
+///   * the status bar follows the upper tone;
+///   * the last item clears the floating nav ([navBandClearance] plus
+///     [kNavBandGap]).
+///
+/// The whole page is ONE scroll. Widgets on the upper part read the panel's
+/// colours through [HomePanelScope] (and [AzTwoToneScope]); widgets on the
+/// lower part read the lower colours the same way, so shared widgets that call
+/// `HomePanelScope.maybeOf` paint for the ground they sit on.
+///
+/// Design rules held here so every page gets them for free: no glow, no drop
+/// shadow, squircle shapes, Hugeicons.
+library;
+
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
+import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/scale_tap.dart';
+
+/// The colours of a two-tone page, derived from the same helpers Home and the
+/// chat list use.
+@immutable
+class AzTwoTone {
+  const AzTwoTone._({
+    required this.upperFill,
+    required this.lowerFill,
+    required this.upper,
+    required this.lower,
+    required this.chipFill,
+    required this.lowerCard,
+    required this.lowerSecondaryInk,
+    required this.lowerTrack,
+  });
+
+  /// The mode's panel colour behind the upper section.
+  final Color upperFill;
+
+  /// The card-colour ground behind the lower section.
+  final Color lowerFill;
+
+  /// Colours for widgets on the upper section.
+  final AzamanColors upper;
+
+  /// Colours for widgets on the lower section: Home's lower set, with its
+  /// card re-based on [lowerCard] so shared widgets read on the ground.
+  final AzamanColors lower;
+
+  /// Round header buttons and action tiles on the upper tone. In dark mode the
+  /// page's soft surface is nearly the panel's own black, so it is lifted a
+  /// step to stay visible (the chat list does the same).
+  final Color chipFill;
+
+  /// A card on the lower tone: a veil of white over the ground in light mode,
+  /// a lifted step of the same family in dark mode. Never a grey slab, never a
+  /// shadow.
+  final Color lowerCard;
+
+  /// Secondary text on the lower tone.
+  final Color lowerSecondaryInk;
+
+  /// The empty part of a progress ring on a lower card.
+  final Color lowerTrack;
+
+  /// The ink for a progress ring or a key figure on the lower tone.
+  Color get lowerInk => lower.textPrimary;
+
+  static AzTwoTone? _cache;
+  static (bool, Object, String)? _cacheKey;
+
+  factory AzTwoTone.of(ThemeProvider theme) {
+    final base = theme.colors;
+    final key = (base.isDark, theme.cardVariant, base.name);
+    final cached = _cache;
+    if (cached != null && _cacheKey == key) return cached;
+    final dark = base.isDark;
+    final upperFill = homePanelFill(dark);
+    final lowerFill = homeLowerFill(dark, theme.cardVariant);
+    final lowerCard = Color.alphaBlend(
+      dark ? const Color(0x17FFFFFF) : const Color(0x73FFFFFF),
+      lowerFill,
+    );
+    final lower = homeLowerColors(theme).copyWith(
+      background: lowerFill,
+      scaffoldBackground: lowerFill,
+      card: lowerCard,
+    );
+    final tone = AzTwoTone._(
+      upperFill: upperFill,
+      lowerFill: lowerFill,
+      upper: homePanelColors(theme),
+      lower: lower,
+      chipFill: dark
+          ? Color.alphaBlend(const Color(0x1AFFFFFF), upperFill)
+          : base.softSurface,
+      lowerCard: lowerCard,
+      lowerSecondaryInk: dark
+          ? base.textSecondary
+          : kHomeLowerInk.withValues(alpha: 0.66),
+      lowerTrack: dark ? const Color(0x24FFFFFF) : const Color(0x2615181C),
+    );
+    _cache = tone;
+    _cacheKey = key;
+    return tone;
+  }
+}
+
+/// Publishes the page's [AzTwoTone] to the widgets inside the frame.
+class AzTwoToneScope extends InheritedWidget {
+  const AzTwoToneScope({super.key, required this.tone, required super.child});
+
+  final AzTwoTone tone;
+
+  static AzTwoTone? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AzTwoToneScope>()?.tone;
+
+  @override
+  bool updateShouldNotify(AzTwoToneScope oldWidget) => oldWidget.tone != tone;
+}
+
+/// The frame itself. See the library comment.
+class AzTwoToneFrame extends ConsumerWidget {
+  const AzTwoToneFrame({
+    super.key,
+    required this.title,
+    required this.upper,
+    required this.lower,
+    this.titleKey,
+    this.actions = const <Widget>[],
+    this.showBack,
+    this.onBack,
+    this.onRefresh,
+    this.floatingAction,
+    this.scrollKey,
+  });
+
+  /// The page title, on the upper tone.
+  final String title;
+  final Key? titleKey;
+
+  /// Round header buttons ([AzFrameIconButton]) after the title.
+  final List<Widget> actions;
+
+  /// Whether a back button leads the header. Null: shown when the route can
+  /// pop.
+  final bool? showBack;
+  final VoidCallback? onBack;
+
+  /// The page's main controls, given the tone. Painted on the upper tone.
+  final Widget Function(BuildContext context, AzTwoTone tone) upper;
+
+  /// The page's list, given the tone. Painted on the lower tone.
+  final Widget Function(BuildContext context, AzTwoTone tone) lower;
+
+  /// Pull-to-refresh, when the page can reload.
+  final RefreshCallback? onRefresh;
+
+  /// A floating action, kept clear of the nav band. Prefer a real action in
+  /// the upper section; this exists for pages that need one over the list.
+  final Widget? floatingAction;
+
+  /// The key of the page's one scroll view.
+  final Key? scrollKey;
+
+  /// Height of the soft blend where the tones meet.
+  static const double blendHeight = 22;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = ref.watch(themeProvider);
+    final tone = AzTwoTone.of(theme);
+    final overlay = tone.upper.isDark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
+    final canBack = showBack ?? (ModalRoute.of(context)?.canPop ?? false);
+
+    Widget scroll = CustomScrollView(
+      key: scrollKey,
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverToBoxAdapter(
+          child: ColoredBox(
+            key: const ValueKey('two_tone_upper'),
+            color: tone.upperFill,
+            child: _onUpper(tone, Builder(builder: (c) => upper(c, tone))),
+          ),
+        ),
+        SliverToBoxAdapter(
+          child: SizedBox(
+            key: const ValueKey('two_tone_blend'),
+            height: blendHeight,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [tone.upperFill, tone.lowerFill],
+                ),
+              ),
+            ),
+          ),
+        ),
+        DecoratedSliver(
+          key: const ValueKey('two_tone_lower'),
+          decoration: BoxDecoration(color: tone.lowerFill),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(
+                child: _onLower(tone, Builder(builder: (c) => lower(c, tone))),
+              ),
+              SliverPadding(
+                key: const ValueKey('two_tone_nav_clearance'),
+                padding: EdgeInsets.only(
+                  bottom:
+                      navBandClearance(context) +
+                      kNavBandGap +
+                      (floatingAction == null ? 0 : 72),
+                ),
+              ),
+              // A short page still ends on the lower tone.
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                child: SizedBox.shrink(),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (onRefresh != null) {
+      scroll = AzPullToRefresh(
+        color: tone.upper.textPrimary,
+        onRefresh: onRefresh!,
+        child: scroll,
+      );
+    }
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlay.copyWith(statusBarColor: Colors.transparent),
+      child: AzTwoToneScope(
+        tone: tone,
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          floatingActionButton: floatingAction,
+          body: Stack(
+            children: [
+              // Behind everything: the upper tone over the top half and the
+              // lower tone over the bottom half.
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Column(
+                    children: [
+                      Expanded(child: ColoredBox(color: tone.upperFill)),
+                      Expanded(child: ColoredBox(color: tone.lowerFill)),
+                    ],
+                  ),
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ColoredBox(
+                    color: tone.upperFill,
+                    child: SafeArea(
+                      bottom: false,
+                      child: _onUpper(
+                        tone,
+                        _Header(
+                          title: title,
+                          titleKey: titleKey,
+                          actions: actions,
+                          showBack: canBack,
+                          onBack: onBack,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Stack(
+                      children: [
+                        Positioned.fill(child: scroll),
+                        // Content scrolling up eases under the header
+                        // instead of meeting it at a hard edge.
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          height: 14,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    tone.upperFill,
+                                    tone.upperFill.withValues(alpha: 0),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  static Widget _onUpper(AzTwoTone tone, Widget child) =>
+      HomePanelScope(colors: tone.upper, child: child);
+
+  static Widget _onLower(AzTwoTone tone, Widget child) =>
+      HomePanelScope(colors: tone.lower, child: child);
+}
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.title,
+    required this.titleKey,
+    required this.actions,
+    required this.showBack,
+    required this.onBack,
+  });
+
+  final String title;
+  final Key? titleKey;
+  final List<Widget> actions;
+  final bool showBack;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = AzTwoToneScope.maybeOf(context)!;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(showBack ? 12 : 20, 10, 16, 6),
+      child: Row(
+        children: [
+          if (showBack) ...[
+            AzFrameIconButton(
+              key: const ValueKey('two_tone_back'),
+              icon: HugeIconsSolid.arrowLeft01,
+              label: 'Back',
+              onTap: onBack ?? () => Navigator.of(context).maybePop(),
+            ),
+            const SizedBox(width: 10),
+          ],
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: Text(
+                title,
+                key: titleKey,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AzText.display.copyWith(
+                  color: tone.upper.textPrimary,
+                  fontSize: showBack ? 26 : 30,
+                ),
+              ),
+            ),
+          ),
+          for (var i = 0; i < actions.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            actions[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A round header button on the upper tone.
+class AzFrameIconButton extends StatelessWidget {
+  const AzFrameIconButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+
+  /// What a screen reader hears, and the tooltip.
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = AzTwoToneScope.maybeOf(context)!;
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: ScaleTap(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: tone.chipFill,
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, color: tone.upper.textPrimary, size: 19),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One quick action on the upper tone: a squircle with an icon and a short
+/// label under it. The [primary] action is drawn in the panel's ink so the
+/// one thing the page is for stands out without colour or glow.
+class AzFrameAction extends StatelessWidget {
+  const AzFrameAction({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.primary = false,
+    this.semanticLabel,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool primary;
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = AzTwoToneScope.maybeOf(context)!;
+    final ink = tone.upper.textPrimary;
+    final enabled = onTap != null;
+    final fill = primary ? ink : tone.chipFill;
+    final iconInk = primary ? tone.upperFill : ink;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: semanticLabel ?? label,
+      excludeSemantics: true,
+      child: ScaleTap(
+        onTap: enabled
+            ? () {
+                HapticFeedback.selectionClick();
+                onTap!();
+              }
+            : null,
+        child: Opacity(
+          opacity: enabled ? 1 : 0.45,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: ShapeDecoration(
+                  color: fill,
+                  shape: ContinuousRectangleBorder(
+                    borderRadius: BorderRadius.circular(34),
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, color: iconInk, size: 22),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: AzText.label.copyWith(
+                  color: tone.upper.textPrimary,
+                  fontSize: 12,
+                  letterSpacing: 0,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A row of [AzFrameAction]s, spread evenly across the width.
+class AzFrameActionRow extends StatelessWidget {
+  const AzFrameActionRow({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [for (final c in children) Expanded(child: c)],
+    );
+  }
+}
+
+/// A small upper-case label above a group on the lower tone.
+class AzFrameSectionLabel extends StatelessWidget {
+  const AzFrameSectionLabel(this.text, {super.key, this.trailing, this.color});
+
+  final String text;
+  final String? trailing;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = AzTwoToneScope.maybeOf(context)!;
+    final ink = color ?? tone.lowerSecondaryInk;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text.toUpperCase(),
+              style: AzText.eyebrow.copyWith(color: ink),
+            ),
+          ),
+          if (trailing != null)
+            Text(trailing!, style: AzText.label.copyWith(color: ink)),
+        ],
+      ),
+    );
+  }
+}
+
+/// A card on the lower tone: a squircle veil, no border, no shadow.
+class AzFrameCard extends StatelessWidget {
+  const AzFrameCard({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.semanticLabel,
+    this.padding = const EdgeInsets.all(16),
+    this.outline,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final String? semanticLabel;
+  final EdgeInsets padding;
+
+  /// A hairline in a state colour (a frozen group, a failed payment). Null:
+  /// none.
+  final Color? outline;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = AzTwoToneScope.maybeOf(context)!;
+    final shape = ContinuousRectangleBorder(
+      borderRadius: BorderRadius.circular(40),
+      side: outline == null
+          ? BorderSide.none
+          : BorderSide(color: outline!, width: 1),
+    );
+    final body = Padding(padding: padding, child: child);
+    return Material(
+      color: tone.lowerCard,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      child: onTap == null
+          ? Semantics(
+              container: semanticLabel != null,
+              label: semanticLabel,
+              child: body,
+            )
+          : InkWell(
+              onTap: onTap,
+              customBorder: shape,
+              child: Semantics(button: true, label: semanticLabel, child: body),
+            ),
+    );
+  }
+}
+
+/// A progress ring. [progress] null: the track only, no figure is implied.
+class AzProgressRing extends StatelessWidget {
+  const AzProgressRing({
+    super.key,
+    required this.progress,
+    required this.color,
+    required this.track,
+    this.size = 52,
+    this.stroke = 4.5,
+    this.child,
+  });
+
+  final double? progress;
+  final Color color;
+  final Color track;
+  final double size;
+  final double stroke;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _RingPainter(
+          progress: progress?.clamp(0.0, 1.0),
+          color: color,
+          track: track,
+          stroke: stroke,
+        ),
+        child: Center(child: child),
+      ),
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
+  _RingPainter({
+    required this.progress,
+    required this.color,
+    required this.track,
+    required this.stroke,
+  });
+
+  final double? progress;
+  final Color color;
+  final Color track;
+  final double stroke;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final arc = rect.deflate(stroke / 2);
+    final base = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..color = track;
+    canvas.drawArc(arc, 0, math.pi * 2, false, base);
+    final p = progress;
+    if (p == null || p <= 0) return;
+    final fg = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round
+      ..color = color;
+    canvas.drawArc(arc, -math.pi / 2, math.pi * 2 * p, false, fg);
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.progress != progress ||
+      old.color != color ||
+      old.track != track ||
+      old.stroke != stroke;
+}

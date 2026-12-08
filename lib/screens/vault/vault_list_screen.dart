@@ -1,192 +1,252 @@
 // =============================================================================
-// VAULT LIST SCREEN  (Master Sprint, 2026-05-27)
+// VAULT LIST SCREEN
 //
-// Slender, glass-forward grid of the user's vaults. Each card shows:
-//   • Name + lock icon
-//   • Circular progress ring (fraction of target)
-//   • Streak chip + AZM-earned chip
-//   • Maturity countdown
+// The member's vaults, in Home's two tones (AzTwoToneFrame):
+//   • upper: what a vault is for, and the two things to do here: create a
+//     vault (behind the "Rules of the Game" sheet in vault_create_screen) and
+//     open shared vaults;
+//   • lower: one VaultProgressCard per vault (name, ring, streak, maturity).
 //
-// Bottom CTA: "+ Create Vault" → vault_create_screen which gates behind
-// the "Rules of the Game" sheet.
+// A vault list is money: while money is locked the list is not even fetched,
+// and the lower part shows the lock instead.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/vault_provider.dart';
 import 'package:azaman/screens/vault/vault_create_screen.dart';
 import 'package:azaman/screens/vault/vault_detail_screen.dart';
 import 'package:azaman/screens/vault/shared_vault_screen.dart';
+import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/vault/vault_progress_card.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
-import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class VaultListScreen extends ConsumerWidget {
   const VaultListScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
-    final vaultsAsync = ref.watch(vaultsProvider);
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        centerTitle: true,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        title: Text(
-          'Vaults',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.3,
-          ),
-        ),
-        actions: [
-          IconButton(
-            icon: Icon(Icons.groups, color: colors.textPrimary, size: 20),
-            onPressed: () =>
-                pushWithVerticalTransition(context, const SharedVaultScreen()),
-            tooltip: 'Shared Vaults',
-          ),
-        ],
-      ),
-      body: AzPullToRefresh(
-        color: colors.accent,
-        backgroundColor: colors.card,
-        onRefresh: () => ref.read(vaultsProvider.notifier).refresh(),
-        child: vaultsAsync.when(
-          loading: () =>
-              Center(child: CircularProgressIndicator(color: colors.accent)),
-          error: (e, _) => _ErrorView(
-            message: e.toString(),
-            onRetry: () => ref.read(vaultsProvider.notifier).refresh(),
-          ),
-          data: (vaults) => _Body(vaults: vaults, colors: colors),
-        ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          HapticFeedback.lightImpact();
-          pushWithVerticalTransition(context, const VaultCreateScreen());
-        },
-        backgroundColor: colors.accent,
-        foregroundColor: colors.isDark ? Colors.black : Colors.white,
-        icon: const Icon(Icons.add, size: 18),
-        label: const Text(
-          'Create Vault',
-          style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.3),
-        ),
-      ),
+    final canViewMoney = ref.watch(
+      moneyAccessProvider.select((m) => m.canViewMoney),
     );
-  }
-}
+    // The lock stops the FETCH, not just the paint: the provider is not
+    // watched at all while money is locked.
+    final vaultsAsync = canViewMoney ? ref.watch(vaultsProvider) : null;
 
-class _Body extends StatelessWidget {
-  final List<Vault> vaults;
-  final AzamanColors colors;
-  const _Body({required this.vaults, required this.colors});
-
-  @override
-  Widget build(BuildContext context) {
-    if (vaults.isEmpty) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: ClampingScrollPhysics(),
-        ),
-        children: [
-          const SizedBox(height: 80),
-          Icon(Icons.lock_outline, size: 56, color: colors.textTertiary),
-          const SizedBox(height: 16),
-          Center(
-            child: Text(
-              'No vaults yet',
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 40),
-              child: Text(
-                'Lock funds toward a goal. Earn AZM intensity rewards on every deposit.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: colors.textTertiary, fontSize: 12),
-              ),
-            ),
-          ),
-        ],
-      );
+    void openCreate() {
+      HapticFeedback.lightImpact();
+      pushWithVerticalTransition(context, const VaultCreateScreen());
     }
 
-    return ListView.builder(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: ClampingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-      itemCount: vaults.length,
-      itemBuilder: (context, i) {
-        final v = vaults[i];
+    void openShared() =>
+        pushWithVerticalTransition(context, const SharedVaultScreen());
+
+    return AzTwoToneFrame(
+      title: 'Vaults',
+      titleKey: const ValueKey('vaults-title'),
+      scrollKey: const ValueKey('vaults-scroll'),
+      onRefresh: canViewMoney
+          ? () => ref.read(vaultsProvider.notifier).refresh()
+          : null,
+      actions: [
+        AzFrameIconButton(
+          icon: HugeIconsSolid.userGroup,
+          label: 'Shared Vaults',
+          onTap: openShared,
+        ),
+      ],
+      upper: (context, tone) {
+        final count = vaultsAsync?.valueOrNull?.length;
+        final active = vaultsAsync?.valueOrNull
+            ?.where((v) => v.status == 'ACTIVE')
+            .length;
         return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child:
-              VaultProgressCard(
-                    vault: v,
-                    colors: colors,
-                    onTap: () {
-                      pushWithVerticalTransition(
-                        context,
-                        VaultDetailScreen(vaultId: v.id),
-                      );
-                    },
-                  )
-                  .animate()
-                  .fadeIn(delay: (i * 60).ms, duration: 280.ms)
-                  .slideY(begin: 0.06, end: 0, curve: Curves.easeOutCubic),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                count == null || count == 0
+                    ? 'Lock money toward a date and earn AZM on every deposit.'
+                    : '$active of $count ${count == 1 ? 'vault' : 'vaults'} '
+                          'locked and growing.',
+                style: AzText.bodyL.copyWith(color: tone.upper.textSecondary),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  SizedBox(
+                    width: 92,
+                    child: AzFrameAction(
+                      key: const ValueKey('vaults-action-create'),
+                      icon: HugeIconsSolid.add01,
+                      label: 'Create vault',
+                      semanticLabel: 'Create a vault',
+                      primary: true,
+                      onTap: openCreate,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 92,
+                    child: AzFrameAction(
+                      key: const ValueKey('vaults-action-shared'),
+                      icon: HugeIconsSolid.userGroup,
+                      label: 'Shared',
+                      semanticLabel: 'Open shared vaults',
+                      onTap: openShared,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+      lower: (context, tone) {
+        final Widget body;
+        if (vaultsAsync == null) {
+          body = const MoneyLockGate(
+            message: 'Your vaults are locked',
+            hint: 'Tap the Azaman button on Home to unlock.',
+            child: SizedBox.shrink(),
+          );
+        } else {
+          body = vaultsAsync.when(
+            loading: () => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 40),
+              child: Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: tone.lowerInk,
+                  ),
+                ),
+              ),
+            ),
+            error: (e, _) => _ErrorView(
+              tone: tone,
+              onRetry: () => ref.read(vaultsProvider.notifier).refresh(),
+            ),
+            data: (vaults) => _Body(vaults: vaults, tone: tone),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [const AzFrameSectionLabel('Your vaults'), body],
+          ),
         );
       },
     );
   }
 }
 
-class _ErrorView extends StatelessWidget {
-  final String message;
-  final VoidCallback onRetry;
-  const _ErrorView({required this.message, required this.onRetry});
+class _Body extends StatelessWidget {
+  final List<Vault> vaults;
+  final AzTwoTone tone;
+  const _Body({required this.vaults, required this.tone});
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+    if (vaults.isEmpty) {
+      return AzFrameCard(
+        semanticLabel: 'No vaults yet',
+        child: Row(
           children: [
-            const Icon(Icons.cloud_outlined, size: 48, color: Colors.redAccent),
-            const SizedBox(height: 12),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Retry'),
+            Icon(HugeIconsSolid.safeBox, size: 22, color: tone.lowerInk),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'No vaults yet',
+                    style: AzText.title.copyWith(
+                      color: tone.lowerInk,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Create one above to lock funds toward a goal.',
+                    style: AzText.bodyS.copyWith(color: tone.lowerSecondaryInk),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
+      );
+    }
+
+    final travel = AzMotion.of(context).travel;
+    return Column(
+      children: [
+        for (var i = 0; i < vaults.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _maybeAnimate(
+              VaultProgressCard(
+                vault: vaults[i],
+                colors: tone.lower,
+                onTap: () {
+                  pushWithVerticalTransition(
+                    context,
+                    VaultDetailScreen(vaultId: vaults[i].id),
+                  );
+                },
+              ),
+              i,
+              travel,
+            ),
+          ),
+      ],
+    );
+  }
+
+  static Widget _maybeAnimate(Widget child, int i, bool travel) {
+    if (!travel) return child;
+    return child
+        .animate()
+        .fadeIn(delay: (i * 60).ms, duration: 280.ms)
+        .slideY(begin: 0.06, end: 0, curve: Curves.easeOutCubic);
+  }
+}
+
+class _ErrorView extends StatelessWidget {
+  final AzTwoTone tone;
+  final VoidCallback onRetry;
+  const _ErrorView({required this.tone, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    // A failed read is not "no vaults": it says so, and offers a retry.
+    return AzFrameCard(
+      key: const ValueKey('vaults-load-failed'),
+      onTap: onRetry,
+      semanticLabel: "Couldn't load your vaults. Tap to try again",
+      child: Row(
+        children: [
+          Icon(HugeIconsSolid.wifiError01, size: 20, color: tone.lowerInk),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              "Couldn't load your vaults. Tap to try again.",
+              style: AzText.body.copyWith(color: tone.lowerInk),
+            ),
+          ),
+        ],
       ),
     );
   }

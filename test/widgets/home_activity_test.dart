@@ -498,6 +498,14 @@ void main() {
             'the cursor pagination (hasMore/nextCursor) continues '
             'the list beyond the first page',
       );
+      // Recent now groups rows under day headers (owner, 8 Dec 2026), so
+      // the second page's row can sit just below the viewport: bring it
+      // into view before checking it rendered.
+      await tester.dragUntilVisible(
+        find.text('View withdrawal'),
+        find.byKey(const ValueKey('home-activity-list')),
+        const Offset(0, -200),
+      );
       expect(
         find.text('View withdrawal'),
         findsOneWidget,

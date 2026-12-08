@@ -340,12 +340,17 @@ class SusuCycleSummary {
   final int payoutUserId;
   final bool isMe;
 
+  /// The cycle's payout as the server stored it (`payoutAmount`, in the
+  /// group's USDC denomination), or null when the row did not carry it.
+  final double? payoutAmount;
+
   const SusuCycleSummary({
     required this.id,
     required this.cycleNumber,
     required this.scheduledRunAt,
     required this.payoutUserId,
     required this.isMe,
+    this.payoutAmount,
   });
 
   factory SusuCycleSummary.fromJson(Map<String, dynamic> j) => SusuCycleSummary(
@@ -357,6 +362,9 @@ class SusuCycleSummary {
     payoutUserId: ((j['payoutUserId'] ?? j['payoutRecipientId']) as num)
         .toInt(),
     isMe: j['isMe'] == true,
+    payoutAmount: j['payoutAmount'] == null
+        ? null
+        : double.tryParse(j['payoutAmount'].toString()),
   );
 }
 

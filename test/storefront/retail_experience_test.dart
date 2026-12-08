@@ -21,7 +21,7 @@ void main() {
       expect(product.id, 'p1');
       expect(product.name, 'Weekend Essentials');
       expect(product.price, 125.5);
-      expect(product.formattedPrice, 'GH₵125.50');
+      expect(product.formattedPrice, 'GH₵ 125.50');
       expect(product.imageUrls, ['https://example.com/a.jpg']);
       expect(product.tags, ['popular', 'bundle']);
       expect(product.variants['size'], ['M', 'L']);
@@ -104,6 +104,6 @@ void main() {
 
     expect(find.byTooltip('Close'), findsOneWidget);
     expect(find.text('Quick look'), findsOneWidget);
-    expect(find.text('GH₵20.00'), findsOneWidget);
+    expect(find.text('GH₵ 20.00'), findsOneWidget);
   });
 }
