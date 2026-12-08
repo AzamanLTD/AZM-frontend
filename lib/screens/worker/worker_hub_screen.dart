@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/photo_studio/product_photos_screen.dart';
+import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -472,16 +473,41 @@ class _WorkSection extends ConsumerWidget {
               body: 'Scan a guest or passenger code, or find them by AZM-ID',
               onTap: () => context.push('/marketplace/business/checkin'),
             ),
-          if (access.canCheckIn && access.canShootProducts) const SizedBox(height: 10),
+          if (access.canCheckIn && access.canShootProducts)
+            const SizedBox(height: 10),
           if (access.canShootProducts)
             _WorkTile(
               tileKey: const ValueKey('work-product-photos'),
               colors: colors,
               icon: Icons.add_a_photo_rounded,
               title: 'Product photos',
-              body: 'Take a product\'s picture, cut out the background and upload it',
+              body:
+                  'Take a product\'s picture, cut out the background and upload it',
               onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ProductPhotosScreen()),
+                MaterialPageRoute<void>(
+                  builder: (_) => const ProductPhotosScreen(),
+                ),
+              ),
+            ),
+          if (access.canSeeOrders &&
+              (access.canCheckIn || access.canShootProducts))
+            const SizedBox(height: 10),
+          if (access.canSeeOrders)
+            _WorkTile(
+              tileKey: const ValueKey('work-store-orders'),
+              colors: colors,
+              icon: Icons.inventory_2_outlined,
+              title: 'Store orders',
+              body: access.canWorkOrders
+                  ? 'Pack orders and hand them over with the customer’s code'
+                  : 'See the orders being packed and collected',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ShopStaffOrdersScreen(
+                    canWork: access.canWorkOrders,
+                    storeName: access.business.businessName,
+                  ),
+                ),
               ),
             ),
         ],

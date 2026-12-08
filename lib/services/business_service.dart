@@ -652,8 +652,15 @@ class StaffAccess {
   ];
   bool get canShootProducts => canAny(productPhotoRights);
 
+  /// Seeing the store's orders after checkout (the store orders screen).
+  static const orderReadRights = ['orders.view', 'orders.manage'];
+  bool get canSeeOrders => canAny(orderReadRights);
+
+  /// Moving them a step and handing them over.
+  bool get canWorkOrders => can('orders.manage');
+
   /// Whether any job with a screen in the app is theirs.
-  bool get hasWorkInApp => canCheckIn || canShootProducts;
+  bool get hasWorkInApp => canCheckIn || canShootProducts || canSeeOrders;
 }
 
 final businessServiceProvider = Provider<BusinessService>(
