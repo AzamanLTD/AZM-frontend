@@ -59,6 +59,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/screens/marketplace/business_book_tab.dart';
+import 'package:azaman/screens/marketplace/table_booking_screen.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart';
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -641,6 +642,24 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       onScanTable: _scanTable,
       onOpenTab: (t) => context.push('/business-market/dine-in/${t.id}'),
       onOpenMenuBook: _openMenuBook,
+      canBookTable: business.acceptsReservations,
+      onBookTable: _bookTable,
+    );
+  }
+
+  /// "Book a table": free times for the party, the guest's own bookings
+  /// here, and the waitlist.
+  void _bookTable() {
+    final business = _experienceBusiness;
+    AzamanHaptics.nav();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TableBookingScreen(
+          bizId: business.bizId.isNotEmpty ? business.bizId : business.id,
+          businessName: business.businessName,
+          businessProfileId: business.id,
+        ),
+      ),
     );
   }
 

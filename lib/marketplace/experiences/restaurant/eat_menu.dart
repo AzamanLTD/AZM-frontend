@@ -143,6 +143,8 @@ class EatPageConfig {
     this.onScanTable,
     this.onOpenTab,
     this.onOpenMenuBook,
+    this.canBookTable = false,
+    this.onBookTable,
   });
 
   final BusinessProfile business;
@@ -158,6 +160,10 @@ class EatPageConfig {
   final VoidCallback? onScanTable;
   final ValueChanged<DineInTab>? onOpenTab;
   final VoidCallback? onOpenMenuBook;
+
+  /// Whether the restaurant takes table bookings from the app.
+  final bool canBookTable;
+  final VoidCallback? onBookTable;
 }
 
 // ── Pinned rail ─────────────────────────────────────────────────────────────
@@ -439,6 +445,20 @@ class _TopBlock extends ConsumerWidget {
                   canScan: config.canScanTable && config.onScanTable != null,
                   onScan: config.onScanTable,
                 ),
+        ],
+        if (config.tab == null &&
+            config.canBookTable &&
+            config.onBookTable != null) ...[
+          const SizedBox(height: AzSpace.sm),
+          _Row(
+            key: const Key('eat-book-row'),
+            colors: colors,
+            icon: HugeIconsStroke.calendarAdd01,
+            title: 'Book a table',
+            subtitle: 'Choose a time for your party, or join the waitlist',
+            action: 'Book',
+            onTap: config.onBookTable,
+          ),
         ],
         if (showSaved) ...[
           const SizedBox(height: AzSpace.sm),
