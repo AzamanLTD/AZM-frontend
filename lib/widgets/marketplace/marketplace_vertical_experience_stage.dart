@@ -599,12 +599,14 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
             ),
           ),
         HotelFloorPlanPreview(
-          products: business.products,
-          selectedRoomId: null,
-          onRoomSelected: (_) => onNavigate?.call(
-            '/business-market/${business.bizId}/hotel-booking',
-          ),
+          bizId: business.bizId,
           colors: colors,
+          onRoom: (room) => onNavigate?.call(
+            Uri(
+              path: '/business-market/${business.bizId}/hotel-booking',
+              queryParameters: {'roomId': room.id},
+            ).toString(),
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
