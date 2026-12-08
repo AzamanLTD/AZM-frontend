@@ -55,6 +55,13 @@ abstract class TransitHoldGateway {
   Future<TransitHoldResult> hold(TransitSeatSelection selection);
 }
 
+/// A gateway whose holds live on the server and can be let go early (the
+/// passenger changed seats or left the screen). An unreleased hold expires
+/// on the server by itself.
+abstract class TransitHoldReleaser {
+  Future<void> release(String holdId);
+}
+
 sealed class TransitHoldResult {
   const TransitHoldResult();
 }
@@ -62,13 +69,31 @@ sealed class TransitHoldResult {
 class TransitHoldSuccess extends TransitHoldResult {
   final String holdId;
   final DateTime expiresAt;
-  const TransitHoldSuccess({required this.holdId, required this.expiresAt});
+
+  /// The whole hold window the server granted (the ring drains over it);
+  /// null when the gateway does not say.
+  final Duration? window;
+  const TransitHoldSuccess({
+    required this.holdId,
+    required this.expiresAt,
+    this.window,
+  });
 }
 
 class TransitHoldFailure extends TransitHoldResult {
   final String message;
   final bool retryable;
-  const TransitHoldFailure({required this.message, this.retryable = true});
+
+  /// Another passenger holds or has booked one of the seats: the selection
+  /// must change ([seats] are the ones the server named).
+  final bool seatGone;
+  final List<String> seats;
+  const TransitHoldFailure({
+    required this.message,
+    this.retryable = true,
+    this.seatGone = false,
+    this.seats = const [],
+  });
 }
 
 class TransitHoldController {

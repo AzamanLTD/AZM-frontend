@@ -13,6 +13,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 
 class BookingSuccessSheet extends ConsumerWidget {
@@ -35,6 +36,10 @@ class BookingSuccessSheet extends ConsumerWidget {
   /// booking request. Shown as "Paid"; without it the row is the fare.
   final double? paidTotalUsdc;
 
+  /// What left the cedi wallet ("162.00"), for a trip priced in cedis.
+  /// Takes the place of [paidTotalUsdc] when present.
+  final String? paidTotalGhs;
+
   /// Wire for the panel weight's own scroll view (see [show]). Null keeps
   /// the whisper layout: content-sized, no scrolling.
   final ScrollController? scrollController;
@@ -50,6 +55,7 @@ class BookingSuccessSheet extends ConsumerWidget {
     this.scrollController,
     this.pending = false,
     this.paidTotalUsdc,
+    this.paidTotalGhs,
   });
 
   /// Convenience method to show the sheet.
@@ -67,6 +73,7 @@ class BookingSuccessSheet extends ConsumerWidget {
     Widget? keepsake,
     bool pending = false,
     double? paidTotalUsdc,
+    String? paidTotalGhs,
   }) {
     if (pending) {
       AzamanHaptics.success();
@@ -88,6 +95,7 @@ class BookingSuccessSheet extends ConsumerWidget {
           departureTime: departureTime,
           pending: pending,
           paidTotalUsdc: paidTotalUsdc,
+          paidTotalGhs: paidTotalGhs,
         ),
       );
     }
@@ -107,6 +115,7 @@ class BookingSuccessSheet extends ConsumerWidget {
         scrollController: scrollController,
         pending: pending,
         paidTotalUsdc: paidTotalUsdc,
+        paidTotalGhs: paidTotalGhs,
       ),
     );
   }
@@ -184,14 +193,18 @@ class BookingSuccessSheet extends ConsumerWidget {
             colors,
             Icons.calendar_today_rounded,
             'Departure',
-            '${departureTime.day}/${departureTime.month} · '
-                '${TimeOfDay.fromDateTime(departureTime).format(context)}',
+            '${departureTime.toLocal().day}/${departureTime.toLocal().month} · '
+                '${TimeOfDay.fromDateTime(departureTime.toLocal()).format(context)}',
           ),
           _detailRow(
             colors,
             Icons.payments_rounded,
-            paidTotalUsdc != null ? 'Paid from wallet' : 'Total',
-            paidTotalUsdc != null
+            paidTotalGhs != null || paidTotalUsdc != null
+                ? 'Paid from wallet'
+                : 'Total',
+            paidTotalGhs != null
+                ? (AzMoney.ghsExact(paidTotalGhs) ?? '—')
+                : paidTotalUsdc != null
                 ? '\$${_exact(paidTotalUsdc!)} USDC'
                 : '\$${totalFare.toStringAsFixed(2)} USDC',
           ),

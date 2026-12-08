@@ -40,6 +40,7 @@ import 'package:animations/animations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
@@ -754,6 +755,25 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
   /// Hotels open onto the stay: the rooms the booking flow books, by type,
   /// and the way into that flow; then bills.
+  /// Coach operators open into their departure board: the days ahead, each
+  /// day's departures with seats left and the cedi fare; a departure opens
+  /// its seat map. A coach company sells seats on departures, not items.
+  Widget _rideBody(BuildContext context, AzamanColors colors) {
+    final business = _business!;
+    final route = storePrimaryRoute(business);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: RideStoreBoard(
+        businessProfileId: business.id,
+        colors: colors,
+        onOpen: (d) => context.push('/marketplace/transit/${d.id}/seats'),
+        onSeeAll: () {
+          if (route != null) context.push(route);
+        },
+      ),
+    );
+  }
+
   Widget _hotelBody(BuildContext context, AzamanColors colors) {
     final business = _business!;
     final route = storePrimaryRoute(business);
@@ -1695,6 +1715,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         ),
         StorefrontExperience.retail => _retailBody(context, lowerColors),
         StorefrontExperience.hotel => _hotelBody(context, lowerColors),
+        StorefrontExperience.ride => _rideBody(context, lowerColors),
         StorefrontExperience.generic => _genericBody(context, lowerColors),
       },
       actions: _headerActions(business),
@@ -1708,6 +1729,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         StorefrontExperience.restaurant => 'Order tray',
         StorefrontExperience.retail => 'Bag',
         StorefrontExperience.hotel => 'Cart',
+        StorefrontExperience.ride => 'Cart',
         StorefrontExperience.generic => 'Cart',
       },
       trayIcon: experience == StorefrontExperience.restaurant
@@ -1752,6 +1774,9 @@ enum StorefrontExperience {
   /// The stay: room types from the hotel's inventory, into booking.
   hotel,
 
+  /// A coach operator: its departure board, into the seat map.
+  ride,
+
   /// Popular picks and the catalogue as product tiles.
   generic,
 }
@@ -1777,6 +1802,10 @@ StorefrontExperience storefrontExperienceFor(
     case 'HOSPITALITY':
       // The rooms come from the hotel inventory, not the catalogue.
       return StorefrontExperience.hotel;
+    case 'LOGISTICS':
+    case 'TRANSIT':
+      // Departures come from the trips, not the catalogue.
+      return StorefrontExperience.ride;
     case 'RETAIL':
       return hasMenu
           ? StorefrontExperience.retail
