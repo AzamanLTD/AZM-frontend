@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/photo_studio/product_photos_screen.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
+import 'package:azaman/marketplace/shop/shop_till_screen.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -510,6 +511,27 @@ class _WorkSection extends ConsumerWidget {
                 ),
               ),
             ),
+          if (access.canUseTill) ...[
+            const SizedBox(height: 10),
+            _WorkTile(
+              tileKey: const ValueKey('work-till'),
+              colors: colors,
+              icon: Icons.point_of_sale_rounded,
+              title: 'Till',
+              body: 'Ring up walk-in sales: scan, take cash or an Azaman QR',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ShopTillScreen(
+                    storeName: access.business.businessName,
+                    bizId: access.business.bizId.isEmpty
+                        ? null
+                        : access.business.bizId,
+                    canChangeSettings: access.canSetTill,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

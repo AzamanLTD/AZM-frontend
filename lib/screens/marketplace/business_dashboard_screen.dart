@@ -34,6 +34,7 @@ import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
+import 'package:azaman/marketplace/shop/shop_till_screen.dart';
 
 // KYB document types (Section 13).
 const _kKybTypes = <String, String>{
@@ -460,6 +461,22 @@ class _BusinessDashboardScreenState
         Icons.qr_code_scanner,
         () => context.push('/marketplace/business/checkin'),
       ),
+      // The counter till: a shop's walk-in sales (any category when the
+      // profile does not say which).
+      if (profile.category.isEmpty || profile.category == 'RETAIL')
+        (
+          'Till',
+          Icons.point_of_sale_rounded,
+          () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ShopTillScreen(
+                storeName: profile.businessName,
+                bizId: profile.bizId.isEmpty ? null : profile.bizId,
+                canChangeSettings: true,
+              ),
+            ),
+          ),
+        ),
     ];
     return Wrap(
       spacing: 4,

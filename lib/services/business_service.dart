@@ -659,6 +659,18 @@ class StaffAccess {
   /// Moving them a step and handing them over.
   bool get canWorkOrders => can('orders.manage');
 
+  /// Ringing up walk-in sales at the counter (the till): the same right as
+  /// recording a till sale on the server.
+  bool get canUseTill => can('orders.manage');
+
+  /// The till's own cash and QR switches (PATCH /business-os/pos/settings).
+  static const tillSettingsRights = [
+    'retail.manage',
+    'storefront.manage',
+    'settings.manage',
+  ];
+  bool get canSetTill => canAny(tillSettingsRights);
+
   /// Whether any job with a screen in the app is theirs.
   bool get hasWorkInApp => canCheckIn || canShootProducts || canSeeOrders;
 }

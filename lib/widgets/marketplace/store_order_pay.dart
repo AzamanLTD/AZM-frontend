@@ -139,10 +139,13 @@ String storeUsdcLabel(double v) {
   return '\$$s';
 }
 
-bool _isShortBalance(Object e) =>
+/// Whether a wallet payment was refused for a short balance (the cart, My
+/// orders and the till QR all offer Add money for it).
+bool isStoreShortBalance(Object e) =>
     e is ApiException &&
     (e.code == 'INSUFFICIENT_BALANCE' ||
         e.code == 'GHS_INSUFFICIENT_BALANCE' ||
+        e.code == 'INSUFFICIENT_GHS_BALANCE' ||
         RegExp('insufficient', caseSensitive: false).hasMatch(e.message));
 
 /// Shows the summary, then the second factor, then funds the escrow.
@@ -187,7 +190,7 @@ Future<StorePayResult> payStoreOrder(
             );
         return true;
       } catch (e) {
-        if (_isShortBalance(e)) {
+        if (isStoreShortBalance(e)) {
           short = true;
           return false;
         }

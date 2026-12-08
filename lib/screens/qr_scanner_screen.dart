@@ -14,6 +14,9 @@
 // Accessible from:
 //   - ShareProfileScreen (future "Scan" tab)
 //   - Settings drawer QR button (long-press or second tap)
+//
+// A shop till's Azaman QR (`azaman-till:v1:<token>`) read in the default
+// mode opens the till pay sheet instead (shop stage 5).
 // =============================================================================
 
 import 'dart:convert';
@@ -30,6 +33,20 @@ import 'package:azaman/services/recipient_discovery_service.dart'
     show personalQrUsername;
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
+import 'package:azaman/marketplace/shop/shop_till.dart' show tillPayToken;
+import 'package:azaman/marketplace/shop/till_pay_sheet.dart';
+
+/// What the general scanner does with a code it read, by mode: the token
+/// of a till's Azaman QR (default mode only: it opens the till pay sheet),
+/// or null to carry on with the mode's own contract.
+String? scannedTillToken(
+  String raw, {
+  bool pickUsername = false,
+  bool pickTable = false,
+}) {
+  if (pickUsername || pickTable) return null;
+  return tillPayToken(raw);
+}
 
 class QrScannerScreen extends ConsumerStatefulWidget {
   /// Default mode: the audited add-friend flow (search → confirm sheet →
@@ -88,6 +105,18 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen> {
     if (rawValue == _lastScanned) return;
     _lastScanned = rawValue;
 
+    final tillToken = scannedTillToken(
+      rawValue,
+      pickUsername: widget.pickUsername,
+      pickTable: widget.pickTable,
+    );
+    if (tillToken != null) {
+      setState(() => _isProcessing = true);
+      _controller.stop();
+      _payTill(tillToken);
+      return;
+    }
+
     if (widget.pickTable) {
       final token = eatTableToken(rawValue);
       if (token == null) {
@@ -132,6 +161,18 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen> {
     setState(() => _isProcessing = true);
     _controller.stop();
     _searchAndConfirm(username);
+  }
+
+  /// A till's QR: the pay sheet over the camera. Paid closes the scanner;
+  /// anything else scans again.
+  Future<void> _payTill(String token) async {
+    final paid = await showTillPaySheet(context, token);
+    if (!mounted) return;
+    if (paid) {
+      Navigator.of(context).pop();
+    } else {
+      _resetScanner();
+    }
   }
 
   /// The audited person-identity contract lives in ONE place:
