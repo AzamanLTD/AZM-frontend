@@ -6,7 +6,7 @@
 // a generic list). These tests pin the wiring on the REAL screen:
 //   • a restaurant with a menu opens into its Eat menu (a pinned section
 //     rail over rows of dishes), not a flat list, with the menu book one
-//     tap away (RestaurantNativeMenuJourney);
+//     tap away (EatMenuBook, printed from the same Eat page);
 //   • a retail store opens onto the shelf (BusinessBookTab → the vertical
 //     stage → RetailCollectionBox) with the rest of its catalogue below;
 //   • a store with no catalogue yet, and every other store, gets the clean
@@ -34,7 +34,7 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/services/storefront_service.dart';
 import 'package:azaman/utils/az_money.dart';
-import 'package:azaman/widgets/marketplace/restaurant_native_menu_journey.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_menu_book.dart';
 
 http.Response _json(int status, Object body) => http.Response(
   jsonEncode(body),
@@ -272,7 +272,11 @@ void main() {
       for (var i = 0; i < 12; i++) {
         await tester.pump(const Duration(milliseconds: 60));
       }
-      expect(find.byType(RestaurantNativeMenuJourney), findsOneWidget);
+      // The printed book, built from the same Eat page the store shows: its
+      // pages and the cover's contents.
+      expect(find.byType(EatMenuBook), findsOneWidget);
+      expect(find.byKey(const Key('eat-book-pages')), findsOneWidget);
+      expect(find.byKey(const Key('eat-book-page-0')), findsOneWidget);
     });
 
     testWidgets('the logo has a hairline cut-out, no frame, no shadow', (
