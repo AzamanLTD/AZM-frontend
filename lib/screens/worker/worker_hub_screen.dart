@@ -3,6 +3,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/screens/worker/portal_companion_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -472,18 +473,38 @@ class _WorkSection extends ConsumerWidget {
               body: 'Scan a guest or passenger code, or find them by AZM-ID',
               onTap: () => context.push('/marketplace/business/checkin'),
             ),
-          if (access.canCheckIn && access.canShootProducts) const SizedBox(height: 10),
+          if (access.canCheckIn && access.canShootProducts)
+            const SizedBox(height: 10),
           if (access.canShootProducts)
             _WorkTile(
               tileKey: const ValueKey('work-product-photos'),
               colors: colors,
               icon: Icons.add_a_photo_rounded,
               title: 'Product photos',
-              body: 'Take a product\'s picture, cut out the background and upload it',
+              body:
+                  'Take a product\'s picture, cut out the background and upload it',
               onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ProductPhotosScreen()),
+                MaterialPageRoute<void>(
+                  builder: (_) => const ProductPhotosScreen(),
+                ),
               ),
             ),
+          if (access.canPairWithPortal) ...[
+            if (access.canCheckIn || access.canShootProducts)
+              const SizedBox(height: 10),
+            _WorkTile(
+              tileKey: const ValueKey('work-pair-portal'),
+              colors: colors,
+              icon: Icons.phonelink_rounded,
+              title: 'Pair with the portal',
+              body: 'Use this phone as the portal\'s scanner for your shift',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const PortalCompanionScreen(),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

@@ -652,8 +652,13 @@ class StaffAccess {
   ];
   bool get canShootProducts => canAny(productPhotoRights);
 
+  /// Pairing this phone with the business portal as its scanner. Any staff
+  /// member may pair (the server checks they work here); the portal user who
+  /// showed the code decides what a scan does.
+  bool get canPairWithPortal => true;
+
   /// Whether any job with a screen in the app is theirs.
-  bool get hasWorkInApp => canCheckIn || canShootProducts;
+  bool get hasWorkInApp => canCheckIn || canShootProducts || canPairWithPortal;
 }
 
 final businessServiceProvider = Provider<BusinessService>(

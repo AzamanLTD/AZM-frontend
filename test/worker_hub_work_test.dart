@@ -63,7 +63,9 @@ Future<void> _pump(WidgetTester tester, StaffAccess? access) async {
 }
 
 void main() {
-  testWidgets('front desk with check-in rights gets the scanner tile', (tester) async {
+  testWidgets('front desk with check-in rights gets the scanner tile', (
+    tester,
+  ) async {
     await _pump(tester, _access({'reservations.manage', 'shifts.view'}));
     expect(find.text('Work at Labadi Beach Hotel'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('work-checkin')));
@@ -73,18 +75,33 @@ void main() {
     expect(find.text('scanner open'), findsOneWidget);
   });
 
-  testWidgets('a driver with manifest rights boards from the same tile', (tester) async {
+  testWidgets('a driver with manifest rights boards from the same tile', (
+    tester,
+  ) async {
     await _pump(tester, _access({'transit.manifests.manage'}));
     expect(find.byKey(const ValueKey('work-checkin')), findsOneWidget);
   });
 
-  testWidgets('staff without a check-in right see no work tile', (tester) async {
+  testWidgets('staff without a check-in right see no work tile', (
+    tester,
+  ) async {
     await _pump(tester, _access({'shifts.view', 'feedback.give'}));
     expect(find.byKey(const ValueKey('work-checkin')), findsNothing);
   });
 
-  testWidgets('no staff access (an older backend): no work tile', (tester) async {
+  testWidgets('every staff member can pair this phone with the portal', (
+    tester,
+  ) async {
+    await _pump(tester, _access({}));
+    expect(find.byKey(const ValueKey('work-pair-portal')), findsOneWidget);
+    expect(find.text('Pair with the portal'), findsOneWidget);
+  });
+
+  testWidgets('no staff access (an older backend): no work tile', (
+    tester,
+  ) async {
     await _pump(tester, null);
     expect(find.byKey(const ValueKey('work-checkin')), findsNothing);
+    expect(find.byKey(const ValueKey('work-pair-portal')), findsNothing);
   });
 }
