@@ -204,7 +204,8 @@ List<HubTask> hubTasks({
       HubTask(
         kind: HubTaskKind.payTab,
         title: 'Pay ${t.money(t.grandTotal)}',
-        detail: '${t.businessName.isEmpty ? 'Your table' : t.businessName}'
+        detail:
+            '${t.businessName.isEmpty ? 'Your table' : t.businessName}'
             '${t.tableLabel != null ? ' · table ${t.tableLabel}' : ''} · bill ready',
         tab: HubTab.bills,
         route: AzRoutes.dineInTab(t.id),
@@ -546,28 +547,8 @@ class _ReservationCard extends ConsumerWidget {
   final AzamanColors colors;
   final DateTime now;
 
-  String? get _money {
-    if (r.paidUsdc == null) return null;
-    final paid = storeUsdcLabel(r.paidUsdc!);
-    return switch (r.escrowStatus) {
-      'FUNDED' ||
-      'IN_PROGRESS' ||
-      'PENDING_SETTLEMENT' when r.checkedInByIdCheck =>
-        'Paid $paid · held until you confirm it was you',
-      'FUNDED' ||
-      'IN_PROGRESS' ||
-      'PENDING_SETTLEMENT' => 'Paid $paid · held until you check in',
-      'SETTLED' || 'RELEASED' => 'Paid $paid · paid to the hotel at check-in',
-      // The hotel cancelled: the fee came back too.
-      'REFUNDED' || 'EXPIRED'
-          when r.status.toUpperCase() == 'CANCELLED_BUSINESS' &&
-              r.feeUsdc != null =>
-        'Refunded ${storeUsdcLabel(r.paidUsdc! + r.feeUsdc!)} · the hotel cancelled',
-      'REFUNDED' || 'EXPIRED' => 'Refunded $paid',
-      'DISPUTED' || 'ADMIN_REVIEW' => 'Paid $paid · under review',
-      _ => null,
-    };
-  }
+  /// The payment in the stay's own currency (cedis for a cedi stay).
+  String? get _money => r.paymentLine;
 
   Future<void> _confirmIdCheck(BuildContext context, WidgetRef ref) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -599,10 +580,8 @@ class _ReservationCard extends ConsumerWidget {
     // or null when the guest goes back.
     final text = await showDialog<String>(
       context: context,
-      builder: (ctx) => _StayReportDialog(
-        reservationId: r.id,
-        businessName: r.businessName,
-      ),
+      builder: (ctx) =>
+          _StayReportDialog(reservationId: r.id, businessName: r.businessName),
     );
     if (text == null || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -638,25 +617,29 @@ class _ReservationCard extends ConsumerWidget {
   /// What cancelling now returns: the stay price, or (inside the hotel's late
   /// window) the price less the hotel's share. The fee is not refunded.
   String get _cancelText {
-    if (!(r.isPaidHeld && r.paidUsdc != null)) {
+    final split = r.isPaidHeld ? r.cancellationSplit(now) : null;
+    if (split == null) {
       return '${r.businessName} is told you are not coming.';
     }
     final shareBps = r.cancellationShareBps(now);
+    final back = split.back?.label;
+    final backLine = back == null
+        ? 'Nothing comes back to your wallet.'
+        : 'You get $back back in your wallet.';
     if (shareBps > 0) {
-      final kept = (r.paidUsdc! * shareBps / 10000 * 1e6).round() / 1e6;
-      final back = ((r.paidUsdc! - kept) * 1e6).round() / 1e6;
+      final kept = split.kept?.label;
       final pct = (shareBps / 100) == (shareBps / 100).roundToDouble()
           ? '${(shareBps / 100).toInt()}%'
           : '${(shareBps / 100).toStringAsFixed(2)}%';
       final why = r.start != null && !now.isBefore(r.start!)
           ? 'This is on the check-in day'
           : 'This is within ${r.lateCancelHours} hours of the check-in day';
-      return '$why, so ${r.businessName} keeps $pct (${storeUsdcLabel(kept)}). '
-          'You get ${storeUsdcLabel(back)} back in your wallet. '
+      return '$why, so ${r.businessName} keeps $pct'
+          '${kept == null ? '' : ' ($kept)'}. '
+          '$backLine '
           'The Azaman fee is not refunded.';
     }
-    return 'You get ${storeUsdcLabel(r.paidUsdc!)} back in your wallet. '
-        'The Azaman fee is not refunded.';
+    return '$backLine The Azaman fee is not refunded.';
   }
 
   Future<void> _cancel(BuildContext context, WidgetRef ref) async {
@@ -761,6 +744,18 @@ class _ReservationCard extends ConsumerWidget {
               ),
             ],
           ),
+          if (r.isStay && r.roomLine != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              r.roomLine!,
+              key: ValueKey('reservation-room-${r.id}'),
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
           const SizedBox(height: 4),
           Text(
             [if (_when.isNotEmpty) _when, guests].join(' · '),
@@ -859,19 +854,34 @@ class _ReservationCard extends ConsumerWidget {
                 ),
             ],
           ),
-          if (r.canCancel(now))
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                key: ValueKey('reservation-cancel-${r.id}'),
-                style: TextButton.styleFrom(
-                  foregroundColor: colors.danger,
-                  padding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
-                ),
-                onPressed: () => _cancel(context, ref),
-                child: Text(r.isStay ? 'Cancel stay' : 'Cancel booking'),
-              ),
+          if (r.canCancel(now) || r.isStay)
+            Row(
+              children: [
+                if (r.canCancel(now))
+                  TextButton(
+                    key: ValueKey('reservation-cancel-${r.id}'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.danger,
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => _cancel(context, ref),
+                    child: Text(r.isStay ? 'Cancel stay' : 'Cancel booking'),
+                  ),
+                const Spacer(),
+                // The guest's page for this stay: room, dates, QR, money.
+                if (r.isStay)
+                  TextButton(
+                    key: ValueKey('reservation-stay-${r.id}'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.textPrimary,
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => context.push('/stays/${r.id}'),
+                    child: const Text('Your stay'),
+                  ),
+              ],
             ),
         ],
       ),
@@ -889,13 +899,16 @@ class MyBillsView extends ConsumerWidget {
     final colors = ref.watch(themeProvider).colors;
     final state = ref.watch(myInvoicesProvider);
     // Ready to pay first, then the open ones, newest first within each.
-    final tabs = [...(ref.watch(myDineInTabsProvider).valueOrNull ?? const <DineInTab>[])]
-      ..sort((a, b) {
-        final ra = a.status == 'FINALIZED';
-        final rb = b.status == 'FINALIZED';
-        if (ra != rb) return ra ? -1 : 1;
-        return b.openedAt.compareTo(a.openedAt);
-      });
+    final tabs =
+        [
+          ...(ref.watch(myDineInTabsProvider).valueOrNull ??
+              const <DineInTab>[]),
+        ]..sort((a, b) {
+          final ra = a.status == 'FINALIZED';
+          final rb = b.status == 'FINALIZED';
+          if (ra != rb) return ra ? -1 : 1;
+          return b.openedAt.compareTo(a.openedAt);
+        });
     if (state.isLoading && state.invoices.isEmpty && tabs.isEmpty) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -1004,13 +1017,18 @@ class _TableTabTile extends StatelessWidget {
                       ready
                           ? 'Bill ready · ${tab.items.length} item${tab.items.length == 1 ? '' : 's'}'
                           : 'Open since ${_clock(tab.openedAt)} · ${tab.items.length} item${tab.items.length == 1 ? '' : 's'}',
-                      style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 12.5,
+                      ),
                     ),
                   ],
                 ),
               ),
               Text(
-                ready ? 'Pay ${tab.money(tab.grandTotal)}' : tab.money(tab.grandTotal),
+                ready
+                    ? 'Pay ${tab.money(tab.grandTotal)}'
+                    : tab.money(tab.grandTotal),
                 style: TextStyle(
                   color: ready ? colors.accent : colors.textPrimary,
                   fontWeight: FontWeight.w800,

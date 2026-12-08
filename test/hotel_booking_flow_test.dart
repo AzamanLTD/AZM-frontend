@@ -46,8 +46,13 @@ HotelRoom _room(
 );
 
 class _Hotel extends HotelMarketplaceService {
-  _Hotel({this.payInApp = false, this.reserveError}) : super();
+  _Hotel({this.payInApp = false, this.reserveError, this.cedis = false})
+    : super();
   final bool payInApp;
+
+  /// The hotel prices in cedis: the quote carries cedi totals and the
+  /// stay is paid from the cedi wallet.
+  final bool cedis;
   final Object? reserveError;
   final quotes = <String>[];
   final reserved = <Map<String, Object?>>[];
@@ -61,7 +66,23 @@ class _Hotel extends HotelMarketplaceService {
           'businessName': 'Labadi Beach Hotel',
           'category': 'HOSPITALITY',
         }),
-        rooms: [_room('101'), _room('102', capacity: 4, price: 120)],
+        rooms: cedis
+            ? [
+                HotelRoom(
+                  id: 'room-101',
+                  businessProfileId: 'bp-h',
+                  roomNumber: '101',
+                  roomType: 'DELUXE',
+                  capacity: 2,
+                  status: 'AVAILABLE',
+                  basePriceUsdc: 0,
+                  priceGhs: '450.00',
+                  amenities: const [],
+                  imageUrls: const [],
+                  floor: 1,
+                ),
+              ]
+            : [_room('101'), _room('102', capacity: 4, price: 120)],
       );
 
   @override
@@ -76,6 +97,25 @@ class _Hotel extends HotelMarketplaceService {
     final nights = checkOut.difference(checkIn).inDays;
     double fee(double t) => double.parse((t * 0.01).toStringAsFixed(6));
     double pay(double t) => double.parse((t + fee(t)).toStringAsFixed(6));
+    if (payInApp && cedis) {
+      return StayQuote(
+        nights: nights,
+        guests: guests,
+        payAt: 'APP',
+        rooms: {
+          'room-101': RoomQuote(
+            roomId: 'room-101',
+            bookable: true,
+            totalUsdc: 0,
+            capacity: 2,
+            totalGhs: '900.00',
+            feeGhs: '9.00',
+            payTotalGhs: '909.00',
+            payCurrency: 'GHS',
+          ),
+        },
+      );
+    }
     if (payInApp) {
       final t101 = 95.5 * nights;
       final t102 = 130.0 * nights;
@@ -136,6 +176,7 @@ class _Hotel extends HotelMarketplaceService {
     FinancialOperationRef? ref,
     bool payWithWallet = false,
     double? expectedTotalUsdc,
+    String? expectedTotalGhs,
     Map<String, int>? expectedTerms,
     Map<String, String>? secondFactor,
   }) async {
@@ -144,6 +185,7 @@ class _Hotel extends HotelMarketplaceService {
         'roomId': roomId,
         'partySize': partySize,
         'expected': expectedTotalUsdc,
+        'expectedGhs': expectedTotalGhs,
         'terms': expectedTerms,
         'factor': secondFactor,
       });
@@ -242,7 +284,7 @@ void main() {
       isBooking: false,
       onReserve: onTap ?? () {},
       colors: _colors,
-      quotedTotalUsdc: quoted,
+      quotedTotal: quoted == null ? null : StayPrice.of(usdc: quoted),
       pricing: pricing,
       unavailableReason: unavailable,
       note: 'The hotel confirms · pay at the hotel',
@@ -293,9 +335,9 @@ void main() {
           builder: (_, _) => const HotelBookingScreen(bizId: 'BIZ-H'),
         ),
         GoRoute(
-          path: '/bookings',
+          path: '/stays/:id',
           builder: (_, s) =>
-              Scaffold(body: Text('bookings ${s.uri.queryParameters['tab']}')),
+              Scaffold(body: Text('stay ${s.pathParameters['id']}')),
         ),
         GoRoute(
           path: '/marketplace/booking/checkin-qr/:id',
@@ -360,9 +402,9 @@ void main() {
     await _frames(tester, 70);
     expect(find.text('check-in qr'), findsNothing);
 
-    await tester.tap(find.text('View in Orders & bookings'));
+    await tester.tap(find.text('Open your stay'));
     await _frames(tester);
-    expect(find.text('bookings reservations'), findsOneWidget);
+    expect(find.text('stay res-1'), findsOneWidget);
   });
 
   group('paying for the stay', () {
@@ -421,15 +463,16 @@ void main() {
       final svc = _Hotel(payInApp: true);
       await pumpAndPick(tester, svc);
       // 95.50 + 1% fee, exactly as charged.
-      expect(find.text('Pay \$96.455'), findsOneWidget);
+      expect(find.text('Pay \$96.455 USDC'), findsOneWidget);
       expect(find.textContaining('Held until you check in'), findsOneWidget);
 
-      await tester.tap(find.text('Pay \$96.455'));
+      await tester.tap(find.text('Pay \$96.455 USDC'));
       await _frames(tester, 30);
       expect(svc.reserved.single, {
         'roomId': 'room-101',
         'partySize': 1,
         'expected': 96.455,
+        'expectedGhs': null,
         // This quote carries no terms (an older backend): none are sent.
         'terms': null,
         'factor': {'totpToken': '123456'},
@@ -444,6 +487,24 @@ void main() {
       expect(find.text('check-in qr res-1'), findsOneWidget);
     });
 
+    testWidgets('a stay priced in cedis is paid in cedis, never in USDC', (
+      tester,
+    ) async {
+      final svc = _Hotel(payInApp: true, cedis: true);
+      await pumpAndPick(tester, svc);
+      // The quote's cedi total, the fee and what is paid: never a USDC
+      // figure and never 0.
+      expect(find.text('Pay GH₵\u00a0909.00'), findsWidgets);
+      expect(find.textContaining('USDC'), findsNothing);
+      expect(find.textContaining('fee GH₵\u00a09.00'), findsOneWidget);
+
+      await tester.tap(find.text('Pay GH₵\u00a0909.00').last);
+      await _frames(tester, 30);
+      expect(svc.reserved.single['expectedGhs'], '909.00');
+      expect(svc.reserved.single['expected'], isNull);
+      expect(find.text('Your stay is booked'), findsOneWidget);
+    });
+
     testWidgets('a short balance charges nothing and offers Add money', (
       tester,
     ) async {
@@ -456,7 +517,7 @@ void main() {
         ),
       );
       await pumpAndPick(tester, svc);
-      await tester.tap(find.text('Pay \$96.455'));
+      await tester.tap(find.text('Pay \$96.455 USDC'));
       await _frames(tester, 20);
       expect(
         find.text(

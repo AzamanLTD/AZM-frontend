@@ -225,6 +225,7 @@ void main() {
             isBooking: false,
             onReserve: () => reserved++,
             colors: _colors,
+            quotedTotal: StayPrice.of(usdc: 2550),
           ),
         ),
       ),
@@ -238,7 +239,9 @@ void main() {
     expect(reserved, 1);
   });
 
-  testWidgets('StaySummaryBar disables the request without a room', (tester) async {
+  testWidgets('StaySummaryBar disables the request without a room', (
+    tester,
+  ) async {
     var reserved = 0;
     await tester.pumpWidget(
       MaterialApp(
@@ -320,7 +323,7 @@ void main() {
               room: room,
               checkIn: DateTime(2026, 9, 25),
               nights: 3,
-              totalUsdc: 2550,
+              total: StayPrice.of(usdc: 2550),
             ),
           ),
         ),
@@ -362,7 +365,7 @@ void main() {
               room: room,
               checkIn: DateTime(2026, 9, 25),
               nights: 3,
-              totalUsdc: 2550,
+              total: StayPrice.of(usdc: 2550),
             ),
           ),
         ),

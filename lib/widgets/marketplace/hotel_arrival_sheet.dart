@@ -41,13 +41,16 @@ class HotelArrivalSheet extends ConsumerStatefulWidget {
   final HotelRoom room;
   final DateTime checkIn;
   final int nights;
-  final double totalUsdc;
+
+  /// The stay's price as the server answered it (cedis first), or null
+  /// when it has none (said as such, never 0).
+  final StayPrice? total;
   final String? hotelName;
   final int guests;
 
   /// Paid in the app (price + fee), held until check-in. Null: a request
   /// the hotel confirms, paid at the hotel.
-  final double? paidUsdc;
+  final StayPrice? paid;
 
   /// Opens Orders & bookings on Reservations (where the check-in QR appears
   /// once the hotel confirms).
@@ -62,10 +65,10 @@ class HotelArrivalSheet extends ConsumerStatefulWidget {
     required this.room,
     required this.checkIn,
     required this.nights,
-    required this.totalUsdc,
+    required this.total,
     this.hotelName,
     this.guests = 1,
-    this.paidUsdc,
+    this.paid,
     this.onViewBookings,
     this.onShowQr,
   });
@@ -78,10 +81,10 @@ class HotelArrivalSheet extends ConsumerStatefulWidget {
     required HotelRoom room,
     required DateTime checkIn,
     required int nights,
-    required double totalUsdc,
+    required StayPrice? total,
     String? hotelName,
     int guests = 1,
-    double? paidUsdc,
+    StayPrice? paid,
   }) {
     return showModalBottomSheet<String>(
       context: context,
@@ -92,12 +95,12 @@ class HotelArrivalSheet extends ConsumerStatefulWidget {
         room: room,
         checkIn: checkIn,
         nights: nights,
-        totalUsdc: totalUsdc,
+        total: total,
         hotelName: hotelName,
         guests: guests,
-        paidUsdc: paidUsdc,
+        paid: paid,
         onViewBookings: () => Navigator.of(ctx).pop('bookings'),
-        onShowQr: paidUsdc == null ? null : () => Navigator.of(ctx).pop('qr'),
+        onShowQr: paid == null ? null : () => Navigator.of(ctx).pop('qr'),
       ),
     );
   }
@@ -167,20 +170,7 @@ class _HotelArrivalSheetState extends ConsumerState<HotelArrivalSheet>
     super.dispose();
   }
 
-  bool get paid => widget.paidUsdc != null;
-
-  /// Exactly as charged: 2 to 6 decimals.
-  static String _usdc(double v) {
-    var s = v.toStringAsFixed(6).replaceFirst(RegExp(r'0+$'), '');
-    if (s.endsWith('.')) s = s.substring(0, s.length - 1);
-    final dot = s.indexOf('.');
-    if (dot < 0) {
-      s = '$s.00';
-    } else if (s.length - dot - 1 == 1) {
-      s = '${s}0';
-    }
-    return '\$$s';
-  }
+  bool get paid => widget.paid != null;
 
   @override
   Widget build(BuildContext context) {
@@ -250,8 +240,10 @@ class _HotelArrivalSheetState extends ConsumerState<HotelArrivalSheet>
                 Icons.payments_rounded,
                 paid ? 'Paid' : 'Total',
                 paid
-                    ? '${_usdc(widget.paidUsdc!)} USDC · held until check-in'
-                    : '\$${widget.totalUsdc.toStringAsFixed(2)} USDC · pay at the hotel',
+                    ? '${widget.paid!.label} · held until check-in'
+                    : widget.total == null
+                    ? 'Price to confirm · pay at the hotel'
+                    : '${widget.total!.label} · pay at the hotel',
               ),
               _row(
                 colors,
@@ -279,7 +271,7 @@ class _HotelArrivalSheetState extends ConsumerState<HotelArrivalSheet>
                     widget.onShowQr != null
                         ? 'Show check-in QR'
                         : widget.onViewBookings != null
-                        ? 'View in Orders & bookings'
+                        ? 'Open your stay'
                         : 'Done',
                     style: AzText.button,
                   ),
@@ -288,7 +280,7 @@ class _HotelArrivalSheetState extends ConsumerState<HotelArrivalSheet>
               if (widget.onShowQr != null && widget.onViewBookings != null)
                 TextButton(
                   onPressed: widget.onViewBookings,
-                  child: const Text('View in Orders & bookings'),
+                  child: const Text('Open your stay'),
                 ),
               if (widget.onViewBookings != null)
                 TextButton(
