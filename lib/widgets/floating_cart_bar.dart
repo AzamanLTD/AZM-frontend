@@ -60,7 +60,7 @@ class _FloatingCartBarState extends ConsumerState<FloatingCartBar>
     ref.listenManual<CartState>(cartProvider, (previous, next) {
       if (previous == null) return;
       final countChanged = previous.itemCount != next.itemCount;
-      final subtotalChanged = previous.subtotal != next.subtotal;
+      final subtotalChanged = previous.totalLabel != next.totalLabel;
       if (countChanged || subtotalChanged) {
         if (next.itemCount > 0 && !_hasPresented && mounted) {
           setState(() => _hasPresented = true);
@@ -264,8 +264,10 @@ class _FloatingCartBarState extends ConsumerState<FloatingCartBar>
                               // never a bare '$' subtotal (price-rail
                               // contract, same as the order sheet).
                               child: Text(
-                                '${cart.subtotal.toStringAsFixed(2)} USDC',
-                                key: ValueKey(cart.subtotal),
+                                cart.paysInCedi
+                                    ? cart.totalLabel
+                                    : '${cart.subtotal.toStringAsFixed(2)} USDC',
+                                key: ValueKey(cart.totalLabel),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 16,
