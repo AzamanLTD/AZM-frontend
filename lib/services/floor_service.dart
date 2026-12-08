@@ -1,0 +1,152 @@
+// lib/services/floor_service.dart
+// =============================================================================
+// The waiter's phone: /api/dine-in/floor (AZM-backend
+// controllers/dineInFloorController.js).
+//
+// Every call answers what the server now holds (the floor, or the table after
+// the change). A refusal is an ApiException carrying the server's code
+// (TAB_HAS_WAITER, NOT_YOUR_TABLE, NOTHING_READY, NOT_READY,
+// GHS_PRICE_UNAVAILABLE, ...); the screen never assumes a change it was not
+// told about.
+// =============================================================================
+
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:azaman/models/floor_models.dart';
+import 'package:azaman/services/api_client.dart';
+
+class FloorService {
+  FloorService(this._api);
+  final ApiClient _api;
+
+  static Map<String, dynamic> _body(String raw) {
+    final decoded = raw.isEmpty ? null : jsonDecode(raw);
+    return decoded is Map ? Map<String, dynamic>.from(decoded) : const {};
+  }
+
+  static Map<String, dynamic> _map(Object? v) =>
+      v is Map ? Map<String, dynamic>.from(v) : const <String, dynamic>{};
+
+  Future<FloorSnapshot> floor() async {
+    final res = await _api.get('/dine-in/floor');
+    return FloorSnapshot.fromJson(_map(_body(res.body)['floor']));
+  }
+
+  Future<FloorMenu> menu({String? locationId}) async {
+    final q = locationId == null
+        ? ''
+        : '?locationId=${Uri.encodeQueryComponent(locationId)}';
+    final res = await _api.get('/dine-in/floor/menu$q');
+    return FloorMenu.fromJson(_map(_body(res.body)['menu']));
+  }
+
+  Future<FloorTable> table(String tabId) async {
+    final res = await _api.get('/dine-in/floor/tabs/$tabId');
+    return FloorTable.fromJson(_map(_body(res.body)['table']));
+  }
+
+  Future<FloorTable> _post(
+    String path, [
+    Map<String, dynamic> body = const {},
+  ]) async {
+    final res = await _api.post(path, body);
+    return FloorTable.fromJson(_map(_body(res.body)['table']));
+  }
+
+  /// Seat guests: a cedi tab at [tableId] (or a walk-in named [guestLabel]),
+  /// with this waiter looking after it.
+  Future<FloorTable> seat({
+    String? tableId,
+    String? guestLabel,
+    String? customerAzamanId,
+  }) {
+    final body = <String, dynamic>{};
+    if (tableId != null) body['tableId'] = tableId;
+    if (customerAzamanId != null && customerAzamanId.trim().isNotEmpty) {
+      body['customerAzamanId'] = customerAzamanId.trim().toUpperCase();
+    } else {
+      body['walkIn'] = true;
+      if (guestLabel != null && guestLabel.trim().isNotEmpty) {
+        body['guestLabel'] = guestLabel.trim();
+      }
+    }
+    return _post('/dine-in/floor/tabs', body);
+  }
+
+  Future<FloorTable> claim(String tabId) =>
+      _post('/dine-in/floor/tabs/$tabId/claim');
+  Future<FloorTable> release(String tabId) =>
+      _post('/dine-in/floor/tabs/$tabId/release');
+
+  /// restaurant.floor.assign: give the table to [waiterUserId], or to nobody.
+  Future<FloorTable> assign(String tabId, int? waiterUserId) => _post(
+    '/dine-in/floor/tabs/$tabId/assign',
+    {'waiterUserId': waiterUserId},
+  );
+
+  Future<FloorTable> addDish(
+    String tabId,
+    String productId, {
+    int quantity = 1,
+  }) => _post('/dine-in/floor/tabs/$tabId/items', {
+    'productId': productId,
+    'quantity': quantity,
+  });
+
+  /// Confirm the table's waiting dishes to the kitchen (all, or [orderIds]).
+  Future<FloorTable> confirm(String tabId, {List<String>? orderIds}) => _post(
+    '/dine-in/floor/tabs/$tabId/confirm',
+    orderIds == null ? {} : {'orderIds': orderIds},
+  );
+
+  Future<FloorTable> decline(String tabId, String orderId) =>
+      _post('/dine-in/floor/tabs/$tabId/tickets/$orderId/decline');
+
+  /// Mark dishes served: [items] as given, or every ready dish of the table.
+  Future<FloorTable> serve(String tabId, {List<FloorReadyItem>? items}) =>
+      _post(
+        '/dine-in/floor/tabs/$tabId/served',
+        items == null ? {} : {'items': items.map((i) => i.toRef()).toList()},
+      );
+}
+
+final floorServiceProvider = Provider<FloorService>(
+  (ref) => FloorService(ref.read(apiClientProvider)),
+);
+
+/// What a refusal means to a waiter, in their words.
+String floorErrorText(Object error) {
+  if (error is ApiException) {
+    switch (error.code) {
+      case 'TAB_HAS_WAITER':
+        final w = error.body?['waiter'];
+        final name = w is Map ? w['username']?.toString() : null;
+        return name == null
+            ? 'Another waiter has this table.'
+            : '$name has this table.';
+      case 'NOT_YOUR_TABLE':
+        return 'This table is not yours to give back.';
+      case 'NOTHING_READY':
+        return 'Nothing on this table is ready on the pass yet.';
+      case 'NOT_READY':
+        return 'Only dishes ready on the pass can be served.';
+      case 'GHS_PRICE_UNAVAILABLE':
+      case 'GHS_OPTION_PRICE_UNAVAILABLE':
+        return 'This dish has no cedi price yet. Ask the manager to set one.';
+      case 'TAB_NOT_OPEN':
+        return 'This table has been closed.';
+      case 'TAB_NOT_FOUND':
+      case 'TABLE_NOT_FOUND':
+        return 'This table is no longer open.';
+      case 'TABLE_NOT_CLEARED':
+        return 'This table still has an open bill.';
+      case 'NOT_A_WAITER':
+        return 'That person does not wait tables here.';
+    }
+    if (error.statusCode == 403) return 'You do not have waiter rights here.';
+    return error.message;
+  }
+  return 'The floor could not be reached. Check your connection and try again.';
+}
