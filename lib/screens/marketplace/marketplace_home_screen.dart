@@ -707,14 +707,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         // FAB removed — store management moved to the storefront button (item 9)
         body: Stack(
           children: [
-            // Owner (8 Dec 2026): the marketplace doodle pack (the five
-            // verticals) on the coloured tone; the upper panel covers it.
-            Positioned.fill(
-              child: AzDoodleWallpaper(
-                page: DoodlePage.marketplace,
-                ink: colors.textPrimary,
-              ),
-            ),
             AzPullToRefresh(
               onRefresh: () async {
                 // WORKSTREAM H: with Mix and the co-activated proximity
@@ -740,20 +732,37 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                   ColoredBox(
                     key: const ValueKey('marketplace-upper-panel'),
                     color: panelFill,
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        top: MediaQuery.paddingOf(context).top,
-                      ),
-                      child: HomePanelScope(
-                        colors: panelColors,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _header(panelColors),
-                            _topSearch(panelColors),
-                          ],
+                    child: Stack(
+                      children: [
+                        // Owner (8 Dec 2026): the marketplace doodle pack
+                        // (the five verticals) on this upper tone, never on
+                        // the coloured tone where the listings are.
+                        Positioned.fill(
+                          child: AzDoodleWallpaper(
+                            page: DoodlePage.marketplace,
+                            ink: panelColors.textPrimary,
+                            // Thinned out to nothing by the search bar's
+                            // lower edge: the stories and listings below
+                            // start clean.
+                            fadeBottom: 64,
+                          ),
                         ),
-                      ),
+                        Padding(
+                          padding: EdgeInsets.only(
+                            top: MediaQuery.paddingOf(context).top,
+                          ),
+                          child: HomePanelScope(
+                            colors: panelColors,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _header(panelColors),
+                                _topSearch(panelColors),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   // CORRECTION I: tapping anywhere on Marketplace content (while

@@ -19,7 +19,6 @@ import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/transaction_history_provider.dart';
 import 'package:azaman/services/bills/bills_gateway.dart';
-import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/home/recent_circles.dart';
 
@@ -281,13 +280,6 @@ void main() {
                     color: fill,
                     child: Stack(
                       children: [
-                        Positioned.fill(
-                          child: AzDoodleWallpaper(
-                            page: DoodlePage.home,
-                            ink: colors.textPrimary,
-                            season: DoodleSeason.none,
-                          ),
-                        ),
                         HomePanelScope(
                           colors: colors,
                           child: Material(

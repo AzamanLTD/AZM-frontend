@@ -464,9 +464,25 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
               children: [
                 ColoredBox(
                   color: tone.upperFill,
-                  child: SafeArea(
-                    bottom: false,
-                    child: _buildHeader(tone, provider),
+                  child: Stack(
+                    children: [
+                      // Owner (8 Dec 2026): the chat doodle pack on the
+                      // upper tone (white or black), never on the coloured
+                      // tone under the conversations.
+                      Positioned.fill(
+                        child: AzDoodleWallpaper(
+                          page: DoodlePage.chat,
+                          ink: tone.upper.textPrimary,
+                          // Thinned out to nothing above the pills' lower
+                          // edge, so the conversations start on a clean tone.
+                          fadeBottom: 72,
+                        ),
+                      ),
+                      SafeArea(
+                        bottom: false,
+                        child: _buildHeader(tone, provider),
+                      ),
+                    ],
                   ),
                 ),
                 Expanded(
@@ -1154,10 +1170,6 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
           child: ColoredBox(
             key: const ValueKey('inbox_lower_ground'),
             color: tone.lowerFill,
-            child: AzDoodleWallpaper(
-              page: DoodlePage.chat,
-              ink: tone.lower.textPrimary,
-            ),
           ),
         ),
         // Pulled past the open rail, the gap above it stays the upper
