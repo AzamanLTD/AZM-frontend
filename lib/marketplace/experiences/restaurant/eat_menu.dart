@@ -50,11 +50,18 @@ class EatSection {
     this.hasWindow = false,
     this.servingFrom,
     this.servingUntil,
+    this.description,
+    this.imageUrl,
   });
 
   final String id;
   final String title;
   final IconData icon;
+
+  /// The section's own words and photo from the portal, when it set them
+  /// (the menu book prints them).
+  final String? description;
+  final String? imageUrl;
   final List<MenuItemView> items;
   final bool live;
   final bool hasWindow;
@@ -122,6 +129,8 @@ class EatMenuData {
           hasWindow: c.hasWindow,
           servingFrom: c.servingFrom,
           servingUntil: c.servingUntil,
+          description: c.description,
+          imageUrl: c.imageUrl,
         ),
       );
     }

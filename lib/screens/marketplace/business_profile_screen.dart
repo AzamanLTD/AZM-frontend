@@ -43,6 +43,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_menu_book.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_controller.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_ordering.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_serving_state.dart';
@@ -622,7 +623,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         (tab != null
             ? RestaurantOrderMode.dineIn
             : RestaurantOrderMode.takeaway);
-    return EatPageConfig(
+    return _eatPage = EatPageConfig(
       business: business,
       data: EatMenuData.of(menu),
       serving: _eatServing(menu, now),
@@ -660,7 +661,21 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   }
 
   /// The menu book, full screen: the restaurant's printed menu, page by page.
+  /// The Eat page as last built; the menu book prints from it.
+  EatPageConfig? _eatPage;
+
   void _openMenuBook() {
+    final page = _eatPage;
+    if (page != null) {
+      AzamanHaptics.nav();
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          fullscreenDialog: true,
+          builder: (_) => EatMenuBook(config: page),
+        ),
+      );
+      return;
+    }
     final theme = ref.read(themeProvider);
     final tones = StorefrontTones.of(theme);
     Navigator.of(context).push(
