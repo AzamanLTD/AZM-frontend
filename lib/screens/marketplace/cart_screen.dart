@@ -77,6 +77,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   // A store that switched held payment off: its direct order is its own
   // logical action (a different request), never a retry of the held one.
   final _directCheckoutRef = FinancialOperationRef();
+  // The same cart paid in USDC because cedi payment is not switched on yet:
+  // a different request, so its own key.
+  final _usdcCheckoutRef = FinancialOperationRef();
+  final _usdcDirectCheckoutRef = FinancialOperationRef();
 
   final _deliveryAddressCtrl = TextEditingController();
   final _orderNotesCtrl = TextEditingController();
@@ -98,6 +102,33 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         : (e is StorefrontApiException ? e.message : '');
     return status == 403 &&
         RegExp('escrow', caseSensitive: false).hasMatch(message);
+  }
+
+  /// The admin has not switched cedi payment on (503
+  /// NATIVE_GHS_PURCHASE_DISABLED): nothing was written.
+  static bool _cediPaymentOff(Object e) {
+    final status = e is ApiException
+        ? e.statusCode
+        : (e is StorefrontApiException ? e.statusCode : null);
+    final code = e is ApiException
+        ? e.code
+        : (e is StorefrontApiException ? e.code : null);
+    return status == 503 && code == 'NATIVE_GHS_PURCHASE_DISABLED';
+  }
+
+  static String? _plainRefusal(Object e) {
+    final code = e is ApiException
+        ? e.code
+        : (e is StorefrontApiException ? e.code : null);
+    final message = e is ApiException
+        ? e.message
+        : (e is StorefrontApiException ? e.message : null);
+    if (message == null || message.trim().isEmpty) return null;
+    return switch (code) {
+      'NATIVE_GHS_PURCHASE_DISABLED' => message,
+      'STORE_CLOSED' => message,
+      _ => null,
+    };
   }
 
   Future<bool> _confirmDirectOrder(String? storeName) async {
@@ -148,8 +179,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ].join(' | ');
 
       final itemsJson = cart.toCheckoutItems();
-      Future<Map<String, dynamic>> checkout(String mode) =>
+      // Cedis whenever every line has a cedi price (the server prices every
+      // line again and refuses one it cannot price in cedis).
+      var currency = cart.checkoutCurrency;
+      if (currency == null) return;
+      Future<Map<String, dynamic>> checkoutIn(String mode) =>
           service.checkoutCart(
+            currency: currency,
             businessProfileId: cart.businessProfileId!,
             items: itemsJson,
             customerNotes: combinedNotes.isNotEmpty ? combinedNotes : null,
@@ -159,9 +195,27 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             operationType: mode == 'ESCROW'
                 ? _checkoutActionId
                 : '$_checkoutActionId.direct',
-            ref: mode == 'ESCROW' ? _checkoutRef : _directCheckoutRef,
+            ref: currency == 'USDC' && cart.checkoutCurrency == 'GHS'
+                ? (mode == 'ESCROW' ? _usdcCheckoutRef : _usdcDirectCheckoutRef)
+                : (mode == 'ESCROW' ? _checkoutRef : _directCheckoutRef),
             paymentMode: mode,
           );
+      // Cedi payment not switched on yet: a cart that also has a USDC price
+      // on every line is paid in USDC, as before (the pay sheet shows the
+      // USDC amount before anything moves). A cedi-only cart is told why.
+      Future<Map<String, dynamic>> checkout(String mode) async {
+        try {
+          return await checkoutIn(mode);
+        } catch (e) {
+          if (currency != 'GHS' ||
+              !_cediPaymentOff(e) ||
+              cart.subtotalUsdc == null) {
+            rethrow;
+          }
+          currency = 'USDC';
+          return checkoutIn(mode);
+        }
+      }
 
       Map<String, dynamic> result;
       var direct = false;
@@ -224,9 +278,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         // outcome must never be worded as "the order definitely failed",
         // and an identity-bearing retry stays armed with the same key.
         final failure = StorefrontService.classifyStorefrontFailure(e);
+        // Refusals the server says plainly were made before anything was
+        // written: cedi payment not switched on, the shop closed today.
+        final plain = _plainRefusal(e);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(storefrontFailureMessage(failure, e)),
+            content: Text(plain ?? storefrontFailureMessage(failure, e)),
             backgroundColor: failure.isUnconfirmed
                 ? colors.warning
                 : colors.danger,
@@ -669,7 +726,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             children: [
               _SummaryRow(
                 label: 'Subtotal',
-                value: '${AzMoney.amount(cart.subtotal)} USDC',
+                value: cart.totalLabel ?? '—',
                 colors: colors,
               ),
               const SizedBox(height: 8),
@@ -692,25 +749,34 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   child: ScaleTransition(scale: animation, child: child),
                 ),
                 child: _SummaryRow(
-                  key: ValueKey(cart.subtotal),
+                  key: ValueKey(cart.totalLabel),
                   label: 'Total',
-                  value: '${AzMoney.amount(cart.subtotal)} USDC',
+                  value: cart.totalLabel ?? '—',
                   colors: colors,
                   isBold: true,
                 ),
               ),
-              // D2 merchant honesty: the payable figure is USDC-native; a
-              // live labelled GHS estimate gives the payer cedi context.
-              // Absent (never a guess) when the rate is not usable.
-              Align(
-                alignment: Alignment.centerLeft,
-                child: AmountEntryEquivalent(
-                  amountUsdc: cart.subtotal,
-                  // Checkout prep, not settlement: nothing has been paid
-                  // until the order flow completes.
-                  railNote: 'payable in USDC',
+              if (cart.checkoutCurrency == 'USDC')
+                // A USDC cart: a live labelled cedi estimate gives the payer
+                // cedi context. Absent (never a guess) when the rate is not
+                // usable.
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: AmountEntryEquivalent(
+                    amountUsdc: cart.subtotal,
+                    railNote: 'payable in USDC',
+                  ),
+                )
+              else if (cart.checkoutCurrency == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Some items are priced only in cedis and others only in USDC. '
+                    'Order them separately.',
+                    key: const ValueKey('cart-mixed-currency'),
+                    style: TextStyle(fontSize: 12.5, color: colors.danger),
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -745,7 +811,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           height: 56,
           child: FilledButton.icon(
             key: const ValueKey('cart-checkout'),
-            onPressed: _isPlacingOrder ? null : _placeOrder,
+            onPressed: _isPlacingOrder || cart.checkoutCurrency == null
+                ? null
+                : _placeOrder,
             style: FilledButton.styleFrom(
               backgroundColor: colors.accent,
               foregroundColor: colors.isDark ? Colors.black : Colors.white,
@@ -783,9 +851,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       ),
                     )
                   : Text(
-                      '${presentation.checkoutLabel} · ${AzMoney.amount(cart.subtotal)} USDC',
+                      cart.totalLabel == null
+                          ? presentation.checkoutLabel
+                          : '${presentation.checkoutLabel} · ${cart.totalLabel}',
                       key: ValueKey(
-                        '${presentation.checkoutLabel}:${cart.subtotal}',
+                        '${presentation.checkoutLabel}:${cart.totalLabel}',
                       ),
                       style: const TextStyle(
                         fontSize: 15.5,
@@ -950,7 +1020,11 @@ class _CartTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '${AzMoney.amount(item.unitPrice)} USDC each',
+                    item.unitPriceGhs != null
+                        ? '${AzMoney.ghsExact(item.unitPriceGhs)} each'
+                        : item.unitPrice != null
+                        ? '${AzMoney.amount(item.unitPrice!)} USDC each'
+                        : 'Price unavailable',
                     style: TextStyle(fontSize: 13, color: colors.textTertiary),
                   ),
                   if (item.variants.isNotEmpty) ...[

@@ -951,6 +951,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   ) {
     final price = StorePrice.of(product);
     final image = product.primaryImage;
+    // What the shop tells customers about stock ("Only 2 left", "Back
+    // 20 Dec"); a sold-out product offers no add button.
+    final stockNote = product.stock.shelfNote;
+    final soldOut = product.stock.soldOut;
     const thumb = 58.0;
     final shape = ContinuousRectangleBorder(
       borderRadius: BorderRadius.circular(thumb * 0.5),
@@ -1018,36 +1022,52 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                     Text(
                       price.label(from: product.hasOptions),
                       style: TextStyle(
-                        color: price.isKnown
+                        color: price.isKnown && !soldOut
                             ? colors.textPrimary
                             : colors.textTertiary,
                         fontSize: price.isKnown ? 14 : 12.5,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+                    if (stockNote != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          stockNote,
+                          key: ValueKey('menu-stock-note-${product.id}'),
+                          style: TextStyle(
+                            color: soldOut
+                                ? colors.textSecondary
+                                : colors.warning,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
-              Semantics(
-                button: true,
-                label: 'Add ${product.name}',
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: price.isKnown ? colors.accent : colors.softSurface,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.add_rounded,
-                    size: 20,
-                    color: price.isKnown
-                        ? (colors.isDark ? Colors.black : Colors.white)
-                        : colors.textTertiary,
+              if (!soldOut)
+                Semantics(
+                  button: true,
+                  label: 'Add ${product.name}',
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: price.isKnown ? colors.accent : colors.softSurface,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.add_rounded,
+                      size: 20,
+                      color: price.isKnown
+                          ? (colors.isDark ? Colors.black : Colors.white)
+                          : colors.textTertiary,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
