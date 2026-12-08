@@ -130,7 +130,10 @@ Future<void> _fonts() async {
     'MaterialIcons': 'test/goldens/fonts/MaterialIcons-Regular.otf',
   }.entries) {
     final bytes = await File(e.value).readAsBytes();
-    await (FontLoader(e.key)..addFont(Future.value(ByteData.view(Uint8List.fromList(bytes).buffer)))).load();
+    await (FontLoader(e.key)..addFont(
+          Future.value(ByteData.view(Uint8List.fromList(bytes).buffer)),
+        ))
+        .load();
   }
 }
 
@@ -142,8 +145,12 @@ void main() {
     for (final p in [1.0, 0.75, 0.5, 0.25, 0.0]) {
       c.jumpTo(-StoryRailMetrics.height * p);
       await tester.pump();
-      await expectLater(find.byType(MaterialApp),
-          matchesGoldenFile('../../goldens/stories/morph_${(p * 100).round()}.png'));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          '../../goldens/stories/morph_${(p * 100).round()}.png',
+        ),
+      );
       await tester.pumpAndSettle();
     }
   });
