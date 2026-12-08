@@ -14,10 +14,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/marketplace/store_price.dart'
+    show cediPesewas, pesewasToGhsString;
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 
@@ -30,6 +33,9 @@ class StoreOrderPayment {
     required this.storeName,
     this.orderRef,
     this.itemCount,
+    this.inCedi = false,
+    this.amountGhs,
+    this.feeGhs,
   });
 
   final String escrowId;
@@ -39,8 +45,41 @@ class StoreOrderPayment {
   final String? orderRef;
   final int? itemCount;
 
+  /// A cedi order's escrow (currency GHS), paid from the cedi wallet.
+  final bool inCedi;
+
+  /// The cedi order's exact amount and fee ("111.00") as the server sent
+  /// them, or null when missing or unreadable. Never filled in with 0.
+  final String? amountGhs;
+  final String? feeGhs;
+
   double get totalUsdc =>
       double.parse((amountUsdc + feeUsdc).toStringAsFixed(6));
+
+  /// The exact cedi total of a cedi order ("111.56"), or null when the
+  /// amount or the fee is unknown: no total is computed from a missing part.
+  String? get totalGhs {
+    final a = cediPesewas(amountGhs);
+    final f = cediPesewas(feeGhs);
+    if (a == null || f == null) return null;
+    return pesewasToGhsString(a + f);
+  }
+
+  /// Shown wherever a cedi figure is unknown.
+  static const unknown = '—';
+
+  static String _ghs(String? v) => AzMoney.ghsExact(v) ?? unknown;
+
+  /// Whether the buyer can be asked to pay: a cedi order only when its
+  /// total is known.
+  bool get canPay => !inCedi || totalGhs != null;
+
+  /// What the buyer pays, as shown on the Pay button: "GH₵ 111.56" for a
+  /// cedi order ("—" when unknown), "$12.56" for a USDC one.
+  String get totalLabel => inCedi ? _ghs(totalGhs) : storeUsdcLabel(totalUsdc);
+  String get amountLabel =>
+      inCedi ? _ghs(amountGhs) : storeUsdcLabel(amountUsdc);
+  String get feeLabel => inCedi ? _ghs(feeGhs) : storeUsdcLabel(feeUsdc);
 
   static double _num(Object? v) =>
       v is num ? v.toDouble() : (double.tryParse('${v ?? ''}') ?? 0);
@@ -63,6 +102,21 @@ class StoreOrderPayment {
     if (id == null || id.isEmpty) return null;
     final business = order['businessProfile'];
     final items = order['items'];
+    final cedi =
+        '${escrow['currency'] ?? order['currency'] ?? ''}'.toUpperCase() ==
+        'GHS';
+    String? exact(Object? v) {
+      if (v == null) return null;
+      final p = cediPesewas(v);
+      return p == null ? null : pesewasToGhsString(p);
+    }
+
+    final amountGhs = cedi
+        ? exact(escrow['amountGhs'] ?? order['amountGhs'])
+        : null;
+    // A cedi order without a readable cedi amount is not offered for payment
+    // here (never shown as 0 or as a USDC figure).
+    if (cedi && amountGhs == null) return null;
     return StoreOrderPayment(
       escrowId: id,
       amountUsdc: _num(escrow['amountUsdc'] ?? order['amountUsdc']),
@@ -73,6 +127,9 @@ class StoreOrderPayment {
           'the store',
       orderRef: order['orderRef']?.toString(),
       itemCount: items is List ? items.length : null,
+      inCedi: cedi,
+      amountGhs: amountGhs,
+      feeGhs: cedi ? exact(escrow['feeGhs']) : null,
     );
   }
 }
@@ -110,7 +167,7 @@ Future<StorePayResult> payStoreOrder(
   })?
   ask,
 }) async {
-  final total = storeUsdcLabel(payment.totalUsdc);
+  final total = payment.totalLabel;
   final approved = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
@@ -118,7 +175,9 @@ Future<StorePayResult> payStoreOrder(
     backgroundColor: ref.read(themeProvider).colors.surface,
     builder: (_) => StoreOrderPaySummary(payment: payment),
   );
-  if (approved != true || !context.mounted) return StorePayResult.notPaid;
+  if (approved != true || !context.mounted || !payment.canPay) {
+    return StorePayResult.notPaid;
+  }
 
   var short = false;
   final paid = await withSecondFactor<bool>(
@@ -160,7 +219,7 @@ class StoreOrderPaySummary extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
-    final total = storeUsdcLabel(payment.totalUsdc);
+    final total = payment.totalLabel;
     TextStyle row({bool strong = false}) => TextStyle(
       color: strong ? colors.textPrimary : colors.textSecondary,
       fontSize: strong ? 16 : 14,
@@ -204,11 +263,11 @@ class StoreOrderPaySummary extends ConsumerWidget {
               payment.itemCount == null
                   ? 'Order'
                   : 'Order · ${payment.itemCount} ${payment.itemCount == 1 ? 'item' : 'items'}',
-              storeUsdcLabel(payment.amountUsdc),
+              payment.amountLabel,
             ),
-            line('Azaman fee', storeUsdcLabel(payment.feeUsdc)),
+            line('Azaman fee', payment.feeLabel),
             Divider(color: colors.divider, height: 18),
-            line('Total', '$total USDC', strong: true),
+            line('Total', payment.inCedi ? total : '$total USDC', strong: true),
             const SizedBox(height: 10),
             Text(
               'Paid from your Azaman wallet and held for you. ${payment.storeName} is paid when you tap Got it, '
@@ -226,8 +285,14 @@ class StoreOrderPaySummary extends ConsumerWidget {
                 child: FilledButton(
                   key: const ValueKey('store-pay-confirm'),
                   style: FilledButton.styleFrom(shape: const StadiumBorder()),
-                  onPressed: () => Navigator.of(context).pop(true),
-                  child: Text('Pay $total'),
+                  // A cedi total that is not known is never paid: the
+                  // buyer is not asked to approve an amount nobody can see.
+                  onPressed: payment.canPay
+                      ? () => Navigator.of(context).pop(true)
+                      : null,
+                  child: Text(
+                    payment.canPay ? 'Pay $total' : 'Total not available yet',
+                  ),
                 ),
               ),
             ),

@@ -6,6 +6,104 @@ import 'package:azaman/utils/az_money.dart';
 String? _hotelGhs(Object? v) =>
     v is String && AzMoney.ghsExact(v) != null ? v.trim() : null;
 
+/// A cedi Decimal as the server serialises a column ("900", "900.5",
+/// "900.50"), as an exact 2dp string; null when it is not a whole number of
+/// pesewas, not positive, or absent.
+String? ghsFromServerDecimal(Object? v) {
+  final m = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch('${v ?? ''}'.trim());
+  if (m == null) return null;
+  final whole = m.group(1)!.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+  final frac = (m.group(2) ?? '').padRight(2, '0');
+  if (whole == '0' && frac == '00') return null;
+  return '$whole.$frac';
+}
+
+/// A USDC amount the server sent: a positive number, else null. The backend
+/// sends null for "no USDC price"; an older one sent 0, which is read as
+/// unknown too, never as free.
+double? _hotelUsdc(Object? v) {
+  final d = v is num ? v.toDouble() : double.tryParse('${v ?? ''}');
+  return d != null && d.isFinite && d > 0 ? d : null;
+}
+
+/// A hotel price as the server gives it: cedis first (an exact 2dp string,
+/// the hotel's own rate), a USDC price only when there is no cedi one, and
+/// no price at all ([StayPrice.of] gives null) when neither is known. It is
+/// never a conversion and never 0.
+class StayPrice {
+  final String? ghs;
+  final double? usdc;
+
+  const StayPrice._(this.ghs, this.usdc);
+
+  /// Null when there is neither a cedi nor a USDC price (a 0 of either is
+  /// no price).
+  static StayPrice? of({String? ghs, double? usdc}) {
+    final g = _hotelGhs(ghs);
+    if (g != null && RegExp(r'[1-9]').hasMatch(g)) return StayPrice._(g, null);
+    final u = _hotelUsdc(usdc);
+    return u == null ? null : StayPrice._(null, u);
+  }
+
+  bool get isCedi => ghs != null;
+
+  /// The amount as a number, for proportions only (bar heights): never for
+  /// money arithmetic or display.
+  double get magnitude => ghs != null ? double.parse(ghs!) : usdc!;
+
+  /// "GH₵ 1,240.00", or "\$45.00 USDC" for a price kept in USDC only (to
+  /// six places when it has them, as the marketplace shows USDC).
+  String get label =>
+      ghs != null ? AzMoney.ghsExact(ghs)! : '${_usdcText(usdc!)} USDC';
+
+  /// A short form for a room tile: "GH₵ 450", "GH₵ 450.50", "45 USDC".
+  String get short {
+    if (ghs != null) {
+      final whole = ghs!.endsWith('.00')
+          ? ghs!.substring(0, ghs!.length - 3)
+          : ghs!;
+      return '${AzMoney.ghsSymbol}${AzMoney.nbsp}${_groupDigits(whole)}';
+    }
+    final u = usdc!;
+    return u == u.roundToDouble() ? '\$${u.toInt()} USDC' : label;
+  }
+
+  /// "\$45.00", "\$96.455": two places at least, up to six.
+  static String _usdcText(double v) {
+    var s = v.toStringAsFixed(6).replaceFirst(RegExp(r'0+$'), '');
+    if (s.endsWith('.')) s = s.substring(0, s.length - 1);
+    final dot = s.indexOf('.');
+    if (dot < 0) {
+      s = '$s.00';
+    } else if (s.length - dot - 1 == 1) {
+      s = '${s}0';
+    }
+    return '\$$s';
+  }
+
+  static String _groupDigits(String n) {
+    final dot = n.indexOf('.');
+    final intPart = dot < 0 ? n : n.substring(0, dot);
+    final frac = dot < 0 ? '' : n.substring(dot);
+    final b = StringBuffer();
+    for (var i = 0; i < intPart.length; i++) {
+      if (i > 0 && (intPart.length - i) % 3 == 0) b.write(',');
+      b.write(intPart[i]);
+    }
+    return '$b$frac';
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is StayPrice && other.ghs == ghs && other.usdc == usdc;
+
+  @override
+  int get hashCode => Object.hash(ghs, usdc);
+
+  @override
+  String toString() => label;
+}
+
 /// Customer-facing representation of a HotelRoom.
 ///
 /// Unlike BusinessProduct, floor/room/capacity/status are first-class fields
@@ -51,6 +149,20 @@ class HotelRoom {
 
   bool get isBookable => status.toUpperCase() == 'AVAILABLE';
 
+  /// The room's nightly rate: its cedi rate, else an older USDC rate, else
+  /// null (no price set; shown as such, never as 0).
+  StayPrice? get nightly => StayPrice.of(ghs: priceGhs, usdc: basePriceUsdc);
+
+  /// The Saturday and Sunday rate when the hotel set one, in the same
+  /// currency as [nightly] (a cedi room never shows a USDC weekend rate).
+  StayPrice? get weekendNightly {
+    final base = nightly;
+    if (base == null) return null;
+    return base.isCedi
+        ? StayPrice.of(ghs: weekendPriceGhs)
+        : StayPrice.of(usdc: weekendPriceUsdc);
+  }
+
   /// The same room, not bookable for the dates being looked at (taken,
   /// blocked or too small): the floor plan greys it out.
   HotelRoom unavailableForStay() => HotelRoom(
@@ -94,10 +206,9 @@ class HotelRoom {
       capacity: int.tryParse(json['capacity']?.toString() ?? '') ?? 1,
       bedConfig: json['bedConfig']?.toString(),
       status: (json['status'] ?? 'UNKNOWN').toString(),
+      // 0 when the server has no USDC rate: [nightly] reads it as unknown.
       basePriceUsdc: _hotelToDouble(json['basePriceUsdc'] ?? json['priceUsdc']),
-      weekendPriceUsdc: json['weekendPriceUsdc'] == null
-          ? null
-          : _hotelToDouble(json['weekendPriceUsdc']),
+      weekendPriceUsdc: _hotelUsdc(json['weekendPriceUsdc']),
       priceGhs: _hotelGhs(json['priceGhs']),
       weekendPriceGhs: _hotelGhs(json['weekendPriceGhs']),
       amenities: _hotelStrings(json['amenities']),
@@ -154,6 +265,19 @@ class RoomQuote {
   final double? feeUsdc;
   final double? payTotalUsdc;
 
+  /// Paying in cedis (a stay with a cedi price for every night): the fee and
+  /// price + fee, exact 2dp strings. [payTotalGhs] is what the guest approves.
+  final String? feeGhs;
+  final String? payTotalGhs;
+
+  /// How this room is paid in the app: 'GHS' (the cedi wallet), 'USDC', or
+  /// null when it cannot be paid in the app (an older server: inferred).
+  final String? payCurrency;
+
+  /// Where the room is (backend 2026-12-08), or null from an older server.
+  final String? roomNumber;
+  final int? floor;
+
   const RoomQuote({
     required this.roomId,
     required this.bookable,
@@ -164,7 +288,34 @@ class RoomQuote {
     this.payTotalUsdc,
     this.roomType,
     this.totalGhs,
+    this.feeGhs,
+    this.payTotalGhs,
+    this.payCurrency,
+    this.roomNumber,
+    this.floor,
   });
+
+  /// The stay's price for these dates: cedis first, else USDC, else null.
+  StayPrice? get total => StayPrice.of(ghs: totalGhs, usdc: totalUsdc);
+
+  /// What paying in the app charges (price + fee), in the currency it is
+  /// paid in; null when it cannot be paid in the app.
+  StayPrice? get payTotal => switch (payCurrencyOrInferred) {
+    'GHS' => StayPrice.of(ghs: payTotalGhs),
+    'USDC' => StayPrice.of(usdc: payTotalUsdc),
+    _ => null,
+  };
+
+  StayPrice? get fee => switch (payCurrencyOrInferred) {
+    'GHS' => StayPrice.of(ghs: feeGhs),
+    'USDC' => StayPrice.of(usdc: feeUsdc),
+    _ => null,
+  };
+
+  /// [payCurrency], or for an older server (no field) USDC when it sent a
+  /// USDC pay total.
+  String? get payCurrencyOrInferred =>
+      payCurrency ?? (_hotelUsdc(payTotalUsdc) != null ? 'USDC' : null);
 
   /// Why the room is greyed out, in a few words.
   String? get reasonLabel => switch (reason) {
@@ -180,9 +331,17 @@ class RoomQuote {
     roomId: json['roomId']?.toString() ?? '',
     roomType: json['roomType'] is String ? json['roomType'] as String : null,
     totalGhs: _hotelGhs(json['totalGhs']),
+    feeGhs: _hotelGhs(json['feeGhs']),
+    payTotalGhs: _hotelGhs(json['payTotalGhs']),
+    payCurrency: json['payCurrency'] is String
+        ? (json['payCurrency'] as String).toUpperCase()
+        : null,
+    roomNumber: json['roomNumber']?.toString(),
+    floor: json['floor'] == null ? null : int.tryParse('${json['floor']}'),
     bookable: json['bookable'] == true,
     reason: json['reason']?.toString(),
-    totalUsdc: double.tryParse('${json['totalUsdc'] ?? 0}') ?? 0,
+    // 0 when the server has no USDC price: [total] reads it as unknown.
+    totalUsdc: _hotelUsdc(json['totalUsdc']) ?? 0,
     capacity: int.tryParse('${json['capacity'] ?? 1}') ?? 1,
     feeUsdc: json['feeUsdc'] == null
         ? null
