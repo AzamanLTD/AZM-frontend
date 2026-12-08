@@ -499,7 +499,7 @@ class _PayButton extends StatelessWidget {
         disabledBackgroundColor: fill.withValues(alpha: 0.35),
         disabledForegroundColor: fg.withValues(alpha: 0.7),
         minimumSize: const Size.fromHeight(56),
-        textStyle: AzText.title,
+        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         shape: const StadiumBorder(),
       ),
     );

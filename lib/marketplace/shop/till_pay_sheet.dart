@@ -41,12 +41,11 @@ Future<bool> showTillPaySheet(
   VoidCallback? onAddMoney,
   DateTime Function()? now,
 }) async {
-  final colors = ProviderScope.containerOf(context).read(themeProvider).colors;
+  // The sheet paints its own surface from the live theme.
   final paid = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
-    showDragHandle: true,
-    backgroundColor: colors.surface,
+    backgroundColor: Colors.transparent,
     builder: (_) =>
         TillPaySheet(token: token, ask: ask, onAddMoney: onAddMoney, now: now),
   );
@@ -393,18 +392,37 @@ class _TillPaySheetState extends ConsumerState<TillPaySheet> {
       ];
     }
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment:
-              _stage == _Stage.ready ||
-                  _stage == _Stage.paying ||
-                  _stage == _Stage.short
-              ? CrossAxisAlignment.stretch
-              : CrossAxisAlignment.center,
-          children: children,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment:
+                _stage == _Stage.ready ||
+                    _stage == _Stage.paying ||
+                    _stage == _Stage.short
+                ? CrossAxisAlignment.stretch
+                : CrossAxisAlignment.center,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 18),
+                  decoration: BoxDecoration(
+                    color: colors.divider,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              ...children,
+            ],
+          ),
         ),
       ),
     );
