@@ -949,7 +949,11 @@ class BusinessProduct {
         json['variants'],
         json['modifierGroups'],
       ),
-      cutoutUrl: _cutoutOf(json['media']),
+      // The Photo Studio cut-out: inside media on most reads, top level on
+      // the shop's shelves read.
+      cutoutUrl:
+          _cutoutOf(json['media']) ??
+          _cutoutOf({'cutoutUrl': json['cutoutUrl']}),
       soldOut: json['soldOut'] == true,
       preparationMins: _positiveIntOrNull(json['preparationMins']),
       stock: ProductStock.fromJson(json),

@@ -252,6 +252,22 @@ class RetailCollectionBox extends ConsumerStatefulWidget {
   /// under reduced motion (aligned with TASK-024).
   final bool enableParallax;
 
+  /// Hold on a card: a quick look (its options, its add).
+  final void Function(RetailProduct product)? onProductLongPress;
+
+  /// "See all": the shelf as a full wall. Shown when set.
+  final VoidCallback? onSeeAll;
+
+  /// How many products the shelf really holds (the server's count), when
+  /// more than the row shows.
+  final int? totalCount;
+
+  /// The merchant's featured shelf: marked in its header.
+  final bool featured;
+
+  /// Products in the row.
+  final int maxProducts;
+
   const RetailCollectionBox({
     super.key,
     required this.collection,
@@ -260,6 +276,11 @@ class RetailCollectionBox extends ConsumerStatefulWidget {
     this.enableParallax = true,
     this.inset = 0,
     this.style,
+    this.onProductLongPress,
+    this.onSeeAll,
+    this.totalCount,
+    this.featured = false,
+    this.maxProducts = 6,
   });
 
   @override
@@ -289,7 +310,9 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final products = widget.collection.products.take(6).toList(growable: false);
+    final products = widget.collection.products
+        .take(widget.maxProducts)
+        .toList(growable: false);
     final inset = widget.inset;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -325,6 +348,9 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
                       style: widget.style,
                       product: products[index],
                       onTap: () => widget.onProductTap(products[index]),
+                      onLongPress: widget.onProductLongPress == null
+                          ? null
+                          : () => widget.onProductLongPress!(products[index]),
                       onCommit: widget.liftCommit == null
                           ? null
                           : () => widget.liftCommit!(products[index]),
@@ -365,9 +391,38 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                widget.collection.title,
-                style: AzText.titleL.copyWith(color: colors.textPrimary),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      widget.collection.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AzText.titleL.copyWith(color: colors.textPrimary),
+                    ),
+                  ),
+                  if (widget.featured) ...[
+                    const SizedBox(width: AzSpace.xs),
+                    Container(
+                      key: const Key('retail-shelf-featured'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'Featured',
+                        style: AzText.caption.copyWith(
+                          color: colors.accent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
               if (widget.collection.subtitle?.isNotEmpty == true) ...[
                 const SizedBox(height: AzSpace.xxs),
@@ -379,7 +434,15 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
             ],
           ),
         ),
-        if (widget.collection.products.length > 1)
+        if (widget.onSeeAll != null)
+          TextButton(
+            key: Key('retail-shelf-see-all-${widget.collection.id}'),
+            onPressed: widget.onSeeAll,
+            child: Text(
+              'See all ${widget.totalCount ?? widget.collection.products.length}',
+            ),
+          )
+        else if (widget.collection.products.length > 1)
           Text(
             // Honest count: when the shelf shows fewer products than
             // the collection holds, say so instead of understating.
@@ -439,12 +502,14 @@ class _ParallaxCard extends StatelessWidget {
 class _LiftableCard extends StatefulWidget {
   final RetailProduct product;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final VoidCallback? onCommit;
   final RetailShelfStyle? style;
 
   const _LiftableCard({
     required this.product,
     required this.onTap,
+    this.onLongPress,
     this.onCommit,
     this.style,
   });
@@ -543,6 +608,7 @@ class _LiftableCardState extends State<_LiftableCard>
             child: RetailProductCard(
               product: widget.product,
               onTap: widget.onTap,
+              onLongPress: widget.onLongPress,
               style: widget.style,
             ),
           ),
@@ -556,6 +622,9 @@ class RetailProductCard extends ConsumerStatefulWidget {
   final RetailProduct product;
   final VoidCallback onTap;
 
+  /// Hold: a quick look. Null when the shelf offers none.
+  final VoidCallback? onLongPress;
+
   /// The shelf's tile and image-well colours; the app's card colours when
   /// null.
   final RetailShelfStyle? style;
@@ -564,6 +633,7 @@ class RetailProductCard extends ConsumerStatefulWidget {
     super.key,
     required this.product,
     required this.onTap,
+    this.onLongPress,
     this.style,
   });
 
@@ -576,7 +646,12 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     final product = widget.product;
-    final image = product.imageUrls.isEmpty ? null : product.imageUrls.first;
+    // The Photo Studio cut-out, when the shop has one, stands on the shelf's
+    // one clean backdrop (the image well), whole and uncropped, so phone
+    // photos read as a tidy shelf. Otherwise the first photo fills the well.
+    final cutout = product.cutoutUrl;
+    final image =
+        cutout ?? (product.imageUrls.isEmpty ? null : product.imageUrls.first);
     return Semantics(
       button: true,
       label: '${product.name}, ${product.formattedPrice}',
@@ -591,6 +666,7 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
         ),
         child: InkWell(
           onTap: product.available ? widget.onTap : null,
+          onLongPress: widget.onLongPress,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -600,13 +676,32 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
                         _RetailImageFallback(well: widget.style?.imageWell),
                       )
                     : _desaturateWhenUnavailable(
-                        AzamanNetworkImage(
-                          imageUrl: image,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) => _RetailImageFallback(
-                            well: widget.style?.imageWell,
-                          ),
-                        ),
+                        cutout != null
+                            ? ColoredBox(
+                                key: Key('retail-cutout-${product.id}'),
+                                color:
+                                    widget.style?.imageWell ??
+                                    colors.softSurface,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(10),
+                                  child: AzamanNetworkImage(
+                                    imageUrl: cutout,
+                                    fit: BoxFit.contain,
+                                    errorWidget: (_, __, ___) =>
+                                        _RetailImageFallback(
+                                          well: widget.style?.imageWell,
+                                        ),
+                                  ),
+                                ),
+                              )
+                            : AzamanNetworkImage(
+                                imageUrl: image,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) =>
+                                    _RetailImageFallback(
+                                      well: widget.style?.imageWell,
+                                    ),
+                              ),
                       ),
               ),
               Padding(
@@ -933,7 +1028,7 @@ class _RetailImageFallback extends ConsumerWidget {
       color: well ?? colors.softSurface,
       child: Center(
         child: Icon(
-          Icons.shopping_bag_outlined,
+          HugeIconsStroke.shoppingBag01,
           size: 34,
           color: colors.textTertiary,
         ),
