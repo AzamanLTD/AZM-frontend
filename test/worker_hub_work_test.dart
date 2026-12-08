@@ -89,12 +89,18 @@ void main() {
     expect(find.byKey(const ValueKey('work-checkin')), findsNothing);
   });
 
-  testWidgets('every staff member can pair this phone with the portal', (
-    tester,
-  ) async {
-    await _pump(tester, _access({}));
+  testWidgets('a cashier can pair this phone with the portal', (tester) async {
+    await _pump(tester, _access({'orders.manage'}));
     expect(find.byKey(const ValueKey('work-pair-portal')), findsOneWidget);
     expect(find.text('Pair with the portal'), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-checkin')), findsNothing);
+  });
+
+  testWidgets('staff who may only see their shifts have nothing to pair', (
+    tester,
+  ) async {
+    await _pump(tester, _access({'shifts.view', 'feedback.give'}));
+    expect(find.byKey(const ValueKey('work-pair-portal')), findsNothing);
   });
 
   testWidgets('no staff access (an older backend): no work tile', (

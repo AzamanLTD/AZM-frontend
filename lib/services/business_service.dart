@@ -652,10 +652,20 @@ class StaffAccess {
   ];
   bool get canShootProducts => canAny(productPhotoRights);
 
-  /// Pairing this phone with the business portal as its scanner. Any staff
-  /// member may pair (the server checks they work here); the portal user who
-  /// showed the code decides what a scan does.
-  bool get canPairWithPortal => true;
+  /// Pairing this phone with the business portal as its scanner: for staff
+  /// whose job involves scanning at a counter (the till, stock, tables,
+  /// check-in, cargo, product photos). Someone who may only see their shifts
+  /// has nothing to scan, so no Work space. The server checks they work here;
+  /// the portal user who showed the code decides what a scan does.
+  static const pairWithPortalRights = [
+    ...checkInRights,
+    ...productPhotoRights,
+    'orders.manage',
+    'restaurant.dinein.manage',
+    'restaurant.inventory.manage',
+    'transit.cargo.manage',
+  ];
+  bool get canPairWithPortal => canAny(pairWithPortalRights);
 
   /// Whether any job with a screen in the app is theirs.
   bool get hasWorkInApp => canCheckIn || canShootProducts || canPairWithPortal;
