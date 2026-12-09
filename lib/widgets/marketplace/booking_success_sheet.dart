@@ -14,6 +14,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/widgets/az_paid_drop.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 
 class BookingSuccessSheet extends ConsumerWidget {
@@ -131,26 +132,45 @@ class BookingSuccessSheet extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
       child: AzStaggeredColumn(
         children: [
-          // Success icon with bounce animation
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: (pending ? colors.accent : colors.success).withValues(
-                alpha: 0.12,
+          // A confirmed booking lands with the paid drop; a pending one
+          // keeps its quiet pop.
+          if (!pending)
+            AzPaidDrop(
+              key: const ValueKey('booking-paid-drop'),
+              child: Container(
+                width: 72,
+                height: 72,
+                decoration: BoxDecoration(
+                  color: colors.success.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.check_circle_rounded,
+                  color: colors.success,
+                  size: 40,
+                ),
               ),
-              shape: BoxShape.circle,
+            )
+          else
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: (pending ? colors.accent : colors.success).withValues(
+                  alpha: 0.12,
+                ),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                pending ? Icons.schedule_rounded : Icons.check_circle_rounded,
+                color: pending ? colors.accent : colors.success,
+                size: 40,
+              ),
+            ).animate().scale(
+              delay: 100.ms,
+              duration: 400.ms,
+              curve: Curves.easeOutBack,
             ),
-            child: Icon(
-              pending ? Icons.schedule_rounded : Icons.check_circle_rounded,
-              color: pending ? colors.accent : colors.success,
-              size: 40,
-            ),
-          ).animate().scale(
-            delay: 100.ms,
-            duration: 400.ms,
-            curve: Curves.easeOutBack,
-          ),
 
           const SizedBox(height: 20),
           Text(

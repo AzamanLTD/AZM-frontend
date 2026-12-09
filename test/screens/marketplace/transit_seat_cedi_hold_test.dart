@@ -10,7 +10,6 @@
 //   5. Clearing the selection, and leaving the screen, let the hold go.
 //   6. The cedi wallet short: Add money, with the shortfall in cedis.
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -294,6 +293,8 @@ void main() {
     expect(svc.calls.single.totalUsdc, isNull);
     expect(svc.calls.single.holdId, 'hold-1');
     expect(find.text('Booking confirmed'), findsOneWidget);
+    // The paid drop belongs to the confirmed booking only.
+    expect(find.byKey(const ValueKey('booking-paid-drop')), findsOneWidget);
     expect(find.text('GH₵${_nb}162.00'), findsWidgets);
     await _unmount(tester);
   });

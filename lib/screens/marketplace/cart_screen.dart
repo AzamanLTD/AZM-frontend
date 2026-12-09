@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/widgets/az_paid_drop.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/providers/cart_provider.dart';
@@ -379,14 +380,19 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: tint.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
+            // Only a payment the server confirmed lands with the paid drop.
+            AzPaidDrop(
+              key: ValueKey('order-paid-drop-${outcome.name}'),
+              play: outcome == _OrderOutcome.paid,
+              child: Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: tint.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: tint, size: 36),
               ),
-              child: Icon(icon, color: tint, size: 36),
             ),
             const SizedBox(height: 16),
             Text(
@@ -1047,8 +1053,7 @@ class _CartPresentation {
           notesHint: 'Kitchen notes, allergies, preferences…',
           checkoutLabel: 'Send order',
           emptyTitle: 'Your tray is waiting',
-          emptyBody:
-              'Pick a dish from the menu and it will land here before you send the order.',
+          emptyBody: 'Pick a dish from the menu and it will land here before you send the order.',
           successTitle: 'Order sent!',
           icon: Icons.restaurant_menu_outlined,
           checkoutIcon: Icons.restaurant_rounded,
