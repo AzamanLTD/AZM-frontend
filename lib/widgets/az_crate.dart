@@ -1,10 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
-import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
 
 /// What an [AzCrate] item builder needs to know about one item.
 @immutable
@@ -241,7 +240,8 @@ class _AzCrateState<T> extends State<AzCrate<T>> with TickerProviderStateMixin {
   bool _selectable(int i) => widget.isSelectable?.call(widget.items[i]) ?? true;
 
   void _click() {
-    if (AzSensory.hapticsEnabled) HapticFeedback.selectionClick();
+    // A selection click, unless the app's haptics switch is off.
+    AzamanHaptics.selection();
   }
 
   void _onPageChanged(int index) {
