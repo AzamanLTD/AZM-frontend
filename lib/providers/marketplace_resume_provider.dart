@@ -41,7 +41,7 @@ final marketplaceResumeProvider = Provider<ResumeIntent?>((ref) {
           : 'Finish your order at $name',
       subtitle:
           // The cart is priced in USDC (cart_screen shows the same figure).
-          '$count item${count == 1 ? '' : 's'} · ${cart.subtotal.toStringAsFixed(2)} USDC',
+          '$count item${count == 1 ? '' : 's'} · ${cart.paysInCedi ? cart.totalLabel : '${cart.subtotal.toStringAsFixed(2)} USDC'}',
       businessProfileId: cart.businessProfileId,
     );
   }
