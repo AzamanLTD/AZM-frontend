@@ -31,6 +31,7 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/wallet_material.dart';
 import 'package:azaman/widgets/home/wallet_pocket_surface.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_crate.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/home/azaman_card_face.dart';
 import 'package:azaman/widgets/home/balance_card_pair.dart'
@@ -105,7 +106,7 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
   late final Animation<double> _lift;
-  late final PageController _pages;
+  late final AzCrateController _pages;
   late final PageController _materials;
   late BalanceCardVariant _preview;
   late int _previewIndex;
@@ -129,8 +130,8 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
     );
     _ctrl = AnimationController(vsync: this, duration: MotionTokens.spatial);
     _lift = CurvedAnimation(parent: _ctrl, curve: MotionTokens.symmetric);
-    _pages = PageController(
-      initialPage: _previewIndex,
+    _pages = AzCrateController(
+      initialIndex: _previewIndex,
       // Below 1 so the neighbouring card's edge peeks in at full card size.
       viewportFraction: 0.90,
     );
@@ -154,11 +155,10 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
     super.dispose();
   }
 
-  void _onPageChanged(int index) {
-    final v = BalanceCardVariant.values[index];
+  // The crate gives the selection click itself.
+  void _onPageChanged(int index, BalanceCardVariant v) {
     if (v == _preview) return;
     setState(() => _preview = v);
-    AzamanHaptics.selection();
   }
 
   void _onMaterialChanged(int index) {
@@ -253,37 +253,34 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
                       height: cardHeight,
                       child: Opacity(
                         opacity: t,
-                        child: PageView.builder(
+                        // Flipping through skins: the side cards lean away
+                        // and the swipe springs onto the nearest one with a
+                        // click. Apply still commits; tapping a card only
+                        // brings it to the centre.
+                        child: AzCrate<BalanceCardVariant>(
                           key: const ValueKey('balance-card-selector-pager'),
                           controller: _pages,
-                          itemCount: BalanceCardVariant.values.length,
-                          onPageChanged: _onPageChanged,
-                          physics: MediaQuery.disableAnimationsOf(context)
-                              ? const NeverScrollableScrollPhysics()
-                              : const PageScrollPhysics(),
-                          itemBuilder: (context, index) {
-                            final variant = BalanceCardVariant.values[index];
-                            final isPreview = variant == _preview;
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                              ),
-                              child: Center(
-                                child: SizedBox(
-                                  width: rect.width * 0.9,
-                                  height: cardHeight,
-                                  child: _SelectorCard(
-                                    key: ValueKey(
-                                      'balance-card-selector-card-${variant.name}',
-                                    ),
-                                    variant: variant,
-                                    isPreview: isPreview,
-                                    isApplied: variant == widget.current,
-                                  ),
+                          items: BalanceCardVariant.values,
+                          height: cardHeight,
+                          maxTilt: 0.32,
+                          clearOnSelect: false,
+                          onFocusChanged: _onPageChanged,
+                          semanticLabelOf: (v) => '${v.label} card',
+                          itemBuilder: (context, variant, state) => Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: SizedBox(
+                              width: rect.width * 0.9,
+                              height: cardHeight,
+                              child: _SelectorCard(
+                                key: ValueKey(
+                                  'balance-card-selector-card-${variant.name}',
                                 ),
+                                variant: variant,
+                                isPreview: variant == _preview,
+                                isApplied: variant == widget.current,
                               ),
-                            );
-                          },
+                            ),
+                          ),
                         ),
                       ),
                     ),

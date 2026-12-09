@@ -75,8 +75,10 @@ void main() {
     // The material never touches the accent: it follows the card alone.
     expect(
       p.brandAccent.accent,
-      brandAccentFor(BalanceCardVariant.red, p.currentTheme == AzamanTheme.dark)
-          .accent,
+      brandAccentFor(
+        BalanceCardVariant.red,
+        p.currentTheme == AzamanTheme.dark,
+      ).accent,
     );
   });
 
@@ -141,8 +143,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Apply wallet'), findsOneWidget);
-      expect(p.walletMaterial, WalletMaterial.carbonLeather,
-          reason: 'a preview never leaks into the live app');
+      expect(
+        p.walletMaterial,
+        WalletMaterial.carbonLeather,
+        reason: 'a preview never leaks into the live app',
+      );
 
       // The material row and the actions never overlap.
       final row = tester.getRect(
@@ -160,6 +165,84 @@ void main() {
       await tester.pumpAndSettle();
       expect(p.walletMaterial, WalletMaterial.tanLeather);
       expect(p.cardVariant, BalanceCardVariant.blue);
+    });
+  }
+
+  for (final reduced in const [false, true]) {
+    testWidgets('card skins flip in the crate and save only on Apply '
+        '(reduced motion: $reduced)', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(390, 844) * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      if (reduced) {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+      }
+      final p = await _loaded(tester);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [themeProvider.overrideWith((ref) => p)],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: TextButton(
+                    onPressed: () => showBalanceCardSelector(
+                      context,
+                      current: BalanceCardVariant.blue,
+                      originRect: const Rect.fromLTWH(16, 120, 358, 180),
+                    ),
+                    child: const Text('open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final crate = find.byKey(const ValueKey('balance-card-selector-pager'));
+      expect(crate, findsOneWidget);
+
+      // Side cards lean only when motion is allowed.
+      final leaning = find.descendant(
+        of: crate,
+        matching: find.byKey(const ValueKey('az-crate-lean')),
+      );
+      expect(leaning.evaluate().isEmpty, reduced);
+
+      await tester.drag(crate, const Offset(-240, 0));
+      if (reduced) {
+        await tester.pump();
+        await tester.pump();
+        // Landed on the next card at once, with no travel.
+        expect(
+          tester
+              .getCenter(
+                find.byKey(const ValueKey('balance-card-selector-card-green')),
+              )
+              .dx,
+          closeTo(195, 0.5),
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(
+        p.cardVariant,
+        BalanceCardVariant.blue,
+        reason: 'a preview never leaks into the live app',
+      );
+
+      await tester.tap(find.byKey(const ValueKey('balance-card-apply')));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pumpAndSettle();
+      expect(p.cardVariant, BalanceCardVariant.green);
     });
   }
 }
