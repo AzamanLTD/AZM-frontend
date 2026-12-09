@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/product_options.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -399,25 +400,8 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                 _openRetailProduct(context, blueprint, product),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: onOpenCatalogView,
-              icon: Icon(
-                blueprint.commitStyle == MarketplaceCommitStyle.liftIntoTray
-                    ? Icons.shopping_bag_outlined
-                    : Icons.arrow_forward_outlined,
-              ),
-              label: Text(
-                blueprint.persistentTray
-                    ? 'Open full catalog'
-                    : 'Continue to catalog',
-              ),
-            ),
-          ),
-        ),
+        // No second way to the catalogue here: the store page's own
+        // "Open the full products" row below goes to the same screen.
       ],
     );
   }
@@ -563,6 +547,9 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
     // shop does not count says only whether it can be ordered.
     final note = product.stock.shelfNote;
     final available = product.available && !product.stock.soldOut;
+    if (product.stock.state == StockState.low) {
+      return StockNote(stock: product.stock, quietColor: colors.textSecondary);
+    }
     return Container(
       padding: AzSpace.tag,
       decoration: BoxDecoration(

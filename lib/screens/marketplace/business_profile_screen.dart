@@ -40,6 +40,7 @@ import 'package:animations/animations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
@@ -1055,16 +1056,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                     if (stockNote != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          stockNote,
+                        child: StockNote(
                           key: ValueKey('menu-stock-note-${product.id}'),
-                          style: TextStyle(
-                            color: soldOut
-                                ? colors.textSecondary
-                                : colors.warning,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          stock: product.stock,
+                          quietColor: colors.textSecondary,
+                          fontSize: 12,
                         ),
                       ),
                   ],

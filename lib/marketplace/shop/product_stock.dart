@@ -8,7 +8,7 @@
 // nothing about stock: it is never shown as "in stock" or "0 left".
 // =============================================================================
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 
 enum StockState { untracked, inStock, low, soldOut }
 
@@ -104,4 +104,59 @@ class ProductStock {
 
   @override
   int get hashCode => Object.hash(state, left, restockExpected, restockEta);
+}
+
+/// The stock line under a product, readable on any card colour in light and
+/// dark. "Only 2 left" is a warning chip: white on deep amber (about 7.7:1),
+/// never amber text on a coloured card. "Sold out" and "Back 20 Dec" are
+/// plain text in [quietColor] (the card's own secondary ink).
+class StockNote extends StatelessWidget {
+  const StockNote({
+    super.key,
+    required this.stock,
+    required this.quietColor,
+    this.fontSize = 11.5,
+  });
+
+  final ProductStock stock;
+  final Color quietColor;
+  final double fontSize;
+
+  static const warningFill = Color(0xFF8A3B00);
+  static const warningInk = Colors.white;
+
+  @override
+  Widget build(BuildContext context) {
+    final note = stock.shelfNote;
+    if (note == null) return const SizedBox.shrink();
+    if (stock.state != StockState.low) {
+      return Text(
+        note,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: quietColor,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w700,
+        ),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: const ShapeDecoration(
+        color: warningFill,
+        shape: StadiumBorder(),
+      ),
+      child: Text(
+        note,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: warningInk,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
 }

@@ -645,17 +645,11 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
                     if (product.available && product.stock.shelfNote != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          product.stock.shelfNote!,
+                        child: StockNote(
                           key: ValueKey('stock-note-${product.id}'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AzText.caption.copyWith(
-                            color: product.stock.soldOut
-                                ? colors.textSecondary
-                                : colors.warning,
-                            fontWeight: FontWeight.w700,
-                          ),
+                          stock: product.stock,
+                          quietColor: colors.textSecondary,
+                          fontSize: 10.5,
                         ),
                       ),
                   ],
