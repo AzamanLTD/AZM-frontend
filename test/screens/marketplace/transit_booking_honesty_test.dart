@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
@@ -117,6 +118,8 @@ class _FakeService extends MarketplaceBookingService {
     bool payWithWallet = false,
     SecondFactor? secondFactor,
     double? expectedTotalUsdc,
+    String? expectedTotalGhs,
+    String? holdId,
   }) async {
     payCalls.add((
       seats: seatIds,
@@ -178,6 +181,7 @@ Future<_FakeService> _pump(
         theme: ThemeProvider.getThemeData(AzamanTheme.light),
         home: TransitSeatSelectionScreen(
           tripId: 'trip-1',
+          holdGateway: const DemoTransitHoldGateway(),
           secondFactorPrompt: ({required kind, errorText}) async {
             asked?.add(kind);
             return const SecondFactor.password('pw');

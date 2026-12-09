@@ -923,8 +923,12 @@ VehicleLayout vehicleLayoutFromSeats({
       booking.SeatStatus.available => SeatBookStatus.available,
       booking.SeatStatus.occupied => SeatBookStatus.booked,
       booking.SeatStatus.blocked => SeatBookStatus.blocked,
+      // Another passenger is paying for it: not for sale while they do.
+      booking.SeatStatus.held => SeatBookStatus.reserved,
     },
-    fare: s.fare,
+    // Seats carry their cedi fare; a seat on a trip still priced in USDC
+    // carries none (a passenger is never shown a USDC fare on a seat).
+    fare: s.fareGhs == null ? 0 : (double.tryParse(s.fareGhs!) ?? 0),
   );
 
   /// One grid row across [columns]; [cell] fills each seat column.

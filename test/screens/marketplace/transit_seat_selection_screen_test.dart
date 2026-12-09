@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
+import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
 
@@ -60,7 +61,10 @@ Future<void> _pump(
       container: container,
       child: MaterialApp(
         theme: ThemeData.dark(),
-        home: TransitSeatSelectionScreen(tripId: tripId),
+        home: TransitSeatSelectionScreen(
+          tripId: tripId,
+          holdGateway: const DemoTransitHoldGateway(),
+        ),
       ),
     ),
   );

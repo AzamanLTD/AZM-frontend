@@ -28,7 +28,9 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:intl/intl.dart';
 
 import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/marketplace/experiences/hotel/room_bill_section.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
+import 'package:azaman/services/room_bill_service.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
@@ -141,7 +143,12 @@ class YourStayScreen extends ConsumerWidget {
         ?.where((r) => r.id == reservationId)
         .firstOrNull;
     final clock = now ?? DateTime.now();
-    Future<void> refresh() => ref.refresh(myReservationsProvider.future);
+    Future<void> refresh() async {
+      // The room bill reloads with the stay.
+      ref.invalidate(roomBillProvider(reservationId));
+      ref.invalidate(myReservationsProvider);
+      await ref.read(myReservationsProvider.future);
+    }
 
     if (stay == null) {
       return AzTwoToneFrame(
@@ -454,6 +461,8 @@ class _Lower extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // From check-in: the stay's one bill, live (room_bill_section).
+          if (stayMayHaveRoomBill(r)) RoomBillSection(stay: r, tone: tone),
           _Section(
             key: const Key('your-stay-payment'),
             title: 'Payment',

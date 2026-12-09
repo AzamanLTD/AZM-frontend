@@ -149,7 +149,9 @@ class BookingActionNotifier extends StateNotifier<BookingActionState> {
     required String tripId,
     required List<String> seatIds,
     required SecondFactor secondFactor,
-    required double expectedTotalUsdc,
+    double? expectedTotalUsdc,
+    String? expectedTotalGhs,
+    String? holdId,
     List<String>? passengerNames,
     String? customerNote,
     String? businessProfileId,
@@ -168,7 +170,9 @@ class BookingActionNotifier extends StateNotifier<BookingActionState> {
         ref: ref,
         payWithWallet: true,
         secondFactor: secondFactor,
-        expectedTotalUsdc: expectedTotalUsdc,
+        expectedTotalUsdc: expectedTotalGhs == null ? expectedTotalUsdc : null,
+        expectedTotalGhs: expectedTotalGhs,
+        holdId: holdId,
       );
       state = BookingActionState(result: result);
     } catch (e) {
@@ -438,13 +442,13 @@ final marketplaceBookingProvider =
     );
 
 // ── TRIP DETAIL (single trip by ID) ──────────────────────────────────────────
-/// Fetches all trips and finds the one matching [tripId].
-/// Used by the seat selection screen to show trip info in the booking success sheet.
+/// One trip by id (GET /marketplace/transit/trips/:id), for the seat screen's
+/// strip and the booking receipt. It used to download every trip and search
+/// the list on the phone.
 final tripDetailProvider = FutureProvider.family<TransitTrip?, String>((
   ref,
   tripId,
 ) async {
   final svc = ref.watch(marketplaceBookingServiceProvider);
-  final trips = await svc.listTrips();
-  return trips.where((t) => t.id == tripId).firstOrNull;
+  return svc.getTrip(tripId);
 });
