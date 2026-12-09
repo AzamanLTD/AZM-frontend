@@ -10,6 +10,8 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/photo_studio/product_photos_screen.dart';
+import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
+import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
 import 'package:azaman/models/employee_models.dart';
@@ -442,8 +444,9 @@ class _QuickActionsGrid extends StatelessWidget {
 }
 
 /// The jobs this staff member can do for the business, by permission. Only
-/// jobs with a screen in the app appear (check-in and boarding, and product
-/// photos, today); the rest are in the business portal.
+/// jobs with a screen in the app appear (check-in and boarding, a hotel's
+/// front desk and a housekeeper's rooms, and product photos, today); the
+/// rest are in the business portal.
 class _WorkSection extends ConsumerWidget {
   final dynamic colors;
   const _WorkSection({required this.colors});
@@ -466,80 +469,97 @@ class _WorkSection extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
-          if (access.canRunTrips) ...[
-            _WorkTile(
-              tileKey: const ValueKey('work-crew-trips'),
-              colors: colors,
-              icon: Icons.directions_bus_rounded,
-              title: 'Today\'s trips',
-              body:
-                  'Passenger lists, boarding by scan, and departed, delayed or arrived for every passenger. Works without a signal.',
-              onTap: () => context.push('/marketplace/business/trips'),
-            ),
-            const SizedBox(height: 10),
-          ],
-          if (access.canWaitTables) ...[
-            _WorkTile(
-              tileKey: const ValueKey('work-floor'),
-              colors: colors,
-              icon: HugeIconsStroke.diningTable,
-              title: 'Floor',
-              body:
-                  'Your tables: confirm dishes to the kitchen, serve what is ready',
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => WaiterFloorScreen(
-                    businessName: access.business.businessName,
+          // One gap between tiles, however many of the jobs are theirs.
+          ...[
+            if (access.canRunTrips)
+              _WorkTile(
+                tileKey: const ValueKey('work-crew-trips'),
+                colors: colors,
+                icon: Icons.directions_bus_rounded,
+                title: 'Today\'s trips',
+                body:
+                    'Passenger lists, boarding by scan, and departed, delayed or arrived for every passenger. Works without a signal.',
+                onTap: () => context.push('/marketplace/business/trips'),
+              ),
+            if (access.canRunFrontDesk)
+              _WorkTile(
+                tileKey: const ValueKey('work-front-desk'),
+                colors: colors,
+                icon: Icons.room_service_outlined,
+                title: 'Front desk',
+                body: 'Arrivals and departures, check-in by ID, room moves',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const FrontDeskScreen(),
                   ),
                 ),
               ),
-            ),
-            if (access.canCheckIn || access.canShootProducts)
-              const SizedBox(height: 10),
-          ],
-          if (access.canCheckIn)
-            _WorkTile(
-              tileKey: const ValueKey('work-checkin'),
-              colors: colors,
-              icon: Icons.qr_code_scanner_rounded,
-              title: 'Check in / Board',
-              body: 'Scan a guest or passenger code, or find them by AZM-ID',
-              onTap: () => context.push('/marketplace/business/checkin'),
-            ),
-          if (access.canCheckIn && access.canShootProducts)
-            const SizedBox(height: 10),
-          if (access.canShootProducts)
-            _WorkTile(
-              tileKey: const ValueKey('work-product-photos'),
-              colors: colors,
-              icon: Icons.add_a_photo_rounded,
-              title: 'Product photos',
-              body:
-                  'Take a product\'s picture, cut out the background and upload it',
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ProductPhotosScreen(),
+            if (access.canKeepRooms)
+              _WorkTile(
+                tileKey: const ValueKey('work-my-rooms'),
+                colors: colors,
+                icon: Icons.bed_outlined,
+                title: 'My rooms',
+                body: 'Your rooms today, tasks to take, and room problems',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const MyRoomsScreen(),
+                  ),
                 ),
               ),
-            ),
-          if (access.canPairWithPortal) ...[
-            if (access.canWaitTables ||
-                access.canCheckIn ||
-                access.canShootProducts)
-              const SizedBox(height: 10),
-            _WorkTile(
-              tileKey: const ValueKey('work-pair-portal'),
-              colors: colors,
-              icon: HugeIconsStroke.smartPhone01,
-              title: 'Pair with the portal',
-              body: 'Use this phone as the portal\'s scanner for your shift',
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const PortalCompanionScreen(),
+            if (access.canWaitTables)
+              _WorkTile(
+                tileKey: const ValueKey('work-floor'),
+                colors: colors,
+                icon: HugeIconsStroke.diningTable,
+                title: 'Floor',
+                body:
+                    'Your tables: confirm dishes to the kitchen, serve what is ready',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => WaiterFloorScreen(
+                      businessName: access.business.businessName,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ],
+            if (access.canCheckIn)
+              _WorkTile(
+                tileKey: const ValueKey('work-checkin'),
+                colors: colors,
+                icon: Icons.qr_code_scanner_rounded,
+                title: 'Check in / Board',
+                body: 'Scan a guest or passenger code, or find them by AZM-ID',
+                onTap: () => context.push('/marketplace/business/checkin'),
+              ),
+            if (access.canShootProducts)
+              _WorkTile(
+                tileKey: const ValueKey('work-product-photos'),
+                colors: colors,
+                icon: Icons.add_a_photo_rounded,
+                title: 'Product photos',
+                body:
+                    'Take a product\'s picture, cut out the background and upload it',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ProductPhotosScreen(),
+                  ),
+                ),
+              ),
+            if (access.canPairWithPortal)
+              _WorkTile(
+                tileKey: const ValueKey('work-pair-portal'),
+                colors: colors,
+                icon: HugeIconsStroke.smartPhone01,
+                title: 'Pair with the portal',
+                body: 'Use this phone as the portal\'s scanner for your shift',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const PortalCompanionScreen(),
+                  ),
+                ),
+              ),
+          ].expand((tile) => [const SizedBox(height: 10), tile]).skip(1),
         ],
       ),
     );

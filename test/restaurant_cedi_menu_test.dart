@@ -216,7 +216,7 @@ void main() {
           ),
         );
 
-    testWidgets('leads with the cedi subtotal and says what USDC is paid', (
+    testWidgets('every line in cedis: the cedi total, which checkout charges', (
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
@@ -235,7 +235,8 @@ void main() {
         find.byKey(const ValueKey('tray-rail-subtotal')),
       );
       expect(subtotal.data, _ghs('300.00'));
-      expect(find.text('pay 24.00 USDC'), findsOneWidget);
+      // The cart is checked out in cedis: no USDC figure beside it.
+      expect(find.textContaining('USDC'), findsNothing);
     });
 
     testWidgets('any line without a cedi price → the USDC total only', (

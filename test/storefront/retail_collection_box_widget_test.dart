@@ -19,7 +19,7 @@ class _RecordingCartNotifier extends CartNotifier {
     required String businessName,
     required String productId,
     required String name,
-    required double? unitPrice,
+    double? unitPrice,
     String? unitPriceGhs,
     String? imageUrl,
     String? category,

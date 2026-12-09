@@ -1,0 +1,281 @@
+// =============================================================================
+// SHOP STORE — phone-size screenshots of a shop's store page and cart.
+//
+// Not a golden comparison: these render the REAL store page for a phone shop
+// with stock the customer can see ("Only 2 left", sold out, back on a day),
+// cedi-only prices, and the cart checking out in cedis. They only run when
+// AZ_CAPTURE is set:
+//
+//   $env:AZ_CAPTURE=1; flutter test test/captures/shop_store_capture_test.dart --update-goldens
+//
+// and write PNGs to docs/screenshots/shop/.
+// =============================================================================
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/screens/marketplace/cart_screen.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/screens/marketplace/business_profile_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart';
+import 'package:azaman/storefront/services/storefront_service.dart';
+
+import '../goldens/golden_harness.dart';
+
+final bool _capturing = Platform.environment.containsKey('AZ_CAPTURE');
+
+http.Response _json(int status, Object body) => http.Response(
+  jsonEncode(body),
+  status,
+  headers: {'content-type': 'application/json; charset=utf-8'},
+);
+
+Map<String, dynamic> _item(
+  String id,
+  String name,
+  String ghs, {
+  String section = 's-phones',
+  Map<String, dynamic> stock = const {'stockState': 'UNTRACKED'},
+  int orders = 4,
+  List<Map<String, dynamic>> variants = const [],
+}) => {
+  'id': id,
+  'businessProfileId': 'biz-1',
+  'name': name,
+  'slug': id,
+  'priceUsdc': null,
+  'priceGhs': ghs,
+  'imageUrls': const [],
+  'isActive': true,
+  'catalogSectionId': section,
+  'totalOrders': orders,
+  'variants': variants,
+  'category': 'RETAIL',
+  'soldOut': stock['stockState'] == 'SOLD_OUT',
+  ...stock,
+};
+
+final _colours = [
+  {
+    'name': 'Colour',
+    'options': [
+      {'name': 'Black', 'priceDelta': 0, 'priceDeltaGhs': '0.00'},
+      {'name': 'Gold', 'priceDelta': 0, 'priceDeltaGhs': '50.00'},
+    ],
+  },
+];
+
+final _products = [
+  _item(
+    'p1',
+    'Tecno Spark 20',
+    '1800.00',
+    stock: {'stockState': 'LOW', 'stockLeft': 2},
+    orders: 90,
+    variants: _colours,
+  ),
+  _item(
+    'p2',
+    'Samsung Galaxy A15',
+    '2600.00',
+    stock: {'stockState': 'IN_STOCK'},
+  ),
+  _item(
+    'p3',
+    'Infinix Hot 40',
+    '2100.00',
+    stock: {
+      'stockState': 'SOLD_OUT',
+      'restockExpected': true,
+      'restockEta': '2026-12-20',
+    },
+  ),
+  _item(
+    'p4',
+    'itel A70',
+    '950.00',
+    stock: {'stockState': 'SOLD_OUT', 'restockExpected': false},
+  ),
+  _item('p5', 'Clear case', '45.00', section: 's-cases'),
+  _item('p6', 'Fast charger 33W', '120.00', section: 's-chargers'),
+];
+
+class _Client extends ApiClient {
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    if (endpoint.startsWith('/storefront/biz-1/products')) {
+      return _json(200, {
+        'success': true,
+        'data': {'products': _products},
+      });
+    }
+    if (endpoint.startsWith('/business/BIZ-SHOP01/menu')) {
+      return _json(200, {
+        'success': true,
+        'sections': const [],
+        'uncategorised': _products,
+      });
+    }
+    if (endpoint.startsWith('/follows/check/')) {
+      return _json(200, {'success': true, 'isFollowing': false});
+    }
+    if (endpoint.startsWith('/showcases/')) {
+      return _json(200, {'success': true, 'items': const []});
+    }
+    return _json(404, {'success': false});
+  }
+}
+
+class _Service extends BusinessService {
+  _Service(ApiClient client) : super(apiClient: client);
+
+  @override
+  Future<BusinessProfile?> getBusinessByBizId(String bizId) async =>
+      BusinessProfile.fromJson({
+        'id': 'biz-1',
+        'bizId': 'BIZ-SHOP01',
+        'businessName': 'Kwame Phones',
+        'category': 'RETAIL',
+        'isVerified': true,
+        'isSuspended': false,
+        'kybStatus': 'VERIFIED',
+        'averageRating': 4.6,
+        'reviewCount': 88,
+      });
+
+  @override
+  Future<List<BusinessLocation>> getPublicLocations(String bizId) async =>
+      const [];
+
+  @override
+  Future<InvoicePage> getMyInvoices({
+    String? status,
+    int limit = 20,
+    String? cursor,
+  }) async => (invoices: <BusinessInvoice>[], hasMore: false, nextCursor: null);
+}
+
+Future<void> _fonts(WidgetTester tester) => tester.runAsync(() async {
+  await loadGoldenFonts();
+  for (final (family, path) in const [
+    ('MaterialIcons', 'test/goldens/fonts/MaterialIcons-Regular.otf'),
+    (
+      'packages/hugeicons_pro/HugeIconsSolid',
+      'test/goldens/fonts/hugeicons-solid.ttf',
+    ),
+    (
+      'packages/hugeicons_pro/HugeIconsStroke',
+      'test/goldens/fonts/hugeicons-stroke.ttf',
+    ),
+  ]) {
+    final bytes = await File(path).readAsBytes();
+    await (FontLoader(family)..addFont(
+          Future<ByteData>.value(
+            ByteData.view(Uint8List.fromList(bytes).buffer),
+          ),
+        ))
+        .load();
+  }
+});
+
+Future<void> _capture(
+  WidgetTester tester, {
+  required bool dark,
+  required String shot,
+}) async {
+  SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
+  tester.view
+    ..physicalSize = const Size(390, 844) * 3
+    ..devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  await _fonts(tester);
+  final client = _Client();
+  final cart = CartNotifier();
+  if (shot == 'cart') {
+    cart
+      ..addItem(
+        businessProfileId: 'biz-1',
+        businessName: 'Kwame Phones',
+        productId: 'p1',
+        name: 'Tecno Spark 20',
+        unitPriceGhs: '1850.00',
+        variants: const {'Colour': 'Gold'},
+      )
+      ..addItem(
+        businessProfileId: 'biz-1',
+        businessName: 'Kwame Phones',
+        productId: 'p5',
+        name: 'Clear case',
+        unitPriceGhs: '45.00',
+        quantity: 2,
+      );
+  }
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        apiClientProvider.overrideWithValue(client),
+        storefrontServiceProvider.overrideWithValue(
+          StorefrontService(apiClient: client),
+        ),
+        cartProvider.overrideWith((ref) => cart),
+      ],
+      child: RepaintBoundary(
+        key: const Key('capture-root'),
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: ThemeData(fontFamily: kGoldenFontFamily, useMaterial3: true),
+          home: shot == 'cart'
+              ? const CartScreen()
+              : BusinessProfileScreen(
+                  bizId: 'BIZ-SHOP01',
+                  service: _Service(client),
+                ),
+        ),
+      ),
+    ),
+  );
+  for (var i = 0; i < 30; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  if (shot == 'shelf') {
+    await tester.drag(
+      find.byKey(const Key('storefront-scroll')),
+      const Offset(0, -420),
+    );
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
+  await expectLater(
+    find.byKey(const Key('capture-root')),
+    matchesGoldenFile(
+      '../../docs/screenshots/shop/${shot}_${dark ? 'dark' : 'light'}.png',
+    ),
+  );
+}
+
+void main() {
+  for (final shot in ['top', 'shelf', 'cart']) {
+    for (final dark in [false, true]) {
+      testWidgets(
+        'Shop store, $shot, ${dark ? 'dark' : 'light'}',
+        (tester) => _capture(tester, dark: dark, shot: shot),
+        skip: !_capturing,
+      );
+    }
+  }
+}

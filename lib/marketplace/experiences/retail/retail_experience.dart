@@ -1,3 +1,4 @@
+import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -90,10 +91,20 @@ class RetailProduct {
   /// Kept apart from [price] so a cedi figure is never put in the tray as
   /// if it were USDC.
   final double? priceUsdc;
+
+  /// The merchant's exact cedi price ("1800.00"), when it has one. A cart of
+  /// lines that all have one is checked out in cedis.
+  final String? priceGhs;
   final List<String> imageUrls;
   final List<String> tags;
   final Map<String, dynamic> variants;
   final bool available;
+
+  /// What the shop says about stock (only N left, sold out, back soon).
+  final ProductStock stock;
+
+  /// The product alone on a transparent background (Photo Studio cut-out).
+  final String? cutoutUrl;
 
   const RetailProduct({
     required this.id,
@@ -102,10 +113,13 @@ class RetailProduct {
     this.price,
     this.currency,
     this.priceUsdc,
+    this.priceGhs,
     this.imageUrls = const [],
     this.tags = const [],
     this.variants = const {},
     this.available = true,
+    this.stock = ProductStock.untracked,
+    this.cutoutUrl,
   });
 
   factory RetailProduct.fromJson(Map<String, dynamic> json) {
@@ -119,6 +133,10 @@ class RetailProduct {
       price: _toDouble(json['price'] ?? json['priceUsdc']),
       currency: json['currency']?.toString(),
       priceUsdc: _toDouble(json['priceUsdc']),
+      priceGhs: AzMoney.ghsExact(json['priceGhs']?.toString()) == null
+          ? null
+          : json['priceGhs'].toString().trim(),
+      stock: ProductStock.fromJson(json),
       imageUrls: images is List
           ? images.map((v) => v.toString()).where((v) => v.isNotEmpty).toList()
           : const [],
@@ -144,32 +162,35 @@ class RetailProduct {
     return null;
   }
 
-  /// Whether this product can go in the tray: available, with a USDC price.
-  bool get canEnterTray => available && trayUnitPriceUsdc != null;
+  /// Whether this product can go in the tray: available, not sold out, with
+  /// a price in cedis or USDC.
+  bool get canEnterTray =>
+      available &&
+      !stock.soldOut &&
+      (priceGhs != null || trayUnitPriceUsdc != null);
 
   /// The add button's label for this product.
   String get addLabel => !available
       ? 'Unavailable'
-      : price == null && trayUnitPriceUsdc == null
+      : stock.soldOut
+      ? (stock.shelfNote ?? 'Sold out')
+      : priceGhs == null && trayUnitPriceUsdc == null
       ? 'Price unavailable'
-      : trayUnitPriceUsdc == null
-      ? 'Not orderable yet'
       : 'Add to bag';
 
+  /// The price as the app's one money formatter writes it, the same as the
+  /// cart: "GH₵ 1,850.00", with thousands separators. A verified cedi price
+  /// is shown digit for digit.
   String get formattedPrice {
+    final exactGhs = AzMoney.ghsExact(priceGhs);
+    if (exactGhs != null) return exactGhs;
     if (price == null) return 'Price unavailable';
-    if ((currency?.toUpperCase() ?? '') == 'USDC') {
-      return '${AzMoney.amount(price!)} USDC';
+    final code = currency?.trim().toUpperCase() ?? '';
+    if (code == 'GHS') return AzMoney.ghs(price!);
+    if (code == 'USDC' || code == 'USD' || code.isEmpty) {
+      return AzMoney.usdc(price!);
     }
-    final symbol = switch (currency?.toUpperCase()) {
-      'GHS' => 'GH₵',
-      'NGN' => '₦',
-      'USD' => r'$',
-      'EUR' => '€',
-      'GBP' => '£',
-      _ => currency?.isNotEmpty == true ? '${currency!} ' : '',
-    };
-    return '$symbol${price!.toStringAsFixed(2)}';
+    return '$code${AzMoney.nbsp}${AzMoney.amount(price!)}';
   }
 
   static double? _toDouble(dynamic value) {
@@ -613,12 +634,24 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
                           ? product.formattedPrice
                           : 'Currently unavailable',
                       style: AzText.bodyS.copyWith(
-                        color: product.available
+                        color: product.available && !product.stock.soldOut
                             ? colors.accent
                             : colors.textTertiary,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+                    // "Only 2 left", "Sold out", "Back 20 Dec": the shop's
+                    // own count, said only when there is something to say.
+                    if (product.available && product.stock.shelfNote != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: StockNote(
+                          key: ValueKey('stock-note-${product.id}'),
+                          stock: product.stock,
+                          quietColor: colors.textSecondary,
+                          fontSize: 10.5,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -634,7 +667,9 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
   /// the whole product reads as out of stock. The state line is never
   /// wrapped: its text must stay readable.
   Widget _desaturateWhenUnavailable(Widget content) {
-    if (widget.product.available) return content;
+    if (widget.product.available && !widget.product.stock.soldOut) {
+      return content;
+    }
     return ColorFiltered(
       colorFilter: const ColorFilter.matrix(_kDesaturateMatrix),
       child: Opacity(opacity: 0.55, child: content),

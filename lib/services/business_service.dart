@@ -660,6 +660,13 @@ class StaffAccess {
   ];
   bool get canRunTrips => can('transit.manifests.view') && canAny(crewRights);
 
+  /// The hotel's front desk: arrivals, departures, check-in by ID check,
+  /// checkout and room moves.
+  bool get canRunFrontDesk => can('hotel.front_desk.manage');
+
+  /// A housekeeper's own rooms, and reporting a problem with a room.
+  bool get canKeepRooms => can('hotel.housekeeping.manage');
+
   /// Waiting tables: the floor on their phone (AZM-backend
   /// /api/dine-in/floor). restaurant.dinein.manage covered tabs before the
   /// waiter's own right existed, so either one opens the floor.
@@ -690,7 +697,9 @@ class StaffAccess {
       canShootProducts ||
       canWaitTables ||
       canPairWithPortal ||
-      canRunTrips;
+      canRunTrips ||
+      canRunFrontDesk ||
+      canKeepRooms;
 }
 
 final businessServiceProvider = Provider<BusinessService>(

@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/product_options.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -366,10 +368,15 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
             price: hasGhs ? ghsValue : usdc,
             currency: hasGhs ? 'GHS' : (usdc != null ? 'USDC' : null),
             priceUsdc: usdc,
+            priceGhs: hasGhs ? ghs : null,
             imageUrls: product.imageUrls,
             tags: product.tags,
             variants: retailSwatchVariants(product),
             available: product.isActive,
+            // Sold out (shown, not addable) or low ("Only 2 left"), as the
+            // shop's own stock setting decided on the server.
+            stock: product.stock,
+            cutoutUrl: product.cutoutUrl,
           );
         })
         .toList(growable: false);
@@ -393,25 +400,8 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                 _openRetailProduct(context, blueprint, product),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: onOpenCatalogView,
-              icon: Icon(
-                blueprint.commitStyle == MarketplaceCommitStyle.liftIntoTray
-                    ? Icons.shopping_bag_outlined
-                    : Icons.arrow_forward_outlined,
-              ),
-              label: Text(
-                blueprint.persistentTray
-                    ? 'Open full catalog'
-                    : 'Continue to catalog',
-              ),
-            ),
-          ),
-        ),
+        // No second way to the catalogue here: the store page's own
+        // "Open the full products" row below goes to the same screen.
       ],
     );
   }
@@ -539,7 +529,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
           spacing: AzSpace.xs,
           runSpacing: AzSpace.xs,
           children: [
-            _statusPill(product.available),
+            _statusPill(product),
             for (final tag in product.tags.take(3)) _tagPill(tag),
           ],
         ),
@@ -552,7 +542,14 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
     );
   }
 
-  Widget _statusPill(bool available) {
+  Widget _statusPill(RetailProduct product) {
+    // Stock first ("Only 2 left", "Sold out", "Back 20 Dec"); a product the
+    // shop does not count says only whether it can be ordered.
+    final note = product.stock.shelfNote;
+    final available = product.available && !product.stock.soldOut;
+    if (product.stock.state == StockState.low) {
+      return StockNote(stock: product.stock, quietColor: colors.textSecondary);
+    }
     return Container(
       padding: AzSpace.tag,
       decoration: BoxDecoration(
@@ -560,7 +557,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
         borderRadius: AzRadius.brPill,
       ),
       child: Text(
-        available ? 'Available' : 'Unavailable',
+        note ?? (available ? 'Available' : 'Unavailable'),
         style: AzText.label.copyWith(
           color: available ? colors.accent : colors.textTertiary,
         ),
@@ -735,7 +732,7 @@ Map<String, dynamic> retailSwatchVariants(BusinessProduct product) {
   final out = <String, dynamic>{};
   for (final group in product.optionGroups) {
     if (!group.isVariant || !group.required || group.options.isEmpty) continue;
-    if (group.options.any((o) => o.priceDelta != 0)) continue;
+    if (group.options.any(_changesPrice)) continue;
     out[group.name] = [for (final o in group.options) o.name];
   }
   return out;
@@ -748,7 +745,11 @@ bool retailSwatchesCoverOptions(BusinessProduct product) {
   for (final group in product.optionGroups) {
     if (!group.required) continue;
     if (!group.isVariant) return false;
-    if (group.options.any((o) => o.priceDelta != 0)) return false;
+    if (group.options.any(_changesPrice)) return false;
   }
   return true;
 }
+
+/// An option that changes the price, in either currency.
+bool _changesPrice(ProductOption o) =>
+    o.priceDelta != 0 || (o.priceDeltaGhsPesewas ?? 0) != 0;

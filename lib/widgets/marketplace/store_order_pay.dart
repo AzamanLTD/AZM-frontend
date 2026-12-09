@@ -270,7 +270,7 @@ class StoreOrderPaySummary extends ConsumerWidget {
             line('Total', payment.inCedi ? total : '$total USDC', strong: true),
             const SizedBox(height: 10),
             Text(
-              'Paid from your Azaman wallet and held for you. ${payment.storeName} is paid when you tap Got it, '
+              'Paid from your ${payment.inCedi ? 'cedi' : 'Azaman'} wallet and held for you. ${payment.storeName} is paid when you tap Got it, '
               'or 3 days after handing the order over if you report no problem.',
               key: const ValueKey('store-pay-held-note'),
               style: TextStyle(color: colors.textSecondary, fontSize: 12.5),

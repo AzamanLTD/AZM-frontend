@@ -1,0 +1,214 @@
+// =============================================================================
+// A hotel's staff on their phones: the housekeeper's rooms and the front
+// desk's day. Shapes from routes/businessOSHotelStaffRoutes.js (my rooms) and
+// GET /api/business-os/hotel/front-desk (hotelOpsService.getFrontDeskOverview).
+// =============================================================================
+
+String? _str(Object? v) {
+  if (v == null) return null;
+  final s = v.toString().trim();
+  return s.isEmpty ? null : s;
+}
+
+int _int(Object? v, int fallback) =>
+    v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? fallback;
+
+DateTime? _time(Object? v) =>
+    v == null ? null : DateTime.tryParse(v.toString())?.toLocal();
+
+/// A room as a staff screen needs it.
+class StaffRoom {
+  const StaffRoom({
+    required this.id,
+    required this.number,
+    this.floor,
+    this.status,
+    this.roomType,
+  });
+
+  final String id;
+  final String number;
+  final int? floor;
+  final String? status;
+  final String? roomType;
+
+  static StaffRoom? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final id = _str(json['id']);
+    final number = _str(json['roomNumber']);
+    if (id == null || number == null) return null;
+    return StaffRoom(
+      id: id,
+      number: number,
+      floor: json['floor'] is num ? (json['floor'] as num).toInt() : null,
+      status: _str(json['status']),
+      roomType: _str(json['roomType']),
+    );
+  }
+}
+
+/// What a housekeeping task is, in words a housekeeper uses.
+String housekeepingTaskLabel(String type) => switch (type) {
+  'CHECKOUT_CLEAN' => 'Checkout clean',
+  'DAILY_REFRESH' => 'Daily refresh',
+  'DEEP_CLEAN' => 'Deep clean',
+  'INSPECTION' => 'Inspection',
+  'GUEST_TOWELS' => 'Fresh towels',
+  'GUEST_HOUSEKEEPING' => 'Clean the room',
+  'GUEST_AMENITY' => 'Something for the room',
+  'MAINTENANCE' => 'Repair',
+  _ => 'Task',
+};
+
+class HousekeepingTask {
+  const HousekeepingTask({
+    required this.id,
+    required this.taskType,
+    required this.status,
+    required this.priority,
+    required this.mine,
+    required this.forGuest,
+    this.description,
+    this.beforePhotoUrl,
+    this.afterPhotoUrl,
+    this.room,
+    this.completedAt,
+  });
+
+  final String id;
+  final String taskType;
+  final String status;
+
+  /// 1 is urgent, 5 is normal.
+  final int priority;
+  final bool mine;
+
+  /// Tied to a guest's stay: a guest asked, or a guest is in the room.
+  final bool forGuest;
+  final String? description;
+  final String? beforePhotoUrl;
+  final String? afterPhotoUrl;
+  final StaffRoom? room;
+  final DateTime? completedAt;
+
+  String get label => housekeepingTaskLabel(taskType);
+  bool get urgent => priority <= 2;
+  bool get underWay => status == 'IN_PROGRESS';
+
+  factory HousekeepingTask.fromJson(Map json) => HousekeepingTask(
+    id: _str(json['id']) ?? '',
+    taskType: _str(json['taskType']) ?? '',
+    status: _str(json['status']) ?? 'PENDING',
+    priority: _int(json['priority'], 5),
+    mine: json['mine'] == true,
+    forGuest: json['forGuest'] == true,
+    description: _str(json['description']),
+    beforePhotoUrl: _str(json['beforePhotoUrl']),
+    afterPhotoUrl: _str(json['afterPhotoUrl']),
+    room: StaffRoom.fromJson(json['room']),
+    completedAt: _time(json['completedAt']),
+  );
+}
+
+List<HousekeepingTask> _tasks(Object? v) => v is List
+    ? v
+          .whereType<Map>()
+          .map(HousekeepingTask.fromJson)
+          .where((t) => t.id.isNotEmpty)
+          .toList()
+    : const [];
+
+/// GET /api/business-os/hotel/housekeeping/mine.
+class MyRooms {
+  const MyRooms({
+    required this.mine,
+    required this.open,
+    required this.doneToday,
+  });
+
+  final List<HousekeepingTask> mine;
+  final List<HousekeepingTask> open;
+  final List<HousekeepingTask> doneToday;
+
+  factory MyRooms.fromJson(Map json) => MyRooms(
+    mine: _tasks(json['mine']),
+    open: _tasks(json['open']),
+    doneToday: _tasks(json['doneToday']),
+  );
+}
+
+/// One stay on the front desk's day.
+class FrontDeskStay {
+  const FrontDeskStay({
+    required this.id,
+    required this.status,
+    this.reference,
+    this.guestName,
+    this.start,
+    this.end,
+    this.partySize,
+    this.room,
+  });
+
+  final String id;
+  final String status;
+  final String? reference;
+  final String? guestName;
+  final DateTime? start;
+  final DateTime? end;
+  final int? partySize;
+  final StaffRoom? room;
+
+  String get guest => guestName ?? 'Guest';
+  String get roomLabel => room == null ? 'No room yet' : 'Room ${room!.number}';
+
+  factory FrontDeskStay.fromJson(Map json) {
+    final customer = json['customer'];
+    return FrontDeskStay(
+      id: _str(json['id']) ?? '',
+      status: (_str(json['status']) ?? '').toUpperCase(),
+      reference: _str(json['reservationRef']),
+      guestName: customer is Map ? _str(customer['username']) : null,
+      start: _time(json['startDatetime']),
+      end: _time(json['endDatetime']),
+      partySize: json['partySize'] is num
+          ? (json['partySize'] as num).toInt()
+          : null,
+      room: StaffRoom.fromJson(json['room']),
+    );
+  }
+}
+
+List<FrontDeskStay> _stays(Object? v) => v is List
+    ? v
+          .whereType<Map>()
+          .map(FrontDeskStay.fromJson)
+          .where((s) => s.id.isNotEmpty)
+          .toList()
+    : const [];
+
+/// GET /api/business-os/hotel/front-desk?date=YYYY-MM-DD.
+class FrontDeskDay {
+  const FrontDeskDay({
+    required this.arrivals,
+    required this.departures,
+    required this.inHouse,
+    this.freeRooms,
+  });
+
+  final List<FrontDeskStay> arrivals;
+  final List<FrontDeskStay> departures;
+  final List<FrontDeskStay> inHouse;
+
+  /// Rooms ready for a guest; null when the server did not say.
+  final int? freeRooms;
+
+  factory FrontDeskDay.fromJson(Map json) => FrontDeskDay(
+    arrivals: _stays(json['arrivalList']),
+    departures: _stays(json['departureList']),
+    inHouse: _stays(json['inHouseList']),
+    freeRooms: json['availableRooms'] is num
+        ? (json['availableRooms'] as num).toInt()
+        : null,
+  );
+}

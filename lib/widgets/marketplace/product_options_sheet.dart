@@ -23,7 +23,8 @@ import 'package:azaman/widgets/marketplace/store_order_pay.dart'
 
 /// What the customer chose.
 class ProductChoice {
-  final double unitPrice;
+  /// The choice's USDC unit price, or null when the product has none.
+  final double? unitPrice;
 
   /// The choice's exact cedi unit price, or null when it is not known.
   final String? unitPriceGhs;
@@ -31,8 +32,8 @@ class ProductChoice {
   final int quantity;
 
   const ProductChoice({
-    required this.unitPrice,
     required this.variants,
+    this.unitPrice,
     required this.quantity,
     this.unitPriceGhs,
   });
@@ -95,11 +96,6 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
       _groups,
       _selection,
     );
-    // A product with no USDC price cannot be added to the USDC cart: the
-    // sheet says so rather than pricing it at its options alone or 0.
-    final problem =
-        optionSelectionProblem(_groups, _selection) ??
-        (unit == null ? 'Price unavailable' : null);
     // Cedi leads when it is known exactly: the server's cedi price plus the
     // chosen options' stored cedi deltas. Otherwise USDC, as before.
     final unitGhs = configuredUnitPriceGhs(
@@ -107,6 +103,11 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
       _groups,
       _selection,
     );
+    // A choice with no price in either currency is not added: the sheet says
+    // so rather than pricing it at its options alone or 0.
+    final problem =
+        optionSelectionProblem(_groups, _selection) ??
+        (unit == null && unitGhs == null ? 'Price unavailable' : null);
     final baseGhs = AzMoney.ghsExact(widget.product.priceGhs);
 
     return Container(
@@ -215,7 +216,7 @@ class _ProductOptionsSheetState extends ConsumerState<ProductOptionsSheet> {
                         onPressed: problem == null
                             ? () => Navigator.of(context).pop(
                                 ProductChoice(
-                                  unitPrice: unit!,
+                                  unitPrice: unit,
                                   unitPriceGhs: unitGhs,
                                   variants: selectionAsVariants(_selection),
                                   quantity: _quantity,
