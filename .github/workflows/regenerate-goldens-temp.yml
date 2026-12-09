@@ -50,3 +50,4 @@ jobs:
           path: linux-goldens.tgz
           if-no-files-found: error
           retention-days: 3
+# rerun with the Hugeicons face loaded
