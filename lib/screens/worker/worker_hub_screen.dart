@@ -10,6 +10,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/photo_studio/product_photos_screen.dart';
+import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
 import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
 import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
 import 'package:azaman/providers/worker_provider.dart';
@@ -543,6 +544,24 @@ class _WorkSection extends ConsumerWidget {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
                     builder: (_) => const ProductPhotosScreen(),
+                  ),
+                ),
+              ),
+            if (access.canSeeOrders)
+              _WorkTile(
+                tileKey: const ValueKey('work-store-orders'),
+                colors: colors,
+                icon: Icons.inventory_2_outlined,
+                title: 'Store orders',
+                body: access.canWorkOrders
+                    ? 'Pack orders and hand them over with the customer’s code'
+                    : 'See the orders being packed and collected',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ShopStaffOrdersScreen(
+                      canWork: access.canWorkOrders,
+                      storeName: access.business.businessName,
+                    ),
                   ),
                 ),
               ),

@@ -35,6 +35,8 @@ import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/marketplace/shop/shop_fulfilment_picker.dart';
+import 'package:azaman/marketplace/shop/shop_order_screen.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart';
@@ -88,6 +90,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   final _deliveryAddressCtrl = TextEditingController();
   final _orderNotesCtrl = TextEditingController();
   bool _isPlacingOrder = false;
+
+  // Pickup or delivery (not for a table order): the store's own switches
+  // decide which are offered; a delivery goes to a saved address.
+  String _fulfilment = 'PICKUP';
+  String? _addressId;
+
+  static bool _choosesFulfilment(String? preset) => preset != 'DINING_JOURNEY';
 
   @override
   void dispose() {
@@ -163,6 +172,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final cart = ref.read(cartProvider);
     if (cart.isEmpty || cart.businessProfileId == null) return;
     final colors = ref.read(themeProvider).colors;
+    final choosing = _choosesFulfilment(cart.experiencePreset);
+    if (choosing && _fulfilment == 'DELIVERY' && _addressId == null) {
+      AzamanHaptics.warn();
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Choose where to deliver.')));
+      return;
+    }
 
     AzamanHaptics.confirm();
     setState(() => _isPlacingOrder = true);
@@ -186,23 +203,24 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       // line again and refuses one it cannot price in cedis).
       var currency = cart.checkoutCurrency;
       if (currency == null) return;
-      Future<Map<String, dynamic>> checkoutIn(String mode) =>
-          service.checkoutCart(
-            currency: currency,
-            businessProfileId: cart.businessProfileId!,
-            items: itemsJson,
-            customerNotes: combinedNotes.isNotEmpty ? combinedNotes : null,
-            deliveryNotes: combinedDelivery.isNotEmpty
-                ? combinedDelivery
-                : null,
-            operationType: mode == 'ESCROW'
-                ? _checkoutActionId
-                : '$_checkoutActionId.direct',
-            ref: currency == 'USDC' && cart.checkoutCurrency == 'GHS'
-                ? (mode == 'ESCROW' ? _usdcCheckoutRef : _usdcDirectCheckoutRef)
-                : (mode == 'ESCROW' ? _checkoutRef : _directCheckoutRef),
-            paymentMode: mode,
-          );
+      Future<Map<String, dynamic>> checkoutIn(
+        String mode,
+      ) => service.checkoutCart(
+        currency: currency,
+        businessProfileId: cart.businessProfileId!,
+        items: itemsJson,
+        customerNotes: combinedNotes.isNotEmpty ? combinedNotes : null,
+        deliveryNotes: combinedDelivery.isNotEmpty ? combinedDelivery : null,
+        operationType: mode == 'ESCROW'
+            ? _checkoutActionId
+            : '$_checkoutActionId.direct',
+        ref: currency == 'USDC' && cart.checkoutCurrency == 'GHS'
+            ? (mode == 'ESCROW' ? _usdcCheckoutRef : _usdcDirectCheckoutRef)
+            : (mode == 'ESCROW' ? _checkoutRef : _directCheckoutRef),
+        paymentMode: mode,
+        fulfilment: choosing ? _fulfilment : null,
+        addressId: choosing && _fulfilment == 'DELIVERY' ? _addressId : null,
+      );
       // Cedi payment not switched on yet: a cart that also has a USDC price
       // on every line is paid in USDC, as before (the pay sheet shows the
       // USDC amount before anything moves). A cedi-only cart is told why.
@@ -267,6 +285,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           itemCount,
           storeName,
           orderRef: orderData?['orderRef'] as String?,
+          orderId: choosing ? (orderData?['id'])?.toString() : null,
           outcome: outcome,
           colors: colors,
         );
@@ -303,6 +322,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     int itemCount,
     String? businessName, {
     String? orderRef,
+    String? orderId,
     required _OrderOutcome outcome,
     required AzamanColors colors,
   }) {
@@ -334,6 +354,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ),
     };
     final router = GoRouter.maybeOf(context);
+    final navigator = Navigator.of(context);
+    // A store order: its steps and pickup code are one tap away.
+    void track(String id) {
+      navigator.pop(); // the cart
+      navigator.push(
+        MaterialPageRoute<void>(builder: (_) => ShopOrderScreen(orderId: id)),
+      );
+    }
+
     void leaveTo(String route) {
       Navigator.of(context).pop(); // the cart
       if (router != null) {
@@ -428,11 +457,17 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                     key: const ValueKey('order-outcome-view'),
                     onPressed: () {
                       Navigator.pop(ctx);
-                      leaveTo(AzRoutes.ordersBookingsTab('orders'));
+                      if (orderId != null && outcome != _OrderOutcome.saved) {
+                        track(orderId);
+                      } else {
+                        leaveTo(AzRoutes.ordersBookingsTab('orders'));
+                      }
                     },
                     child: Text(
                       outcome == _OrderOutcome.saved
                           ? 'Pay from My orders'
+                          : orderId != null
+                          ? 'Track order'
                           : 'View order',
                     ),
                   ),
@@ -730,36 +765,63 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           const SizedBox(height: 16),
           _SectionHeader(title: presentation.detailsTitle, colors: colors),
           const SizedBox(height: 8),
-          Container(
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: colors.divider.withValues(alpha: 0.55)),
+          if (_choosesFulfilment(cart.experiencePreset) &&
+              cart.businessProfileId != null) ...[
+            ShopFulfilmentPicker(
+              businessProfileId: cart.businessProfileId!,
+              colors: colors,
+              fulfilment: _fulfilment,
+              addressId: _addressId,
+              onFulfilment: (f) => setState(() => _fulfilment = f),
+              onAddress: (id) => setState(() => _addressId = id),
             ),
-            child: TextField(
-              controller: _deliveryAddressCtrl,
-              maxLines: 2,
-              decoration: InputDecoration(
-                hintText: 'Delivery address (optional)',
-                hintStyle: TextStyle(color: colors.textTertiary, fontSize: 14),
-                filled: false,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                contentPadding: const EdgeInsets.all(14),
-                prefixIcon: Padding(
-                  padding: const EdgeInsets.only(left: 12, top: 12, bottom: 12),
-                  child: Icon(
-                    HugeIconsStroke.location01,
-                    size: 20,
-                    color: colors.accent,
-                  ),
+            const SizedBox(height: 12),
+          ],
+          if (!_choosesFulfilment(cart.experiencePreset) ||
+              _fulfilment == 'DELIVERY') ...[
+            Container(
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: colors.divider.withValues(alpha: 0.55),
                 ),
               ),
-              style: TextStyle(color: colors.textPrimary, fontSize: 14),
+              child: TextField(
+                key: const ValueKey('cart-directions'),
+                controller: _deliveryAddressCtrl,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  hintText: _choosesFulfilment(cart.experiencePreset)
+                      ? 'Directions for the rider (optional)'
+                      : 'Delivery address (optional)',
+                  hintStyle: TextStyle(
+                    color: colors.textTertiary,
+                    fontSize: 14,
+                  ),
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.all(14),
+                  prefixIcon: Padding(
+                    padding: const EdgeInsets.only(
+                      left: 12,
+                      top: 12,
+                      bottom: 12,
+                    ),
+                    child: Icon(
+                      HugeIconsStroke.location01,
+                      size: 20,
+                      color: colors.accent,
+                    ),
+                  ),
+                ),
+                style: TextStyle(color: colors.textPrimary, fontSize: 14),
+              ),
             ),
-          ),
-          const SizedBox(height: 12),
+            const SizedBox(height: 12),
+          ],
           Container(
             decoration: BoxDecoration(
               color: colors.surface,
@@ -996,7 +1058,7 @@ class _CartPresentation {
           title: 'Your bag',
           itemWord: 'Bag',
           merchantHint: 'Items selected from this store',
-          detailsTitle: 'Delivery details',
+          detailsTitle: 'Pickup or delivery',
           summaryTitle: 'Bag summary',
           notesHint: 'Delivery notes or preferences…',
           checkoutLabel: 'Checkout',
@@ -1011,7 +1073,7 @@ class _CartPresentation {
           title: 'Your cart',
           itemWord: 'Cart',
           merchantHint: 'Your selected items',
-          detailsTitle: 'Delivery details',
+          detailsTitle: 'Pickup or delivery',
           summaryTitle: 'Order summary',
           notesHint: 'Order notes, preferences…',
           checkoutLabel: 'Place order',
