@@ -583,13 +583,15 @@ class StorefrontService {
   /// LIFETIME owner is the UI/application operation — CartScreen's
   /// [FinancialOperationRef] — never this service or a gateway.
   ///
-  /// The [idempotencyKey] parameter is the LEGACY PRE-ARMED transport kept
-  /// for the non-production retail gateway chain
-  /// (RetailCheckoutController → RetailCheckoutOperation →
-  /// StorefrontRetailCheckoutGateway — unreachable from production UI
-  /// since TASK-012). It journals nothing, recovers nothing and disposes
-  /// nothing: a key armed this way has no retry/recovery semantics. It
-  /// must never become a second identity path for production callers.
+  /// The [idempotencyKey] parameter is a LEGACY PRE-ARMED transport (its only
+  /// caller, the unreachable retail gateway chain, was removed). It journals
+  /// nothing, recovers nothing and disposes nothing: a key armed this way has
+  /// no retry/recovery semantics. It must never become a second identity
+  /// path for production callers.
+  ///
+  /// [currency] 'GHS' checks the cart out in cedis (the server prices every
+  /// line from the shop's cedi prices and refuses one it cannot); omitted or
+  /// 'USDC' is the USDC cart.
   Future<Map<String, dynamic>> checkoutCart({
     required String businessProfileId,
     required List<Map<String, dynamic>> items,
@@ -603,9 +605,7 @@ class StorefrontService {
   }) async {
     final body = {
       'items': items,
-      // 'GHS': a cedi cart, priced from the store's own cedi prices and paid
-      // from the cedi wallet. Omitted: the USDC cart as before.
-      if (currency != null) 'currency': currency,
+      if (currency == 'GHS') 'currency': 'GHS',
       if (customerNotes != null) 'customerNotes': customerNotes,
       if (deliveryNotes != null) 'deliveryNotes': deliveryNotes,
       'paymentMode': paymentMode,

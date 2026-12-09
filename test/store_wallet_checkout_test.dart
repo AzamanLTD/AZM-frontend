@@ -60,8 +60,12 @@ class _FakeStorefront extends StorefrontService {
     this.escrowRefused = false,
     this.shortBalance = false,
     this.orders = const [],
+    this.cediOff = false,
   });
   final bool escrowRefused;
+  // The admin has not switched cedi payment on.
+  final bool cediOff;
+  final currencies = <String?>[];
   final bool shortBalance;
   final List<Map<String, dynamic>> orders;
   final modes = <String>[];
@@ -82,6 +86,34 @@ class _FakeStorefront extends StorefrontService {
     String? currency,
   }) async {
     modes.add(paymentMode);
+    currencies.add(currency);
+    if (currency == 'GHS' && cediOff) {
+      throw ApiException(
+        message:
+            'Paying in cedis from the cedi wallet is switched off at the moment. Nothing was charged.',
+        statusCode: 503,
+        code: 'NATIVE_GHS_PURCHASE_DISABLED',
+      );
+    }
+    if (currency == 'GHS') {
+      final o = _order();
+      return {
+        'order': {
+          ...o,
+          'currency': 'GHS',
+          'amountUsdc': null,
+          'amountGhs': '151.00',
+          'escrow': {
+            ...(o['escrow'] as Map<String, dynamic>),
+            'currency': 'GHS',
+            'amountUsdc': null,
+            'feeUsdc': null,
+            'amountGhs': '151.00',
+            'feeGhs': '1.51',
+          },
+        },
+      };
+    }
     if (paymentMode == 'ESCROW' && escrowRefused) {
       throw ApiException(
         message:
@@ -329,8 +361,10 @@ void main() {
   group('cart checkout', () {
     Future<_FakeStorefront> pumpCart(
       WidgetTester tester,
-      _FakeStorefront svc,
-    ) async {
+      _FakeStorefront svc, {
+      double? unitPrice = 6.25,
+      String? unitPriceGhs,
+    }) async {
       await tester.binding.setSurfaceSize(const Size(430, 1000));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
@@ -354,7 +388,8 @@ void main() {
             businessName: 'Kofi Bakery',
             productId: 'p-1',
             name: 'Sourdough',
-            unitPrice: 6.25,
+            unitPrice: unitPrice,
+            unitPriceGhs: unitPriceGhs,
             quantity: 2,
           );
       await tester.pumpAndSettle();
@@ -400,6 +435,53 @@ void main() {
         expect(find.text('Paid · held for you'), findsOneWidget);
       },
     );
+
+    testWidgets('a cedi-only product is checked out and paid in cedis', (
+      tester,
+    ) async {
+      final svc = await pumpCart(
+        tester,
+        _FakeStorefront(),
+        unitPrice: null,
+        unitPriceGhs: '75.50',
+      );
+      expect(find.textContaining('USDC'), findsNothing);
+      await checkout(tester);
+      expect(svc.currencies, ['GHS']);
+      expect(find.textContaining('Paid from your cedi wallet'), findsOneWidget);
+      expect(find.textContaining('USDC'), findsNothing);
+    });
+
+    testWidgets(
+      'cedi payment not switched on: a cart priced both ways is paid in USDC',
+      (tester) async {
+        final svc = await pumpCart(
+          tester,
+          _FakeStorefront(cediOff: true),
+          unitPriceGhs: '75.50',
+        );
+        await checkout(tester);
+        expect(svc.currencies, ['GHS', 'USDC']);
+        expect(find.text(r'$12.625 USDC'), findsOneWidget);
+      },
+    );
+
+    testWidgets('cedi payment not switched on: a cedi-only cart is told so', (
+      tester,
+    ) async {
+      final svc = await pumpCart(
+        tester,
+        _FakeStorefront(cediOff: true),
+        unitPrice: null,
+        unitPriceGhs: '75.50',
+      );
+      await checkout(tester);
+      expect(svc.currencies, ['GHS']);
+      expect(svc.funded, isEmpty);
+      expect(find.textContaining('switched off at the moment'), findsOneWidget);
+      // The cart is kept for another try.
+      expect(find.text('Sourdough'), findsWidgets);
+    });
 
     testWidgets('"Not now" keeps the order saved, not paid', (tester) async {
       final svc = await pumpCart(tester, _FakeStorefront());

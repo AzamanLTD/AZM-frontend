@@ -27,10 +27,17 @@ Future<bool> addStoreProductToCart(
   int quantity = 1,
 }) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
-  // A product with a USDC price goes in at it; one priced in cedis only goes
-  // in at its cedi price and the cart is then paid in cedis (checkout sends
-  // currency GHS and the server prices every line from the store's own cedi
-  // prices). Never at 0, never at a converted figure.
+  // The cart is checked out in cedis when every line has a cedi price, else
+  // in USDC (POST /storefront/:id/checkout prices each line again on the
+  // server). A product with no price in either is not added: never at 0,
+  // never at a converted figure. A sold-out product is not added either: the
+  // shop's stock says no (the server would refuse it with INSUFFICIENT_STOCK).
+  if (product.soldOut) {
+    messenger?.showSnackBar(
+      SnackBar(content: Text('${product.name} is sold out.')),
+    );
+    return false;
+  }
   final usdcPrice = product.knownPriceUsdc;
   final current = ref.read(cartProvider);
   final probe = current.businessProfileId == business.id
@@ -40,18 +47,13 @@ Future<bool> addStoreProductToCart(
     unitPrice: usdcPrice,
     unitPriceGhs: product.priceGhs,
   );
-  // A cedi-only product with options: the options sheet prices in USDC, so
-  // it is not offered until the sheet can price a cedi choice.
-  final cediOnlyWithOptions = usdcPrice == null && product.hasOptions;
-  if (refusal != null || cediOnlyWithOptions) {
+  if (refusal != null) {
     messenger?.showSnackBar(
       SnackBar(
         content: Text(
           refusal == 'no price'
               ? '${product.name} has no price yet, so it cannot be ordered.'
-              : cediOnlyWithOptions
-              ? '${product.name} is priced in cedis only and its options cannot be ordered in the app yet.'
-              : '${product.name} cannot share this cart: one of them is priced in cedis only. Check out first, then add it.',
+              : '${product.name} cannot share this cart: one order is paid in one currency. Check out first, then add it.',
         ),
       ),
     );

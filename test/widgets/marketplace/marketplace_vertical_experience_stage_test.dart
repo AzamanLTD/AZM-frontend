@@ -144,8 +144,10 @@ void main() {
     expect(find.text('Bestsellers'), findsNothing);
     expect(find.text('Shelf'), findsOneWidget);
     expect(find.byType(RetailCollectionBox), findsOneWidget);
-    await tester.tap(find.text('Open full catalog'));
-    expect(catalogOpened, isTrue);
+    // One way to the catalogue: the store page's own row, not a second
+    // button under the shelf.
+    expect(find.text('Open full catalog'), findsNothing);
+    expect(catalogOpened, isFalse);
   });
 
   testWidgets('hotel businesses get the floor-plan experience', (tester) async {

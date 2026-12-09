@@ -18,13 +18,14 @@ class CartItem {
   final String productId;
   final String name;
 
-  /// The line's USDC unit price, or null for a product priced in cedis only.
+  /// The line's USDC unit price, or null when the product has none (priced
+  /// in cedis only). Never 0 for unknown.
   final double? unitPrice;
 
   /// The line's exact cedi unit price ("55.50": the server's cedi price plus
-  /// any stored option cedi deltas), or null when it is not known. Cedi is
-  /// the store's own price: a cart with any cedi-only line is paid in cedis
-  /// (see [CartState.paysInCedi]); otherwise it is shown beside the USDC.
+  /// any stored option cedi deltas), or null when it is not known. When every
+  /// line has one, the cart is checked out in cedis
+  /// ([CartState.checkoutCurrency]); the server prices it again itself.
   final String? unitPriceGhs;
   final int quantity;
   final String? image_url;
@@ -97,7 +98,9 @@ class CartItem {
     return CartItem(
       productId: json['productId'] as String,
       name: json['name'] as String,
-      unitPrice: (json['unitPrice'] as num?)?.toDouble(),
+      unitPrice: (json['unitPrice'] is num && (json['unitPrice'] as num) > 0)
+          ? (json['unitPrice'] as num).toDouble()
+          : null,
       unitPriceGhs: AzMoney.ghsExact(json['unitPriceGhs'] as String?) == null
           ? null
           : (json['unitPriceGhs'] as String).trim(),
@@ -136,37 +139,57 @@ class CartState {
   bool get isEmpty => items.isEmpty;
   int get itemCount => items.fold(0, (sum, item) => sum + item.quantity);
 
-  /// The USDC subtotal. Meaningful only when [paysInCedi] is false.
-  double get subtotal =>
-      items.fold(0.0, (sum, item) => sum + (item.lineTotal ?? 0));
+  /// The USDC subtotal, only when every line has a USDC price; null
+  /// otherwise (never a partial sum).
+  double? get subtotalUsdc {
+    if (items.isEmpty) return null;
+    var sum = 0.0;
+    for (final item in items) {
+      final line = item.lineTotal;
+      if (line == null) return null;
+      sum += line;
+    }
+    return sum;
+  }
 
-  /// A cart holding a product priced in cedis only is priced and paid in
-  /// cedis: every line then carries the store's own cedi price, and checkout
-  /// asks for a cedi order. Never converted, never charged at 0.
-  bool get paysInCedi => items.any((item) => item.unitPrice == null);
+  /// Kept for change detection (animations); never shown as a price.
+  double get subtotal => subtotalUsdc ?? 0;
 
-  /// The currency checkout asks for: 'GHS' for a cedi cart, else null (the
-  /// USDC cart as before).
-  String? get checkoutCurrency => paysInCedi ? 'GHS' : null;
+  /// The currency the cart is checked out in: cedis whenever every line has
+  /// a cedi price (cedis are authoritative), else USDC when every line has a
+  /// USDC price, else null (a mix the server cannot charge as one order).
+  String? get checkoutCurrency {
+    if (items.isEmpty) return null;
+    if (subtotalGhs != null) return 'GHS';
+    if (subtotalUsdc != null) return 'USDC';
+    return null;
+  }
 
-  /// The cart total as shown everywhere: "GH₵ 111.00" for a cedi cart,
-  /// "12.50 USDC" otherwise.
-  String get totalLabel => paysInCedi
-      ? (AzMoney.ghsExact(subtotalGhs) ?? 'Price unavailable')
-      : '${AzMoney.amount(subtotal)} USDC';
+  /// The total as the customer reads it: "GH₵ 111.00", "12.50 USDC", or
+  /// null when the cart cannot be priced as one order.
+  String? get totalLabel {
+    final ghs = subtotalGhs;
+    if (ghs != null) return AzMoney.ghsExact(ghs);
+    final usdc = subtotalUsdc;
+    if (usdc != null) return '${AzMoney.amount(usdc)} USDC';
+    return null;
+  }
+
+  /// Whether this cart is paid in cedis (every line has a cedi price).
+  bool get paysInCedi => checkoutCurrency == 'GHS';
 
   /// Why a line with these prices cannot join this cart, or null when it
-  /// can. One order is paid in one currency: a cedi-only line needs every
-  /// line to have a cedi price, and a line without a cedi price cannot join
-  /// a cedi cart. A line with neither price is never added.
+  /// can. One order is paid in one currency: after adding it, every line must
+  /// have a cedi price, or every line a USDC price. A line with neither price
+  /// is never added.
   String? refusalFor({double? unitPrice, String? unitPriceGhs}) {
     final hasUsdc = unitPrice != null && unitPrice.isFinite && unitPrice > 0;
     final hasGhs = (cediPesewas(unitPriceGhs) ?? 0) > 0;
     if (!hasUsdc && !hasGhs) return 'no price';
-    if (!hasUsdc && items.any((i) => (cediPesewas(i.unitPriceGhs) ?? 0) <= 0)) {
-      return 'mixed';
-    }
-    if (!hasGhs && paysInCedi) return 'mixed';
+    final allGhs =
+        hasGhs && items.every((i) => (cediPesewas(i.unitPriceGhs) ?? 0) > 0);
+    final allUsdc = hasUsdc && items.every((i) => i.unitPrice != null);
+    if (!allGhs && !allUsdc) return 'mixed';
     return null;
   }
 
@@ -217,17 +240,16 @@ class CartState {
     businessProfileId: json['businessProfileId'] as String?,
     businessName: json['businessName'] as String?,
     experiencePreset: json['experiencePreset'] as String?,
-    // A saved line keeps a USDC price above zero or, when it has none, an
-    // exact cedi price. A line with neither (a cedi-only product an older
-    // build added at 0, without its cedi price) is dropped, not restored at
-    // 0: checkout would refuse it, and the cart must never show it as free.
+    // A saved line with neither a USDC price above zero nor an exact cedi
+    // price (an older build added a cedi-only product at 0) is dropped, not
+    // restored at 0: the cart must never show it as free.
     items: (json['items'] as List? ?? [])
         .whereType<Map>()
         .where((e) {
           final p = e['unitPrice'];
-          if (p is num && p.isFinite && p > 0) return true;
-          final g = e['unitPriceGhs'];
-          return p == null && g is String && (cediPesewas(g) ?? 0) > 0;
+          final usdc = p is num && p.isFinite && p > 0;
+          final ghs = AzMoney.ghsExact(e['unitPriceGhs'] as String?) != null;
+          return usdc || ghs;
         })
         .map((e) => CartItem.fromJson(Map<String, dynamic>.from(e)))
         .toList(),
@@ -271,7 +293,7 @@ class CartNotifier extends StateNotifier<CartState> {
     required String businessName,
     required String productId,
     required String name,
-    required double? unitPrice,
+    double? unitPrice,
     String? unitPriceGhs,
     String? imageUrl,
     String? category,

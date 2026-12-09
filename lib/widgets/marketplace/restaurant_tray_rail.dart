@@ -8,7 +8,6 @@ import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
-import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
@@ -149,12 +148,10 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
         ),
       ),
       const SizedBox(width: AzSpace.sm),
-      // Cedi leads when every line has a cedi price; the USDC figure beside
-      // it is what a USDC checkout charges. A cedi cart is paid in cedis, so
-      // no USDC figure. Otherwise the USDC total, as before.
+      // What checkout charges: cedis when every line has a cedi price, else
+      // USDC.
       Text(
-        AzMoney.ghsExact(cart.subtotalGhs) ??
-            '${AzMoney.amount(cart.subtotal)} USDC',
+        cart.totalLabel ?? '—',
         key: const ValueKey('tray-rail-subtotal'),
         // Normal tracking: the money style's display tracking (-1)
         // collapses small figures.
@@ -165,14 +162,6 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
           tracking: 0,
         ),
       ),
-      if (cart.subtotalGhs != null && !cart.paysInCedi) ...[
-        const SizedBox(width: AzSpace.xs),
-        Text(
-          'pay ${AzMoney.amount(cart.subtotal)} USDC',
-          key: const ValueKey('tray-rail-subtotal-usdc'),
-          style: AzText.caption.copyWith(color: colors.textTertiary),
-        ),
-      ],
       const SizedBox(width: AzSpace.sm),
       Icon(
         Icons.keyboard_arrow_up_rounded,
