@@ -254,17 +254,40 @@ void main() {
       );
       expect(floor2.dy, lessThan(floor1.dy), reason: 'top floor first');
 
-      // Cedis exactly; a room with no rate says so (never 0); a room not
-      // open for booking is shown closed.
-      expect(find.text('GH₵\u00a0450'), findsOneWidget);
+      // Cedis exactly; a room with no rate says so (never 0). The top floor
+      // with an open room is the one open first.
       expect(find.text('GH₵\u00a0900.50'), findsOneWidget);
       expect(find.text('No price'), findsOneWidget);
-      expect(find.text('Closed'), findsOneWidget);
+      expect(find.text('GH₵\u00a0450'), findsNothing);
 
+      // A room not open for booking is shown closed and dimmed, and a tap on
+      // it picks nothing.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('hotel-floor-tab-1')),
+      );
+      await tester.tap(find.byKey(const ValueKey('hotel-floor-tab-1')));
+      await tester.pump();
+      expect(find.text('GH₵\u00a0450'), findsOneWidget);
+      expect(find.text('Closed'), findsOneWidget);
+      final closed = tester.widget<Opacity>(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('hotel-room-2')),
+              matching: find.byType(Opacity),
+            )
+            .first,
+      );
+      expect(closed.opacity, lessThan(1));
       await tester.ensureVisible(find.byKey(const ValueKey('hotel-room-2')));
       await tester.tap(find.byKey(const ValueKey('hotel-room-2')));
+      await tester.pumpAndSettle();
+      expect(picked, isEmpty);
+
+      await tester.tap(find.byKey(const ValueKey('hotel-floor-tab-2')));
+      await tester.pump();
       await tester.ensureVisible(find.byKey(const ValueKey('hotel-room-3')));
       await tester.tap(find.byKey(const ValueKey('hotel-room-3')));
+      await tester.pumpAndSettle();
       expect(picked, ['3']);
     });
 

@@ -131,6 +131,7 @@ class AzCrate<T> extends StatefulWidget {
     this.height = 220,
     this.maxTilt = 0.62,
     this.clearOnSelect = true,
+    this.chooseOnTap = false,
   });
 
   final List<T> items;
@@ -156,6 +157,10 @@ class AzCrate<T> extends StatefulWidget {
   final double maxTilt;
 
   final bool clearOnSelect;
+
+  /// When true, one tap on any selectable item centres it and chooses it,
+  /// for pickers where a single tap already meant "this one".
+  final bool chooseOnTap;
 
   @override
   State<AzCrate<T>> createState() => _AzCrateState<T>();
@@ -287,7 +292,7 @@ class _AzCrateState<T> extends State<AzCrate<T>> with TickerProviderStateMixin {
         duration: AzMotion.duration(context, _tokens.base),
         curve: _tokens.decelerate,
       );
-      return;
+      if (!widget.chooseOnTap) return;
     }
     if (!_selectable(index)) return;
     _click();

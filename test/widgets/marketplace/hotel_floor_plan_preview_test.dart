@@ -91,8 +91,14 @@ void main() {
       lessThan(tester.getTopLeft(find.text('Floor 2')).dy),
     );
 
-    await tester.tap(find.byKey(const ValueKey('hotel-room-b')));
+    // The top floor with an open room opens first; another floor opens on
+    // a tap, and one tap on an open door picks it.
+    expect(find.byKey(const ValueKey('hotel-room-c')), findsOneWidget);
+    expect(find.byKey(const ValueKey('hotel-room-b')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('hotel-floor-tab-2')));
     await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('hotel-room-b')));
+    await tester.pumpAndSettle();
     expect(picked?.roomNumber, '204');
   });
 
