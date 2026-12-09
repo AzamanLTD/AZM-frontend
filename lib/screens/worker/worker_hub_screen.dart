@@ -3,14 +3,17 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/screens/worker/portal_companion_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/photo_studio/product_photos_screen.dart';
 import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
 import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
@@ -466,59 +469,87 @@ class _WorkSection extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
-          if (access.canRunFrontDesk) ...[
-            _WorkTile(
-              tileKey: const ValueKey('work-front-desk'),
-              colors: colors,
-              icon: Icons.room_service_outlined,
-              title: 'Front desk',
-              body: 'Arrivals and departures, check-in by ID, room moves',
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const FrontDeskScreen(),
+          // One gap between tiles, however many of the jobs are theirs.
+          ...[
+            if (access.canRunFrontDesk)
+              _WorkTile(
+                tileKey: const ValueKey('work-front-desk'),
+                colors: colors,
+                icon: Icons.room_service_outlined,
+                title: 'Front desk',
+                body: 'Arrivals and departures, check-in by ID, room moves',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const FrontDeskScreen(),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          if (access.canKeepRooms) ...[
-            _WorkTile(
-              tileKey: const ValueKey('work-my-rooms'),
-              colors: colors,
-              icon: Icons.bed_outlined,
-              title: 'My rooms',
-              body: 'Your rooms today, tasks to take, and room problems',
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const MyRoomsScreen()),
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          if (access.canCheckIn)
-            _WorkTile(
-              tileKey: const ValueKey('work-checkin'),
-              colors: colors,
-              icon: Icons.qr_code_scanner_rounded,
-              title: 'Check in / Board',
-              body: 'Scan a guest or passenger code, or find them by AZM-ID',
-              onTap: () => context.push('/marketplace/business/checkin'),
-            ),
-          if (access.canCheckIn && access.canShootProducts)
-            const SizedBox(height: 10),
-          if (access.canShootProducts)
-            _WorkTile(
-              tileKey: const ValueKey('work-product-photos'),
-              colors: colors,
-              icon: Icons.add_a_photo_rounded,
-              title: 'Product photos',
-              body:
-                  'Take a product\'s picture, cut out the background and upload it',
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ProductPhotosScreen(),
+            if (access.canKeepRooms)
+              _WorkTile(
+                tileKey: const ValueKey('work-my-rooms'),
+                colors: colors,
+                icon: Icons.bed_outlined,
+                title: 'My rooms',
+                body: 'Your rooms today, tasks to take, and room problems',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const MyRoomsScreen(),
+                  ),
                 ),
               ),
-            ),
+            if (access.canWaitTables)
+              _WorkTile(
+                tileKey: const ValueKey('work-floor'),
+                colors: colors,
+                icon: HugeIconsStroke.diningTable,
+                title: 'Floor',
+                body:
+                    'Your tables: confirm dishes to the kitchen, serve what is ready',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => WaiterFloorScreen(
+                      businessName: access.business.businessName,
+                    ),
+                  ),
+                ),
+              ),
+            if (access.canCheckIn)
+              _WorkTile(
+                tileKey: const ValueKey('work-checkin'),
+                colors: colors,
+                icon: Icons.qr_code_scanner_rounded,
+                title: 'Check in / Board',
+                body: 'Scan a guest or passenger code, or find them by AZM-ID',
+                onTap: () => context.push('/marketplace/business/checkin'),
+              ),
+            if (access.canShootProducts)
+              _WorkTile(
+                tileKey: const ValueKey('work-product-photos'),
+                colors: colors,
+                icon: Icons.add_a_photo_rounded,
+                title: 'Product photos',
+                body:
+                    'Take a product\'s picture, cut out the background and upload it',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ProductPhotosScreen(),
+                  ),
+                ),
+              ),
+            if (access.canPairWithPortal)
+              _WorkTile(
+                tileKey: const ValueKey('work-pair-portal'),
+                colors: colors,
+                icon: HugeIconsStroke.smartPhone01,
+                title: 'Pair with the portal',
+                body: 'Use this phone as the portal\'s scanner for your shift',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const PortalCompanionScreen(),
+                  ),
+                ),
+              ),
+          ].expand((tile) => [const SizedBox(height: 10), tile]).skip(1),
         ],
       ),
     );

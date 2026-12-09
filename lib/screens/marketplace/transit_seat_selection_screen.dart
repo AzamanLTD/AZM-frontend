@@ -12,7 +12,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/config.dart';
 import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway.dart';
+import 'package:azaman/marketplace/experiences/transit/server_transit_hold_gateway.dart';
+import 'package:azaman/services/ride_service.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/marketplace/experiences/transit/transit_boarding.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/money_refusal_copy.dart';
@@ -33,8 +37,10 @@ import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
 class TransitSeatSelectionScreen extends ConsumerStatefulWidget {
   final String tripId;
 
-  /// Seat-hold gateway. Defaults to [DemoTransitHoldGateway]; inject a real
-  /// gateway when the backend hold endpoint exists.
+  /// Seat-hold gateway. Defaults to the server's hold
+  /// ([ServerTransitHoldGateway]: the seats are kept for this passenger and
+  /// nobody else can hold or book them until it expires); the demo build
+  /// uses the local stand-in.
   final TransitHoldGateway? holdGateway;
 
   /// Injectable clock for the hold countdown ring (tests). Defaults to the
@@ -94,7 +100,11 @@ class _TransitSeatSelectionScreenState
   void initState() {
     super.initState();
     _seatController = SeatSelectorController();
-    _holdGateway = widget.holdGateway ?? const DemoTransitHoldGateway();
+    _holdGateway =
+        widget.holdGateway ??
+        (AppConfig.demoMode
+            ? const DemoTransitHoldGateway()
+            : ServerTransitHoldGateway(ref.read(rideServiceProvider)));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         ref.read(selectedSeatsProvider.notifier).state = <String>{};
@@ -126,6 +136,37 @@ class _TransitSeatSelectionScreenState
         // or one still in progress, and a 503 can be a refusal before
         // anything ran.
         final proven = refusalCopyForCode(code, action: 'booking');
+        if (code == 'GHS_INSUFFICIENT_BALANCE') {
+          // The cedi wallet cannot cover it: nothing was booked or charged.
+          ref.invalidate(transitPaymentQuoteProvider);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text(
+                'Your cedi wallet does not cover this. Nothing was charged.',
+              ),
+              backgroundColor: colors.warning,
+              action: SnackBarAction(label: 'Add money', onPressed: _addMoney),
+            ),
+          );
+          return;
+        }
+        if (code == 'SEATS_HELD' || code == 'SEATS_TAKEN') {
+          // Someone else holds or booked a seat first: show the map as it is
+          // now and let the passenger pick again. Nothing was charged.
+          ref.invalidate(seatAvailabilityProvider(widget.tripId));
+          ++_holdGeneration;
+          _activeHoldGeneration = null;
+          setState(() => _activeHold = null);
+          ref.read(selectedSeatsProvider.notifier).state = <String>{};
+          _seatController.clearSelection();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('$message Nothing was charged.'),
+              backgroundColor: colors.warning,
+            ),
+          );
+          return;
+        }
         if (code == 'INSUFFICIENT_BALANCE') {
           // Nothing was booked or charged (the whole transaction rolled
           // back). Refresh the quote so the dock offers Add money.
@@ -155,6 +196,8 @@ class _TransitSeatSelectionScreenState
               'SELF_PAYMENT',
               'DUPLICATE_SEATS',
               'PAYEE_UNAVAILABLE',
+              'NATIVE_GHS_PURCHASE_DISABLED',
+              'GHS_WALLET_UNRECONCILED',
             }.contains(code)) {
           // A definitive refusal before anything was charged: the server's
           // own words.
@@ -212,6 +255,7 @@ class _TransitSeatSelectionScreenState
         departureTime: trip?.departureAt ?? DateTime.now(),
         pending: !confirmed,
         paidTotalUsdc: result.paidTotalUsdc,
+        paidTotalGhs: result.paidTotalGhs,
         keepsake: trip == null || !confirmed
             ? null
             : Column(
@@ -241,11 +285,34 @@ class _TransitSeatSelectionScreenState
 
   @override
   void dispose() {
+    // Let the server hold go now rather than at its expiry, so the seats are
+    // back on sale for the next passenger at once.
+    _releaseHold(_activeHold);
     for (final controller in _passengerNames.values) {
       controller.dispose();
     }
     _seatController.dispose();
     super.dispose();
+  }
+
+  void _releaseHold(TransitHoldSuccess? hold) {
+    final gateway = _holdGateway;
+    if (hold == null || gateway is! TransitHoldReleaser) return;
+    (gateway as TransitHoldReleaser).release(hold.holdId);
+  }
+
+  /// The cedi fare of the selection before the server's quote lands
+  /// ("300.00"), or null on a trip still priced in USDC.
+  String? _totalFareGhs(SeatAvailability? availability, Set<String> selected) {
+    if (availability == null || !availability.isCedi) return null;
+    var pesewas = 0;
+    for (final id in selected) {
+      final seat = availability.seats.where((s) => s.seatId == id).firstOrNull;
+      final p = ghsToPesewas(seat?.fareGhs ?? availability.fareGhs);
+      if (p == null) return null;
+      pesewas += p;
+    }
+    return pesewasToGhs(pesewas);
   }
 
   double _totalFare(SeatAvailability? availability, Set<String> selected) {
@@ -270,10 +337,14 @@ class _TransitSeatSelectionScreenState
         // displayed hold drops immediately. A hold belongs to exactly
         // one selection generation (corrigendum §7).
         final generation = ++_holdGeneration;
+        final previous = _activeHold;
         setState(() => _activeHold = null);
         _activeHoldGeneration = null;
         if (next.isNotEmpty) {
+          // The server replaces this passenger's earlier hold on the trip.
           _placeHold(next, generation);
+        } else {
+          _releaseHold(previous);
         }
       }
       _passengerNames.removeWhere((id, controller) {
@@ -311,6 +382,23 @@ class _TransitSeatSelectionScreenState
       });
       if (result is TransitHoldFailure) {
         final colors = ref.read(themeProvider.select((t) => t.colors));
+        if (result.seatGone) {
+          // Another passenger has one of these seats: show the map as it is
+          // now and let go of exactly those seats.
+          ref.invalidate(seatAvailabilityProvider(widget.tripId));
+          final gone = result.seats.toSet();
+          if (gone.isEmpty) {
+            ref.read(selectedSeatsProvider.notifier).state = <String>{};
+            _seatController.clearSelection();
+          } else {
+            for (final id in gone) {
+              _seatController.deselectSeat(id);
+            }
+            ref.read(selectedSeatsProvider.notifier).state = selected
+                .where((id) => !gone.contains(id))
+                .toSet();
+          }
+        }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(result.message),
@@ -434,7 +522,13 @@ class _TransitSeatSelectionScreenState
     final names = selected
         .map((id) => _passengerNames[id]?.text.trim() ?? '')
         .toList(growable: false);
-    final total = usdcExactLabel(quote.totalUsdc);
+    final total = quote.isCedi
+        ? (AzMoney.ghsExact(quote.totalGhs) ?? '')
+        : usdcExactLabel(quote.totalUsdc);
+    // Only a server hold is sent with the booking (which uses it up).
+    final holdId = _holdGateway is TransitHoldReleaser
+        ? _activeHold?.holdId
+        : null;
     await withSecondFactor<void>(
       context,
       initial: secondFactorKindFor(ref.read(authProvider).user),
@@ -448,7 +542,9 @@ class _TransitSeatSelectionScreenState
             seatIds: selected.toList(growable: false),
             passengerNames: names.any((name) => name.isNotEmpty) ? names : null,
             secondFactor: factor,
-            expectedTotalUsdc: quote.totalUsdc,
+            expectedTotalUsdc: quote.isCedi ? null : quote.totalUsdc,
+            expectedTotalGhs: quote.isCedi ? quote.totalGhs : null,
+            holdId: holdId,
             operationType: _bookingActionId,
             ref: _bookingRef,
           ),
@@ -557,6 +653,7 @@ class _TransitSeatSelectionScreenState
                 _BookingDock(
                   selected: selected,
                   fare: _totalFare(availability, selected),
+                  fareGhs: _totalFareGhs(availability, selected),
                   quote: quote,
                   colors: colors,
                   busy: booking.isLoading,
@@ -569,6 +666,7 @@ class _TransitSeatSelectionScreenState
                     ),
                   ),
                   holdExpiresAt: _activeHold?.expiresAt,
+                  holdWindow: _activeHold?.window ?? transitHoldWindow,
                   holdClock: widget.holdClock,
                   onHoldExpired: holdGenerationAtBuild == null
                       ? null
@@ -633,7 +731,7 @@ class _JourneyStrip extends StatelessWidget {
         : '${trip!.origin} → ${trip!.destination}';
     final detail = trip == null
         ? '${availability.availableCount} of ${availability.totalSeats} open'
-        : '${trip!.vehicleType} · ${MaterialLocalizations.of(context).formatMediumDate(trip!.departureAt)} · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(trip!.departureAt))}';
+        : '${trip!.vehicleLabel} · ${MaterialLocalizations.of(context).formatMediumDate(trip!.departureAt.toLocal())} · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(trip!.departureAt.toLocal()))}';
 
     return Container(
       width: double.infinity,
@@ -677,7 +775,9 @@ class _JourneyStrip extends StatelessWidget {
             ),
           ),
           Text(
-            transitFareLabel(availability.fareUsdc),
+            availability.isCedi
+                ? (AzMoney.ghsExact(availability.fareGhs) ?? '')
+                : transitFareLabel(availability.fareUsdc),
             style: TextStyle(
               color: colors.accent,
               fontSize: 13,
@@ -723,6 +823,9 @@ String usdcExactLabel(double v) {
 class _BookingDock extends StatelessWidget {
   final Set<String> selected;
   final double fare;
+
+  /// The selection's cedi fare before the quote lands, on a cedi trip.
+  final String? fareGhs;
   final AsyncValue<TransitPaymentQuote>? quote;
   final AzamanColors colors;
   final bool busy;
@@ -731,12 +834,14 @@ class _BookingDock extends StatelessWidget {
   final VoidCallback onAddMoney;
   final VoidCallback onRetryQuote;
   final DateTime? holdExpiresAt;
+  final Duration holdWindow;
   final VoidCallback? onHoldExpired;
   final DateTime Function()? holdClock;
 
   const _BookingDock({
     required this.selected,
     required this.fare,
+    this.fareGhs,
     required this.quote,
     required this.colors,
     required this.busy,
@@ -745,6 +850,7 @@ class _BookingDock extends StatelessWidget {
     required this.onAddMoney,
     required this.onRetryQuote,
     this.holdExpiresAt,
+    this.holdWindow = transitHoldWindow,
     this.onHoldExpired,
     this.holdClock,
   });
@@ -755,6 +861,20 @@ class _BookingDock extends StatelessWidget {
     final seats = (selected.toList()..sort());
     final q = quote?.valueOrNull;
     final quoteFailed = quote?.hasError == true && q == null;
+    final cedi = q?.isCedi ?? fareGhs != null;
+    String ghs(String? v) => AzMoney.ghsExact(v) ?? '…';
+    final short = q == null
+        ? false
+        : (q.isCedi ? q.shortfallPesewas > 0 : q.shortfallUsdc > 0);
+    final fareText = q == null
+        ? (cedi ? ghs(fareGhs) : usdcExactLabel(fare))
+        : (q.isCedi ? ghs(q.fareGhs) : usdcExactLabel(q.fareUsdc));
+    final feeText = q == null
+        ? '…'
+        : (q.isCedi ? ghs(q.feeGhs) : usdcExactLabel(q.feeUsdc));
+    final totalText = q == null
+        ? '…'
+        : (q.isCedi ? ghs(q.totalGhs) : '${usdcExactLabel(q.totalUsdc)} USDC');
     final onAccent = colors.accent.computeLuminance() > 0.5
         ? Colors.black
         : Colors.white;
@@ -786,10 +906,15 @@ class _BookingDock extends StatelessWidget {
       ctaAction = null;
       ctaIcon = null;
     } else if (q.canPay) {
-      ctaLabel = 'Pay ${usdcExactLabel(q.totalUsdc)}';
+      ctaLabel =
+          'Pay ${q.isCedi ? ghs(q.totalGhs) : usdcExactLabel(q.totalUsdc)}';
       ctaAction = () => onPay(q);
       ctaIcon = null;
-    } else if (q.shortfallUsdc > 0) {
+    } else if (q.isCedi && !q.cediPayEnabled) {
+      ctaLabel = 'Cedi payments are paused';
+      ctaAction = null;
+      ctaIcon = null;
+    } else if (short) {
       ctaLabel = 'Add money';
       ctaAction = onAddMoney;
       ctaIcon = Icons.add_rounded;
@@ -803,7 +928,13 @@ class _BookingDock extends StatelessWidget {
         ? (quoteFailed
               ? 'We could not work out the total. Nothing was charged.'
               : 'Paid from your Azaman wallet.')
-        : q.shortfallUsdc > 0
+        : q.isCedi
+        ? (short
+              ? 'Your cedi wallet has ${ghs(q.availableGhs)}. Add ${ghs(pesewasToGhs(q.shortfallPesewas))} to pay.'
+              : q.availableGhs == null
+              ? 'From your cedi wallet. Held for the operator until the trip.'
+              : 'From your cedi wallet · ${ghs(q.availableGhs)} available. Held for the operator until the trip.')
+        : short
         ? 'Your wallet has ${usdcExactLabel(q.availableUsdc)}. Add ${usdcExactLabel(q.shortfallUsdc)} to pay.'
         : 'From your wallet · ${usdcExactLabel(q.availableUsdc)} available. Held for the operator until the trip.';
 
@@ -861,7 +992,7 @@ class _BookingDock extends StatelessWidget {
                     const SizedBox(width: 8),
                     TransitHoldRing(
                       expiresAt: holdExpiresAt,
-                      window: transitHoldWindow,
+                      window: holdWindow,
                       accentColor: colors.accent,
                       warningColor: colors.warning,
                       dangerColor: colors.danger,
@@ -896,7 +1027,7 @@ class _BookingDock extends StatelessWidget {
                             style: line(colors.textSecondary),
                           ),
                           TextSpan(
-                            text: usdcExactLabel(q?.fareUsdc ?? fare),
+                            text: fareText,
                             style: line(colors.textPrimary, w: FontWeight.w600),
                           ),
                         ],
@@ -911,7 +1042,7 @@ class _BookingDock extends StatelessWidget {
                             style: line(colors.textSecondary),
                           ),
                           TextSpan(
-                            text: q == null ? '…' : usdcExactLabel(q.feeUsdc),
+                            text: feeText,
                             style: line(colors.textPrimary, w: FontWeight.w600),
                           ),
                         ],
@@ -942,7 +1073,7 @@ class _BookingDock extends StatelessWidget {
                   ),
                   const Spacer(),
                   Text(
-                    q == null ? '…' : '${usdcExactLabel(q.totalUsdc)} USDC',
+                    totalText,
                     key: const ValueKey('transit-dock-total'),
                     style: line(
                       colors.textPrimary,
@@ -959,9 +1090,7 @@ class _BookingDock extends StatelessWidget {
                   walletLine,
                   key: const ValueKey('transit-dock-wallet'),
                   style: line(
-                    q != null && q.shortfallUsdc > 0
-                        ? colors.warning
-                        : colors.textTertiary,
+                    short ? colors.warning : colors.textTertiary,
                     size: 11.5,
                   ),
                 ),
