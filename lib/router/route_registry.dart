@@ -87,6 +87,7 @@ abstract final class AzRouteNames {
   static const businessMarketHome = 'business-market-home';
   static const businessMarketMix = 'business-market-mix';
   static const checkinQr = 'checkin-qr';
+  static const yourStay = 'your-stay';
   static const businessCheckin = 'business-checkin';
   static const transitTrips = 'transit-trips';
   static const businessTransitTrips = 'business-transit-trips';

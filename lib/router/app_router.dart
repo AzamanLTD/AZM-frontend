@@ -124,6 +124,7 @@ import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/screens/marketplace/business_dashboard_screen.dart';
 import 'package:azaman/screens/marketplace/checkin_qr_screen.dart';
+import 'package:azaman/marketplace/experiences/hotel/hotel_experience.dart';
 import 'package:azaman/screens/marketplace/business_checkin_screen.dart';
 import 'package:azaman/screens/marketplace/ride_search_screen.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
@@ -803,6 +804,19 @@ GoRouter _buildAppRouter() => GoRouter(
     // catch-style route MUST stay last among the `/business/...` group so the
     // literal sub-routes (search / register / notifications / :bizId/products)
     // win over it.
+    // The guest's own page for one hotel stay: room, dates, check-in QR,
+    // what it cost and where the money is.
+    GoRoute(
+      path: '/stays/:reservationId',
+      name: AzRouteNames.yourStay,
+      pageBuilder: (context, state) => risePage(
+        key: state.pageKey,
+        restorationId: state.name,
+        child: YourStayScreen(
+          reservationId: state.pathParameters['reservationId']!,
+        ),
+      ),
+    ),
     GoRoute(
       path: '/marketplace/booking/checkin-qr/:reservationId',
       name: AzRouteNames.checkinQr,
@@ -895,6 +909,7 @@ GoRouter _buildAppRouter() => GoRouter(
       builder: (context, state) => HotelBookingScreen(
         bizId: state.pathParameters['bizId']!,
         roomType: state.uri.queryParameters['roomType'],
+        roomId: state.uri.queryParameters['roomId'],
       ),
     ),
     GoRoute(

@@ -79,6 +79,7 @@ class _FakeStorefront extends StorefrontService {
     FinancialOperationRef? ref,
     String? idempotencyKey,
     String paymentMode = 'DIRECT',
+    String? currency,
   }) async {
     modes.add(paymentMode);
     if (paymentMode == 'ESCROW' && escrowRefused) {

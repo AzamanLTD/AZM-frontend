@@ -55,6 +55,10 @@ class SocketService {
       <void Function(Map<String, dynamic>)>{};
   final Set<void Function(Map<String, dynamic>)> _tabKitchenListeners =
       <void Function(Map<String, dynamic>)>{};
+  // The waiter's floor: kitchen-room events and the waiter's own buzz.
+  final Set<void Function(String, Map<String, dynamic>)> _floorListeners =
+      <void Function(String, Map<String, dynamic>)>{};
+  bool _kitchenJoined = false;
   void Function(Map<String, dynamic>)? _onBusinessOrderDelivered;
   void Function(Map<String, dynamic>)? _onOrderLocation;
   void Function(Map<String, dynamic>)? _onOrderStatus;
@@ -114,6 +118,79 @@ class SocketService {
   void removeTabKitchenUpdatedListener(
     void Function(Map<String, dynamic>) cb,
   ) => _tabKitchenListeners.remove(cb);
+
+  /// The waiter's floor: every event in [floorEvents], with its name.
+  void onFloorEvent(void Function(String, Map<String, dynamic>) cb) =>
+      _floorListeners.add(cb);
+  void removeFloorEventListener(
+    void Function(String, Map<String, dynamic>) cb,
+  ) => _floorListeners.remove(cb);
+
+  /// Events the waiter's floor listens to: the kitchen room (tickets, the
+  /// pass, the hold, who has which table, sold-out dishes) and the waiter's
+  /// own buzz (AZM-backend docs/live-events.md).
+  static const floorEvents = <String>[
+    'kds_new_order',
+    'kds_order_updated',
+    'kds_pass_ready',
+    'kds_hold_changed',
+    'menu_item_availability',
+    'floor_tab_updated',
+    'waiter_pass_ready',
+    'waiter_confirm_needed',
+  ];
+
+  void _dispatchFloor(String event, dynamic data) {
+    try {
+      final payload = _toMap(data);
+      for (final cb in List<void Function(String, Map<String, dynamic>)>.from(
+        _floorListeners,
+      )) {
+        try {
+          cb(event, payload);
+        } catch (callbackError) {
+          debugPrint('[SocketService] $event listener error: $callbackError');
+        }
+      }
+    } catch (e) {
+      debugPrint('[SocketService] $event parse error: $e');
+    }
+  }
+
+  /// Follow the kitchen of the caller's own business (the server picks it).
+  /// Kept across reconnects until [leaveBusinessKitchen].
+  void joinBusinessKitchen() {
+    if (_kitchenJoined) return;
+    _kitchenJoined = true;
+    final socket = _socket;
+    if (socket != null) _emitKitchenRoom(socket, 'join_business_kitchen');
+  }
+
+  void leaveBusinessKitchen() {
+    if (!_kitchenJoined) return;
+    _kitchenJoined = false;
+    final socket = _socket;
+    if (socket != null) _emitKitchenRoom(socket, 'leave_business_kitchen');
+  }
+
+  void _emitKitchenRoom(io.Socket socket, String event) {
+    socket.emitWithAck(
+      event,
+      <String, dynamic>{},
+      ack: ([dynamic reply]) {
+        if (!AppConfig.enableNetworkLogs) return;
+        final ok = reply is Map && reply['ok'] == true;
+        if (!ok) debugPrint('[SocketService] $event refused: $reply');
+      },
+    );
+  }
+
+  @visibleForTesting
+  int get floorListenerCount => _floorListeners.length;
+
+  @visibleForTesting
+  bool get kitchenJoinedForTesting => _kitchenJoined;
+
   void onBusinessOrderDelivered(void Function(Map<String, dynamic>) cb) =>
       _onBusinessOrderDelivered = cb;
   void onOrderLocation(void Function(Map<String, dynamic>) cb) =>
@@ -256,6 +333,16 @@ class SocketService {
         break;
       case 'tab_kitchen_updated':
         _dispatchMapListeners(_tabKitchenListeners, data, event);
+        break;
+      case 'kds_new_order':
+      case 'kds_order_updated':
+      case 'kds_pass_ready':
+      case 'kds_hold_changed':
+      case 'menu_item_availability':
+      case 'floor_tab_updated':
+      case 'waiter_pass_ready':
+      case 'waiter_confirm_needed':
+        _dispatchFloor(event, data);
         break;
       default:
         throw ArgumentError.value(event, 'event', 'Unsupported test event');
@@ -443,6 +530,9 @@ class SocketService {
         'tab_kitchen_updated',
       ),
     );
+    for (final event in floorEvents) {
+      socket.on(event, (data) => _dispatchFloor(event, data));
+    }
     socket.on(
       'dine_in_tab_finalized',
       (data) => _dispatchMapListeners(
@@ -554,6 +644,7 @@ class SocketService {
     for (final id in _joinedDineInTabRooms) {
       _emitTabRoom(socket, 'join_dinein_tab', id);
     }
+    if (_kitchenJoined) _emitKitchenRoom(socket, 'join_business_kitchen');
   }
 
   void joinTradeRoom(String tradeId) {
@@ -672,6 +763,7 @@ class SocketService {
     _joinedGroupRooms.clear();
     _joinedOrderRooms.clear();
     _joinedDineInTabRooms.clear();
+    _kitchenJoined = false;
     _bizNotificationDeduper.clear();
     _clearCallbacks();
   }
@@ -688,6 +780,7 @@ class SocketService {
     _onBizNotificationsUpdated = null;
     _dineInTabEventListeners.clear();
     _tabKitchenListeners.clear();
+    _floorListeners.clear();
     _onBusinessOrderDelivered = null;
     _onOrderLocation = null;
     _onOrderStatus = null;

@@ -274,8 +274,10 @@ class _StayDateRibbonState extends State<StayDateRibbon> {
         index >= startIdx &&
         index < endIdx;
     final isCheckIn = index == startIdx;
+    // The backend's weekend nights (hotelPricingService): Saturday and
+    // Sunday.
     final weekend =
-        day.weekday == DateTime.friday || day.weekday == DateTime.saturday;
+        day.weekday == DateTime.saturday || day.weekday == DateTime.sunday;
     final rate = weekend
         ? (widget.weekendRate ?? widget.nightlyRate)
         : widget.nightlyRate;

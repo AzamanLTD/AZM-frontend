@@ -59,6 +59,11 @@ class GroupSummary {
   final List<GroupMember> members;
   final DateTime updatedAt;
 
+  /// This member's own chat-list choices (false when the server has not
+  /// sent them).
+  final bool muted;
+  final bool archived;
+
   GroupSummary({
     required this.id,
     required this.name,
@@ -70,7 +75,24 @@ class GroupSummary {
     this.initiationDeadline,
     required this.members,
     required this.updatedAt,
+    this.muted = false,
+    this.archived = false,
   });
+
+  GroupSummary copyWith({bool? muted, bool? archived}) => GroupSummary(
+    id: id,
+    name: name,
+    description: description,
+    avatarUrl: avatarUrl,
+    status: status,
+    susuGroupId: susuGroupId,
+    susuStatus: susuStatus,
+    initiationDeadline: initiationDeadline,
+    members: members,
+    updatedAt: updatedAt,
+    muted: muted ?? this.muted,
+    archived: archived ?? this.archived,
+  );
 
   bool get isSusuEnabled => susuGroupId != null;
   bool get isSusuConfiguring => susuStatus == 'CONFIGURING';
@@ -93,6 +115,8 @@ class GroupSummary {
     updatedAt: j['updatedAt'] != null
         ? DateTime.tryParse(j['updatedAt'].toString()) ?? DateTime.now()
         : DateTime.now(),
+    muted: j['muted'] == true,
+    archived: j['archived'] == true,
   );
 }
 
@@ -137,6 +161,31 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
     await refresh();
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     return GroupSummary.fromJson(body['group']);
+  }
+
+  /// Mutes or archives this group in the member's own chat list. The list
+  /// changes at once and goes back if the server refuses.
+  Future<void> setChatPreference(
+    String groupId, {
+    bool? muted,
+    bool? archived,
+  }) async {
+    final before = state.valueOrNull;
+    if (before == null) return;
+    state = AsyncValue.data([
+      for (final g in before)
+        g.id == groupId ? g.copyWith(muted: muted, archived: archived) : g,
+    ]);
+    try {
+      final res = await apiClient.put(
+        '/group-chats/$groupId/chat-preferences',
+        {'muted': ?muted, 'archived': ?archived},
+      );
+      if (res.statusCode != 200) throw Exception(_msg(res.body));
+    } catch (e) {
+      state = AsyncValue.data(before);
+      rethrow;
+    }
   }
 
   String _msg(String body) {

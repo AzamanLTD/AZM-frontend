@@ -1,32 +1,45 @@
 // =============================================================================
-// SUSU HUB SCREEN — Phase 4 (Master Sprint, 2026-05-31)
+// SUSU HUB SCREEN
 //
-// Lists the caller's own Susus, grouped by status (Pending / Active /
-// Completed / Frozen). Each tile shows next-cycle countdown, payoutSlot,
-// and role. The FAB routes to /susu/create.
+// Lists the caller's own Susus, in Home's two tones (AzTwoToneFrame):
+//   • upper: what matters now — the next contribution due, the member's own
+//     payout turn, and the two actions (start a Susu, credit score);
+//   • lower: the member's Susus grouped by status (Frozen / Pending / Active /
+//     Completed) as cards with cycle progress, payout slot and what is due.
 //
 // Privacy: this screen only renders Susus the caller is a member of —
 // the backend's `GET /api/susu/me` already filters appropriately. We
 // never call any list endpoint that could leak non-member Susus.
 //
-// UI guardrails: the screen sits over the existing themed background
-// (Eclipse Glow, etc.) by leaving Scaffold.backgroundColor transparent.
-// We never override the gamification XP bars or oracle timers — those
-// belong to other surfaces (home, vendor dashboard) and are not touched.
+// What the server sends per row (susuOverlayController.listMine): the group,
+// the caller's own member row (status, cycleSlot — no role), the FIRST
+// PENDING cycle only (cycleNumber, collectionDate, payoutUserId,
+// payoutAmount) and the group chat's name. Everything below is read from
+// that; nothing is filled in. A cycle already collecting is not PENDING, so
+// it does not appear as "next" — the copy says "next cycle", not "due now".
+//
+// Amounts are in the group's own denomination (USDC, contributionUsdc) and
+// are hidden while money is locked (MoneyText).
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/susu_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/screens/susu/susu_credit_score_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
-import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/theme/az_space.dart';
 
 class SusuHubScreen extends ConsumerWidget {
@@ -81,7 +94,7 @@ class SusuHubScreen extends ConsumerWidget {
                   Navigator.of(ctx).pop();
                   ctx.push('/messages');
                 },
-                icon: const Icon(Icons.chat_outlined, size: 16),
+                icon: const Icon(HugeIconsSolid.message01, size: 16),
                 label: const Text(
                   'Go to Chats',
                   style: TextStyle(
@@ -90,11 +103,11 @@ class SusuHubScreen extends ConsumerWidget {
                   ),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: colors.warning,
-                  foregroundColor: Colors.black,
+                  backgroundColor: colors.textPrimary,
+                  foregroundColor: colors.isDark ? Colors.black : Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(11),
+                    borderRadius: BorderRadius.circular(12),
                   ),
                   elevation: 0,
                 ),
@@ -108,73 +121,328 @@ class SusuHubScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
     final listAsync = ref.watch(susuListProvider);
+    final myId = ref.watch(authProvider).user?.id;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: Text(
-          'Susu',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.3,
+    return AzTwoToneFrame(
+      doodles: DoodlePage.susu,
+      title: 'Susu',
+      titleKey: const ValueKey('susu-title'),
+      scrollKey: const ValueKey('susu-scroll'),
+      onRefresh: () => ref.read(susuListProvider.notifier).refresh(),
+      actions: [
+        AzFrameIconButton(
+          icon: HugeIconsSolid.analytics01,
+          label: 'Credit Score',
+          onTap: () => pushWithVerticalTransition(
+            context,
+            const SusuCreditScoreScreen(),
           ),
         ),
-        actions: [
-          IconButton(
-            icon: Icon(Icons.credit_score, color: colors.textPrimary, size: 20),
-            onPressed: () => pushWithVerticalTransition(
-              context,
-              const SusuCreditScoreScreen(),
+      ],
+      upper: (context, tone) => _Upper(
+        tone: tone,
+        rows: listAsync.valueOrNull,
+        failed: listAsync.hasError && !listAsync.hasValue,
+        myId: myId,
+        onStart: () => _showStartHelp(context, ref.read(themeProvider).colors),
+        onCreditScore: () =>
+            pushWithVerticalTransition(context, const SusuCreditScoreScreen()),
+      ),
+      lower: (context, tone) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+        child: listAsync.when(
+          loading: () => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 40),
+            child: Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: tone.lowerInk,
+                ),
+              ),
             ),
-            tooltip: 'Credit Score',
           ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        backgroundColor: colors.warning,
-        foregroundColor: Colors.black,
-        elevation: 1,
-        onPressed: () => _showStartHelp(context, colors),
-        icon: const Icon(Icons.add, size: 18),
-        label: const Text(
-          'Start a Susu',
-          style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: 0.3),
-        ),
-      ),
-      body: SafeArea(
-        child: AzPullToRefresh(
-          color: colors.warning,
-          onRefresh: () => ref.read(susuListProvider.notifier).refresh(),
-          child: listAsync.when(
-            loading: () =>
-                Center(child: CircularProgressIndicator(color: colors.warning)),
-            error: (e, _) => _ErrorView(error: e, colors: colors),
-            data: (rows) => _HubBody(rows: rows, colors: colors),
-          ),
+          error: (e, _) => _ErrorView(tone: tone),
+          data: (rows) => _HubBody(rows: rows, tone: tone, myId: myId),
         ),
       ),
     );
   }
 }
 
-class _HubBody extends StatelessWidget {
-  final List<SusuSummary> rows;
-  final AzamanColors colors;
-  const _HubBody({required this.rows, required this.colors});
+// ── UPPER ─────────────────────────────────────────────────────────────────
+
+/// The Susu that needs the member soonest: the active group whose next
+/// pending cycle runs first.
+SusuSummary? _nextDue(List<SusuSummary> rows) {
+  SusuSummary? best;
+  for (final s in rows) {
+    if (s.status != SusuStatus.active || s.nextCycle == null) continue;
+    if (best == null ||
+        s.nextCycle!.scheduledRunAt.isBefore(best.nextCycle!.scheduledRunAt)) {
+      best = s;
+    }
+  }
+  return best;
+}
+
+/// The active group where the member's own turn is closest: a next cycle
+/// that pays the member wins; otherwise the group with a known slot.
+SusuSummary? _myTurn(List<SusuSummary> rows, String? myId) {
+  SusuSummary? paysMe;
+  SusuSummary? withSlot;
+  for (final s in rows) {
+    if (s.status != SusuStatus.active) continue;
+    final c = s.nextCycle;
+    if (c != null && myId != null && '${c.payoutUserId}' == myId) {
+      if (paysMe == null ||
+          c.scheduledRunAt.isBefore(paysMe.nextCycle!.scheduledRunAt)) {
+        paysMe = s;
+      }
+    } else if (s.myCycleSlot != null && withSlot == null) {
+      withSlot = s;
+    }
+  }
+  return paysMe ?? withSlot;
+}
+
+String _when(DateTime at, {DateTime? now}) {
+  final diff = at.difference(now ?? DateTime.now());
+  if (diff.isNegative) return 'now';
+  if (diff.inDays >= 1) return 'in ${diff.inDays}d';
+  if (diff.inHours >= 1) return 'in ${diff.inHours}h';
+  if (diff.inMinutes >= 1) return 'in ${diff.inMinutes}m';
+  return 'in <1m';
+}
+
+class _Upper extends StatelessWidget {
+  const _Upper({
+    required this.tone,
+    required this.rows,
+    required this.failed,
+    required this.myId,
+    required this.onStart,
+    required this.onCreditScore,
+  });
+
+  final AzTwoTone tone;
+  final List<SusuSummary>? rows;
+  final bool failed;
+  final String? myId;
+  final VoidCallback onStart;
+  final VoidCallback onCreditScore;
 
   @override
   Widget build(BuildContext context) {
-    if (rows.isEmpty) return _EmptyState(colors: colors);
+    final list = rows;
+    final due = list == null ? null : _nextDue(list);
+    final turn = list == null ? null : _myTurn(list, myId);
+    final turnIsNext =
+        turn?.nextCycle != null &&
+        myId != null &&
+        '${turn!.nextCycle!.payoutUserId}' == myId;
+
+    // Unknown (still loading or failed) is a dash, never "nothing due".
+    final String dueTitle;
+    final String? dueDetail;
+    final String? dueAmount;
+    if (list == null) {
+      dueTitle = '—';
+      dueDetail = failed ? "Couldn't load" : null;
+      dueAmount = null;
+    } else if (due == null) {
+      dueTitle = 'Nothing scheduled';
+      dueDetail = 'No active cycle';
+      dueAmount = null;
+    } else {
+      dueTitle = due.name;
+      dueDetail =
+          'Cycle ${due.nextCycle!.cycleNumber} '
+          '${_when(due.nextCycle!.scheduledRunAt)}';
+      dueAmount = '${due.contributionUsdc.toStringAsFixed(2)} USDC';
+    }
+
+    final String turnTitle;
+    final String? turnDetail;
+    if (list == null) {
+      turnTitle = '—';
+      turnDetail = null;
+    } else if (turn == null) {
+      turnTitle = 'No turn yet';
+      turnDetail = 'Slots are set when a Susu starts';
+    } else if (turnIsNext) {
+      turnTitle = turn.name;
+      turnDetail = 'Your payout ${_when(turn.nextCycle!.scheduledRunAt)}';
+    } else {
+      turnTitle = turn.name;
+      turnDetail = 'Slot #${turn.myCycleSlot} of ${turn.totalCycles}';
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _NowTile(
+                    key: const ValueKey('susu-next-contribution'),
+                    tone: tone,
+                    icon: HugeIconsSolid.calendar03,
+                    eyebrow: 'Next contribution',
+                    title: dueTitle,
+                    detail: dueDetail,
+                    amount: dueAmount,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _NowTile(
+                    key: const ValueKey('susu-next-payout'),
+                    tone: tone,
+                    icon: HugeIconsSolid.moneyReceive01,
+                    eyebrow: 'Your payout',
+                    title: turnTitle,
+                    detail: turnDetail,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              SizedBox(
+                width: 92,
+                child: AzFrameAction(
+                  key: const ValueKey('susu-action-start'),
+                  icon: HugeIconsSolid.add01,
+                  label: 'Start a Susu',
+                  semanticLabel: 'Start a Susu',
+                  primary: true,
+                  onTap: onStart,
+                ),
+              ),
+              SizedBox(
+                width: 92,
+                child: AzFrameAction(
+                  key: const ValueKey('susu-action-credit'),
+                  icon: HugeIconsSolid.analytics01,
+                  label: 'Credit score',
+                  semanticLabel: 'Open your Susu credit score',
+                  onTap: onCreditScore,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One "now" fact on the upper tone.
+class _NowTile extends StatelessWidget {
+  const _NowTile({
+    super.key,
+    required this.tone,
+    required this.icon,
+    required this.eyebrow,
+    required this.title,
+    this.detail,
+    this.amount,
+  });
+
+  final AzTwoTone tone;
+  final IconData icon;
+  final String eyebrow;
+  final String title;
+  final String? detail;
+  final String? amount;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = tone.upper;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      decoration: ShapeDecoration(
+        color: tone.chipFill,
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(36),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 15, color: colors.textSecondary),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  eyebrow,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AzText.label.copyWith(color: colors.textSecondary),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AzText.title.copyWith(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          if (amount != null) ...[
+            const SizedBox(height: 2),
+            MoneyText(
+              amount!,
+              style: AzText.money(
+                colors.textPrimary,
+                size: 15,
+                weight: FontWeight.w700,
+                tracking: -0.2,
+                height: 1.3,
+              ),
+            ),
+          ],
+          if (detail != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              detail!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AzText.bodyS.copyWith(color: colors.textSecondary),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ── LOWER ─────────────────────────────────────────────────────────────────
+
+class _HubBody extends StatelessWidget {
+  final List<SusuSummary> rows;
+  final AzTwoTone tone;
+  final String? myId;
+  const _HubBody({required this.rows, required this.tone, required this.myId});
+
+  @override
+  Widget build(BuildContext context) {
+    if (rows.isEmpty) return _EmptyState(tone: tone);
 
     final pending = rows
         .where((s) => s.status == SusuStatus.configuring)
@@ -187,18 +455,23 @@ class _HubBody extends StatelessWidget {
         .where((s) => s.status == SusuStatus.completed)
         .toList();
 
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (frozen.isNotEmpty)
-          _Section(title: 'Frozen', rows: frozen, colors: colors, danger: true),
+          _Section(
+            title: 'Frozen',
+            rows: frozen,
+            tone: tone,
+            myId: myId,
+            danger: true,
+          ),
         if (pending.isNotEmpty)
-          _Section(title: 'Pending', rows: pending, colors: colors),
+          _Section(title: 'Pending', rows: pending, tone: tone, myId: myId),
         if (active.isNotEmpty)
-          _Section(title: 'Active', rows: active, colors: colors),
+          _Section(title: 'Active', rows: active, tone: tone, myId: myId),
         if (completed.isNotEmpty)
-          _Section(title: 'Completed', rows: completed, colors: colors),
+          _Section(title: 'Completed', rows: completed, tone: tone, myId: myId),
       ],
     );
   }
@@ -207,41 +480,217 @@ class _HubBody extends StatelessWidget {
 class _Section extends StatelessWidget {
   final String title;
   final List<SusuSummary> rows;
-  final AzamanColors colors;
+  final AzTwoTone tone;
+  final String? myId;
   final bool danger;
   const _Section({
     required this.title,
     required this.rows,
-    required this.colors,
+    required this.tone,
+    required this.myId,
     this.danger = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final travel = AzMotion.of(context).travel;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+          AzFrameSectionLabel(
+            title,
+            trailing: '${rows.length}',
+            color: danger ? tone.lower.danger : null,
+          ),
+          for (var i = 0; i < rows.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _animate(
+                _SusuCard(row: rows[i], tone: tone, myId: myId),
+                i,
+                travel,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static Widget _animate(Widget child, int i, bool travel) {
+    if (!travel) return child;
+    return child
+        .animate()
+        .fadeIn(delay: (i * 35).ms, duration: 260.ms)
+        .slideY(begin: 0.04, end: 0);
+  }
+}
+
+class _SusuCard extends StatelessWidget {
+  final SusuSummary row;
+  final AzTwoTone tone;
+  final String? myId;
+  const _SusuCard({required this.row, required this.tone, required this.myId});
+
+  /// How far the group is through its rotation: the cycles before the next
+  /// pending one, out of the total. Unknown when the server gave no next
+  /// cycle for a group that is still running.
+  double? get _progress {
+    final total = row.totalCycles;
+    if (total <= 0) return null;
+    if (row.status == SusuStatus.completed) return 1;
+    final next = row.nextCycle?.cycleNumber;
+    if (row.status != SusuStatus.active || next == null) return null;
+    return ((next - 1).clamp(0, total)) / total;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = tone.lowerInk;
+    final secondary = tone.lowerSecondaryInk;
+    final frozen = row.status == SusuStatus.frozenDispute;
+    final next = row.nextCycle;
+    final paysMe =
+        next != null && myId != null && '${next.payoutUserId}' == myId;
+    final progress = _progress;
+    final cycleWord = switch (row.status) {
+      SusuStatus.completed => '${row.totalCycles} of ${row.totalCycles} cycles',
+      SusuStatus.active when next != null =>
+        'Cycle ${next.cycleNumber} of ${row.totalCycles}',
+      SusuStatus.configuring => 'Waiting for members to verify',
+      SusuStatus.frozenDispute => 'Frozen while a dispute is resolved',
+      _ => '${row.totalCycles} cycles',
+    };
+    final dueWord = row.status == SusuStatus.active && next != null
+        ? (paysMe
+              ? 'Your payout ${_when(next.scheduledRunAt)}'
+              : 'Next cycle ${_when(next.scheduledRunAt)}')
+        : null;
+
+    return AzFrameCard(
+      onTap: () => context.push('/susu/${row.id}'),
+      outline: frozen ? tone.lower.danger.withValues(alpha: 0.55) : null,
+      semanticLabel: [
+        row.name,
+        row.status.label,
+        cycleWord,
+        if (row.myCycleSlot != null) 'slot ${row.myCycleSlot}',
+        if (dueWord != null) dueWord,
+      ].join(', '),
+      padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
+      child: Row(
+        children: [
+          AzProgressRing(
+            progress: progress,
+            color: frozen ? tone.lower.danger : ink,
+            track: tone.lowerTrack,
+            size: 54,
             child: Text(
-              '${title.toUpperCase()} · ${rows.length}',
-              style: TextStyle(
-                color: danger ? colors.danger : colors.textTertiary,
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.8,
+              row.myCycleSlot == null ? '—' : '#${row.myCycleSlot}',
+              style: AzText.money(
+                ink,
+                size: 13,
+                weight: FontWeight.w800,
+                tracking: -0.2,
               ),
             ),
           ),
-          ...rows.asMap().entries.map(
-            (e) => Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _SusuTile(row: e.value, colors: colors)
-                  .animate()
-                  .fadeIn(delay: (e.key * 35).ms, duration: 260.ms)
-                  .slideY(begin: 0.04, end: 0),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  row.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AzText.title.copyWith(
+                    color: ink,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Row(
+                  children: [
+                    MoneyText(
+                      row.contributionUsdc.toStringAsFixed(2),
+                      style: AzText.money(
+                        secondary,
+                        size: 13,
+                        weight: FontWeight.w600,
+                        tracking: 0,
+                        height: 1.3,
+                      ),
+                    ),
+                    Flexible(
+                      child: Text(
+                        ' USDC · ${row.frequency.label}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AzText.bodyS.copyWith(color: secondary),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  dueWord == null ? cycleWord : '$cycleWord · $dueWord',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AzText.bodyS.copyWith(
+                    color: frozen ? tone.lower.danger : secondary,
+                    fontWeight: paysMe ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Icon(HugeIconsSolid.arrowRight01, size: 18, color: secondary),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  final AzTwoTone tone;
+  const _EmptyState({required this.tone});
+
+  @override
+  Widget build(BuildContext context) {
+    return AzFrameCard(
+      key: const ValueKey('susu-empty'),
+      semanticLabel: 'No Susus yet',
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(HugeIconsSolid.userGroup, size: 22, color: tone.lowerInk),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'No Susus yet',
+                  style: AzText.title.copyWith(
+                    color: tone.lowerInk,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'A Susu is a private rotating savings group. Start one '
+                  'from a group chat: tap "Start a Susu" above to see how.',
+                  style: AzText.bodyS.copyWith(
+                    color: tone.lowerSecondaryInk,
+                    height: 1.45,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -250,235 +699,27 @@ class _Section extends StatelessWidget {
   }
 }
 
-class _SusuTile extends StatelessWidget {
-  final SusuSummary row;
-  final AzamanColors colors;
-  const _SusuTile({required this.row, required this.colors});
+class _ErrorView extends StatelessWidget {
+  final AzTwoTone tone;
+  const _ErrorView({required this.tone});
 
   @override
   Widget build(BuildContext context) {
-    final (statusLabel, statusColor) = switch (row.status) {
-      SusuStatus.configuring => ('PENDING', colors.warning),
-      SusuStatus.active => ('ACTIVE', colors.success),
-      SusuStatus.completed => ('COMPLETED', colors.accent),
-      SusuStatus.cancelled => ('CANCELLED', colors.textTertiary),
-      SusuStatus.frozenDispute => ('FROZEN', colors.danger),
-      SusuStatus.unknown => ('—', colors.textTertiary),
-    };
-
-    final countdown = _renderCountdown();
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => context.push('/susu/${row.id}'),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: row.status == SusuStatus.frozenDispute
-                  ? colors.danger.withValues(alpha: 0.40)
-                  : colors.divider,
-              width: 0.7,
+    // A failed read is not "no Susus".
+    return AzFrameCard(
+      key: const ValueKey('susu-load-failed'),
+      child: Row(
+        children: [
+          Icon(HugeIconsSolid.wifiError01, size: 20, color: tone.lowerInk),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              "Couldn't load your Susus. Pull down to try again.",
+              style: AzText.body.copyWith(color: tone.lowerInk),
             ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      row.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(
-                        color: statusColor.withValues(alpha: 0.30),
-                        width: 0.7,
-                      ),
-                    ),
-                    child: Text(
-                      statusLabel,
-                      style: TextStyle(
-                        color: statusColor,
-                        fontSize: 9,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '\$${row.contributionUsdc.toStringAsFixed(2)} · '
-                '${row.frequency.label} · ${row.totalCycles} cycles',
-                style: TextStyle(color: colors.textSecondary, fontSize: 12),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  if (row.myCycleSlot != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.accent.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: colors.accent.withValues(alpha: 0.30),
-                          width: 0.7,
-                        ),
-                      ),
-                      child: Text(
-                        'Slot #${row.myCycleSlot}',
-                        style: TextStyle(
-                          color: colors.accent,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  if (row.myCycleSlot != null) const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.divider,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      row.myRole.toUpperCase(),
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  if (countdown != null)
-                    Text(
-                      countdown,
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
+        ],
       ),
-    );
-  }
-
-  String? _renderCountdown() {
-    final next = row.nextCycle;
-    if (next == null) return null;
-    final diff = next.scheduledRunAt.difference(DateTime.now());
-    if (diff.isNegative) return 'Cycle ${next.cycleNumber} due';
-    if (diff.inDays >= 1) return 'Next: ${diff.inDays}d';
-    if (diff.inHours >= 1) return 'Next: ${diff.inHours}h';
-    if (diff.inMinutes >= 1) return 'Next: ${diff.inMinutes}m';
-    return 'Next: <1m';
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  final AzamanColors colors;
-  const _EmptyState({required this.colors});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 80, 20, 32),
-      children: [
-        Icon(
-          Icons.account_balance_outlined,
-          size: 56,
-          color: colors.warning.withValues(alpha: 0.30),
-        ),
-        const SizedBox(height: 14),
-        Text(
-          'No Susus yet',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 17,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'A Susu is a private rotating savings group. Tap "Create Susu" to '
-          'configure a contribution amount, frequency, and invite up to 23 '
-          'trusted members.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: colors.textTertiary,
-            fontSize: 12,
-            height: 1.4,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ErrorView extends StatelessWidget {
-  final Object error;
-  final AzamanColors colors;
-  const _ErrorView({required this.error, required this.colors});
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(20, 80, 20, 32),
-      children: [
-        Icon(Icons.error_outline, size: 48, color: colors.danger),
-        const SizedBox(height: 12),
-        Text(
-          'Could not load your Susus',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 15,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          error.toString(),
-          textAlign: TextAlign.center,
-          style: TextStyle(color: colors.textTertiary, fontSize: 11),
-        ),
-      ],
     );
   }
 }

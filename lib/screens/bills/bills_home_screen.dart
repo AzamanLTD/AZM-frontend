@@ -4,11 +4,17 @@
 // the SERVER, not by this file: a biller catalogue that the backend reports it
 // can actually reach, and nothing invented when it reports none.
 //
-// The Hub is a real page, not a placeholder: saved accounts, find a biller,
-// recently paid, requests received and sent. Each section is driven by
-// [billsHubProvider], so when the HTTP gateway lands nothing here changes — a
-// section simply stops being empty. A failed read is shown as a failed read,
-// never as "you have no bills".
+// The Hub wears Home's two tones (AzTwoToneFrame), as ONE scroll:
+//   • upper (the mode's panel): what is owed and what is next — only the
+//     bills the server reports as due, or the member's OWN reminder day on a
+//     saved bill (never presented as the biller's date) — and the main
+//     actions. When bill payments are not live, the upper says so plainly.
+//   • lower (the card's tone): saved bills, find a biller, requests received
+//     and sent, recently paid.
+//
+// Each section is driven by [billsHubProvider], so when the HTTP gateway lands
+// nothing here changes — a section simply stops being empty. A failed read is
+// shown as a failed read, never as "you have no bills".
 //
 // Deliberately NOT done here: no hardcoded billers from a provider's published
 // guide, no sample accounts, no sample amounts, no placeholder "recent
@@ -24,7 +30,11 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/bills/bills_gateway.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
+import 'package:azaman/widgets/home/home_module_figures.dart'
+    show billReminderCycle;
 import 'package:azaman/widgets/home/money_lock_surface.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class BillsHomeScreen extends ConsumerStatefulWidget {
   const BillsHomeScreen({super.key});
@@ -48,47 +58,75 @@ class _BillsHomeScreenState extends ConsumerState<BillsHomeScreen> {
     });
     ref.invalidate(billsHubProvider);
     ref.invalidate(savedBillAccountsProvider);
-    await _availability;
+    try {
+      await _availability;
+    } catch (_) {
+      // The unavailable state below says so; the pull just ends.
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
     final gateway = ref.watch(billsGatewayProvider);
-    return Scaffold(
-      backgroundColor: colors.scaffoldBackground,
-      appBar: AppBar(
-        backgroundColor: colors.scaffoldBackground,
-        elevation: 0,
-        title: Text(
-          'Bills',
-          style: AzText.title.copyWith(color: colors.textPrimary),
-        ),
-      ),
-      body: FutureBuilder<BillsAvailability>(
-        future: _availability,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return Center(
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: colors.mutedAccent,
-              ),
-            );
-          }
-          if (snapshot.hasError ||
-              snapshot.data == null ||
-              !snapshot.data!.isAvailable) {
-            return _UnavailableState(colors: colors);
-          }
-          return _AvailableState(
-            availability: snapshot.data!,
-            colors: colors,
-            isDemo: gateway.isDemo,
+    return FutureBuilder<BillsAvailability>(
+      future: _availability,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return _BillsFrame(
             onRefresh: _refresh,
+            upper: (context, tone) => Padding(
+              padding: const EdgeInsets.fromLTRB(20, 30, 20, 30),
+              child: Center(
+                child: SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: tone.upper.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+            lower: (context, tone) => const SizedBox.shrink(),
           );
-        },
-      ),
+        }
+        if (snapshot.hasError ||
+            snapshot.data == null ||
+            !snapshot.data!.isAvailable) {
+          return _UnavailableState(onRefresh: _refresh);
+        }
+        return _AvailableState(
+          availability: snapshot.data!,
+          isDemo: gateway.isDemo,
+          onRefresh: _refresh,
+        );
+      },
+    );
+  }
+}
+
+/// The Bills page's frame: the same title, keys and refresh in every state.
+class _BillsFrame extends StatelessWidget {
+  const _BillsFrame({
+    required this.onRefresh,
+    required this.upper,
+    required this.lower,
+  });
+
+  final Future<void> Function() onRefresh;
+  final Widget Function(BuildContext, AzTwoTone) upper;
+  final Widget Function(BuildContext, AzTwoTone) lower;
+
+  @override
+  Widget build(BuildContext context) {
+    return AzTwoToneFrame(
+      doodles: DoodlePage.bills,
+      title: 'Bills',
+      titleKey: const ValueKey('bills-title'),
+      scrollKey: const ValueKey('bills-scroll'),
+      onRefresh: onRefresh,
+      upper: upper,
+      lower: lower,
     );
   }
 }
@@ -96,47 +134,80 @@ class _BillsHomeScreenState extends ConsumerState<BillsHomeScreen> {
 /// The honest state. It says what is true, offers no dead ends, and invents
 /// nothing.
 class _UnavailableState extends StatelessWidget {
-  const _UnavailableState({required this.colors});
+  const _UnavailableState({required this.onRefresh});
 
-  final AzamanColors colors;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 40, 24, 40),
-      child: Column(
-        children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              border: Border.all(color: colors.textTertiary, width: 1),
-            ),
-            child: Icon(
-              HugeIconsSolid.invoice01,
-              size: 30,
-              color: colors.mutedAccent,
-            ),
+    return _BillsFrame(
+      onRefresh: onRefresh,
+      upper: (context, tone) {
+        final colors = tone.upper;
+        return Padding(
+          key: const ValueKey('bills-unavailable'),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: ShapeDecoration(
+                  color: tone.chipFill,
+                  shape: ContinuousRectangleBorder(
+                    borderRadius: BorderRadius.circular(34),
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  HugeIconsSolid.invoice01,
+                  size: 24,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'Bill payments are not available yet',
+                style: AzText.titleL.copyWith(color: colors.textPrimary),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Electricity, water, television and internet billers appear '
+                'here once we can pay them. Nothing is charged, and nothing '
+                'can be paid, until then.',
+                style: AzText.body.copyWith(
+                  color: colors.textSecondary,
+                  height: 1.5,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 20),
-          Text(
-            'Bill payments are not available yet',
-            textAlign: TextAlign.center,
-            style: AzText.title.copyWith(color: colors.textPrimary),
+        );
+      },
+      lower: (context, tone) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+        child: AzFrameCard(
+          child: Row(
+            children: [
+              Icon(
+                HugeIconsSolid.note01,
+                size: 18,
+                color: tone.lowerSecondaryInk,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Your saved bills will live here. Pull down to check again.',
+                  style: AzText.bodyS.copyWith(
+                    color: tone.lowerSecondaryInk,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            'Electricity, water, television and internet billers appear here '
-            'once we can pay them. Nothing is charged, and nothing can be '
-            'paid, until then.',
-            textAlign: TextAlign.center,
-            style: AzText.body.copyWith(
-              color: colors.textSecondary,
-              height: 1.5,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -147,13 +218,11 @@ class _UnavailableState extends StatelessWidget {
 class _AvailableState extends ConsumerStatefulWidget {
   const _AvailableState({
     required this.availability,
-    required this.colors,
     required this.isDemo,
     required this.onRefresh,
   });
 
   final BillsAvailability availability;
-  final AzamanColors colors;
   final bool isDemo;
   final Future<void> Function() onRefresh;
 
@@ -275,7 +344,6 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = widget.colors;
     // The gate below hides the widget; this condition stops the FETCH. A locked
     // member must never cause a saved-account request, so the private provider
     // is not watched at all until money is open.
@@ -284,13 +352,88 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
         ? ref.watch(billsHubProvider)
         : AsyncValue<BillsHubSnapshot>.data(BillsHubSnapshot.empty);
 
-    return RefreshIndicator(
+    return _BillsFrame(
       onRefresh: widget.onRefresh,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
+      upper: (context, tone) => _buildUpper(tone, hub, canViewMoney),
+      lower: (context, tone) => _buildLower(tone, hub, canViewMoney),
+    );
+  }
+
+  // ── UPPER: what is owed, what is next, and the main actions ────────────
+
+  Widget _buildUpper(
+    AzTwoTone tone,
+    AsyncValue<BillsHubSnapshot> hub,
+    bool canViewMoney,
+  ) {
+    final colors = tone.upper;
+    final canAsk = _canAskAContact;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (widget.isDemo) const BillsDemoBanner(),
+          _OwedPanel(tone: tone, hub: hub, canViewMoney: canViewMoney),
+          const SizedBox(height: 20),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 92,
+                child: AzFrameAction(
+                  key: const ValueKey('bills-action-add'),
+                  icon: HugeIconsSolid.add01,
+                  label: 'Add a bill',
+                  semanticLabel: 'Save a bill from a biller',
+                  primary: true,
+                  onTap: () => context.push('${AzRoutes.bills}/add'),
+                ),
+              ),
+              SizedBox(
+                width: 92,
+                child: AzFrameAction(
+                  key: const ValueKey('bills-action-ask'),
+                  icon: HugeIconsSolid.share08,
+                  label: 'Ask a contact',
+                  semanticLabel: 'Ask a contact to pay a saved bill',
+                  onTap: canAsk
+                      ? () => context.push('${AzRoutes.bills}/request')
+                      : null,
+                ),
+              ),
+            ],
+          ),
+          if (!canAsk) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Asking a contact to pay is coming later: it needs the payment '
+              'routes, which are not connected yet.',
+              key: const ValueKey('bills-ask-later'),
+              style: AzText.bodyS.copyWith(
+                color: colors.textSecondary,
+                height: 1.4,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
+  // ── LOWER: the member's bills and the catalogue ─────────────────────────
+
+  Widget _buildLower(
+    AzTwoTone tone,
+    AsyncValue<BillsHubSnapshot> hub,
+    bool canViewMoney,
+  ) {
+    final colors = tone.lower;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           // ── The member's own bills ────────────────────────────────────
           MoneyLockGate(
             message: 'Your saved bills are locked',
@@ -344,7 +487,7 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
                                 key: ValueKey('bill-actions-${account.id}'),
                                 tooltip: 'Manage ${account.displayName}',
                                 icon: Icon(
-                                  Icons.more_horiz_rounded,
+                                  HugeIconsSolid.moreHorizontal,
                                   size: 20,
                                   color: colors.textTertiary,
                                 ),
@@ -370,8 +513,8 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
                                 ],
                               ),
                               Icon(
-                                Icons.chevron_right_rounded,
-                                size: 20,
+                                HugeIconsSolid.arrowRight01,
+                                size: 18,
                                 color: colors.textTertiary,
                               ),
                             ],
@@ -388,6 +531,10 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
               ),
             ),
           ),
+
+          // The locked note replaces YOUR BILLS without that section's own
+          // spacing; give it air before the next heading.
+          if (!canViewMoney) const SizedBox(height: 20),
 
           // ── Find a biller ─────────────────────────────────────────────
           BillsSection(
@@ -409,29 +556,6 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
               ],
             ),
           ),
-
-          // ── Outstanding, only when the server claims it ───────────────
-          // Private: an amount owed is member money, so it is not built locked.
-          if (canViewMoney &&
-              hub.valueOrNull != null &&
-              hub.valueOrNull!.outstanding.isNotEmpty)
-            BillsSection(
-              title: 'DUE NOW',
-              child: Column(
-                children: [
-                  for (final account in hub.valueOrNull!.outstanding) ...[
-                    BillsAccountTile(
-                      title: account.displayName,
-                      subtitle: 'Payment due',
-                      maskedIdentifier: account.identifierMasked,
-                      onTap: () =>
-                          context.push('${AzRoutes.bills}/pay/${account.id}'),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                ],
-              ),
-            ),
 
           // ── Requests from contacts ────────────────────────────────────
           // Private section: not built while locked.
@@ -498,48 +622,178 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
                 },
               ),
             ),
-
-          // ── Ask someone to pay ────────────────────────────────────────
-          BillsSection(
-            title: 'ASK A CONTACT TO PAY',
-            child: BillsCard(
-              onTap: _canAskAContact
-                  ? () => context.push('${AzRoutes.bills}/request')
-                  : null,
-              semanticLabel: 'Ask a contact to pay a saved bill',
-              child: Row(
-                children: [
-                  Icon(
-                    HugeIconsSolid.share08,
-                    size: 18,
-                    color: colors.textSecondary,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      _canAskAContact
-                          ? 'Pick a saved bill, choose who to ask, and they '
-                                'pay it from their own balance.'
-                          : 'Coming later. Asking a contact to pay needs the '
-                                'payment routes, which are not connected yet.',
-                      style: AzText.bodyS.copyWith(
-                        color: colors.textSecondary,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 20,
-                    color: colors.textTertiary,
-                  ),
-                ],
-              ),
-            ),
-          ),
         ],
       ),
     );
+  }
+}
+
+/// What is owed and what is next, on the upper tone. Only two sources count:
+/// the bills the SERVER reports as due, and the reminder day the MEMBER set on
+/// a saved bill (never presented as the biller's date). Locked: nothing
+/// private is read or shown.
+class _OwedPanel extends StatelessWidget {
+  const _OwedPanel({
+    required this.tone,
+    required this.hub,
+    required this.canViewMoney,
+  });
+
+  final AzTwoTone tone;
+  final AsyncValue<BillsHubSnapshot> hub;
+  final bool canViewMoney;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = tone.upper;
+    String eyebrow = 'Next due';
+    String headline;
+    String? detail;
+    IconData icon = HugeIconsSolid.calendar03;
+    VoidCallback? onTap;
+
+    if (!canViewMoney) {
+      icon = HugeIconsSolid.lockKey;
+      headline = 'Locked';
+      detail = 'Unlock on Home to see what is due on your bills.';
+    } else if (hub.isLoading && !hub.hasValue) {
+      headline = '—';
+    } else if (hub.hasError && !hub.hasValue) {
+      headline = '—';
+      detail = "We couldn't load your bills just now.";
+    } else {
+      final snapshot = hub.valueOrNull ?? BillsHubSnapshot.empty;
+      final due = snapshot.outstanding;
+      if (due.isNotEmpty) {
+        eyebrow = 'Due now';
+        icon = HugeIconsSolid.alertCircle;
+        headline = due.length == 1
+            ? due.first.displayName
+            : '${due.length} bills due';
+        detail = due.length == 1
+            ? '${due.first.billerName} says a payment is due.'
+            : due.map((a) => a.displayName).join(', ');
+        final first = due.first;
+        onTap = () => context.push('${AzRoutes.bills}/pay/${first.id}');
+      } else {
+        final next = _nearestReminder(snapshot.savedAccounts, DateTime.now());
+        if (next != null) {
+          eyebrow = 'Your next reminder';
+          headline = next.$1.displayName;
+          detail = '${_dueWords(next.$2)} · the day you set, not the biller';
+          final account = next.$1;
+          onTap = () => context.push('${AzRoutes.bills}/pay/${account.id}');
+        } else {
+          headline = snapshot.savedAccounts.isEmpty
+              ? 'No bills saved'
+              : 'No due dates yet';
+          detail = snapshot.savedAccounts.isEmpty
+              ? 'Save a bill to keep it one tap away.'
+              : 'Billers do not send due dates here. Set a reminder day '
+                    'on a saved bill to see it.';
+        }
+      }
+    }
+
+    final body = Container(
+      key: const ValueKey('bills-owed'),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+      decoration: ShapeDecoration(
+        color: tone.chipFill,
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(40),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: ShapeDecoration(
+              color: tone.upperFill,
+              shape: ContinuousRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+              ),
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 19, color: colors.textPrimary),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  eyebrow,
+                  style: AzText.label.copyWith(color: colors.textSecondary),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  headline,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AzText.titleL.copyWith(color: colors.textPrimary),
+                ),
+                if (detail != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    detail,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: AzText.bodyS.copyWith(
+                      color: colors.textSecondary,
+                      height: 1.4,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (onTap != null) ...[
+            const SizedBox(width: 8),
+            Icon(
+              HugeIconsSolid.arrowRight01,
+              size: 18,
+              color: colors.textSecondary,
+            ),
+          ],
+        ],
+      ),
+    );
+    if (onTap == null) return body;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: body,
+    );
+  }
+
+  /// The saved bill whose member-set reminder day comes soonest, with the
+  /// date it next falls on.
+  static (SavedBillAccount, DateTime)? _nearestReminder(
+    List<SavedBillAccount> accounts,
+    DateTime now,
+  ) {
+    (SavedBillAccount, DateTime)? best;
+    for (final a in accounts) {
+      final day = a.reminderDayOfMonth;
+      if (day == null || day < 1 || day > 31) continue;
+      final next = billReminderCycle(day, now).next;
+      if (best == null || next.isBefore(best.$2)) best = (a, next);
+    }
+    return best;
+  }
+
+  static String _dueWords(DateTime next) {
+    final now = DateTime.now();
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final days = next.difference(today).inDays;
+    return switch (days) {
+      0 => 'Today',
+      1 => 'Tomorrow',
+      _ => 'In $days days',
+    };
   }
 }
 

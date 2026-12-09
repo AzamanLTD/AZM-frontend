@@ -166,21 +166,21 @@ void main() {
   ) async {
     final c = await _pump(tester);
 
-    // At rest the rail IS the story surface; the compact strip must be
-    // fully collapsed so no second smaller story surface shows underneath.
-    final stripEls = find
-        .byKey(const ValueKey('inbox_story_rail_compact'))
-        .evaluate();
-    if (stripEls.isNotEmpty) {
-      final stripRect = tester.getRect(
-        find.byKey(const ValueKey('inbox_story_rail_compact')),
-      );
-      expect(
-        stripRect.height,
-        closeTo(0, 0.5),
-        reason: 'CORRECTION J: at rest the open rail is the ONE story surface',
-      );
-    }
+    // At rest the rail IS the story surface; the compact strip (in the
+    // title's place) is hidden, so no second story surface shows.
+    final stripOpacity = tester.widget<Opacity>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('inbox_story_rail_compact')),
+            matching: find.byType(Opacity),
+          )
+          .first,
+    );
+    expect(
+      stripOpacity.opacity,
+      0,
+      reason: 'CORRECTION J: at rest the open rail is the ONE story surface',
+    );
     expect(c.offset, closeTo(-StoryRailMetrics.height, 0.5));
     expect(find.byKey(const ValueKey('inbox_story_rail')), findsOneWidget);
   });

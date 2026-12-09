@@ -18,9 +18,10 @@
 // Nothing here books, holds or prices a stay; it only opens the flow that
 // does.
 //
-// No vertical-swipe floor explorer here: this sits in a scrolling page, so a
-// vertical PageView would take the page's scroll. The booking screen keeps
-// the building cross-section.
+// The building: the hotel's real floors and rooms (HotelBuildingPicker),
+// top floor first. Picking an open room opens the booking flow on that room.
+// It is drawn static (each floor scrolls sideways), not as a vertical
+// PageView, because it sits in a scrolling page.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -36,6 +37,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/marketplace/hotel_building_picker.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 
 /// The hotel's rooms, as the booking flow reads them.
@@ -131,8 +133,9 @@ class HotelRoomTypeSummary {
   }
 }
 
-/// Groups rooms by type, cheapest type first (types with no known price
-/// last), keeping the server's order within a type.
+/// Groups rooms by type, cheapest type first: types with a cedi rate by
+/// that rate, then types with only a USDC rate, then types with no known
+/// price; the server's order is kept within a type.
 List<HotelRoomTypeSummary> hotelRoomTypes(List<HotelRoom> rooms) {
   final byType = <String, List<HotelRoom>>{};
   for (final r in rooms) {
@@ -141,12 +144,21 @@ List<HotelRoomTypeSummary> hotelRoomTypes(List<HotelRoom> rooms) {
   final out = [
     for (final e in byType.entries) HotelRoomTypeSummary(e.key, e.value),
   ];
+  int rank(HotelRoomTypeSummary t) => t.fromPriceGhs != null
+      ? 0
+      : t.fromPriceUsdc != null
+      ? 1
+      : 2;
   out.sort((a, b) {
-    final pa = a.fromPriceUsdc, pb = b.fromPriceUsdc;
-    if (pa == null && pb == null) return 0;
-    if (pa == null) return 1;
-    if (pb == null) return -1;
-    return pa.compareTo(pb);
+    final ra = rank(a), rb = rank(b);
+    if (ra != rb) return ra.compareTo(rb);
+    if (ra == 0) {
+      return cediPesewas(
+        a.fromPriceGhs,
+      )!.compareTo(cediPesewas(b.fromPriceGhs)!);
+    }
+    if (ra == 1) return a.fromPriceUsdc!.compareTo(b.fromPriceUsdc!);
+    return 0;
   });
   return out;
 }
@@ -162,12 +174,17 @@ class StorefrontHotelStay extends ConsumerWidget {
   /// Null: a room-type card opens [onBook].
   final ValueChanged<String>? onBookRoomType;
 
+  /// Opens the booking flow on one room picked from the building. Null: the
+  /// building is not shown.
+  final ValueChanged<HotelRoom>? onBookRoom;
+
   const StorefrontHotelStay({
     super.key,
     required this.bizId,
     required this.colors,
     required this.onBook,
     this.onBookRoomType,
+    this.onBookRoom,
   });
 
   @override
@@ -243,6 +260,24 @@ class StorefrontHotelStay extends ConsumerWidget {
             itemBuilder: (context, i) => _typeCard(types[i]),
           ),
         ),
+        if (onBookRoom != null) ...[
+          const SizedBox(height: AzSpace.lg),
+          Text(
+            'Pick your room',
+            style: AzText.title.copyWith(color: colors.textPrimary),
+          ),
+          const SizedBox(height: AzSpace.xxs),
+          Text(
+            'Every floor and room in the building. Pick one, then your dates.',
+            style: AzText.bodyS.copyWith(color: colors.textTertiary),
+          ),
+          const SizedBox(height: AzSpace.sm),
+          HotelBuildingPicker(
+            rooms: rooms,
+            colors: colors,
+            onRoom: onBookRoom!,
+          ),
+        ],
         if (amenities.isNotEmpty) ...[
           const SizedBox(height: AzSpace.lg),
           Wrap(

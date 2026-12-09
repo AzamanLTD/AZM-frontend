@@ -32,8 +32,6 @@ import 'package:azaman/services/hotel_marketplace_service.dart'
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
-import 'package:azaman/widgets/marketplace/store_order_pay.dart'
-    show storeUsdcLabel;
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -51,10 +49,12 @@ import 'package:azaman/widgets/marketplace/stay_summary_bar.dart';
 import 'package:azaman/widgets/rating_stars.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 
-double _reservationAmount(dynamic value) {
-  if (value is num) return value.toDouble();
-  return double.tryParse(value?.toString() ?? '') ?? 0;
-}
+/// The booked stay's price from the reservation the server answered: cedis
+/// for a cedi stay, else USDC; null when it has none (never 0).
+StayPrice? _reservationPrice(Map<String, dynamic> r) =>
+    '${r['currency'] ?? ''}'.toUpperCase() == 'GHS'
+    ? StayPrice.of(ghs: ghsFromServerDecimal(r['amountGhs']))
+    : StayPrice.of(usdc: double.tryParse('${r['amountUsdc'] ?? ''}'));
 
 class HotelBookingScreen extends ConsumerStatefulWidget {
   final String bizId;
@@ -70,10 +70,15 @@ class HotelBookingScreen extends ConsumerStatefulWidget {
   })?
   secondFactorPrompt;
 
+  /// The room the guest picked from the building on the store page, or
+  /// null. It starts selected; the quote says if it is free for the dates.
+  final String? roomId;
+
   const HotelBookingScreen({
     super.key,
     required this.bizId,
     this.roomType,
+    this.roomId,
     this.secondFactorPrompt,
   });
 
@@ -84,7 +89,7 @@ class HotelBookingScreen extends ConsumerStatefulWidget {
 class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
   DateTime? _checkIn;
   DateTime? _checkOut;
-  String? _selectedRoomId;
+  late String? _selectedRoomId = widget.roomId;
   int _guests = 1;
 
   /// The room type the quote is limited to; cleared by "Show all rooms".
@@ -239,8 +244,13 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         ? null
         : ref.read(stayQuoteProvider(key)).valueOrNull;
     final roomQuote = quote?.rooms[room.id];
-    final payTotal = roomQuote?.payTotalUsdc;
+    // What paying in the app charges, in the currency the server prices this
+    // room in: cedis from the cedi wallet, else USDC. Null: not payable in
+    // the app (requested, paid at the hotel).
+    final payTotal = roomQuote?.payTotal;
+    final payCurrency = roomQuote?.payCurrencyOrInferred;
     final paying = quote?.payInApp == true && payTotal != null;
+    final cedis = paying && payCurrency == 'GHS';
     final notifier = ref.read(hotelMarketplaceProvider.notifier);
 
     Future<Map<String, dynamic>> reserve({Map<String, String>? factor}) =>
@@ -253,7 +263,8 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
           operationType: _bookingOperationType,
           ref: _bookingRef,
           payWithWallet: paying,
-          expectedTotalUsdc: paying ? payTotal : null,
+          expectedTotalUsdc: paying && !cedis ? roomQuote!.payTotalUsdc : null,
+          expectedTotalGhs: cedis ? roomQuote!.payTotalGhs : null,
           expectedTerms: paying ? quote?.terms?.toWire() : null,
           secondFactor: factor,
         );
@@ -261,13 +272,15 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     try {
       Map<String, dynamic>? reservation;
       if (paying) {
-        final label = 'Pay ${storeUsdcLabel(payTotal)}';
+        final label = 'Pay ${payTotal.label}';
         reservation = await withSecondFactor<Map<String, dynamic>>(
           context,
           initial: secondFactorKindFor(ref.read(authProvider).user),
           title: label,
           actionLabel: label,
-          detail: 'Held until you check in with your QR.',
+          detail: cedis
+              ? 'From your cedi wallet. Held until you check in with your QR.'
+              : 'Held until you check in with your QR.',
           ask: widget.secondFactorPrompt,
           attempt: (f) => reserve(factor: f.toWire()),
         );
@@ -277,7 +290,6 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
       }
       if (!mounted) return;
 
-      final amount = _reservationAmount(reservation['amountUsdc']);
       final reservationId = (reservation['id'] ?? '').toString();
       if (reservationId.isEmpty) {
         throw StateError('Reservation response did not include an id.');
@@ -294,17 +306,18 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         room: room,
         checkIn: _checkIn!,
         nights: _nights,
-        totalUsdc: amount,
+        total: roomQuote?.total ?? _reservationPrice(reservation),
         hotelName: state.business?.businessName,
         guests: _guests,
-        paidUsdc: paying ? payTotal : null,
+        paid: paying ? payTotal : null,
       );
       if (!mounted) return;
       if (choice == 'qr') {
         // A paid stay is confirmed: its check-in QR exists now.
         context.push('/marketplace/booking/checkin-qr/$reservationId');
       } else if (choice == 'bookings') {
-        context.push('/bookings?tab=reservations');
+        // The guest's page for this stay: room, dates, QR, money.
+        context.push('/stays/$reservationId');
       }
     } catch (e) {
       if (!mounted) return;
@@ -313,8 +326,10 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
       if (e is ApiException && e.code == 'INSUFFICIENT_BALANCE') {
         messenger.showSnackBar(
           SnackBar(
-            content: const Text(
-              'Not enough in your wallet for this stay. Nothing was charged.',
+            content: Text(
+              cedis
+                  ? 'Not enough cedis in your wallet for this stay. Nothing was charged.'
+                  : 'Not enough in your wallet for this stay. Nothing was charged.',
             ),
             action: SnackBarAction(
               label: 'Add money',
@@ -413,6 +428,9 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         ? null
         : quote?.rooms[selectedRoom.id];
     final payInApp = quote?.payInApp == true;
+    // This room can be paid in the app now (the server named a pay total in
+    // its currency); otherwise it is requested and paid at the hotel.
+    final payable = payInApp && roomQuote?.payTotal != null;
     final unavailable = quoteAsync?.hasError == true
         ? (roomTypeError ?? 'Could not price these dates')
         : (roomQuote != null && !roomQuote.bookable
@@ -426,7 +444,7 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
               .clamp(1, 20);
 
     // The hotel's terms, as the backend will fix them on a stay paid now.
-    final penaltyText = payInApp && quote?.terms != null
+    final penaltyText = payable && quote?.terms != null
         ? quote!.terms!.summary
         : null;
     final now = DateTime.now();
@@ -442,17 +460,17 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         isBooking: state.isBooking,
         onReserve: _confirmBooking,
         colors: colors,
-        quotedTotalUsdc: payInApp
-            ? (roomQuote?.payTotalUsdc ?? roomQuote?.totalUsdc)
-            : roomQuote?.totalUsdc,
+        quotedTotal: payable
+            ? (roomQuote?.payTotal ?? roomQuote?.total)
+            : roomQuote?.total,
         pricing: pricing,
         unavailableReason: unavailable,
-        ctaLabel: payInApp && roomQuote?.payTotalUsdc != null
-            ? 'Pay ${storeUsdcLabel(roomQuote!.payTotalUsdc!)}'
+        ctaLabel: payable
+            ? 'Pay ${roomQuote!.payTotal!.label}'
             : 'Request stay',
-        note: payInApp
+        note: payable
             ? 'Held until you check in'
-                  '${roomQuote?.feeUsdc != null ? ' · fee ${storeUsdcLabel(roomQuote!.feeUsdc!)}' : ''}'
+                  '${roomQuote!.fee != null ? ' · fee ${roomQuote.fee!.label}' : ''}'
             : 'The hotel confirms · pay at the hotel',
       ),
       body: CustomScrollView(
@@ -576,8 +594,8 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
                     firstDay: today,
                     checkIn: _checkIn,
                     checkOut: _checkOut,
-                    nightlyRate: selectedRoom?.basePriceUsdc,
-                    weekendRate: selectedRoom?.weekendPriceUsdc,
+                    nightlyRate: selectedRoom?.nightly?.magnitude,
+                    weekendRate: selectedRoom?.weekendNightly?.magnitude,
                     onRangeChanged: (range) =>
                         _setDates(range.start, range.end),
                     onNightAdded: () => AzamanHaptics.threshold(),

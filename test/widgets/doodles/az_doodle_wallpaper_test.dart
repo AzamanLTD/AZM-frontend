@@ -122,10 +122,12 @@ void main() {
     );
   });
 
-  // Captures: each pack on a light and a dark tone, plus Christmas.
+  // Captures: each pack on the upper tone (white in light mode, black in
+  // dark mode, owner 8 Dec 2026), thinning out over the bottom 180 dp the
+  // way it gives way to the lower tone, plus Christmas.
   const tones = {
-    'light': (Color(0xFF6F9BE0), Color(0xFF0E1726)),
-    'dark': (Color(0xFF0F1A2E), Color(0xFFFFFFFF)),
+    'light': (Color(0xFFFFFFFF), Color(0xFF0E1726)),
+    'dark': (Color(0xFF000000), Color(0xFFFFFFFF)),
   };
   for (final page in DoodlePage.values) {
     for (final entry in tones.entries) {
@@ -153,6 +155,7 @@ void main() {
                     page: page,
                     ink: entry.value.$2,
                     season: season,
+                    fadeBottom: 180,
                   ),
                 ),
               ),

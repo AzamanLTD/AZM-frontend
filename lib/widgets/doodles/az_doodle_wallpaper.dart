@@ -31,7 +31,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 
 /// Which page's pack to draw.
-enum DoodlePage { home, chat, marketplace }
+enum DoodlePage { home, chat, marketplace, save, susu, bills, stay }
 
 /// A season that mixes its own glyphs into every pack.
 enum DoodleSeason { none, christmas, independence, halloween }
@@ -120,6 +120,61 @@ List<DoodleGlyph> doodlePack(DoodlePage page) => switch (page) {
     DoodleIcon(HugeIconsStroke.fuelStation),
     DoodleIcon(HugeIconsStroke.deliveryBox01),
   ],
+  // Save and Vaults: putting money aside and watching it grow.
+  DoodlePage.save => const [
+    DoodleMark(),
+    DoodleWord('Save'),
+    DoodleWord('Goal'),
+    DoodleWord('₵'),
+    DoodleIcon(HugeIconsStroke.piggyBank),
+    DoodleIcon(HugeIconsStroke.moneySavingJar),
+    DoodleIcon(HugeIconsStroke.target01),
+    DoodleIcon(HugeIconsStroke.safe),
+    DoodleIcon(HugeIconsStroke.plant01),
+    DoodleIcon(HugeIconsStroke.chartIncrease),
+    DoodleIcon(HugeIconsStroke.coins01),
+  ],
+  // Susu: a circle of people taking turns.
+  DoodlePage.susu => const [
+    DoodleMark(),
+    DoodleWord('Susu'),
+    DoodleWord('My turn'),
+    DoodleWord('₵'),
+    DoodleIcon(HugeIconsStroke.userGroup),
+    DoodleIcon(HugeIconsStroke.moneyBag01),
+    DoodleIcon(HugeIconsStroke.calendar03),
+    DoodleIcon(HugeIconsStroke.calendarCheckIn01),
+    DoodleIcon(HugeIconsStroke.coins01),
+    DoodleIcon(HugeIconsStroke.money03),
+  ],
+  // Bills: the things a household pays for.
+  DoodlePage.bills => const [
+    DoodleMark(),
+    DoodleWord('Paid'),
+    DoodleWord('₵'),
+    DoodleIcon(HugeIconsStroke.flash),
+    DoodleIcon(HugeIconsStroke.bulb),
+    DoodleIcon(HugeIconsStroke.droplet),
+    DoodleIcon(HugeIconsStroke.tv01),
+    DoodleIcon(HugeIconsStroke.wifi01),
+    DoodleIcon(HugeIconsStroke.smartPhone01),
+    DoodleIcon(HugeIconsStroke.invoice01),
+    DoodleIcon(HugeIconsStroke.receiptDollar),
+  ],
+  // Stay: a hotel stay, from the room key to the beach.
+  DoodlePage.stay => const [
+    DoodleMark(),
+    DoodleWord('Stay'),
+    DoodleWord('Akwaaba'),
+    DoodleWord('₵'),
+    DoodleIcon(HugeIconsStroke.bed),
+    DoodleIcon(HugeIconsStroke.key01),
+    DoodleIcon(HugeIconsStroke.hotel01),
+    DoodleIcon(HugeIconsStroke.luggage01),
+    DoodleIcon(HugeIconsStroke.beach),
+    DoodleIcon(HugeIconsStroke.sun01),
+    DoodleIcon(HugeIconsStroke.swimming),
+  ],
 };
 
 /// The glyphs a season mixes in.
@@ -145,7 +200,10 @@ List<DoodleGlyph> doodleSeasonPack(DoodleSeason season) => switch (season) {
   ],
 };
 
-/// The wallpaper. Put it right above the lower tone's fill, below content.
+/// The wallpaper. Owner (8 Dec 2026): it goes on the UPPER tone (white in
+/// light mode, black in dark mode), right above that tone's fill and below
+/// its content. The lower, coloured tone carries most of the information,
+/// so it stays clean.
 class AzDoodleWallpaper extends StatelessWidget {
   const AzDoodleWallpaper({
     super.key,
@@ -153,6 +211,8 @@ class AzDoodleWallpaper extends StatelessWidget {
     required this.ink,
     this.season,
     this.opacity = 0.07,
+    this.fadeBottom = 0,
+    this.originY = 0,
   });
 
   final DoodlePage page;
@@ -164,27 +224,57 @@ class AzDoodleWallpaper extends StatelessWidget {
   final DoodleSeason? season;
   final double opacity;
 
+  /// Over this many logical pixels at the bottom the doodles thin out
+  /// (fewer, smaller) and fade, so none are left where the upper tone gives
+  /// way to the lower one.
+  final double fadeBottom;
+
+  /// Where this piece starts within the page's pattern. Two pieces of one
+  /// tone (a fixed header and the scrolling part under it) draw one
+  /// continuous pattern when the lower piece passes the upper one's height.
+  final double originY;
+
   @override
   Widget build(BuildContext context) {
     if (!AzSensory.ambientEnabled || MediaQuery.highContrastOf(context)) {
       return const SizedBox.shrink();
     }
-    return IgnorePointer(
-      child: ExcludeSemantics(
-        child: RepaintBoundary(
-          child: CustomPaint(
-            key: ValueKey('doodles-${page.name}'),
-            isComplex: true,
-            painter: DoodlePainter(
-              page: page,
-              season: season ?? doodleSeasonFor(DateTime.now()),
-              color: ink.withValues(alpha: opacity),
-              textDirection: Directionality.of(context),
-            ),
-            child: const SizedBox.expand(),
-          ),
-        ),
+    Widget paint = CustomPaint(
+      key: ValueKey('doodles-${page.name}'),
+      isComplex: true,
+      painter: DoodlePainter(
+        page: page,
+        season: season ?? doodleSeasonFor(DateTime.now()),
+        color: ink.withValues(alpha: opacity),
+        textDirection: Directionality.of(context),
+        thinBottom: fadeBottom,
+        originY: originY,
       ),
+      child: const SizedBox.expand(),
+    );
+    if (fadeBottom > 0) {
+      paint = ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (rect) {
+          final start = rect.height <= fadeBottom
+              ? 0.0
+              : (rect.height - fadeBottom) / rect.height;
+          return LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: const [
+              Color(0xFFFFFFFF),
+              Color(0xFFFFFFFF),
+              Color(0x00FFFFFF),
+            ],
+            stops: [0, start, 1],
+          ).createShader(rect);
+        },
+        child: paint,
+      );
+    }
+    return IgnorePointer(
+      child: ExcludeSemantics(child: RepaintBoundary(child: paint)),
     );
   }
 }
@@ -198,12 +288,24 @@ class DoodlePainter extends CustomPainter {
     required this.season,
     required this.color,
     required this.textDirection,
+    this.thinBottom = 0,
+    this.originY = 0,
   });
 
   final DoodlePage page;
   final DoodleSeason season;
   final Color color;
   final TextDirection textDirection;
+
+  /// Over this many logical pixels at the bottom, the scatter thins out:
+  /// fewer glyphs and smaller ones the lower they sit, until none are left
+  /// at the very bottom. Owner (8 Dec 2026): the doodles disappear with the
+  /// fade, deliberately, instead of being cut by it.
+  final double thinBottom;
+
+  /// The pattern row this canvas's top edge sits at (see
+  /// [AzDoodleWallpaper.originY]).
+  final double originY;
 
   static const double cell = 76;
   static final Path _mark = azLogoPath();
@@ -216,12 +318,13 @@ class DoodlePainter extends CustomPainter {
     final pack = doodlePack(page);
     final extra = doodleSeasonPack(season);
     final cols = (size.width / cell).ceil() + 1;
-    final rows = (size.height / cell).ceil() + 1;
+    final firstRow = math.max(0, (originY / cell).floor() - 1);
+    final lastRow = ((originY + size.height) / cell).ceil() + 1;
     final fill = Paint()
       ..color = color
       ..isAntiAlias = true;
 
-    for (var r = 0; r < rows; r++) {
+    for (var r = firstRow; r < lastRow; r++) {
       for (var c = 0; c < cols; c++) {
         final rng = math.Random(page.index * 1000003 + r * 7919 + c * 104729);
         if (rng.nextDouble() < 0.18) continue;
@@ -230,12 +333,27 @@ class DoodlePainter extends CustomPainter {
             : pack[rng.nextInt(pack.length)];
         final stagger = r.isOdd ? cell / 2 : 0.0;
         final x = c * cell + stagger + (rng.nextDouble() - 0.5) * cell * 0.4;
-        final y = r * cell + (rng.nextDouble() - 0.5) * cell * 0.4;
+        final y = r * cell + (rng.nextDouble() - 0.5) * cell * 0.4 - originY;
         final turn = (rng.nextDouble() - 0.5) * 0.6;
+        // Drawn after the placement draws, so the pattern above the fade
+        // is identical with or without thinning.
+        final keep = rng.nextDouble();
+        var shrink = 1.0;
+        if (thinBottom > 0) {
+          final depth = ((y - (size.height - thinBottom)) / thinBottom).clamp(
+            0.0,
+            1.0,
+          );
+          // Eased so the thinning starts gently and is total at the end.
+          final gone = depth * depth * (3 - 2 * depth);
+          if (keep < gone) continue;
+          shrink = 1 - 0.4 * gone;
+        }
 
         canvas.save();
         canvas.translate(x, y);
         canvas.rotate(turn);
+        if (shrink != 1.0) canvas.scale(shrink);
         switch (glyph) {
           case DoodleIcon(:final icon):
             _text(
@@ -285,5 +403,9 @@ class DoodlePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(DoodlePainter old) =>
-      old.page != page || old.season != season || old.color != color;
+      old.page != page ||
+      old.season != season ||
+      old.color != color ||
+      old.thinBottom != thinBottom ||
+      old.originY != originY;
 }

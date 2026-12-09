@@ -27,18 +27,31 @@ Future<bool> addStoreProductToCart(
   int quantity = 1,
 }) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
-  // The cart is paid in USDC (POST /storefront/:id/checkout prices each line
-  // from the product's USDC price and refuses a cedi-only product with
-  // USDC_PRICE_UNAVAILABLE). A product with no USDC price is not added: never
-  // at 0, never at a converted figure.
+  // A product with a USDC price goes in at it; one priced in cedis only goes
+  // in at its cedi price and the cart is then paid in cedis (checkout sends
+  // currency GHS and the server prices every line from the store's own cedi
+  // prices). Never at 0, never at a converted figure.
   final usdcPrice = product.knownPriceUsdc;
-  if (usdcPrice == null) {
+  final current = ref.read(cartProvider);
+  final probe = current.businessProfileId == business.id
+      ? current
+      : CartState.empty;
+  final refusal = probe.refusalFor(
+    unitPrice: usdcPrice,
+    unitPriceGhs: product.priceGhs,
+  );
+  // A cedi-only product with options: the options sheet prices in USDC, so
+  // it is not offered until the sheet can price a cedi choice.
+  final cediOnlyWithOptions = usdcPrice == null && product.hasOptions;
+  if (refusal != null || cediOnlyWithOptions) {
     messenger?.showSnackBar(
       SnackBar(
         content: Text(
-          product.priceGhs != null
-              ? '${product.name} is priced in cedis only and cannot be ordered in the app yet.'
-              : '${product.name} has no price yet, so it cannot be ordered.',
+          refusal == 'no price'
+              ? '${product.name} has no price yet, so it cannot be ordered.'
+              : cediOnlyWithOptions
+              ? '${product.name} is priced in cedis only and its options cannot be ordered in the app yet.'
+              : '${product.name} cannot share this cart: one of them is priced in cedis only. Check out first, then add it.',
         ),
       ),
     );
@@ -47,8 +60,7 @@ Future<bool> addStoreProductToCart(
   // A product with options (size, add-ons) is configured first; the cart
   // line carries the choice and its price, and checkout sends the choice
   // (the server validates and prices it the same way).
-  var unitPrice = usdcPrice;
-  // Shown on the cart line; checkout charges unitPrice in USDC.
+  double? unitPrice = usdcPrice;
   var unitPriceGhs = product.priceGhs;
   var variants = const <String, String>{};
   if (product.hasOptions) {

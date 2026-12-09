@@ -10,6 +10,9 @@ import 'package:azaman/widgets/marketplace/restaurant_native_menu_journey.dart';
 import 'package:azaman/widgets/marketplace/service_experience_stage.dart';
 import 'package:azaman/marketplace/experiences/retail/retail_experience.dart';
 import 'package:azaman/widgets/marketplace/hotel_floor_plan_preview.dart';
+import 'package:azaman/models/hotel_models.dart';
+import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart'
+    show storefrontHotelRoomsProvider;
 
 AzamanColors get _colors => ThemeProvider.getColors(AzamanTheme.dark);
 
@@ -67,6 +70,28 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         transitTripsProvider(business.id).overrideWith((ref) async => const []),
+        storefrontHotelRoomsProvider(business.bizId).overrideWith(
+          (ref) async => [
+            for (final (id, number, floor) in const [
+              ('r1', '101', 1),
+              ('r2', '102', 1),
+              ('r3', '201', 2),
+            ])
+              HotelRoom.fromJson({
+                'id': id,
+                'businessProfileId': business.id,
+                'roomNumber': number,
+                'roomType': 'STANDARD',
+                'floor': floor,
+                'capacity': 2,
+                'status': 'AVAILABLE',
+                'basePriceUsdc': 0,
+                'priceGhs': '450.00',
+                'amenities': const <String>[],
+                'imageUrls': const <String>[],
+              }),
+          ],
+        ),
       ],
       child: MaterialApp(
         home: Scaffold(
@@ -138,6 +163,10 @@ void main() {
     );
     expect(find.text('Explore the property'), findsOneWidget);
     expect(find.byType(HotelFloorPlanPreview), findsOneWidget);
+    // The hotel's real floors, not ones guessed from product names.
+    expect(find.text('3 rooms · 2 floors'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hotel-room-r3')));
+    expect(route, '/business-market/BIZ-1/hotel-booking?roomId=r3');
     expect(find.text('Continue to rooms'), findsOneWidget);
     await tester.tap(find.text('Continue to rooms'));
     expect(route, '/business-market/BIZ-1/hotel-booking');

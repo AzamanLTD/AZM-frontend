@@ -126,6 +126,7 @@ class _Hotel extends HotelMarketplaceService {
     FinancialOperationRef? ref,
     bool payWithWallet = false,
     double? expectedTotalUsdc,
+    String? expectedTotalGhs,
     Map<String, int>? expectedTerms,
     Map<String, String>? secondFactor,
   }) async {
