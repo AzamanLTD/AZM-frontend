@@ -21,6 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/marketplace/experiences/retail/retail_experience.dart';
+import 'package:azaman/marketplace/shop/shop_shelf_wall_screen.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/screens/marketplace/cart_screen.dart';
 import 'package:azaman/models/business_models.dart';
@@ -117,6 +119,55 @@ class _Client extends ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
   }) async {
+    if (endpoint == '/storefront/biz-1/shelves') {
+      Map<String, dynamic> shelf(
+        String? id,
+        String name,
+        String section, {
+        bool featured = false,
+      }) {
+        final items = _products
+            .where((p) => p['catalogSectionId'] == section)
+            .toList();
+        return {
+          'id': id,
+          'name': name,
+          'featured': featured,
+          'productCount': items.length + (featured ? 8 : 0),
+          'products': items,
+        };
+      }
+
+      return _json(200, {
+        'success': true,
+        'data': {
+          'featuredSectionId': 's-phones',
+          'shelves': [
+            shelf('s-phones', 'New phones', 's-phones', featured: true),
+            shelf('s-cases', 'Cases', 's-cases'),
+            shelf('s-chargers', 'Chargers', 's-chargers'),
+          ],
+        },
+      });
+    }
+    if (endpoint.startsWith('/storefront/biz-1/shelves/s-phones')) {
+      final items = _products
+          .where((p) => p['catalogSectionId'] == 's-phones')
+          .toList();
+      return _json(200, {
+        'success': true,
+        'data': {
+          'section': {'id': 's-phones', 'name': 'New phones'},
+          'facets': {
+            'colours': ['Black', 'Gold'],
+            'sizes': ['128GB', '256GB'],
+            'priceGhs': {'min': '950.00', 'max': '2600.00'},
+          },
+          'total': items.length,
+          'products': items,
+        },
+      });
+    }
     if (endpoint.startsWith('/storefront/biz-1/products')) {
       return _json(200, {
         'success': true,
@@ -240,6 +291,21 @@ Future<void> _capture(
           theme: ThemeData(fontFamily: kGoldenFontFamily, useMaterial3: true),
           home: shot == 'cart'
               ? const CartScreen()
+              : shot == 'wall'
+              ? ShopShelfWallScreen(
+                  businessProfileId: 'biz-1',
+                  businessName: 'Kwame Phones',
+                  shelfKey: 's-phones',
+                  title: 'New phones',
+                  retailOf: (p) => RetailProduct(
+                    id: p.id,
+                    name: p.name,
+                    price: double.tryParse(p.priceGhs ?? ''),
+                    currency: 'GHS',
+                    priceGhs: p.priceGhs,
+                    stock: p.stock,
+                  ),
+                )
               : BusinessProfileScreen(
                   bizId: 'BIZ-SHOP01',
                   service: _Service(client),
@@ -269,7 +335,7 @@ Future<void> _capture(
 }
 
 void main() {
-  for (final shot in ['top', 'shelf', 'cart']) {
+  for (final shot in ['top', 'shelf', 'wall', 'cart']) {
     for (final dark in [false, true]) {
       testWidgets(
         'Shop store, $shot, ${dark ? 'dark' : 'light'}',
