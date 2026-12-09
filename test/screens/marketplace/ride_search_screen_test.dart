@@ -216,6 +216,17 @@ Future<void> _frames(WidgetTester tester) async {
   }
 }
 
+/// Flips the departure crate one time at a time to each of [ids] (tapping a
+/// side time brings it to the centre).
+Future<void> _flipTo(WidgetTester tester, List<String> ids) async {
+  for (final id in ids) {
+    final stub = find.byKey(Key('ride-stub-$id'));
+    await tester.ensureVisible(find.byKey(const Key('ride-departure-crate')));
+    await tester.tap(stub);
+    await tester.pumpAndSettle();
+  }
+}
+
 void main() {
   testWidgets('the day reads like a timetable, in cedis', (tester) async {
     await _pump(tester);
@@ -236,6 +247,12 @@ void main() {
       ]),
     );
     expect(find.text('GH₵${_nb}150.00'), findsWidgets);
+    // The day's times stand in the crate; the centred one's row is below.
+    for (final id in ['six', 'nine']) {
+      expect(find.byKey(Key('ride-stub-$id')), findsOneWidget);
+    }
+    await _flipTo(tester, ['nine']);
+    expect(find.byKey(const Key('ride-departure-nine')), findsOneWidget);
     expect(find.text('GH₵${_nb}135.00'), findsOneWidget);
     expect(find.textContaining('USDC'), findsNothing);
     expect(find.textContaining(r'$'), findsNothing);
@@ -245,20 +262,26 @@ void main() {
     tester,
   ) async {
     final (_, pushed) = await _pump(tester);
+    await _flipTo(tester, ['nine', 'noon']);
     await tester.scrollUntilVisible(
       find.byKey(const Key('ride-departure-noon')),
       200,
       scrollable: _board,
     );
-    expect(find.text('Sold out'), findsOneWidget);
+    expect(find.text('Sold out'), findsWidgets);
     await tester.tap(find.byKey(const Key('ride-departure-noon')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.ensureVisible(find.byKey(const Key('ride-stub-noon')));
+    await tester.tap(find.byKey(const Key('ride-stub-noon')));
     await tester.pump(const Duration(milliseconds: 300));
     expect(pushed, isEmpty);
   });
 
   testWidgets('a departure opens its seat map', (tester) async {
     final (_, pushed) = await _pump(tester);
-    await tester.tap(find.byKey(const Key('ride-departure-nine')));
+    // Tapping the centred time opens it.
+    await _flipTo(tester, ['nine']);
+    await tester.tap(find.byKey(const Key('ride-stub-nine')));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -269,6 +292,7 @@ void main() {
     tester,
   ) async {
     await _pump(tester);
+    await _flipTo(tester, ['nine', 'noon', 'old']);
     await tester.scrollUntilVisible(
       find.byKey(const Key('ride-departure-old')),
       200,

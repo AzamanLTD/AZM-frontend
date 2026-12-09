@@ -33,6 +33,7 @@ import 'package:azaman/services/ride_service.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_crate.dart';
 
 /// The departures for a query (one day).
 final rideDeparturesProvider = FutureProvider.autoDispose
@@ -842,22 +843,183 @@ class RideDepartureList extends ConsumerWidget {
               ),
             );
           }
-          return Column(
+          if (list.length == 1) {
+            return Padding(
+              key: ValueKey('ride-list-${rideDayKey(query.day)}'),
+              padding: const EdgeInsets.only(bottom: 12),
+              child: RideDepartureRow(
+                departure: list.single,
+                colors: colors,
+                showOperator: showOperator,
+                onTap: () => onOpen(list.single),
+              ),
+            );
+          }
+          return RideDepartureCrate(
             key: ValueKey('ride-list-${rideDayKey(query.day)}'),
-            children: [
-              for (final d in list)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: RideDepartureRow(
-                    departure: d,
-                    colors: colors,
-                    showOperator: showOperator,
-                    onTap: () => onOpen(d),
-                  ),
-                ),
-            ],
+            departures: list,
+            colors: colors,
+            showOperator: showOperator,
+            onOpen: onOpen,
           );
         },
+      ),
+    );
+  }
+}
+
+// ── THE DEPARTURE CRATE ──────────────────────────────────────────────────────
+
+/// The day's departures as times in a crate: flip sideways through them (the
+/// side times lean away, each one that comes to the centre clicks) and the
+/// centred departure's full row sits underneath. Tapping the centred time,
+/// or its row, opens the seat map; a departure that cannot be booked can be
+/// looked at but not opened. Opens on the first departure that can be booked.
+class RideDepartureCrate extends StatefulWidget {
+  final List<RideDeparture> departures;
+  final AzamanColors colors;
+  final bool showOperator;
+  final void Function(RideDeparture departure) onOpen;
+
+  const RideDepartureCrate({
+    super.key,
+    required this.departures,
+    required this.colors,
+    required this.showOperator,
+    required this.onOpen,
+  });
+
+  @override
+  State<RideDepartureCrate> createState() => _RideDepartureCrateState();
+}
+
+class _RideDepartureCrateState extends State<RideDepartureCrate> {
+  late final AzCrateController _crate;
+  late int _focused;
+
+  @override
+  void initState() {
+    super.initState();
+    final first = widget.departures.indexWhere((d) => d.bookable);
+    _focused = first < 0 ? 0 : first;
+    _crate = AzCrateController(initialIndex: _focused, viewportFraction: 0.3);
+  }
+
+  @override
+  void dispose() {
+    _crate.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.colors;
+    final focused =
+        widget.departures[_focused.clamp(0, widget.departures.length - 1)];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AzCrate<RideDeparture>(
+          key: const Key('ride-departure-crate'),
+          controller: _crate,
+          items: widget.departures,
+          height: 104,
+          maxTilt: 0.7,
+          clearOnSelect: false,
+          isSelectable: (d) => d.bookable,
+          semanticLabelOf: (d) =>
+              'Leaves ${rideClock(d.departureAt)}'
+              '${d.seats.soldOut ? ', sold out' : ''}',
+          onFocusChanged: (i, _) => setState(() => _focused = i),
+          onSelected: (_, d) => widget.onOpen(d),
+          itemBuilder: (context, d, state) =>
+              _DepartureStub(departure: d, colors: colors, on: state.isFocused),
+        ),
+        const SizedBox(height: 12),
+        AnimatedSwitcher(
+          duration: AzMotion.duration(context, AzMotion.tokens(context).fast),
+          child: Padding(
+            key: ValueKey('ride-focused-${focused.id}'),
+            padding: const EdgeInsets.only(bottom: 12),
+            child: RideDepartureRow(
+              departure: focused,
+              colors: colors,
+              showOperator: widget.showOperator,
+              onTap: () => widget.onOpen(focused),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DepartureStub extends StatelessWidget {
+  final RideDeparture departure;
+  final AzamanColors colors;
+  final bool on;
+
+  const _DepartureStub({
+    required this.departure,
+    required this.colors,
+    required this.on,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final d = departure;
+    final hc = MediaQuery.highContrastOf(context);
+    final fg = on ? colors.background : colors.textPrimary;
+    final sub = on
+        ? colors.background.withValues(alpha: 0.8)
+        : (hc ? colors.textPrimary : colors.textSecondary);
+    final note = d.seats.soldOut
+        ? 'Sold out'
+        : d.isBoarding
+        ? 'Boarding'
+        : d.isDelayed
+        ? 'Delayed'
+        : '${d.seats.left} left';
+    return ExcludeSemantics(
+      child: Opacity(
+        opacity: d.bookable || hc ? 1 : 0.5,
+        child: Container(
+          key: Key('ride-stub-${d.id}'),
+          width: 92,
+          height: 92,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: on ? colors.textPrimary : colors.card,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Icon(HugeIconsStroke.bus01, size: 16, color: sub),
+              Text(
+                rideClock(d.departureAt),
+                maxLines: 1,
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              Text(
+                note,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: sub,
+                  fontSize: AzText.sizeCaption,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
