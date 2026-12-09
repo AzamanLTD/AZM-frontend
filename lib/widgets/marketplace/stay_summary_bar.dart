@@ -3,17 +3,17 @@
 //
 // The blueprint sets persistentTray: false for hotels — there is no cart. The
 // persistent bottom slot instead carries the stay arithmetic: selected room,
-// nights × rate = total (tabular money figures, 180ms tick-up), and the
-// Reserve CTA. "Same slot, different semantics."
+// the stay total (tabular money figures), and the Reserve CTA. "Same slot,
+// different semantics."
 //
 // The total is the server's quote for the room and dates when the caller has
 // one (per-night pricing: weekend rates and overrides), never nights x base
 // rate passed off as exact. The CTA requests the stay: the hotel confirms it
 // and it is paid at the hotel ([note]).
 //
-// The total is driven by the caller's state, so it updates live on every
-// scrubber frame. The tick-up is a TweenAnimationBuilder — finite, timer-free,
-// test-safe.
+// Money is cedis first (the hotel's own rate), USDC only for a room with no
+// cedi rate, and an unknown price says so; never 0. The total changes with a
+// short cross-fade (none under reduced motion), finite and test-safe.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -25,7 +25,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/marketplace/stay_date_ribbon.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class StaySummaryBar extends StatelessWidget {
   final HotelRoom? room;
@@ -36,8 +36,9 @@ class StaySummaryBar extends StatelessWidget {
   final VoidCallback onReserve;
   final AzamanColors colors;
 
-  /// The server's exact total for the room and dates (stay quote).
-  final double? quotedTotalUsdc;
+  /// The server's exact total for the room and dates (stay quote): cedis
+  /// first, else USDC. Null: no quote yet (the room's nightly rate is shown).
+  final StayPrice? quotedTotal;
 
   /// The quote is loading: no total shown, the CTA waits.
   final bool pricing;
@@ -59,7 +60,7 @@ class StaySummaryBar extends StatelessWidget {
     required this.isBooking,
     required this.onReserve,
     required this.colors,
-    this.quotedTotalUsdc,
+    this.quotedTotal,
     this.pricing = false,
     this.unavailableReason,
     this.ctaLabel = 'Request stay',
@@ -77,9 +78,18 @@ class StaySummaryBar extends StatelessWidget {
         !isBooking &&
         !pricing &&
         unavailableReason == null;
-    final total =
-        quotedTotalUsdc ??
-        (room == null ? 0.0 : stayTotalFor(room!.basePriceUsdc, nights));
+    // The quote's total, else the room's nightly rate as a rate (never
+    // nights x rate passed off as a total), else "No price set". Never 0.
+    final nightly = room?.nightly;
+    final totalText = nights == 0 || room == null
+        ? '—'
+        : pricing
+        ? 'Pricing…'
+        : quotedTotal != null
+        ? '${quotedTotal!.label} · $nights night${nights == 1 ? '' : 's'}'
+        : nightly != null
+        ? '${nightly.label} a night'
+        : 'No price set';
 
     return Container(
       margin: const EdgeInsets.fromLTRB(
@@ -96,13 +106,6 @@ class StaySummaryBar extends StatelessWidget {
         color: colors.surface,
         borderRadius: AzRadius.brXxl,
         border: Border.all(color: colors.divider.withValues(alpha: 0.6)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.18),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
       ),
       child: Row(
         children: [
@@ -122,29 +125,23 @@ class StaySummaryBar extends StatelessWidget {
                 const SizedBox(height: AzSpace.xxs),
                 Semantics(
                   liveRegion: true,
-                  label:
-                      'Stay total \$${total.toStringAsFixed(2)} USDC for $nights nights',
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(end: total),
-                    duration: MotionTokens.control,
-                    curve: MotionTokens.enter,
+                  label: 'Stay total $totalText',
+                  child: AnimatedSwitcher(
+                    duration: AzMotion.of(context).travel
+                        ? MotionTokens.control
+                        : Duration.zero,
                     // One line: a long total shrinks rather than wraps.
-                    builder: (context, value, _) => FittedBox(
+                    child: FittedBox(
+                      key: ValueKey(totalText),
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        nights == 0
-                            ? '—'
-                            : pricing
-                            ? 'Pricing…'
-                            : '\$${value.toStringAsFixed(2)} USDC · '
-                                  '$nights night${nights == 1 ? '' : 's'}',
-                        maxLines: 1,
-                        style: AzText.money(
-                          colors.accent,
-                          size: AzText.sizeTitleL,
-                          weight: FontWeight.w800,
-                          tracking: -0.4,
+                        totalText,
+                        key: const ValueKey('stay-summary-total'),
+                        style: AzText.title.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w800,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ),

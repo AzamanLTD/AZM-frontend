@@ -12,6 +12,8 @@
 //   - BusinessStory: story linked to a business (viral loop)
 // =============================================================================
 
+import 'package:azaman/models/hotel_models.dart' show StayPrice;
+
 // ── HELPERS ──────────────────────────────────────────────────────────────────
 
 DateTime _toDate(dynamic v) {
@@ -858,6 +860,19 @@ class ReservationSummary {
   final int lateCancelBps;
   final int noShowBps;
 
+  /// A stay priced in cedis: currency 'GHS' and its cedi price (exact 2dp);
+  /// paid in the app, the cedis held ([paidGhs]) and the fee ([feeGhs]).
+  final String? currency;
+  final String? amountGhs;
+  final String? paidGhs;
+  final String? feeGhs;
+
+  /// The room booked (a hotel stay), or null.
+  final String? roomId;
+  final String? roomNumber;
+  final String? roomType;
+  final int? roomFloor;
+
   const ReservationSummary({
     required this.id,
     required this.reservationRef,
@@ -879,7 +894,136 @@ class ReservationSummary {
     this.lateCancelHours = 0,
     this.lateCancelBps = 0,
     this.noShowBps = 0,
+    this.currency,
+    this.amountGhs,
+    this.paidGhs,
+    this.feeGhs,
+    this.roomId,
+    this.roomNumber,
+    this.roomType,
+    this.roomFloor,
   });
+
+  bool get isCedi => currency?.toUpperCase() == 'GHS';
+
+  /// The stay's price: cedis for a cedi stay, else USDC; null when the
+  /// server has none (never 0).
+  StayPrice? get price =>
+      isCedi ? StayPrice.of(ghs: amountGhs) : StayPrice.of(usdc: amountUsdc);
+
+  /// What the guest paid in the app (price + fee), in the stay's currency.
+  StayPrice? get paidTotal {
+    if (isCedi) {
+      final p = _ghsPesewas(paidGhs);
+      final f = _ghsPesewas(feeGhs) ?? 0;
+      return p == null ? null : StayPrice.of(ghs: _ghsText(p + f));
+    }
+    final p = paidUsdc;
+    return p == null ? null : StayPrice.of(usdc: p + (feeUsdc ?? 0));
+  }
+
+  /// The stay price held in the app (the fee not included), in the stay's
+  /// currency; null when nothing was paid in the app.
+  StayPrice? get paidPrice =>
+      isCedi ? StayPrice.of(ghs: paidGhs) : StayPrice.of(usdc: paidUsdc);
+
+  /// Cancelling now: what the hotel keeps and what comes back to the
+  /// wallet, split as the server splits it (a cedi stay to the pesewa, the
+  /// hotel's share rounded half up; a USDC stay to six places). Null when
+  /// nothing was paid in the app. [kept] is null when the hotel keeps
+  /// nothing; [back] is null when nothing comes back.
+  ({StayPrice? kept, StayPrice? back})? cancellationSplit(DateTime now) {
+    final bps = cancellationShareBps(now);
+    if (isCedi) {
+      final p = _ghsPesewas(paidGhs);
+      if (p == null || p <= 0) return null;
+      final kept = (p * bps + 5000) ~/ 10000;
+      final k = kept > p ? p : kept;
+      return (
+        kept: k > 0 ? StayPrice.of(ghs: _ghsText(k)) : null,
+        back: p - k > 0 ? StayPrice.of(ghs: _ghsText(p - k)) : null,
+      );
+    }
+    final p = paidUsdc;
+    if (p == null || p <= 0) return null;
+    final kept = (p * bps / 10000 * 1e6).round() / 1e6;
+    final back = ((p - kept) * 1e6).round() / 1e6;
+    return (kept: StayPrice.of(usdc: kept), back: StayPrice.of(usdc: back));
+  }
+
+  /// The Azaman fee paid on top of the stay in the app, in the stay's
+  /// currency; null when none was paid.
+  StayPrice? get paidFee =>
+      isCedi ? StayPrice.of(ghs: feeGhs) : StayPrice.of(usdc: feeUsdc);
+
+  /// Where the stay's money is, as a short phrase ("Held until you check
+  /// in"), or null when nothing was paid in the app.
+  String? get paymentState {
+    if (paidPrice == null) return null;
+    return switch (escrowStatus) {
+      'FUNDED' || 'IN_PROGRESS' || 'PENDING_SETTLEMENT'
+          when checkedInByIdCheck =>
+        'Held until you confirm it was you',
+      'FUNDED' ||
+      'IN_PROGRESS' ||
+      'PENDING_SETTLEMENT' => 'Held until you check in',
+      'SETTLED' || 'RELEASED' => 'Paid to the hotel at check-in',
+      'REFUNDED' || 'EXPIRED'
+          when status.toUpperCase() == 'CANCELLED_BUSINESS' =>
+        'Refunded with the fee: the hotel cancelled',
+      'REFUNDED' || 'EXPIRED' => 'Refunded',
+      'DISPUTED' || 'ADMIN_REVIEW' => 'Under review',
+      _ => null,
+    };
+  }
+
+  /// The payment in one line ("Paid GH₵ 900.00 · held until you check in"),
+  /// or null when nothing was paid in the app.
+  String? get paymentLine {
+    final paid = paidPrice?.label;
+    if (paid == null) return null;
+    return switch (escrowStatus) {
+      'FUNDED' || 'IN_PROGRESS' || 'PENDING_SETTLEMENT'
+          when checkedInByIdCheck =>
+        'Paid $paid · held until you confirm it was you',
+      'FUNDED' ||
+      'IN_PROGRESS' ||
+      'PENDING_SETTLEMENT' => 'Paid $paid · held until you check in',
+      'SETTLED' || 'RELEASED' => 'Paid $paid · paid to the hotel at check-in',
+      // The hotel cancelled: the fee came back too.
+      'REFUNDED' || 'EXPIRED'
+          when status.toUpperCase() == 'CANCELLED_BUSINESS' &&
+              paidTotal != null =>
+        'Refunded ${paidTotal!.label} · the hotel cancelled',
+      'REFUNDED' || 'EXPIRED' => 'Refunded $paid',
+      'DISPUTED' || 'ADMIN_REVIEW' => 'Paid $paid · under review',
+      _ => null,
+    };
+  }
+
+  /// "Room 204 · Deluxe", or null when no room is named.
+  String? get roomLine {
+    final n = roomNumber;
+    if (n == null || n.isEmpty) return null;
+    final t = roomType;
+    if (t == null || t.isEmpty) return 'Room $n';
+    final words = t
+        .toLowerCase()
+        .split('_')
+        .where((w) => w.isNotEmpty)
+        .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+        .join(' ');
+    return 'Room $n · $words';
+  }
+
+  static int? _ghsPesewas(String? v) {
+    final m = RegExp(r'^(\d+)\.(\d{2})$').firstMatch(v?.trim() ?? '');
+    if (m == null) return null;
+    return int.parse(m.group(1)!) * 100 + int.parse(m.group(2)!);
+  }
+
+  static String _ghsText(int pesewas) =>
+      '${pesewas ~/ 100}.${(pesewas % 100).toString().padLeft(2, '0')}';
 
   /// The share (basis points) the hotel keeps if the guest cancels now, as
   /// the backend decides it: nothing before the late window, the late share
@@ -888,8 +1032,10 @@ class ReservationSummary {
   int cancellationShareBps(DateTime now) {
     final s = start;
     if (s == null) return 0;
-    if (!now.isBefore(s)) return lateCancelBps > noShowBps ? lateCancelBps : noShowBps;
-    final late = lateCancelBps > 0 &&
+    if (!now.isBefore(s))
+      return lateCancelBps > noShowBps ? lateCancelBps : noShowBps;
+    final late =
+        lateCancelBps > 0 &&
         lateCancelHours > 0 &&
         !now.isBefore(s.subtract(Duration(hours: lateCancelHours)));
     return late ? lateCancelBps : 0;
@@ -952,6 +1098,7 @@ class ReservationSummary {
 
   factory ReservationSummary.fromJson(Map<String, dynamic> json) {
     final business = json['businessProfile'];
+    final room = json['room'];
     DateTime? d(Object? v) => v == null ? null : DateTime.tryParse('$v');
     final metadata = json['metadata'];
     final checkIn = metadata is Map ? metadata['checkIn'] : null;
@@ -986,6 +1133,22 @@ class ReservationSummary {
           : null,
       feeUsdc: json['escrow'] is Map
           ? double.tryParse('${json['escrow']['feeUsdc'] ?? ''}')
+          : null,
+      currency: json['currency']?.toString(),
+      amountGhs: json['amountGhs'] is String
+          ? json['amountGhs'] as String
+          : null,
+      paidGhs: json['escrow'] is Map && json['escrow']['amountGhs'] is String
+          ? json['escrow']['amountGhs'] as String
+          : null,
+      feeGhs: json['escrow'] is Map && json['escrow']['feeGhs'] is String
+          ? json['escrow']['feeGhs'] as String
+          : null,
+      roomId: room is Map ? room['id']?.toString() : null,
+      roomNumber: room is Map ? room['roomNumber']?.toString() : null,
+      roomType: room is Map ? room['roomType']?.toString() : null,
+      roomFloor: room is Map && room['floor'] != null
+          ? int.tryParse('${room['floor']}')
           : null,
     );
   }

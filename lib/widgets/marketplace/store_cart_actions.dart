@@ -39,11 +39,21 @@ Future<bool> addStoreProductToCart(
     return false;
   }
   final usdcPrice = product.knownPriceUsdc;
-  if (usdcPrice == null && product.priceGhs == null) {
+  final current = ref.read(cartProvider);
+  final probe = current.businessProfileId == business.id
+      ? current
+      : CartState.empty;
+  final refusal = probe.refusalFor(
+    unitPrice: usdcPrice,
+    unitPriceGhs: product.priceGhs,
+  );
+  if (refusal != null) {
     messenger?.showSnackBar(
       SnackBar(
         content: Text(
-          '${product.name} has no price yet, so it cannot be ordered.',
+          refusal == 'no price'
+              ? '${product.name} has no price yet, so it cannot be ordered.'
+              : '${product.name} cannot share this cart: one order is paid in one currency. Check out first, then add it.',
         ),
       ),
     );

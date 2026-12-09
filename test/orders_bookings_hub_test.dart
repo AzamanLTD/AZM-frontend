@@ -96,6 +96,8 @@ ReservationSummary _stay({
   Map<String, dynamic>? escrow,
   Map<String, dynamic>? checkIn,
   Map<String, dynamic>? stayTerms,
+  String? amountGhs,
+  Map<String, dynamic>? room,
 }) {
   final s = start ?? DateTime(2026, 12, 5, 14);
   return ReservationSummary.fromJson({
@@ -109,7 +111,10 @@ ReservationSummary _stay({
                 : DateTime(s.year, s.month, s.day + nights, 11))
             .toIso8601String(),
     'partySize': 2,
-    'amountUsdc': 180,
+    'amountUsdc': amountGhs == null ? 180 : 0,
+    if (amountGhs != null) 'currency': 'GHS',
+    'amountGhs': ?amountGhs,
+    'room': ?room,
     'businessProfile': {
       'businessName': 'Labadi Beach Hotel',
       'category': category,
@@ -158,7 +163,10 @@ class _Bookings extends MarketplaceBookingService {
   }
 
   @override
-  Future<bool> reportStayIdCheckIn(String reservationId, {String? reason}) async {
+  Future<bool> reportStayIdCheckIn(
+    String reservationId, {
+    String? reason,
+  }) async {
     reported.add('$reservationId:${reason ?? ''}');
     return false;
   }
@@ -176,29 +184,32 @@ class _Storefront extends StorefrontService {
 }
 
 // A table tab as GET /dine-in/my-tabs returns it (a cedi tab).
-DineInTab _tab({String id = 'tab1', String status = 'FINALIZED', String total = '86.50'}) =>
-    DineInTab.fromJson({
-      'id': id,
-      'status': status,
-      'openedAt': DateTime(2026, 12, 5, 8, 15).toIso8601String(),
-      'currency': 'GHS',
-      'subtotalGhs': total,
-      'taxTotalGhs': '0',
-      'tipGhs': '0',
-      'grandTotalGhs': total,
-      'businessProfile': {'businessName': 'Chef Abby'},
-      'table': {'id': 't7', 'label': '7'},
-      'items': [
-        {
-          'id': 'i1',
-          'name': 'Jollof',
-          'quantity': 1,
-          'unitPriceGhs': total,
-          'lineTotalGhs': total,
-          'addedAt': DateTime(2026, 12, 5, 8, 20).toIso8601String(),
-        },
-      ],
-    });
+DineInTab _tab({
+  String id = 'tab1',
+  String status = 'FINALIZED',
+  String total = '86.50',
+}) => DineInTab.fromJson({
+  'id': id,
+  'status': status,
+  'openedAt': DateTime(2026, 12, 5, 8, 15).toIso8601String(),
+  'currency': 'GHS',
+  'subtotalGhs': total,
+  'taxTotalGhs': '0',
+  'tipGhs': '0',
+  'grandTotalGhs': total,
+  'businessProfile': {'businessName': 'Chef Abby'},
+  'table': {'id': 't7', 'label': '7'},
+  'items': [
+    {
+      'id': 'i1',
+      'name': 'Jollof',
+      'quantity': 1,
+      'unitPriceGhs': total,
+      'lineTotalGhs': total,
+      'addedAt': DateTime(2026, 12, 5, 8, 20).toIso8601String(),
+    },
+  ],
+});
 
 bool _fontsLoaded = false;
 Future<void> _loadFonts() async {
@@ -237,6 +248,11 @@ Future<GoRouter> _pumpHub(
       GoRoute(
         path: '/',
         builder: (_, _) => OrdersBookingsHubScreen(initialTab: tab, now: _now),
+      ),
+      GoRoute(
+        path: '/stays/:id',
+        builder: (_, s) =>
+            Scaffold(body: Text('stay ${s.pathParameters['id']}')),
       ),
       GoRoute(
         path: '/marketplace/booking/checkin-qr/:id',
@@ -358,7 +374,10 @@ void main() {
     test('a table bill that is ready is a task; an open tab is not', () {
       final tasks = hubTasks(
         now: _now,
-        tabs: [_tab(id: 'ready'), _tab(id: 'eating', status: 'OPEN')],
+        tabs: [
+          _tab(id: 'ready'),
+          _tab(id: 'eating', status: 'OPEN'),
+        ],
         invoices: [_bill(id: 'due')],
       );
       expect(tasks.map((t) => '${t.kind.name}:${t.id}').toList(), [
@@ -380,29 +399,34 @@ void main() {
   });
 
   group('reservations', () {
-    test('a stay checked in by ID check, still held, is a "Was this you?" task', () {
-      final tasks = hubTasks(
-        reservations: [
-          _stay(
-            id: 'idc',
-            status: 'CHECKED_IN',
-            escrow: {'status': 'FUNDED', 'amountUsdc': '180'},
-            checkIn: {'method': 'ID_CHECK'},
-          ),
-          _stay(
-            id: 'qr',
-            status: 'CHECKED_IN',
-            escrow: {'status': 'FUNDED', 'amountUsdc': '180'},
-            checkIn: {'method': 'QR'},
-          ),
-        ],
-        now: _now,
-      );
-      final answers = tasks.where((t) => t.kind == HubTaskKind.answerCheckIn).toList();
-      expect(answers.map((t) => t.id), ['idc']);
-      expect(answers.single.title, 'Was this you?');
-      expect(answers.single.tab, HubTab.reservations);
-    });
+    test(
+      'a stay checked in by ID check, still held, is a "Was this you?" task',
+      () {
+        final tasks = hubTasks(
+          reservations: [
+            _stay(
+              id: 'idc',
+              status: 'CHECKED_IN',
+              escrow: {'status': 'FUNDED', 'amountUsdc': '180'},
+              checkIn: {'method': 'ID_CHECK'},
+            ),
+            _stay(
+              id: 'qr',
+              status: 'CHECKED_IN',
+              escrow: {'status': 'FUNDED', 'amountUsdc': '180'},
+              checkIn: {'method': 'QR'},
+            ),
+          ],
+          now: _now,
+        );
+        final answers = tasks
+            .where((t) => t.kind == HubTaskKind.answerCheckIn)
+            .toList();
+        expect(answers.map((t) => t.id), ['idc']);
+        expect(answers.single.title, 'Was this you?');
+        expect(answers.single.tab, HubTab.reservations);
+      },
+    );
 
     test('a stay counts nights; a table is same-day', () {
       expect(_stay(nights: 2).nights, 2);
@@ -423,17 +447,26 @@ void main() {
   });
 
   group('the hub', () {
-    testWidgets('Bills shows table tabs first; one opens its tab', (tester) async {
+    testWidgets('Bills shows table tabs first; one opens its tab', (
+      tester,
+    ) async {
       await _pumpHub(
         tester,
         tab: HubTab.bills,
-        tabs: [_tab(id: 'eating', status: 'OPEN', total: '40.00'), _tab(id: 'ready')],
+        tabs: [
+          _tab(id: 'eating', status: 'OPEN', total: '40.00'),
+          _tab(id: 'ready'),
+        ],
         bills: [_bill(id: 'due')],
       );
       expect(find.text('At the table'), findsOneWidget);
       // Ready to pay first.
-      final ready = tester.getTopLeft(find.byKey(const ValueKey('hub-table-tab-ready')));
-      final eating = tester.getTopLeft(find.byKey(const ValueKey('hub-table-tab-eating')));
+      final ready = tester.getTopLeft(
+        find.byKey(const ValueKey('hub-table-tab-ready')),
+      );
+      final eating = tester.getTopLeft(
+        find.byKey(const ValueKey('hub-table-tab-eating')),
+      );
       expect(ready.dy, lessThan(eating.dy));
       expect(find.text('Pay GH₵ 86.50'), findsWidgets); // the task and the tile
       expect(find.text('GH₵ 40.00'), findsOneWidget);
@@ -585,7 +618,7 @@ void main() {
         ],
       );
       expect(
-        find.text('Paid \$180.00 · held until you check in'),
+        find.text('Paid \$180.00 USDC · held until you check in'),
         findsOneWidget,
       );
       await tester.tap(find.byKey(const ValueKey('reservation-cancel-paid')));
@@ -594,7 +627,7 @@ void main() {
       }
       expect(
         find.text(
-          'You get \$180.00 back in your wallet. The Azaman fee is not refunded.',
+          'You get \$180.00 USDC back in your wallet. The Azaman fee is not refunded.',
         ),
         findsOneWidget,
       );
@@ -619,7 +652,11 @@ void main() {
             id: 'late',
             start: DateTime(2026, 12, 6, 14),
             escrow: {'status': 'FUNDED', 'amountUsdc': '180', 'feeUsdc': '1.8'},
-            stayTerms: {'lateCancelHours': 48, 'lateCancelBps': 2000, 'noShowBps': 1000},
+            stayTerms: {
+              'lateCancelHours': 48,
+              'lateCancelBps': 2000,
+              'noShowBps': 1000,
+            },
           ),
         ],
       );
@@ -629,11 +666,61 @@ void main() {
       }
       expect(
         find.text(
-          'This is within 48 hours of the check-in day, so Labadi Beach Hotel keeps 20% (\$36.00). '
-          'You get \$144.00 back in your wallet. The Azaman fee is not refunded.',
+          'This is within 48 hours of the check-in day, so Labadi Beach Hotel keeps 20% (\$36.00 USDC). '
+          'You get \$144.00 USDC back in your wallet. The Azaman fee is not refunded.',
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('a cedi stay: its room, cedis to the pesewa, and its page', (
+      tester,
+    ) async {
+      await _pumpHub(
+        tester,
+        tab: HubTab.reservations,
+        stays: [
+          _stay(
+            id: 'cedi',
+            start: DateTime(2026, 12, 6, 14),
+            amountGhs: '333.33',
+            room: {'id': 'room-204', 'roomNumber': '204', 'roomType': 'DELUXE'},
+            escrow: {
+              'status': 'FUNDED',
+              'amountGhs': '333.33',
+              'feeGhs': '3.33',
+            },
+            stayTerms: {'lateCancelHours': 48, 'lateCancelBps': 1250},
+          ),
+        ],
+      );
+      expect(find.text('Room 204 · Deluxe'), findsOneWidget);
+      expect(
+        find.text('Paid GH₵\u00a0333.33 · held until you check in'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('reservation-cancel-cedi')));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      // 12.5% of 333.33 is 41.66625: the hotel keeps 41.67, as the server
+      // rounds it.
+      expect(
+        find.text(
+          'This is within 48 hours of the check-in day, so Labadi Beach Hotel keeps 12.50% (GH₵\u00a041.67). '
+          'You get GH₵\u00a0291.66 back in your wallet. The Azaman fee is not refunded.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Keep it'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      await tester.tap(find.byKey(const ValueKey('reservation-stay-cedi')));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(find.text('stay cedi'), findsOneWidget);
     });
 
     testWidgets('the hotel cancelled: everything came back, fee included', (
@@ -655,7 +742,7 @@ void main() {
         ],
       );
       expect(
-        find.text('Refunded \$181.80 · the hotel cancelled'),
+        find.text('Refunded \$181.80 USDC · the hotel cancelled'),
         findsOneWidget,
       );
       expect(
@@ -682,10 +769,13 @@ void main() {
         ],
       );
       expect(
-        find.text('Paid \$180.00 · held until you confirm it was you'),
+        find.text('Paid \$180.00 USDC · held until you confirm it was you'),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('reservation-idcheck-idc')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('reservation-idcheck-idc')),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('checkin-yes-idc')));
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 60));
@@ -733,7 +823,11 @@ void main() {
           _stay(
             id: 'done',
             status: 'CHECKED_IN',
-            escrow: {'status': 'SETTLED', 'amountUsdc': '180', 'feeUsdc': '1.8'},
+            escrow: {
+              'status': 'SETTLED',
+              'amountUsdc': '180',
+              'feeUsdc': '1.8',
+            },
             checkIn: {
               'method': 'ID_CHECK',
               'guestConfirmedAt': _now.toIso8601String(),
@@ -742,7 +836,10 @@ void main() {
           ),
         ],
       );
-      expect(find.byKey(const ValueKey('reservation-idcheck-done')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('reservation-idcheck-done')),
+        findsNothing,
+      );
     });
 
     testWidgets('checked in: paid to the hotel, nothing to cancel', (
@@ -764,7 +861,7 @@ void main() {
         ],
       );
       expect(
-        find.text('Paid \$180.00 · paid to the hotel at check-in'),
+        find.text('Paid \$180.00 USDC · paid to the hotel at check-in'),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('reservation-cancel-in')), findsNothing);

@@ -60,7 +60,7 @@ class _FloatingCartBarState extends ConsumerState<FloatingCartBar>
     ref.listenManual<CartState>(cartProvider, (previous, next) {
       if (previous == null) return;
       final countChanged = previous.itemCount != next.itemCount;
-      final subtotalChanged = previous.subtotal != next.subtotal;
+      final subtotalChanged = previous.totalLabel != next.totalLabel;
       if (countChanged || subtotalChanged) {
         if (next.itemCount > 0 && !_hasPresented && mounted) {
           setState(() => _hasPresented = true);

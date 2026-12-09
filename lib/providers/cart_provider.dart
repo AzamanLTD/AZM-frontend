@@ -36,8 +36,8 @@ class CartItem {
   const CartItem({
     required this.productId,
     required this.name,
-    required this.quantity,
     this.unitPrice,
+    required this.quantity,
     this.unitPriceGhs,
     this.image_url,
     this.notes,
@@ -45,6 +45,7 @@ class CartItem {
     this.variants = const {},
   });
 
+  /// The USDC line total, or null for a cedi-only line.
   double? get lineTotal => unitPrice == null ? null : unitPrice! * quantity;
 
   String get lineKey {
@@ -174,6 +175,24 @@ class CartState {
     return null;
   }
 
+  /// Whether this cart is paid in cedis (every line has a cedi price).
+  bool get paysInCedi => checkoutCurrency == 'GHS';
+
+  /// Why a line with these prices cannot join this cart, or null when it
+  /// can. One order is paid in one currency: after adding it, every line must
+  /// have a cedi price, or every line a USDC price. A line with neither price
+  /// is never added.
+  String? refusalFor({double? unitPrice, String? unitPriceGhs}) {
+    final hasUsdc = unitPrice != null && unitPrice.isFinite && unitPrice > 0;
+    final hasGhs = (cediPesewas(unitPriceGhs) ?? 0) > 0;
+    if (!hasUsdc && !hasGhs) return 'no price';
+    final allGhs =
+        hasGhs && items.every((i) => (cediPesewas(i.unitPriceGhs) ?? 0) > 0);
+    final allUsdc = hasUsdc && items.every((i) => i.unitPrice != null);
+    if (!allGhs && !allUsdc) return 'mixed';
+    return null;
+  }
+
   /// The cedi subtotal ("111.00"), exact, only when every line has a cedi
   /// price; null otherwise (never a partial sum, never a conversion).
   String? get subtotalGhs {
@@ -288,10 +307,15 @@ class CartNotifier extends StateNotifier<CartState> {
         state.items.isNotEmpty)
       return false;
 
-    // A line needs a price the customer can read: never added at 0.
-    final ghsKnown = AzMoney.ghsExact(unitPriceGhs) != null;
-    final usdcKnown = unitPrice != null && unitPrice.isFinite && unitPrice >= 0;
-    if (!ghsKnown && !usdcKnown) return false;
+    // Never a line without a price, never one that cannot be paid together
+    // with the rest. Callers check [CartState.refusalFor] first to say why.
+    final sameStore =
+        state.businessProfileId == businessProfileId || state.items.isEmpty;
+    final probe = sameStore ? state : CartState.empty;
+    if (probe.refusalFor(unitPrice: unitPrice, unitPriceGhs: unitPriceGhs) !=
+        null) {
+      return false;
+    }
 
     final normalizedVariants = Map<String, String>.unmodifiable(
       Map<String, String>.from(variants),
@@ -299,7 +323,9 @@ class CartNotifier extends StateNotifier<CartState> {
     final incoming = CartItem(
       productId: productId,
       name: name,
-      unitPrice: usdcKnown ? unitPrice : null,
+      unitPrice: unitPrice != null && unitPrice.isFinite && unitPrice > 0
+          ? unitPrice
+          : null,
       unitPriceGhs: AzMoney.ghsExact(unitPriceGhs) == null
           ? null
           : unitPriceGhs!.trim(),

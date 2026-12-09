@@ -130,26 +130,30 @@ void main() {
       expect(cart.state.totalLabel, '7.00 USDC');
     });
 
-    test('a cedi-only line beside a USDC-only line cannot be one order', () {
-      final cart = CartNotifier()
-        ..addItem(
-          businessProfileId: 'shop',
-          businessName: 'Phone shop',
-          productId: 'p1',
-          name: 'Case',
-          unitPrice: null,
-          unitPriceGhs: '75.50',
-        )
-        ..addItem(
+    test(
+      'a USDC-only line cannot join a cedi-only line: one order, one currency',
+      () {
+        final cart = CartNotifier()
+          ..addItem(
+            businessProfileId: 'shop',
+            businessName: 'Phone shop',
+            productId: 'p1',
+            name: 'Case',
+            unitPrice: null,
+            unitPriceGhs: '75.50',
+          );
+        final added = cart.addItem(
           businessProfileId: 'shop',
           businessName: 'Phone shop',
           productId: 'p2',
           name: 'Cable',
           unitPrice: 2,
         );
-      expect(cart.state.checkoutCurrency, isNull);
-      expect(cart.state.totalLabel, isNull);
-    });
+        expect(added, isFalse);
+        expect(cart.state.items, hasLength(1));
+        expect(cart.state.checkoutCurrency, 'GHS');
+      },
+    );
 
     test('a product with no price at all is refused', () {
       final cart = CartNotifier();

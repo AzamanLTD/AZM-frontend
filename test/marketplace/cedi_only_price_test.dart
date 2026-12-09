@@ -6,9 +6,9 @@
 // "from …" line was gated on the cheapest USDC price (0 for a cedi-only
 // store), the cart could take a line at 0, and the storefront order sheet
 // showed "0.00 USDC". Now a missing or zero USDC price is null, the cedi price
-// is shown where the server sent one, and a cedi-only product is not put in
-// the USDC cart (the server's cart checkout refuses it with
-// USDC_PRICE_UNAVAILABLE).
+// is shown where the server sent one, and a cedi-only product goes into the
+// cart at its cedi price: the cart is then a cedi cart, which checkout asks
+// the server to price and charge in cedis (currency GHS). Never at 0.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -212,7 +212,25 @@ void main() {
       final cart = ref.read(cartProvider);
       expect(cart.items.single.unitPrice, isNull);
       expect(cart.items.single.unitPriceGhs, '45.00');
+      expect(cart.paysInCedi, isTrue);
       expect(cart.checkoutCurrency, 'GHS');
+    });
+
+    testWidgets('a product with no price at all is not added', (tester) async {
+      final (ref, context) = await host(tester);
+      final added = await addStoreProductToCart(
+        context,
+        ref,
+        business: _profile(const []),
+        product: BusinessProduct.fromJson(_json()),
+      );
+      await tester.pump();
+      expect(added, isFalse);
+      expect(ref.read(cartProvider).items, isEmpty);
+      expect(
+        find.text('Waakye has no price yet, so it cannot be ordered.'),
+        findsOneWidget,
+      );
     });
 
     test('a saved line with neither price is dropped on restore', () {
