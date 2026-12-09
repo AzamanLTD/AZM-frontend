@@ -62,7 +62,8 @@ TransitTrip _trip(String type, int seats) => TransitTrip(
   origin: type == 'Coach' ? 'Accra' : 'Circle',
   destination: type == 'Coach' ? 'Kumasi' : 'Madina',
   departureAt: DateTime(2026, 12, 1, 7, 30),
-  fareUsdc: type == 'Coach' ? 9 : 0.6,
+  fareUsdc: 0,
+  fareGhs: type == 'Coach' ? '120.00' : '8.00',
   availableSeats: seats,
   status: TripStatus.scheduled,
   vehicleType: type,
@@ -74,7 +75,7 @@ TransitSeat _s(
   int col, {
   SeatStatus status = SeatStatus.available,
   SeatTier tier = SeatTier.economy,
-  double fare = 0.6,
+  double fare = 8,
 }) => TransitSeat(
   seatId: id,
   row: row,
@@ -82,7 +83,7 @@ TransitSeat _s(
   type: SeatType.window,
   status: status,
   tier: tier,
-  fare: fare,
+  fareGhs: fare.toStringAsFixed(2),
 );
 
 TransitSeat _none(int row, int col) => TransitSeat(
@@ -143,7 +144,7 @@ List<TransitSeat> _coach() {
           r,
           c,
           tier: r <= 2 ? SeatTier.vip : SeatTier.economy,
-          fare: r <= 2 ? 14 : 9,
+          fare: r <= 2 ? 180 : 120,
           status: (r * c) % 7 == 0
               ? SeatStatus.occupied
               : (r == 6 && c == 5 ? SeatStatus.blocked : SeatStatus.available),
@@ -153,7 +154,7 @@ List<TransitSeat> _coach() {
     out.add(_none(r, 3));
   }
   for (var c = 1; c <= 5; c++) {
-    out.add(_s('10${String.fromCharCode(64 + c)}', 10, c, fare: 9));
+    out.add(_s('10${String.fromCharCode(64 + c)}', 10, c, fare: 120));
   }
   return out;
 }
@@ -167,7 +168,7 @@ List<TransitSeat> _portalDefault() => [
         r,
         c,
         status: (r + c) % 5 == 0 ? SeatStatus.occupied : SeatStatus.available,
-        fare: 2,
+        fare: 25,
       ),
 ];
 
@@ -183,15 +184,17 @@ SeatAvailability _availability(
       .length,
   totalSeats: seats.where((s) => !s.isSpace).length,
   tripStatus: 'SCHEDULED',
-  fareUsdc: fare,
+  fareUsdc: 0,
+  currency: 'GHS',
+  fareGhs: fare.toStringAsFixed(2),
 );
 
 /// A fixed clock and a hold with 4:12 left, so the countdown is the same
 /// on every run.
 final _now = DateTime(2026, 12, 1, 7, 0);
 
-/// Prices the selection like the backend's quote (fare + 0.5% fee) against
-/// a wallet that covers it, without a network call.
+/// Prices the selection like the backend's quote (fare + 8% fee, in cedis) against
+/// a cedi wallet that covers it, without a network call.
 class _QuoteService extends MarketplaceBookingService {
   _QuoteService(this.seats);
   final List<TransitSeat> seats;
@@ -203,17 +206,24 @@ class _QuoteService extends MarketplaceBookingService {
   }) async {
     final fare = seatIds.fold<double>(
       0,
-      (t, id) => t + seats.firstWhere((s) => s.seatId == id).fare,
+      (t, id) =>
+          t + double.parse(seats.firstWhere((s) => s.seatId == id).fareGhs!),
     );
-    final fee = double.parse((fare * 0.005).toStringAsFixed(6));
+    final fee = (fare * 0.08 * 100).round() / 100;
     return TransitPaymentQuote(
       seatIds: seatIds,
-      fareUsdc: fare,
-      feeUsdc: fee,
-      feePct: 0.005,
-      totalUsdc: double.parse((fare + fee).toStringAsFixed(6)),
-      availableUsdc: 25.4,
+      fareUsdc: 0,
+      feeUsdc: 0,
+      feePct: 0.08,
+      totalUsdc: 0,
+      availableUsdc: 0,
       canPay: true,
+      currency: 'GHS',
+      fareGhs: fare.toStringAsFixed(2),
+      feeGhs: fee.toStringAsFixed(2),
+      totalGhs: (fare + fee).toStringAsFixed(2),
+      availableGhs: '500.00',
+      cediPayEnabled: true,
     );
   }
 }
@@ -256,7 +266,8 @@ void main() {
             themeProvider.overrideWith((ref) => tp),
             tripDetailProvider(trip.id).overrideWith((ref) async => trip),
             seatAvailabilityProvider(trip.id).overrideWith(
-              (ref) async => _availability(trip.id, seats, trip.fareUsdc),
+              (ref) async =>
+                  _availability(trip.id, seats, double.parse(trip.fareGhs!)),
             ),
             marketplaceBookingServiceProvider.overrideWithValue(
               _QuoteService(seats),
