@@ -652,6 +652,13 @@ class StaffAccess {
   ];
   bool get canShootProducts => canAny(productPhotoRights);
 
+  /// Seeing the store's orders after checkout (the store orders screen).
+  static const orderReadRights = ['orders.view', 'orders.manage'];
+  bool get canSeeOrders => canAny(orderReadRights);
+
+  /// Moving them a step and handing them over.
+  bool get canWorkOrders => can('orders.manage');
+
   /// Running the day's coach trips on the conductor's phone: the passenger
   /// lists (Manage boarding includes seeing them) and the status taps.
   static const crewRights = [
@@ -699,7 +706,8 @@ class StaffAccess {
       canPairWithPortal ||
       canRunTrips ||
       canRunFrontDesk ||
-      canKeepRooms;
+      canKeepRooms ||
+      canSeeOrders;
 }
 
 final businessServiceProvider = Provider<BusinessService>(

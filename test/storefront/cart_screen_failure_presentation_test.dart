@@ -45,6 +45,8 @@ class _FailingCheckoutService extends StorefrontService {
     String? idempotencyKey,
     String paymentMode = 'DIRECT',
     String? currency,
+    String? fulfilment,
+    String? addressId,
   }) async {
     throw error;
   }

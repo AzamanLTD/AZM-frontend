@@ -135,6 +135,15 @@ void main() {
     );
   });
 
+  testWidgets('order staff get the store orders tile', (tester) async {
+    await _pump(tester, _access({'orders.view'}));
+    expect(find.byKey(const ValueKey('work-store-orders')), findsOneWidget);
+    expect(
+      find.text('See the orders being packed and collected'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('no staff access (an older backend): no work tile', (
     tester,
   ) async {
