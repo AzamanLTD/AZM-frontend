@@ -234,6 +234,17 @@ void main() {
       );
     });
 
+    test('a coach operator opens onto its departure board, menu or not', () {
+      expect(
+        storefrontExperienceFor(biz('LOGISTICS'), hasMenu: true),
+        StorefrontExperience.ride,
+      );
+      expect(
+        storefrontExperienceFor(biz('LOGISTICS'), hasMenu: false),
+        StorefrontExperience.ride,
+      );
+    });
+
     test('a store with no experience of its own gets the generic page', () {
       expect(
         storefrontExperienceFor(biz('HEALTH_WELLNESS'), hasMenu: true),

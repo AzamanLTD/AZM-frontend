@@ -1,0 +1,255 @@
+// =============================================================================
+// RIDE: what the departure board reads.
+//
+// The shapes of GET /marketplace/transit/search, /search/days and /places
+// (AZM-backend services/transitSearchService.js). Fares arrive as exact cedi
+// strings ("120.00") and stay strings: they are shown with AzMoney.ghsExact,
+// never rebuilt from a double. A trip from before cedi fares has no cedi
+// figure, and the board says "Fare at booking" rather than showing USDC.
+// =============================================================================
+
+import 'package:azaman/utils/az_money.dart';
+
+String? _ghs(dynamic v) {
+  if (v == null) return null;
+  final t = v.toString().trim();
+  return RegExp(r'^\d+\.\d{2}$').hasMatch(t) ? t : null;
+}
+
+int? _int(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
+
+/// A cedi fare as shown to a passenger: "GH₵ 120.00", or null.
+String? rideFareText(String? amount2dp) => AzMoney.ghsExact(amount2dp);
+
+/// Seats on one departure.
+class RideSeats {
+  final int? total;
+  final int left;
+  final bool soldOut;
+  final bool nearlyFull;
+
+  const RideSeats({
+    this.total,
+    required this.left,
+    required this.soldOut,
+    required this.nearlyFull,
+  });
+
+  factory RideSeats.fromJson(Map<String, dynamic>? json) {
+    final j = json ?? const {};
+    return RideSeats(
+      total: _int(j['total']),
+      left: _int(j['left']) ?? 0,
+      soldOut: j['soldOut'] == true,
+      nearlyFull: j['nearlyFull'] == true,
+    );
+  }
+}
+
+/// One departure on the board.
+class RideDeparture {
+  final String id;
+  final String businessProfileId;
+  final String? operatorName;
+  final String? operatorLogoUrl;
+  final String routeName;
+  final String origin;
+  final String destination;
+  final DateTime departureAt;
+  final DateTime? arrivalAt;
+  final int? durationMins;
+  final String status;
+  final String? delayReason;
+  final String? vehicleType;
+  final String? vehicleMake;
+  final String? vehicleModel;
+  final RideSeats seats;
+
+  /// The lowest cedi fare on the coach ("120.00"); null when the trip is
+  /// still priced in USDC.
+  final String? fromGhs;
+
+  /// Tier → cedi fare, in the order the coach has them.
+  final List<(String, String)> tierFaresGhs;
+  final bool bookable;
+  final String? notBookableReason;
+
+  const RideDeparture({
+    required this.id,
+    required this.businessProfileId,
+    required this.routeName,
+    required this.origin,
+    required this.destination,
+    required this.departureAt,
+    required this.status,
+    required this.seats,
+    required this.bookable,
+    this.operatorName,
+    this.operatorLogoUrl,
+    this.arrivalAt,
+    this.durationMins,
+    this.delayReason,
+    this.vehicleType,
+    this.vehicleMake,
+    this.vehicleModel,
+    this.fromGhs,
+    this.tierFaresGhs = const [],
+    this.notBookableReason,
+  });
+
+  bool get isDelayed => status == 'DELAYED';
+  bool get isBoarding => status == 'BOARDING';
+
+  /// "VIP Jeoun · Scania Touring", "Coach" when nothing is known. Never
+  /// prints "null".
+  String get vehicleLabel {
+    final parts = [
+      vehicleMake,
+      vehicleModel,
+    ].where((p) => p != null && p.trim().isNotEmpty && p != 'null').join(' ');
+    if (parts.isNotEmpty) return parts;
+    final t = vehicleType?.trim();
+    if (t == null || t.isEmpty || t == 'null') return 'Coach';
+    return t[0].toUpperCase() + t.substring(1).toLowerCase();
+  }
+
+  factory RideDeparture.fromJson(Map<String, dynamic> json) {
+    final op = json['operator'] as Map<String, dynamic>?;
+    final vehicle = json['vehicle'] as Map<String, dynamic>?;
+    final fare = json['fare'] as Map<String, dynamic>?;
+    final cedi = fare?['currency'] == 'GHS';
+    return RideDeparture(
+      id: '${json['id'] ?? ''}',
+      businessProfileId: '${json['businessProfileId'] ?? ''}',
+      operatorName: op?['name']?.toString(),
+      operatorLogoUrl: op?['logoUrl']?.toString(),
+      routeName: '${json['routeName'] ?? ''}',
+      origin: '${json['origin'] ?? ''}',
+      destination: '${json['destination'] ?? ''}',
+      departureAt:
+          DateTime.tryParse('${json['departureAt']}')?.toLocal() ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      arrivalAt: DateTime.tryParse('${json['arrivalAt']}')?.toLocal(),
+      durationMins: _int(json['durationMins']),
+      status: '${json['status'] ?? 'SCHEDULED'}',
+      delayReason: json['delayReason']?.toString(),
+      vehicleType: vehicle?['type']?.toString(),
+      vehicleMake: vehicle?['make']?.toString(),
+      vehicleModel: vehicle?['model']?.toString(),
+      seats: RideSeats.fromJson(json['seats'] as Map<String, dynamic>?),
+      fromGhs: cedi ? _ghs(fare?['fromGhs']) : null,
+      tierFaresGhs: cedi
+          ? [
+              for (final t in (fare?['tiers'] as List? ?? const []))
+                if (t is Map && _ghs(t['fareGhs']) != null)
+                  ('${t['tier']}', _ghs(t['fareGhs'])!),
+            ]
+          : const [],
+      bookable: json['bookable'] != false,
+      notBookableReason: json['notBookableReason']?.toString(),
+    );
+  }
+}
+
+/// One day on the date strip.
+class RideDay {
+  final DateTime date;
+  final int departures;
+  final int withSeats;
+  final String? fromGhs;
+
+  const RideDay({
+    required this.date,
+    required this.departures,
+    required this.withSeats,
+    this.fromGhs,
+  });
+
+  factory RideDay.fromJson(Map<String, dynamic> json) => RideDay(
+    date: rideDayOf('${json['date']}'),
+    departures: _int(json['departures']) ?? 0,
+    withSeats: _int(json['withSeats']) ?? 0,
+    fromGhs: _ghs(json['fromGhs']),
+  );
+}
+
+/// A town on the from / to pickers.
+class RidePlace {
+  final String name;
+  final int departures;
+  const RidePlace({required this.name, required this.departures});
+
+  factory RidePlace.fromJson(Map<String, dynamic> json) => RidePlace(
+    name: '${json['name'] ?? ''}',
+    departures: _int(json['departures']) ?? 0,
+  );
+}
+
+/// What the passenger is looking for.
+class RideQuery {
+  final String? from;
+  final String? to;
+
+  /// The Ghana day (Ghana keeps UTC all year), at 00:00 local of that date.
+  final DateTime day;
+
+  /// One operator's departures (its own page), or null for every operator.
+  final String? businessProfileId;
+
+  const RideQuery({
+    this.from,
+    this.to,
+    required this.day,
+    this.businessProfileId,
+  });
+
+  RideQuery copyWith({String? from, String? to, DateTime? day}) => RideQuery(
+    from: from ?? this.from,
+    to: to ?? this.to,
+    day: day ?? this.day,
+    businessProfileId: businessProfileId,
+  );
+
+  RideQuery swapped() => RideQuery(
+    from: to,
+    to: from,
+    day: day,
+    businessProfileId: businessProfileId,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is RideQuery &&
+      other.from == from &&
+      other.to == to &&
+      rideDayKey(other.day) == rideDayKey(day) &&
+      other.businessProfileId == businessProfileId;
+
+  @override
+  int get hashCode => Object.hash(from, to, rideDayKey(day), businessProfileId);
+}
+
+/// "2026-12-24" for a day.
+String rideDayKey(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+/// "2026-12-24" → that date (no time).
+DateTime rideDayOf(String key) {
+  final d = DateTime.tryParse(key);
+  return d == null ? DateTime(1970) : DateTime(d.year, d.month, d.day);
+}
+
+/// "4h 30m", "45m"; null when unknown (never a guess).
+String? rideDurationText(int? mins) {
+  if (mins == null || mins <= 0) return null;
+  final h = mins ~/ 60;
+  final m = mins % 60;
+  if (h == 0) return '${m}m';
+  return m == 0 ? '${h}h' : '${h}h ${m}m';
+}
+
+/// "06:00" in the phone's own time.
+String rideClock(DateTime t) {
+  final l = t.toLocal();
+  return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
+}
