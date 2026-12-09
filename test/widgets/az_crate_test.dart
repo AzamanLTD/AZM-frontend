@@ -29,6 +29,7 @@ void main() {
     bool reduced = false,
     void Function(int, String)? onSelected,
     bool Function(String)? isSelectable,
+    bool chooseOnTap = false,
   }) {
     return MediaQuery(
       data: MediaQueryData(
@@ -43,6 +44,7 @@ void main() {
               controller: controller,
               onSelected: onSelected,
               isSelectable: isSelectable,
+              chooseOnTap: chooseOnTap,
               itemBuilder: (context, item, state) => SizedBox(
                 key: ValueKey('item-$item'),
                 width: 160,
@@ -136,6 +138,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.focusedIndex, 2);
       expect(chosen, isNull);
+    });
+
+    testWidgets('chooseOnTap: one tap on a side item centres and chooses', (
+      tester,
+    ) async {
+      final c = AzCrateController(initialIndex: 1);
+      int? chosen;
+      await tester.pumpWidget(
+        host(
+          controller: c,
+          chooseOnTap: true,
+          onSelected: (i, _) => chosen = i,
+          isSelectable: (s) => s != 'a',
+        ),
+      );
+      await tester.tapAt(const Offset(380, 400));
+      await tester.pumpAndSettle();
+      expect(chosen, 2);
+      expect(c.focusedIndex, 2);
+
+      // An item that cannot be chosen is only centred.
+      c.clearSelection();
+      await tester.pumpAndSettle();
+      chosen = null;
+      c.jumpTo(1);
+      await tester.pump();
+      await tester.tapAt(const Offset(20, 400));
+      await tester.pumpAndSettle();
+      expect(chosen, isNull);
+      expect(c.focusedIndex, 0);
     });
 
     testWidgets('choosing the centre item clears the others away', (
