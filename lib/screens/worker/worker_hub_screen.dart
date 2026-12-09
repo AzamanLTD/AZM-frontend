@@ -471,6 +471,16 @@ class _WorkSection extends ConsumerWidget {
           const SizedBox(height: 8),
           // One gap between tiles, however many of the jobs are theirs.
           ...[
+            if (access.canRunTrips)
+              _WorkTile(
+                tileKey: const ValueKey('work-crew-trips'),
+                colors: colors,
+                icon: Icons.directions_bus_rounded,
+                title: 'Today\'s trips',
+                body:
+                    'Passenger lists, boarding by scan, and departed, delayed or arrived for every passenger. Works without a signal.',
+                onTap: () => context.push('/marketplace/business/trips'),
+              ),
             if (access.canRunFrontDesk)
               _WorkTile(
                 tileKey: const ValueKey('work-front-desk'),

@@ -82,6 +82,24 @@ void main() {
     expect(find.byKey(const ValueKey('work-checkin')), findsOneWidget);
   });
 
+  testWidgets('a conductor gets the trips tile', (tester) async {
+    await _pump(
+      tester,
+      _access({'transit.manifests.view', 'transit.manifests.manage'}),
+    );
+    expect(find.byKey(const ValueKey('work-crew-trips')), findsOneWidget);
+  });
+
+  testWidgets('staff who may only see the trips get no trips tile', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _access({'transit.trips.view', 'transit.manifests.view'}),
+    );
+    expect(find.byKey(const ValueKey('work-crew-trips')), findsNothing);
+  });
+
   testWidgets('staff without a check-in right see no work tile', (
     tester,
   ) async {

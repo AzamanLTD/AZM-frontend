@@ -89,6 +89,7 @@ abstract final class AzRouteNames {
   static const checkinQr = 'checkin-qr';
   static const yourStay = 'your-stay';
   static const businessCheckin = 'business-checkin';
+  static const crewTrips = 'crew-trips';
   static const transitTrips = 'transit-trips';
   static const businessTransitTrips = 'business-transit-trips';
   static const transitSeatSelection = 'transit-seat-selection';

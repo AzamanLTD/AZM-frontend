@@ -652,6 +652,14 @@ class StaffAccess {
   ];
   bool get canShootProducts => canAny(productPhotoRights);
 
+  /// Running the day's coach trips on the conductor's phone: the passenger
+  /// lists (Manage boarding includes seeing them) and the status taps.
+  static const crewRights = [
+    'transit.manifests.manage',
+    'transit.trips.manage',
+  ];
+  bool get canRunTrips => can('transit.manifests.view') && canAny(crewRights);
+
   /// The hotel's front desk: arrivals, departures, check-in by ID check,
   /// checkout and room moves.
   bool get canRunFrontDesk => can('hotel.front_desk.manage');
@@ -689,6 +697,7 @@ class StaffAccess {
       canShootProducts ||
       canWaitTables ||
       canPairWithPortal ||
+      canRunTrips ||
       canRunFrontDesk ||
       canKeepRooms;
 }
