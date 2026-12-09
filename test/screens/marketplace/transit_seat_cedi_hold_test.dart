@@ -1,0 +1,373 @@
+// The seat screen on a coach priced in cedis, with the server's seat hold.
+//
+//   1. Seats and the dock speak cedis, exactly as the server sends them; no
+//      USDC anywhere.
+//   2. Pay sends the cedi total the passenger approved (expectedTotalGhs)
+//      and their hold (holdId), never a USDC total.
+//   3. A seat another passenger holds is drawn as not for sale.
+//   4. A refused hold (the seat just went to someone else) lets go of that
+//      seat and says so.
+//   5. Clearing the selection, and leaving the screen, let the hold go.
+//   6. The cedi wallet short: Add money, with the shortfall in cedis.
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/marketplace/experiences/transit/transit_experience.dart';
+import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/providers/marketplace_booking_provider.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/marketplace_booking_service.dart';
+import 'package:azaman/widgets/security/second_factor.dart';
+
+import '../../support/money_access_test_support.dart';
+
+const _nb = ' ';
+
+TransitTrip _trip() => TransitTrip(
+  id: 'trip-6am',
+  businessProfileId: 'b1',
+  vehicleId: 'v1',
+  routeName: 'Accra - Kumasi 6am',
+  origin: 'Accra',
+  destination: 'Kumasi',
+  departureAt: DateTime(2026, 12, 24, 6),
+  arrivalAt: DateTime(2026, 12, 24, 10, 30),
+  fareUsdc: 0,
+  fareGhs: '150.00',
+  availableSeats: 15,
+  status: TripStatus.scheduled,
+);
+
+SeatAvailability _availability() {
+  final seats = <TransitSeat>[
+    for (var r = 1; r <= 4; r++)
+      for (var c = 1; c <= 4; c++)
+        TransitSeat(
+          seatId: '$r${String.fromCharCode(64 + c)}',
+          row: r,
+          col: c,
+          type: SeatType.window,
+          status: r == 4 && c == 4 ? SeatStatus.held : SeatStatus.available,
+          fareGhs: '150.00',
+        ),
+  ];
+  return SeatAvailability(
+    tripId: 'trip-6am',
+    seats: seats,
+    availableCount: seats.length - 1,
+    totalSeats: seats.length,
+    tripStatus: 'SCHEDULED',
+    fareUsdc: 0,
+    currency: 'GHS',
+    fareGhs: '150.00',
+  );
+}
+
+/// The server's quote for [seats] seats at GH₵ 150.00 each, 8% fee.
+TransitPaymentQuote _quote({String available = '500.00', int seats = 1}) =>
+    TransitPaymentQuote(
+      seatIds: [for (var i = 0; i < seats; i++) 'seat-$i'],
+      fareUsdc: 0,
+      feeUsdc: 0,
+      feePct: 0.08,
+      totalUsdc: 0,
+      availableUsdc: 0,
+      canPay: double.parse(available) >= 162 * seats,
+      currency: 'GHS',
+      fareGhs: '${150 * seats}.00',
+      feeGhs: '${12 * seats}.00',
+      totalGhs: '${162 * seats}.00',
+      availableGhs: available,
+      cediPayEnabled: true,
+    );
+
+class _FakeService extends MarketplaceBookingService {
+  _FakeService(this.quote);
+  final TransitPaymentQuote quote;
+  final calls =
+      <({String? totalGhs, double? totalUsdc, String? holdId, bool wallet})>[];
+
+  @override
+  Future<TransitPaymentQuote> quoteSeats({
+    required String tripId,
+    required List<String> seatIds,
+  }) async => _quote(
+    available: quote.availableGhs ?? '500.00',
+    seats: seatIds.isEmpty ? 1 : seatIds.length,
+  );
+
+  @override
+  Future<BookSeatResult> bookSeats({
+    required String tripId,
+    required List<String> seatIds,
+    List<String>? passengerNames,
+    String? customerNote,
+    String? businessProfileId,
+    String? operationType,
+    FinancialOperationRef? ref,
+    bool payWithWallet = false,
+    SecondFactor? secondFactor,
+    double? expectedTotalUsdc,
+    String? expectedTotalGhs,
+    String? holdId,
+  }) async {
+    calls.add((
+      totalGhs: expectedTotalGhs,
+      totalUsdc: expectedTotalUsdc,
+      holdId: holdId,
+      wallet: payWithWallet,
+    ));
+    return BookSeatResult(
+      success: true,
+      bookingId: 'bk-1',
+      bookingRef: 'TRN-6AM',
+      seatIds: seatIds,
+      totalFare: 0,
+      status: 'CONFIRMED',
+      paidTotalGhs: '162.00',
+      paidFeeGhs: '12.00',
+    );
+  }
+}
+
+/// The test's own clock: the hold ring is drawn against it, so a capture
+/// does not depend on how long the machine took to get there.
+final _now = DateTime(2026, 12, 24, 5, 30);
+
+/// Stands in for the server hold: records holds and releases; can refuse.
+class _ServerHold implements TransitHoldGateway, TransitHoldReleaser {
+  final holds = <List<String>>[];
+  final released = <String>[];
+  TransitHoldFailure? refuse;
+
+  @override
+  Future<TransitHoldResult> hold(TransitSeatSelection selection) async {
+    holds.add(selection.seatIds);
+    final r = refuse;
+    if (r != null) {
+      refuse = null;
+      return r;
+    }
+    return TransitHoldSuccess(
+      holdId: 'hold-${holds.length}',
+      expiresAt: _now.add(const Duration(minutes: 6)),
+      window: const Duration(minutes: 8),
+    );
+  }
+
+  @override
+  Future<void> release(String holdId) async => released.add(holdId);
+}
+
+bool _fontsLoaded = false;
+Future<void> _loadFonts() async {
+  if (_fontsLoaded) return;
+  for (final (family, path) in [
+    ('Inter', 'assets/fonts/Inter-Variable.ttf'),
+    ('MaterialIcons', 'test/goldens/fonts/MaterialIcons-Regular.otf'),
+    (
+      'packages/hugeicons_pro/HugeIconsStroke',
+      'test/goldens/fonts/hugeicons-stroke.ttf',
+    ),
+  ]) {
+    final bytes = await File(path).readAsBytes();
+    await (FontLoader(family)..addFont(
+          Future<ByteData>.value(
+            ByteData.view(Uint8List.fromList(bytes).buffer),
+          ),
+        ))
+        .load();
+  }
+  _fontsLoaded = true;
+}
+
+Future<(_FakeService, _ServerHold)> _pump(
+  WidgetTester tester, {
+  TransitPaymentQuote? quote,
+  bool dark = false,
+}) async {
+  SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
+  tester.view
+    ..physicalSize = const Size(360, 780) * 3.0
+    ..devicePixelRatio = 3.0;
+  addTearDown(tester.view.reset);
+  await tester.runAsync(_loadFonts);
+  final svc = _FakeService(quote ?? _quote());
+  final gateway = _ServerHold();
+  final tp = ThemeProvider();
+  final container = ProviderContainer(
+    overrides: [
+      unlockedMoneyAccess(),
+      themeProvider.overrideWith((ref) => tp),
+      tripDetailProvider('trip-6am').overrideWith((ref) async => _trip()),
+      seatAvailabilityProvider(
+        'trip-6am',
+      ).overrideWith((ref) async => _availability()),
+      marketplaceBookingServiceProvider.overrideWithValue(svc),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: ThemeProvider.getThemeData(
+          dark ? AzamanTheme.dark : AzamanTheme.light,
+        ),
+        home: RepaintBoundary(
+          child: TransitSeatSelectionScreen(
+            tripId: 'trip-6am',
+            holdGateway: gateway,
+            holdClock: () => _now,
+            secondFactorPrompt: ({required kind, errorText}) async =>
+                const SecondFactor.password('pw'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await _settle(tester);
+  return (svc, gateway);
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _unmount(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(seconds: 1));
+}
+
+Future<void> _pick(WidgetTester tester, String seat) async {
+  await tester.tap(find.bySemanticsLabel(RegExp('^Seat $seat,')));
+  await _settle(tester);
+}
+
+void main() {
+  testWidgets('seats and the dock speak cedis, exactly', (tester) async {
+    final (_, gateway) = await _pump(tester);
+    // The strip carries the trip's cedi fare; seats announce theirs.
+    expect(find.text('GH₵${_nb}150.00'), findsWidgets);
+    expect(
+      find.bySemanticsLabel(RegExp(r'^Seat 1A,.*GH₵ 150\.00')),
+      findsOneWidget,
+    );
+    await _pick(tester, '1A');
+    expect(gateway.holds, [
+      ['1A'],
+    ]);
+    expect(
+      find.textContaining('GH₵${_nb}12.00', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('transit-dock-total')), findsOneWidget);
+    expect(find.text('GH₵${_nb}162.00'), findsOneWidget);
+    expect(find.text('Pay GH₵${_nb}162.00'), findsOneWidget);
+    expect(find.textContaining('cedi wallet'), findsOneWidget);
+    expect(find.textContaining('USDC'), findsNothing);
+    expect(find.textContaining(r'$'), findsNothing);
+    await _unmount(tester);
+  });
+
+  testWidgets('Pay sends the cedi total and the hold, never a USDC total', (
+    tester,
+  ) async {
+    final (svc, _) = await _pump(tester);
+    await _pick(tester, '1A');
+    await tester.tap(find.text('Pay GH₵${_nb}162.00'));
+    await _settle(tester);
+    expect(svc.calls, hasLength(1));
+    expect(svc.calls.single.wallet, isTrue);
+    expect(svc.calls.single.totalGhs, '162.00');
+    expect(svc.calls.single.totalUsdc, isNull);
+    expect(svc.calls.single.holdId, 'hold-1');
+    expect(find.text('Booking confirmed'), findsOneWidget);
+    expect(find.text('GH₵${_nb}162.00'), findsWidgets);
+    await _unmount(tester);
+  });
+
+  testWidgets('a seat someone else holds is not for sale', (tester) async {
+    final (_, gateway) = await _pump(tester);
+    expect(
+      find.bySemanticsLabel(RegExp(r'^Seat 4D,.*Held for another passenger')),
+      findsOneWidget,
+    );
+    await tester.tap(find.bySemanticsLabel(RegExp('^Seat 4D,')));
+    await _settle(tester);
+    expect(gateway.holds, isEmpty);
+    expect(find.byKey(const ValueKey('transit-booking-dock')), findsNothing);
+    await _unmount(tester);
+  });
+
+  testWidgets('a refused hold lets go of the seat that went and says so', (
+    tester,
+  ) async {
+    final (_, gateway) = await _pump(tester);
+    gateway.refuse = const TransitHoldFailure(
+      message: 'Seat 2B just went to another passenger. Pick again.',
+      retryable: false,
+      seatGone: true,
+      seats: ['2B'],
+    );
+    await _pick(tester, '2B');
+    expect(
+      find.text('Seat 2B just went to another passenger. Pick again.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('transit-booking-dock')), findsNothing);
+    await _unmount(tester);
+  });
+
+  testWidgets('clearing the seats and leaving the screen let the hold go', (
+    tester,
+  ) async {
+    final (_, gateway) = await _pump(tester);
+    await _pick(tester, '1A');
+    await _pick(tester, '1A'); // deselect: nothing selected
+    expect(gateway.released, ['hold-1']);
+    await _pick(tester, '1B');
+    await _unmount(tester);
+    expect(gateway.released, ['hold-1', 'hold-2']);
+  });
+
+  testWidgets('a short cedi wallet offers Add money with the gap in cedis', (
+    tester,
+  ) async {
+    await _pump(tester, quote: _quote(available: '100.00'));
+    await _pick(tester, '1A');
+    expect(find.text('Add money'), findsOneWidget);
+    expect(
+      find.text(
+        'Your cedi wallet has GH₵${_nb}100.00. Add GH₵${_nb}62.00 to pay.',
+      ),
+      findsOneWidget,
+    );
+    await _unmount(tester);
+  });
+
+  for (final dark in [false, true]) {
+    final name = 'seat_cedi_${dark ? 'dark' : 'light'}';
+    testWidgets('ride $name capture', (tester) async {
+      await _pump(tester, dark: dark);
+      await _pick(tester, '1A');
+      await _pick(tester, '1B');
+      await expectLater(
+        find.byType(RepaintBoundary).first,
+        matchesGoldenFile('../../goldens/transit/$name.png'),
+      );
+      await _unmount(tester);
+    });
+  }
+}

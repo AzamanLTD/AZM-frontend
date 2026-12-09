@@ -260,13 +260,11 @@ class _FloatingCartBarState extends ConsumerState<FloatingCartBar>
                                       child: child,
                                     ),
                                   ),
-                              // Payable truth: explicit USDC denomination,
-                              // never a bare '$' subtotal (price-rail
-                              // contract, same as the order sheet).
+                              // Payable truth: what checkout charges, cedis
+                              // when every line has a cedi price, never a
+                              // bare '$' subtotal (same as the order sheet).
                               child: Text(
-                                cart.paysInCedi
-                                    ? cart.totalLabel
-                                    : '${cart.subtotal.toStringAsFixed(2)} USDC',
+                                cart.totalLabel ?? '—',
                                 key: ValueKey(cart.totalLabel),
                                 style: const TextStyle(
                                   color: Colors.white,

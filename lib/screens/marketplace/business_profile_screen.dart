@@ -40,6 +40,8 @@ import 'package:animations/animations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:azaman/marketplace/shop/product_stock.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
@@ -788,6 +790,25 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
   /// Hotels open onto the stay: the rooms the booking flow books, by type,
   /// and the way into that flow; then bills.
+  /// Coach operators open into their departure board: the days ahead, each
+  /// day's departures with seats left and the cedi fare; a departure opens
+  /// its seat map. A coach company sells seats on departures, not items.
+  Widget _rideBody(BuildContext context, AzamanColors colors) {
+    final business = _business!;
+    final route = storePrimaryRoute(business);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: RideStoreBoard(
+        businessProfileId: business.id,
+        colors: colors,
+        onOpen: (d) => context.push('/marketplace/transit/${d.id}/seats'),
+        onSeeAll: () {
+          if (route != null) context.push(route);
+        },
+      ),
+    );
+  }
+
   Widget _hotelBody(BuildContext context, AzamanColors colors) {
     final business = _business!;
     final route = storePrimaryRoute(business);
@@ -993,6 +1014,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   ) {
     final price = StorePrice.of(product);
     final image = product.primaryImage;
+    // What the shop tells customers about stock ("Only 2 left", "Back
+    // 20 Dec"); a sold-out product offers no add button.
+    final stockNote = product.stock.shelfNote;
+    final soldOut = product.stock.soldOut;
     const thumb = 58.0;
     final shape = ContinuousRectangleBorder(
       borderRadius: BorderRadius.circular(thumb * 0.5),
@@ -1060,36 +1085,47 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                     Text(
                       price.label(from: product.hasOptions),
                       style: TextStyle(
-                        color: price.isKnown
+                        color: price.isKnown && !soldOut
                             ? colors.textPrimary
                             : colors.textTertiary,
                         fontSize: price.isKnown ? 14 : 12.5,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+                    if (stockNote != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: StockNote(
+                          key: ValueKey('menu-stock-note-${product.id}'),
+                          stock: product.stock,
+                          quietColor: colors.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
-              Semantics(
-                button: true,
-                label: 'Add ${product.name}',
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: price.isKnown ? colors.accent : colors.softSurface,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.add_rounded,
-                    size: 20,
-                    color: price.isKnown
-                        ? (colors.isDark ? Colors.black : Colors.white)
-                        : colors.textTertiary,
+              if (!soldOut)
+                Semantics(
+                  button: true,
+                  label: 'Add ${product.name}',
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: price.isKnown ? colors.accent : colors.softSurface,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.add_rounded,
+                      size: 20,
+                      color: price.isKnown
+                          ? (colors.isDark ? Colors.black : Colors.white)
+                          : colors.textTertiary,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -1737,6 +1773,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         ),
         StorefrontExperience.retail => _retailBody(context, lowerColors),
         StorefrontExperience.hotel => _hotelBody(context, lowerColors),
+        StorefrontExperience.ride => _rideBody(context, lowerColors),
         StorefrontExperience.generic => _genericBody(context, lowerColors),
       },
       actions: _headerActions(business),
@@ -1750,6 +1787,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         StorefrontExperience.restaurant => 'Order tray',
         StorefrontExperience.retail => 'Bag',
         StorefrontExperience.hotel => 'Cart',
+        StorefrontExperience.ride => 'Cart',
         StorefrontExperience.generic => 'Cart',
       },
       trayIcon: experience == StorefrontExperience.restaurant
@@ -1794,6 +1832,9 @@ enum StorefrontExperience {
   /// The stay: room types from the hotel's inventory, into booking.
   hotel,
 
+  /// A coach operator: its departure board, into the seat map.
+  ride,
+
   /// Popular picks and the catalogue as product tiles.
   generic,
 }
@@ -1819,6 +1860,10 @@ StorefrontExperience storefrontExperienceFor(
     case 'HOSPITALITY':
       // The rooms come from the hotel inventory, not the catalogue.
       return StorefrontExperience.hotel;
+    case 'LOGISTICS':
+    case 'TRANSIT':
+      // Departures come from the trips, not the catalogue.
+      return StorefrontExperience.ride;
     case 'RETAIL':
       return hasMenu
           ? StorefrontExperience.retail

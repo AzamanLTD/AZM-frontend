@@ -70,26 +70,34 @@ Widget _title(AzamanColors c, String text, {String? sub}) => Column(
 
 // The label keeps the app's own font: a button's textStyle replaces the
 // theme's, so it starts from the theme's label style.
-ButtonStyle billPrimaryButton(BuildContext context, AzamanColors c) => ElevatedButton.styleFrom(
-  backgroundColor: c.accent,
-  foregroundColor: c.onAccent,
-  disabledBackgroundColor: c.softSurface,
-  disabledForegroundColor: c.textTertiary,
-  elevation: 0,
-  shadowColor: Colors.transparent,
-  padding: const EdgeInsets.symmetric(vertical: 14),
-  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-  textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 15, fontWeight: FontWeight.w700),
-);
+ButtonStyle billPrimaryButton(BuildContext context, AzamanColors c) =>
+    ElevatedButton.styleFrom(
+      backgroundColor: c.accent,
+      foregroundColor: c.onAccent,
+      disabledBackgroundColor: c.softSurface,
+      disabledForegroundColor: c.textTertiary,
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+      ),
+    );
 
-ButtonStyle billSecondaryButton(BuildContext context, AzamanColors c) => OutlinedButton.styleFrom(
-  foregroundColor: c.textPrimary,
-  backgroundColor: c.softSurface,
-  side: BorderSide.none,
-  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-  textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 13.5, fontWeight: FontWeight.w700),
-);
+ButtonStyle billSecondaryButton(BuildContext context, AzamanColors c) =>
+    OutlinedButton.styleFrom(
+      foregroundColor: c.textPrimary,
+      backgroundColor: c.softSurface,
+      side: BorderSide.none,
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+        fontSize: 13.5,
+        fontWeight: FontWeight.w700,
+      ),
+    );
 
 // ── Split ───────────────────────────────────────────────────────────────────
 
@@ -199,7 +207,8 @@ class _SplitSheetState extends State<SplitSheet> {
             _title(
               c,
               'Change split',
-              sub: 'Total ${ghs(widget.bill.totalGhs)} for '
+              sub:
+                  'Total ${ghs(widget.bill.totalGhs)} for '
                   '${widget.bill.people.length} people. Everyone at the table is told.',
             ),
             const SizedBox(height: 14),
@@ -224,7 +233,9 @@ class _SplitSheetState extends State<SplitSheet> {
                           duration: const Duration(milliseconds: 160),
                           padding: const EdgeInsets.symmetric(vertical: 9),
                           decoration: BoxDecoration(
-                            color: _mode == mode ? c.accent : Colors.transparent,
+                            color: _mode == mode
+                                ? c.accent
+                                : Colors.transparent,
                             borderRadius: BorderRadius.circular(11),
                           ),
                           child: Row(
@@ -233,7 +244,9 @@ class _SplitSheetState extends State<SplitSheet> {
                               Icon(
                                 icon,
                                 size: 15,
-                                color: _mode == mode ? c.onAccent : c.textSecondary,
+                                color: _mode == mode
+                                    ? c.onAccent
+                                    : c.textSecondary,
                               ),
                               const SizedBox(width: 6),
                               Text(
@@ -255,16 +268,13 @@ class _SplitSheetState extends State<SplitSheet> {
               ),
             ),
             const SizedBox(height: 8),
-            Text(
-              switch (_mode) {
-                'BY_ITEM' =>
-                  'Split by what you ordered: each person pays for their own lines. Lines nobody claimed are shared evenly, and tax is shared in proportion. Anyone can tap a line to say who had it.',
-                'EVEN' =>
-                  'Everyone pays the same. An odd pesewa goes to the first people.',
-                _ => 'Type what each person pays. It must add up to the total.',
-              },
-              style: TextStyle(color: c.textTertiary, fontSize: 11.5),
-            ),
+            Text(switch (_mode) {
+              'BY_ITEM' =>
+                'Split by what you ordered: each person pays for their own lines. Lines nobody claimed are shared evenly, and tax is shared in proportion. Anyone can tap a line to say who had it.',
+              'EVEN' =>
+                'Everyone pays the same. An odd pesewa goes to the first people.',
+              _ => 'Type what each person pays. It must add up to the total.',
+            }, style: TextStyle(color: c.textTertiary, fontSize: 11.5)),
             const SizedBox(height: 10),
             for (final p in widget.bill.people)
               Padding(
@@ -294,7 +304,9 @@ class _SplitSheetState extends State<SplitSheet> {
                             decimal: true,
                           ),
                           inputFormatters: [
-                            FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'[0-9.]'),
+                            ),
                           ],
                           textAlign: TextAlign.end,
                           style: TextStyle(
@@ -456,7 +468,11 @@ class LineSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _grabber(c),
-            _title(c, '${line.quantity}× ${line.name} · ${ghs(line.lineTotalGhs)}', sub: who),
+            _title(
+              c,
+              '${line.quantity}× ${line.name} · ${ghs(line.lineTotalGhs)}',
+              sub: who,
+            ),
             const SizedBox(height: 10),
             if (line.canClaim)
               option(
@@ -498,6 +514,8 @@ Future<BillFriend?> showAskFriendSheet(
   required Future<List<BillFriend>> friends,
   required String amountGhs,
   required String? businessName,
+  String? title,
+  String? subtitle,
 }) => _sheet<BillFriend>(
   context,
   theme,
@@ -506,6 +524,8 @@ Future<BillFriend?> showAskFriendSheet(
     friends: friends,
     amountGhs: amountGhs,
     businessName: businessName,
+    title: title,
+    subtitle: subtitle,
   ),
 );
 
@@ -516,11 +536,18 @@ class AskFriendSheet extends StatefulWidget {
     required this.friends,
     required this.amountGhs,
     this.businessName,
+    this.title,
+    this.subtitle,
   });
   final AzamanColors colors;
   final Future<List<BillFriend>> friends;
   final String amountGhs;
   final String? businessName;
+
+  /// Another use of the same friend list (adding a companion to a room
+  /// bill): its own title and line, instead of "Ask a friend to pay".
+  final String? title;
+  final String? subtitle;
 
   @override
   State<AskFriendSheet> createState() => _AskFriendSheetState();
@@ -546,20 +573,27 @@ class _AskFriendSheetState extends State<AskFriendSheet> {
               _grabber(c),
               _title(
                 c,
-                'Ask a friend to pay',
-                sub: '${ghs(widget.amountGhs)}'
-                    '${widget.businessName == null ? '' : ' at ${widget.businessName}'}'
-                    '. It stays your bill; they pay it in your name from their wallet.',
+                widget.title ?? 'Ask a friend to pay',
+                sub:
+                    widget.subtitle ??
+                    '${ghs(widget.amountGhs)}'
+                        '${widget.businessName == null ? '' : ' at ${widget.businessName}'}'
+                        '. It stays your bill; they pay it in your name from their wallet.',
               ),
               const SizedBox(height: 12),
               TextField(
-                onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+                onChanged: (v) =>
+                    setState(() => _query = v.trim().toLowerCase()),
                 style: TextStyle(color: c.textPrimary),
                 decoration: InputDecoration(
                   isDense: true,
                   hintText: 'Search friends',
                   hintStyle: TextStyle(color: c.textTertiary),
-                  prefixIcon: Icon(HugeIconsStroke.search01, size: 18, color: c.textTertiary),
+                  prefixIcon: Icon(
+                    HugeIconsStroke.search01,
+                    size: 18,
+                    color: c.textTertiary,
+                  ),
                   filled: true,
                   fillColor: c.softSurface,
                   border: OutlineInputBorder(
@@ -576,12 +610,18 @@ class _AskFriendSheetState extends State<AskFriendSheet> {
                     if (snap.connectionState != ConnectionState.done) {
                       return const Padding(
                         padding: EdgeInsets.all(24),
-                        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                        child: Center(
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
                       );
                     }
                     final all = snap.data ?? const <BillFriend>[];
                     final list = all
-                        .where((f) => _query.isEmpty || f.name.toLowerCase().contains(_query))
+                        .where(
+                          (f) =>
+                              _query.isEmpty ||
+                              f.name.toLowerCase().contains(_query),
+                        )
                         .toList();
                     if (list.isEmpty) {
                       return Padding(
@@ -605,11 +645,18 @@ class _AskFriendSheetState extends State<AskFriendSheet> {
                           borderRadius: BorderRadius.circular(14),
                           onTap: () => Navigator.of(context).pop(f),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                            padding: const EdgeInsets.symmetric(
+                              vertical: 8,
+                              horizontal: 4,
+                            ),
                             child: Row(
                               children: [
                                 BillAvatar(
-                                  person: BillPerson(id: f.userId, name: f.name, avatarUrl: f.avatarUrl),
+                                  person: BillPerson(
+                                    id: f.userId,
+                                    name: f.name,
+                                    avatarUrl: f.avatarUrl,
+                                  ),
                                   size: 38,
                                 ),
                                 const SizedBox(width: 12),
@@ -623,7 +670,11 @@ class _AskFriendSheetState extends State<AskFriendSheet> {
                                     ),
                                   ),
                                 ),
-                                Icon(HugeIconsStroke.sent, size: 18, color: c.textTertiary),
+                                Icon(
+                                  HugeIconsStroke.sent,
+                                  size: 18,
+                                  color: c.textTertiary,
+                                ),
                               ],
                             ),
                           ),
@@ -732,12 +783,18 @@ class BillReceiptView extends StatelessWidget {
             ),
             if (receipt.businessName != null)
               Text(
-                [receipt.businessName!, if (receipt.tableLabel != null) receipt.tableLabel!].join(' · '),
+                [
+                  receipt.businessName!,
+                  if (receipt.tableLabel != null) receipt.tableLabel!,
+                ].join(' · '),
                 style: TextStyle(color: c.textSecondary, fontSize: 13),
               ),
             const SizedBox(height: 14),
             if (receipt.onBehalf)
-              row('Paid by', '${_name(receipt.paidBy)} for ${_name(receipt.paidFor, start: false)}')
+              row(
+                'Paid by',
+                '${_name(receipt.paidBy)} for ${_name(receipt.paidFor, start: false)}',
+              )
             else
               row('Paid by', _name(receipt.paidBy)),
             row('Bill in the name of', _name(receipt.paidFor)),

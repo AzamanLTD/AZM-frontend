@@ -1,6 +1,7 @@
 import 'package:azaman/marketplace/experiences/retail/retail_experience.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/widgets/marketplace/retail_dossier_picker.dart';
+import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,7 +20,7 @@ class _RecordingCartNotifier extends CartNotifier {
     required String businessName,
     required String productId,
     required String name,
-    required double? unitPrice,
+    double? unitPrice,
     String? unitPriceGhs,
     String? imageUrl,
     String? category,
@@ -322,7 +323,28 @@ void main() {
     expect(cart.addItemCalls.single['unitPrice'], 25.0);
   });
 
-  testWidgets('a product with only a cedi price cannot enter the tray', (
+  testWidgets(
+    'a product priced only in cedis goes in the bag at its cedi price',
+    (tester) async {
+      final cart = _RecordingCartNotifier();
+      await pumpPicker(
+        tester,
+        cart,
+        const RetailProduct(
+          id: 'prod-1',
+          name: 'Everyday Bag',
+          price: 300,
+          currency: 'GHS',
+          priceGhs: '300.00',
+        ),
+      );
+      await tester.tap(find.text('Add to bag'));
+      await tester.pumpAndSettle();
+      expect(cart.addItemCalls.single['unitPrice'], isNull);
+    },
+  );
+
+  testWidgets('a product with no confirmed price cannot enter the tray', (
     tester,
   ) async {
     final cart = _RecordingCartNotifier();
@@ -336,7 +358,30 @@ void main() {
         currency: 'GHS',
       ),
     );
-    expect(find.text('Not orderable yet'), findsOneWidget);
+    expect(find.text('Price unavailable'), findsWidgets);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+    expect(cart.addItemCalls, isEmpty);
+  });
+
+  testWidgets('a sold-out product says so and cannot enter the tray', (
+    tester,
+  ) async {
+    final cart = _RecordingCartNotifier();
+    await pumpPicker(
+      tester,
+      cart,
+      const RetailProduct(
+        id: 'prod-1',
+        name: 'Everyday Bag',
+        price: 25,
+        priceGhs: '300.00',
+        stock: ProductStock(state: StockState.soldOut, restockExpected: true),
+      ),
+    );
+    expect(find.text('Back soon'), findsWidgets);
     expect(
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNull,

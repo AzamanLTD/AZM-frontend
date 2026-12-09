@@ -229,7 +229,7 @@ void main() {
       },
     );
 
-    test('a USDC cart is unchanged: no currency, USDC total', () {
+    test('a line priced both ways is paid in cedis: cedis come first', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       container
@@ -243,9 +243,9 @@ void main() {
             unitPriceGhs: '50.00',
           );
       final cart = container.read(cartProvider);
-      expect(cart.paysInCedi, isFalse);
-      expect(cart.checkoutCurrency, isNull);
-      expect(cart.totalLabel, '${AzMoney.amount(3.25)} USDC');
+      expect(cart.paysInCedi, isTrue);
+      expect(cart.checkoutCurrency, 'GHS');
+      expect(cart.totalLabel, AzMoney.ghsExact('50.00'));
     });
 
     test('the notifier itself never takes a line with no price', () {

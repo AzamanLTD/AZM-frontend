@@ -1,0 +1,919 @@
+// lib/screens/worker/floor/floor_widgets.dart
+// =============================================================================
+// Pieces of the waiter's floor: the table mark, the status chips, the table
+// card, and the sheets for seating guests, adding dishes and giving a table to
+// another waiter. Two-tone like Home: the screens pass the panel colours (top
+// and the action bar) or the lower colours (the floor itself).
+// =============================================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/models/floor_models.dart';
+import 'package:azaman/models/kitchen_state.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/floor_service.dart';
+import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
+
+/// The table's mark: a squircle with its short label.
+class FloorTableMark extends StatelessWidget {
+  const FloorTableMark({
+    super.key,
+    required this.label,
+    required this.colors,
+    this.size = 48,
+    this.highlight,
+  });
+
+  final String label;
+  final AzamanColors colors;
+  final double size;
+  final Color? highlight;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = highlight ?? colors.textPrimary;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: ShapeDecoration(
+        color: fill,
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(size * 0.62),
+        ),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: TextStyle(
+          color: highlight == null ? colors.surface : Colors.white,
+          fontSize: size * (label.length > 2 ? 0.30 : 0.36),
+          fontWeight: FontWeight.w900,
+          letterSpacing: -0.3,
+        ),
+      ),
+    );
+  }
+}
+
+Widget floorSheetTitle(AzamanColors c, String text, {String? sub}) => Column(
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [
+    Text(
+      text,
+      style: TextStyle(
+        color: c.textPrimary,
+        fontSize: 18,
+        fontWeight: FontWeight.w800,
+      ),
+    ),
+    if (sub != null) ...[
+      const SizedBox(height: 4),
+      Text(sub, style: TextStyle(color: c.textSecondary, fontSize: 12.5)),
+    ],
+  ],
+);
+
+Color floorToneColor(AzamanColors c, KitchenTone? tone) => switch (tone) {
+  KitchenTone.waiting => c.warning,
+  KitchenTone.active => c.accent,
+  KitchenTone.ready => c.success,
+  KitchenTone.done => c.textTertiary,
+  KitchenTone.problem => c.danger,
+  _ => c.textTertiary,
+};
+
+/// What a waiter calls a dish's place in the kitchen.
+String floorStateLabel(KitchenState? s) => switch (s) {
+  KitchenState.notSent => 'Not sent',
+  KitchenState.awaitingConfirmation => 'To confirm',
+  KitchenState.held => 'Kitchen on hold',
+  KitchenState.sent => 'In the kitchen',
+  KitchenState.preparing => 'Cooking',
+  KitchenState.ready => 'Ready on the pass',
+  KitchenState.served => 'Served',
+  KitchenState.unavailable => 'Not available',
+  null => 'Unknown',
+};
+
+class FloorChip extends StatelessWidget {
+  const FloorChip({
+    super.key,
+    required this.text,
+    required this.color,
+    this.icon,
+    required this.colors,
+  });
+  final String text;
+  final Color color;
+  final IconData? icon;
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: colors.isDark ? 0.22 : 0.16),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(
+              icon,
+              size: 13,
+              color: colors.isDark
+                  ? color
+                  : Color.alphaBlend(
+                      colors.textPrimary.withValues(alpha: 0.35),
+                      color,
+                    ),
+            ),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            text,
+            style: TextStyle(
+              color: colors.isDark
+                  ? color
+                  : Color.alphaBlend(
+                      colors.textPrimary.withValues(alpha: 0.45),
+                      color,
+                    ),
+              fontSize: 11.5,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String floorSince(DateTime? at, DateTime now) {
+  if (at == null) return '';
+  final m = now.difference(at).inMinutes;
+  if (m < 1) return 'just seated';
+  if (m < 60) return '$m min';
+  final h = m ~/ 60;
+  return '${h}h ${m % 60}m';
+}
+
+/// One table on the floor.
+class FloorTableCard extends StatelessWidget {
+  const FloorTableCard({
+    super.key,
+    required this.table,
+    required this.colors,
+    required this.now,
+    required this.onOpen,
+    this.onQuick,
+    this.quickLabel,
+    this.busy = false,
+  });
+
+  final FloorTable table;
+  final AzamanColors colors;
+  final DateTime now;
+  final VoidCallback onOpen;
+  final VoidCallback? onQuick;
+  final String? quickLabel;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    final guests = table.walkIn
+        ? 'Walk-in'
+        : table.guestCount <= 1
+        ? (table.customerName ?? '1 guest')
+        : '${table.guestCount} guests';
+    final chips = <Widget>[
+      if (table.readyItems.isNotEmpty)
+        FloorChip(
+          text: '${table.readyCount} ready',
+          color: c.success,
+          icon: HugeIconsStroke.dish01,
+          colors: c,
+        ),
+      if (table.awaitingTickets > 0)
+        FloorChip(
+          text: '${table.awaitingDishCount} to confirm',
+          color: c.warning,
+          icon: HugeIconsStroke.timer02,
+          colors: c,
+        ),
+      if (table.inKitchenTickets > 0)
+        FloorChip(
+          text: 'Cooking',
+          color: c.accent,
+          icon: HugeIconsStroke.chefHat,
+          colors: c,
+        ),
+      if (table.billRequested)
+        FloorChip(
+          text: 'Asked for the bill',
+          color: c.danger,
+          icon: HugeIconsStroke.invoice01,
+          colors: c,
+        ),
+      if (table.isFinalized && !table.billRequested)
+        FloorChip(
+          text: 'Bill sent',
+          color: c.textSecondary,
+          icon: HugeIconsStroke.invoice01,
+          colors: c,
+        ),
+    ];
+    return Material(
+      color: c.card,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        key: ValueKey('floor-table-${table.tabId}'),
+        borderRadius: BorderRadius.circular(22),
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  FloorTableMark(
+                    label: table.badge,
+                    colors: c,
+                    highlight: table.readyItems.isNotEmpty ? c.success : null,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          table.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            guests,
+                            floorSince(table.openedAt, now),
+                            if (!table.mine && table.waiter != null)
+                              table.waiter!.name,
+                          ].where((s) => s.isNotEmpty).join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: c.textSecondary,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    table.totalGhs == null ? '—' : 'GH₵ ${table.totalGhs}',
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+              if (chips.isNotEmpty || onQuick != null) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(spacing: 6, runSpacing: 6, children: chips),
+                    ),
+                    if (onQuick != null && quickLabel != null)
+                      FilledButton(
+                        key: ValueKey('floor-quick-${table.tabId}'),
+                        onPressed: busy ? null : onQuick,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: c.textPrimary,
+                          foregroundColor: c.surface,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          minimumSize: const Size(0, 40),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: busy
+                            ? SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: c.surface,
+                                ),
+                              )
+                            : Text(
+                                quickLabel!,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Sheets ──────────────────────────────────────────────────────────────────
+
+/// Seat guests: pick a free table, then a walk-in name or the guest's AZM-ID.
+/// Answers the server's table, or null when the waiter closed the sheet.
+Future<FloorTable?> showSeatGuestsSheet(
+  BuildContext context,
+  WidgetRef ref,
+  List<FloorFreeTable> free,
+) {
+  final c = ref.read(themeProvider).colors;
+  return showModalBottomSheet<FloorTable>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: c.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+    ),
+    builder: (_) => _SeatSheet(free: free),
+  );
+}
+
+class _SeatSheet extends ConsumerStatefulWidget {
+  const _SeatSheet({required this.free});
+  final List<FloorFreeTable> free;
+  @override
+  ConsumerState<_SeatSheet> createState() => _SeatSheetState();
+}
+
+class _SeatSheetState extends ConsumerState<_SeatSheet> {
+  String? _tableId;
+  final _guest = TextEditingController();
+  final _azm = TextEditingController();
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _guest.dispose();
+    _azm.dispose();
+    super.dispose();
+  }
+
+  Future<void> _seat() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final table = await ref
+          .read(floorServiceProvider)
+          .seat(
+            tableId: _tableId,
+            guestLabel: _guest.text,
+            customerAzamanId: _azm.text,
+          );
+      if (mounted) Navigator.of(context).pop(table);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = floorErrorText(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ref.watch(themeProvider).colors;
+    final canSeat =
+        !_busy &&
+        (_tableId != null ||
+            _guest.text.trim().isNotEmpty ||
+            _azm.text.trim().isNotEmpty);
+    InputDecoration field(String hint, IconData icon) => InputDecoration(
+      hintText: hint,
+      prefixIcon: Icon(icon, size: 18, color: c.textTertiary),
+      filled: true,
+      fillColor: c.softSurface,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(99),
+        borderSide: BorderSide.none,
+      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+    );
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              floorSheetTitle(
+                c,
+                'Seat guests',
+                sub: 'The table becomes yours.',
+              ),
+              const SizedBox(height: 14),
+              if (widget.free.isEmpty)
+                Text(
+                  'Every table is taken. Seat a walk-in by name.',
+                  style: TextStyle(color: c.textSecondary, fontSize: 13),
+                )
+              else
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final t in widget.free)
+                      GestureDetector(
+                        key: ValueKey('seat-table-${t.id}'),
+                        onTap: () => setState(
+                          () => _tableId = _tableId == t.id ? null : t.id,
+                        ),
+                        child: Column(
+                          children: [
+                            FloorTableMark(
+                              label: t.label.replaceAll(
+                                RegExp(r'^table\s*', caseSensitive: false),
+                                '',
+                              ),
+                              colors: c,
+                              size: 54,
+                              highlight: _tableId == t.id ? c.accent : null,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              t.seats == null ? ' ' : '${t.seats} seats',
+                              style: TextStyle(
+                                color: c.textTertiary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 14),
+              TextField(
+                key: const ValueKey('seat-guest-name'),
+                controller: _guest,
+                onChanged: (_) => setState(() {}),
+                textCapitalization: TextCapitalization.words,
+                decoration: field(
+                  'Guest name (walk-in)',
+                  HugeIconsStroke.userAccount,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('seat-guest-azm'),
+                controller: _azm,
+                onChanged: (_) => setState(() {}),
+                textCapitalization: TextCapitalization.characters,
+                decoration: field(
+                  'Or their AZM-ID, to bill their app',
+                  HugeIconsStroke.qrCode,
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: TextStyle(
+                    color: c.danger,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  key: const ValueKey('seat-confirm'),
+                  style: billPrimaryButton(context, c),
+                  onPressed: canSeat ? _seat : null,
+                  child: _busy
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: c.onAccent,
+                          ),
+                        )
+                      : const Text('Seat them'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The menu on the waiter's phone: one tap adds a dish to the table. Each
+/// add waits for the server; the sheet says "Added" only when it answered.
+Future<FloorTable?> showAddDishesSheet(
+  BuildContext context,
+  WidgetRef ref,
+  FloorTable table,
+) {
+  final c = ref.read(themeProvider).colors;
+  return showModalBottomSheet<FloorTable>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: c.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+    ),
+    builder: (_) => _AddDishesSheet(table: table),
+  );
+}
+
+class _AddDishesSheet extends ConsumerStatefulWidget {
+  const _AddDishesSheet({required this.table});
+  final FloorTable table;
+  @override
+  ConsumerState<_AddDishesSheet> createState() => _AddDishesSheetState();
+}
+
+class _AddDishesSheetState extends ConsumerState<_AddDishesSheet> {
+  late Future<FloorMenu> _menu;
+  FloorTable? _latest;
+  final Map<String, int> _added = {};
+  final Set<String> _busy = {};
+  String? _error;
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _menu = ref
+        .read(floorServiceProvider)
+        .menu(locationId: widget.table.locationId);
+  }
+
+  Future<void> _add(FloorDish dish) async {
+    setState(() {
+      _busy.add(dish.id);
+      _error = null;
+    });
+    try {
+      final t = await ref
+          .read(floorServiceProvider)
+          .addDish(widget.table.tabId, dish.id);
+      if (!mounted) return;
+      setState(() {
+        _latest = t;
+        _added[dish.id] = (_added[dish.id] ?? 0) + 1;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = floorErrorText(e));
+    } finally {
+      if (mounted) setState(() => _busy.remove(dish.id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ref.watch(themeProvider).colors;
+    final total = _added.values.fold(0, (a, b) => a + b);
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.86,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: floorSheetTitle(
+                    c,
+                    'Add to ${widget.table.title}',
+                    sub: 'Tap a dish to add one.',
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('add-dishes-done'),
+                  onPressed: () => Navigator.of(context).pop(_latest),
+                  child: Text(
+                    total == 0 ? 'Close' : 'Done ($total)',
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: TextField(
+              onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+              decoration: InputDecoration(
+                hintText: 'Find a dish',
+                prefixIcon: Icon(
+                  HugeIconsStroke.search01,
+                  size: 18,
+                  color: c.textTertiary,
+                ),
+                filled: true,
+                fillColor: c.softSurface,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(99),
+                  borderSide: BorderSide.none,
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+              ),
+            ),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+              child: Text(
+                _error!,
+                style: TextStyle(
+                  color: c.danger,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          Expanded(
+            child: FutureBuilder<FloorMenu>(
+              future: _menu,
+              builder: (context, snap) {
+                if (snap.connectionState != ConnectionState.done) {
+                  return Center(
+                    child: CircularProgressIndicator(color: c.accent),
+                  );
+                }
+                if (snap.hasError) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        floorErrorText(snap.error!),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: c.textSecondary),
+                      ),
+                    ),
+                  );
+                }
+                final sections = snap.data!.sections
+                    .map(
+                      (s) => (
+                        s,
+                        s.dishes
+                            .where(
+                              (d) =>
+                                  _query.isEmpty ||
+                                  d.name.toLowerCase().contains(_query),
+                            )
+                            .toList(),
+                      ),
+                    )
+                    .where((p) => p.$2.isNotEmpty)
+                    .toList();
+                if (sections.isEmpty) {
+                  return Center(
+                    child: Text(
+                      'No dishes',
+                      style: TextStyle(color: c.textSecondary),
+                    ),
+                  );
+                }
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                  children: [
+                    for (final (section, dishes) in sections) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12, bottom: 6),
+                        child: Text(
+                          section.name.toUpperCase(),
+                          style: TextStyle(
+                            color: c.textTertiary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                      ),
+                      for (final d in dishes) _dishRow(c, d),
+                    ],
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _dishRow(AzamanColors c, FloorDish d) {
+    final count = _added[d.id] ?? 0;
+    final busy = _busy.contains(d.id);
+    final why = d.soldOut
+        ? 'Sold out'
+        : d.priceGhs == null
+        ? 'No cedi price'
+        : null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Material(
+        color: c.softSurface,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          key: ValueKey('add-dish-${d.id}'),
+          borderRadius: BorderRadius.circular(16),
+          onTap: d.orderable && !busy ? () => _add(d) : null,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        d.name,
+                        style: TextStyle(
+                          color: d.orderable ? c.textPrimary : c.textTertiary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        why ?? 'GH₵ ${d.priceGhs}',
+                        style: TextStyle(
+                          color: why == null ? c.textSecondary : c.danger,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (count > 0)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Text(
+                      'Added ×$count',
+                      style: TextStyle(
+                        color: c.success,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                SizedBox(
+                  width: 34,
+                  height: 34,
+                  child: busy
+                      ? Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: c.accent,
+                          ),
+                        )
+                      : Icon(
+                          HugeIconsStroke.addCircle,
+                          color: d.orderable ? c.textPrimary : c.textTertiary,
+                          size: 26,
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Give a table to a waiter (restaurant.floor.assign). Answers the chosen
+/// user id, or -1 for "nobody", or null when closed.
+Future<int?> showAssignSheet(
+  BuildContext context,
+  WidgetRef ref,
+  List<FloorWaiter> waiters, {
+  int? current,
+}) {
+  final c = ref.read(themeProvider).colors;
+  return showModalBottomSheet<int>(
+    context: context,
+    backgroundColor: c.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+    ),
+    builder: (ctx) => SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            floorSheetTitle(c, 'Give this table to'),
+            const SizedBox(height: 8),
+            for (final w in waiters)
+              ListTile(
+                key: ValueKey('assign-${w.id}'),
+                contentPadding: EdgeInsets.zero,
+                leading: FloorTableMark(
+                  label: w.name.substring(0, 1).toUpperCase(),
+                  colors: c,
+                  size: 36,
+                ),
+                title: Text(
+                  w.name,
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: w.role == null
+                    ? null
+                    : Text(
+                        _roleLabel(w.role!),
+                        style: TextStyle(color: c.textSecondary, fontSize: 12),
+                      ),
+                trailing: current == w.id
+                    ? Icon(HugeIconsStroke.tick02, color: c.success)
+                    : null,
+                onTap: () => Navigator.of(ctx).pop(w.id),
+              ),
+            ListTile(
+              key: const ValueKey('assign-nobody'),
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                HugeIconsStroke.userRemove01,
+                color: c.textSecondary,
+              ),
+              title: Text(
+                'Nobody',
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              onTap: () => Navigator.of(ctx).pop(-1),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+String _roleLabel(String role) => switch (role) {
+  'OWNER' => 'Owner',
+  'WAITER' => 'Waiter',
+  'MANAGER' => 'Manager',
+  'SUPERVISOR' => 'Supervisor',
+  'CASHIER' => 'Cashier',
+  _ => role[0] + role.substring(1).toLowerCase(),
+};

@@ -234,6 +234,17 @@ void main() {
       );
     });
 
+    test('a coach operator opens onto its departure board, menu or not', () {
+      expect(
+        storefrontExperienceFor(biz('LOGISTICS'), hasMenu: true),
+        StorefrontExperience.ride,
+      );
+      expect(
+        storefrontExperienceFor(biz('LOGISTICS'), hasMenu: false),
+        StorefrontExperience.ride,
+      );
+    });
+
     test('a store with no experience of its own gets the generic page', () {
       expect(
         storefrontExperienceFor(biz('HEALTH_WELLNESS'), hasMenu: true),
@@ -356,7 +367,7 @@ void main() {
       expect(find.byKey(const Key('storefront-retail')), findsOneWidget);
       expect(find.byType(BusinessBookTab), findsOneWidget);
       expect(find.byType(RetailCollectionBox), findsOneWidget);
-      expect(find.text('GH₵450.00'), findsOneWidget);
+      expect(find.text(AzMoney.ghsExact('450.00')!), findsWidgets);
       expect(find.text('10.00 USDC'), findsWidgets);
       expect(find.text('Price unavailable'), findsNothing);
       expect(find.byKey(const Key('storefront-generic')), findsNothing);

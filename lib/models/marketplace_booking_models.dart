@@ -28,6 +28,14 @@ double _toDouble(dynamic v) {
   return double.tryParse(v.toString()) ?? 0.0;
 }
 
+/// An exact cedi amount as the server sends it ("120.00"), or null. Money
+/// stays a string end to end; it is never rebuilt from a double.
+String? _ghsOrNull(dynamic v) {
+  if (v == null) return null;
+  final t = v.toString().trim();
+  return RegExp(r'^\d+\.\d{2}$').hasMatch(t) ? t : null;
+}
+
 int _toInt(dynamic v) {
   if (v == null) return 0;
   if (v is num) return v.toInt();
@@ -48,6 +56,10 @@ class TransitTrip {
   final DateTime departureAt;
   final DateTime? arrivalAt;
   final double fareUsdc;
+
+  /// The trip's cedi fare ("120.00") when the operator priced it in cedis;
+  /// null for a trip from before cedi fares (still priced in USDC).
+  final String? fareGhs;
   final int availableSeats;
   final TripStatus status;
   final String? vehicleType;
@@ -72,6 +84,7 @@ class TransitTrip {
     required this.departureAt,
     this.arrivalAt,
     required this.fareUsdc,
+    this.fareGhs,
     required this.availableSeats,
     required this.status,
     this.vehicleType,
@@ -91,7 +104,9 @@ class TransitTrip {
       vehicleMake,
       vehicleModel,
     ].where((p) => p != null && p.isNotEmpty);
-    return parts.isNotEmpty ? parts.join(' ') : (vehicleType ?? 'Vehicle');
+    if (parts.isNotEmpty) return parts.join(' ');
+    final type = vehicleType?.trim();
+    return type == null || type.isEmpty || type == 'null' ? 'Coach' : type;
   }
 
   String get routeLabel => '$origin \u2192 $destination';
@@ -119,9 +134,12 @@ class TransitTrip {
       routeName: json['routeName'] as String? ?? '',
       origin: json['origin'] as String? ?? '',
       destination: json['destination'] as String? ?? '',
-      departureAt: _toDate(json['departureAt']),
-      arrivalAt: json['arrivalAt'] != null ? _toDate(json['arrivalAt']) : null,
+      departureAt: _toDate(json['departureAt']).toLocal(),
+      arrivalAt: json['arrivalAt'] != null
+          ? _toDate(json['arrivalAt']).toLocal()
+          : null,
       fareUsdc: _toDouble(json['fareUsdc']),
+      fareGhs: _ghsOrNull(json['fareGhs']),
       availableSeats: _toInt(json['availableSeats']),
       status: _parseStatus(json['status'] as String?),
       vehicleType: vehicle?['type']?.toString(),
@@ -140,7 +158,9 @@ class TransitTrip {
 
 // ── TRANSIT SEAT ─────────────────────────────────────────────────────────────
 
-enum SeatStatus { available, occupied, blocked }
+/// [held]: another passenger is holding the seat while they pay; it is not
+/// for sale until their hold ends.
+enum SeatStatus { available, occupied, blocked, held }
 
 /// [none] is a cell the operator marked as empty space or walkway in the
 /// seat-map editor ("NONE"). It is not a seat and is never drawn as one.
@@ -157,6 +177,13 @@ class TransitSeat {
   final SeatTier tier;
   final double fare;
 
+  /// The seat's cedi fare ("150.00") on a trip priced in cedis.
+  final String? fareGhs;
+
+  /// The viewer holds this seat (their own hold, still running).
+  final bool heldByYou;
+  final DateTime? holdExpiresAt;
+
   const TransitSeat({
     required this.seatId,
     required this.row,
@@ -165,6 +192,9 @@ class TransitSeat {
     required this.status,
     this.tier = SeatTier.economy,
     this.fare = 0,
+    this.fareGhs,
+    this.heldByYou = false,
+    this.holdExpiresAt,
   });
 
   /// An operator-marked empty cell, not a seat.
@@ -201,6 +231,8 @@ class TransitSeat {
         return SeatStatus.occupied;
       case 'BLOCKED':
         return SeatStatus.blocked;
+      case 'HELD':
+        return SeatStatus.held;
       default:
         return SeatStatus.available;
     }
@@ -215,6 +247,11 @@ class TransitSeat {
       status: _parseStatus(json['status']?.toString()),
       tier: _parseTier(json['tier']?.toString()),
       fare: _toDouble(json['fare']),
+      fareGhs: _ghsOrNull(json['fareGhs']),
+      heldByYou: json['heldByYou'] == true,
+      holdExpiresAt: json['holdExpiresAt'] == null
+          ? null
+          : DateTime.tryParse(json['holdExpiresAt'].toString()),
     );
   }
 }
@@ -230,6 +267,13 @@ class SeatAvailability {
   final double fareUsdc;
   final Map<String, double> tierFares;
 
+  /// 'GHS' when the trip is priced in cedis, else 'USDC'.
+  final String currency;
+  final String? fareGhs;
+  final Map<String, String> tierFaresGhs;
+
+  bool get isCedi => currency == 'GHS' && fareGhs != null;
+
   const SeatAvailability({
     required this.tripId,
     required this.seats,
@@ -238,6 +282,9 @@ class SeatAvailability {
     required this.tripStatus,
     required this.fareUsdc,
     this.tierFares = const {},
+    this.currency = 'USDC',
+    this.fareGhs,
+    this.tierFaresGhs = const {},
   });
 
   factory SeatAvailability.fromJson(Map<String, dynamic> json) {
@@ -255,6 +302,13 @@ class SeatAvailability {
       tierFares: tierFaresJson.map(
         (k, v) => MapEntry(k.toString(), _toDouble(v)),
       ),
+      currency: json['currency']?.toString() == 'GHS' ? 'GHS' : 'USDC',
+      fareGhs: _ghsOrNull(json['fareGhs']),
+      tierFaresGhs: {
+        for (final e in (json['tierFaresGhs'] as Map? ?? const {}).entries)
+          if (_ghsOrNull(e.value) != null)
+            e.key.toString(): _ghsOrNull(e.value)!,
+      },
     );
   }
 }
@@ -598,6 +652,10 @@ class BookSeatResult {
   final double? paidTotalUsdc;
   final double? paidFeeUsdc;
 
+  /// A cedi payment: what left the cedi wallet ("162.00") and the fee.
+  final String? paidTotalGhs;
+  final String? paidFeeGhs;
+
   const BookSeatResult({
     required this.success,
     required this.bookingId,
@@ -607,9 +665,11 @@ class BookSeatResult {
     required this.status,
     this.paidTotalUsdc,
     this.paidFeeUsdc,
+    this.paidTotalGhs,
+    this.paidFeeGhs,
   });
 
-  bool get paid => paidTotalUsdc != null;
+  bool get paid => paidTotalUsdc != null || paidTotalGhs != null;
 
   factory BookSeatResult.fromJson(Map<String, dynamic> json) {
     final booking = json['booking'] as Map<String, dynamic>? ?? {};
@@ -622,8 +682,14 @@ class BookSeatResult {
           (json['seatIds'] as List?)?.map((s) => s.toString()).toList() ?? [],
       totalFare: _toDouble(json['totalFare']),
       status: booking['status'] as String? ?? 'PENDING',
-      paidTotalUsdc: payment == null ? null : _toDouble(payment['totalUsdc']),
-      paidFeeUsdc: payment == null ? null : _toDouble(payment['feeUsdc']),
+      paidTotalUsdc: payment == null || payment['currency'] == 'GHS'
+          ? null
+          : _toDouble(payment['totalUsdc']),
+      paidFeeUsdc: payment == null || payment['currency'] == 'GHS'
+          ? null
+          : _toDouble(payment['feeUsdc']),
+      paidTotalGhs: payment == null ? null : _ghsOrNull(payment['totalGhs']),
+      paidFeeGhs: payment == null ? null : _ghsOrNull(payment['feeGhs']),
     );
   }
 }
@@ -643,6 +709,30 @@ class TransitPaymentQuote {
   final double availableUsdc;
   final bool canPay;
 
+  /// 'GHS' for a trip priced in cedis: the cedi figures below are exact
+  /// strings and the USDC ones are zero.
+  final String currency;
+  final String? fareGhs;
+  final String? feeGhs;
+  final String? totalGhs;
+
+  /// The cedi wallet's balance; null when the server has no figure.
+  final String? availableGhs;
+
+  /// Whether cedi wallet purchases are switched on.
+  final bool cediPayEnabled;
+
+  bool get isCedi => currency == 'GHS' && totalGhs != null;
+
+  /// What the cedi wallet is short by, in pesewas (0 when it covers it or
+  /// the balance is unknown).
+  int get shortfallPesewas {
+    final total = ghsToPesewas(totalGhs);
+    final have = ghsToPesewas(availableGhs);
+    if (total == null || have == null) return 0;
+    return total > have ? total - have : 0;
+  }
+
   const TransitPaymentQuote({
     required this.seatIds,
     required this.fareUsdc,
@@ -651,6 +741,12 @@ class TransitPaymentQuote {
     required this.totalUsdc,
     required this.availableUsdc,
     required this.canPay,
+    this.currency = 'USDC',
+    this.fareGhs,
+    this.feeGhs,
+    this.totalGhs,
+    this.availableGhs,
+    this.cediPayEnabled = false,
   });
 
   /// What the wallet is short by, or zero.
@@ -668,7 +764,28 @@ class TransitPaymentQuote {
         totalUsdc: _toDouble(json['totalUsdc']),
         availableUsdc: _toDouble(json['availableUsdc']),
         canPay: json['canPay'] == true,
+        currency: json['currency']?.toString() == 'GHS' ? 'GHS' : 'USDC',
+        fareGhs: _ghsOrNull(json['fareGhs']),
+        feeGhs: _ghsOrNull(json['feeGhs']),
+        totalGhs: _ghsOrNull(json['totalGhs']),
+        availableGhs: _ghsOrNull(json['availableGhs']),
+        cediPayEnabled: json['cediPayEnabled'] == true,
       );
+}
+
+/// "162.50" → 16250 pesewas; null for anything that is not an exact
+/// 2-decimal amount.
+int? ghsToPesewas(String? amount) {
+  final v = _ghsOrNull(amount);
+  if (v == null) return null;
+  final dot = v.indexOf('.');
+  return int.parse(v.substring(0, dot)) * 100 + int.parse(v.substring(dot + 1));
+}
+
+/// 16250 pesewas → "162.50".
+String pesewasToGhs(int pesewas) {
+  final p = pesewas < 0 ? 0 : pesewas;
+  return '${p ~/ 100}.${(p % 100).toString().padLeft(2, '0')}';
 }
 
 // ── BUSINESS STORY (for viral loop) ──────────────────────────────────────────
@@ -734,6 +851,10 @@ class TransitBookingSummary {
   /// Where the fare is: HELD, PAID_OUT, REPORTED, REFUNDED or UNPAID.
   final String? payment;
 
+  /// Where the coach is (boarding, late, on the road, arrived), from the
+  /// crew's taps. Null from an older server.
+  final RideJourney? journey;
+
   const TransitBookingSummary({
     required this.id,
     required this.bookingRef,
@@ -748,6 +869,7 @@ class TransitBookingSummary {
     this.boardedAt,
     this.boardingConfirmedAt,
     this.payment,
+    this.journey,
   });
 
   /// Paid and waiting to board: the boarding QR applies.
@@ -790,7 +912,86 @@ class TransitBookingSummary {
           ? DateTime.tryParse('${boarding['passengerConfirmedAt']}')
           : null,
       payment: json['payment']?.toString(),
+      journey: json['journey'] is Map
+          ? RideJourney.fromJson(Map<String, dynamic>.from(json['journey']))
+          : null,
     );
+  }
+}
+
+/// Where a coach is, from GET /transit/bookings (journey): what the crew
+/// tapped on the conductor's phone.
+class RideJourney {
+  final String status;
+  final DateTime? departureAt;
+  final DateTime? arrivalAt;
+  final DateTime? departedAt;
+  final DateTime? arrivedAt;
+  final int? delayMinutes;
+  final String? delayReason;
+  final bool delayOnRoad;
+  final DateTime? expectedArrivalAt;
+
+  const RideJourney({
+    required this.status,
+    this.departureAt,
+    this.arrivalAt,
+    this.departedAt,
+    this.arrivedAt,
+    this.delayMinutes,
+    this.delayReason,
+    this.delayOnRoad = false,
+    this.expectedArrivalAt,
+  });
+
+  factory RideJourney.fromJson(Map<String, dynamic> j) {
+    DateTime? d(Object? v) =>
+        v == null ? null : DateTime.tryParse('$v')?.toLocal();
+    final delay = j['delay'] is Map ? j['delay'] as Map : null;
+    return RideJourney(
+      status: '${j['status'] ?? ''}'.toUpperCase(),
+      departureAt: d(j['departureAt']),
+      arrivalAt: d(j['arrivalAt']),
+      departedAt: d(j['departedAt']),
+      arrivedAt: d(j['arrivedAt']),
+      delayMinutes: delay?['minutes'] is num
+          ? (delay!['minutes'] as num).toInt()
+          : null,
+      delayReason: delay?['reason']?.toString(),
+      delayOnRoad: delay?['onRoad'] == true,
+      expectedArrivalAt: d(delay?['expectedArrivalAt']),
+    );
+  }
+
+  static String _hm(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  /// One line for My trips, or null when there is nothing to add.
+  String? get line {
+    final late = delayMinutes == null
+        ? null
+        : 'Running $delayMinutes min late'
+              '${delayReason == null ? '' : ': $delayReason'}';
+    switch (status) {
+      case 'BOARDING':
+        return late == null ? 'Boarding now' : 'Boarding now · $late';
+      case 'DELAYED':
+        final at = departureAt == null
+            ? ''
+            : ' · now leaves ${_hm(departureAt!)}';
+        return '${late ?? 'Running late'}$at';
+      case 'DEPARTED':
+        final eta = expectedArrivalAt ?? arrivalAt;
+        return [
+          'On the road${departedAt == null ? '' : ' since ${_hm(departedAt!)}'}',
+          if (late != null && delayOnRoad) late,
+          if (eta != null) 'arrives about ${_hm(eta)}',
+        ].join(' · ');
+      case 'ARRIVED':
+        return 'Arrived${arrivedAt == null ? '' : ' at ${_hm(arrivedAt!)}'}';
+      default:
+        return null;
+    }
   }
 }
 

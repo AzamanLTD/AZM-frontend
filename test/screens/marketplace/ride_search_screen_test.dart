@@ -1,0 +1,350 @@
+// The Ride departure board: from, to, a day, and the departures of that day.
+//
+//   1. The day's departures read like a timetable: leaves, how long, arrives,
+//      the operator and the coach, seats left and the cedi fare. A nearly
+//      full coach says how many seats are left; a delayed one says why; a
+//      sold-out one stays on the board and cannot be opened.
+//   2. The date strip offers each day with its lowest cedi fare; a day with
+//      nothing left says so and offers the next day that has departures.
+//   3. From and to come from the town picker and swap with one tap; every
+//      change asks the server again.
+//   4. A trip still priced in USDC shows no USDC: "Fare at booking".
+//   5. The operator's own page lists only its departures, without repeating
+//      its name on every row.
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/marketplace/ride_search_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/ride_service.dart';
+
+const _nb = ' ';
+final _day = DateTime(2026, 12, 24);
+
+RideDeparture _dep(
+  String id, {
+  required int hour,
+  int minute = 0,
+  int? mins = 270,
+  String status = 'SCHEDULED',
+  String? reason,
+  int left = 30,
+  bool nearlyFull = false,
+  bool soldOut = false,
+  String? fromGhs = '150.00',
+  String operator = 'VIP Jeoun',
+}) => RideDeparture(
+  id: id,
+  businessProfileId: 'biz-1',
+  operatorName: operator,
+  routeName: 'Accra - Kumasi',
+  origin: 'Accra Circle',
+  destination: 'Kumasi Asafo',
+  departureAt: DateTime(2026, 12, 24, hour, minute),
+  arrivalAt: mins == null
+      ? null
+      : DateTime(2026, 12, 24, hour, minute).add(Duration(minutes: mins)),
+  durationMins: mins,
+  status: status,
+  delayReason: reason,
+  vehicleMake: 'Scania',
+  vehicleModel: 'Touring',
+  seats: RideSeats(
+    total: 50,
+    left: left,
+    soldOut: soldOut,
+    nearlyFull: nearlyFull,
+  ),
+  fromGhs: fromGhs,
+  bookable: !soldOut,
+  notBookableReason: soldOut ? 'SOLD_OUT' : null,
+);
+
+class _FakeRide extends RideService {
+  _FakeRide() : super(ApiClient());
+  final searched = <RideQuery>[];
+  Map<String, List<RideDeparture>> byDay = {
+    '2026-12-24': [
+      _dep(
+        'six',
+        hour: 6,
+        status: 'DELAYED',
+        reason: 'Tyre change',
+        left: 4,
+        nearlyFull: true,
+      ),
+      _dep('nine', hour: 9, operator: 'STC', fromGhs: '135.00'),
+      _dep('noon', hour: 12, soldOut: true, left: 0),
+      _dep('old', hour: 15, fromGhs: null, mins: null, operator: 'OA'),
+    ],
+  };
+
+  @override
+  Future<List<RideDeparture>> search(RideQuery query) async {
+    searched.add(query);
+    return byDay[rideDayKey(query.day)] ?? const [];
+  }
+
+  @override
+  Future<List<RideDay>> days(
+    RideQuery query, {
+    required DateTime start,
+    int days = 14,
+  }) async => [
+    for (var i = 0; i < days; i++)
+      RideDay(
+        date: DateTime(_day.year, _day.month, _day.day + i),
+        departures: i == 0 ? 4 : (i == 1 ? 0 : 6),
+        withSeats: i == 0 ? 3 : (i == 1 ? 0 : 6),
+        fromGhs: i == 0 ? '135.00' : (i == 1 ? null : '140.00'),
+      ),
+  ];
+
+  @override
+  Future<List<RidePlace>> places({String? q}) async => const [
+    RidePlace(name: 'Accra', departures: 20),
+    RidePlace(name: 'Kumasi', departures: 18),
+  ];
+}
+
+bool _fontsLoaded = false;
+Future<void> _loadFonts() async {
+  if (_fontsLoaded) return;
+  for (final (family, path) in [
+    ('Inter', 'assets/fonts/Inter-Variable.ttf'),
+    ('MaterialIcons', 'test/goldens/fonts/MaterialIcons-Regular.otf'),
+    (
+      'packages/hugeicons_pro/HugeIconsStroke',
+      'test/goldens/fonts/hugeicons-stroke.ttf',
+    ),
+  ]) {
+    final bytes = await File(path).readAsBytes();
+    await (FontLoader(family)..addFont(
+          Future<ByteData>.value(
+            ByteData.view(Uint8List.fromList(bytes).buffer),
+          ),
+        ))
+        .load();
+  }
+  _fontsLoaded = true;
+}
+
+Future<(_FakeRide, List<String>)> _pump(
+  WidgetTester tester, {
+  bool dark = false,
+  String? businessProfileId,
+}) async {
+  SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
+  tester.view
+    ..physicalSize = const Size(360, 780) * 3.0
+    ..devicePixelRatio = 3.0;
+  addTearDown(tester.view.reset);
+  await tester.runAsync(_loadFonts);
+  final ride = _FakeRide();
+  final pushed = <String>[];
+  final tp = ThemeProvider();
+  final router = GoRouter(
+    initialLocation: '/ride',
+    routes: [
+      GoRoute(
+        path: '/ride',
+        builder: (_, _) => RepaintBoundary(
+          child: RideSearchScreen(
+            initialDay: _day,
+            businessProfileId: businessProfileId,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/marketplace/transit/:id/seats',
+        builder: (_, state) {
+          pushed.add(state.uri.path);
+          return const SizedBox();
+        },
+      ),
+      GoRoute(
+        path: '/marketplace/transit/my-trips',
+        builder: (_, state) {
+          pushed.add(state.uri.path);
+          return const SizedBox();
+        },
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        themeProvider.overrideWith((ref) => tp),
+        rideServiceProvider.overrideWithValue(ride),
+      ],
+      child: MaterialApp.router(
+        debugShowCheckedModeBanner: false,
+        theme: ThemeProvider.getThemeData(
+          dark ? AzamanTheme.dark : AzamanTheme.light,
+        ),
+        routerConfig: router,
+      ),
+    ),
+  );
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  return (ride, pushed);
+}
+
+Finder get _board => find
+    .descendant(
+      of: find.byKey(const Key('ride-search')),
+      matching: find.byType(Scrollable),
+    )
+    .first;
+
+Future<void> _frames(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+void main() {
+  testWidgets('the day reads like a timetable, in cedis', (tester) async {
+    await _pump(tester);
+    expect(find.text('Ride'), findsOneWidget);
+    expect(find.text('Thu 24 Dec'), findsOneWidget);
+    final six = find.byKey(const Key('ride-departure-six'));
+    expect(
+      tester.getSemantics(six).label,
+      allOf([
+        contains('Leaves 06:00'),
+        contains('arrives 10:30'),
+        contains('4h 30m'),
+        contains('VIP Jeoun'),
+        contains('Scania Touring'),
+        contains('Delayed · Tyre change'),
+        contains('4 seats left'),
+        contains('from GH₵${_nb}150.00'),
+      ]),
+    );
+    expect(find.text('GH₵${_nb}150.00'), findsWidgets);
+    expect(find.text('GH₵${_nb}135.00'), findsOneWidget);
+    expect(find.textContaining('USDC'), findsNothing);
+    expect(find.textContaining(r'$'), findsNothing);
+  });
+
+  testWidgets('sold out stays on the board and cannot be opened', (
+    tester,
+  ) async {
+    final (_, pushed) = await _pump(tester);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('ride-departure-noon')),
+      200,
+      scrollable: _board,
+    );
+    expect(find.text('Sold out'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ride-departure-noon')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(pushed, isEmpty);
+  });
+
+  testWidgets('a departure opens its seat map', (tester) async {
+    final (_, pushed) = await _pump(tester);
+    await tester.tap(find.byKey(const Key('ride-departure-nine')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(pushed, ['/marketplace/transit/nine/seats']);
+  });
+
+  testWidgets('a trip still priced in USDC says Fare at booking', (
+    tester,
+  ) async {
+    await _pump(tester);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('ride-departure-old')),
+      200,
+      scrollable: _board,
+    );
+    final old = find.byKey(const Key('ride-departure-old'));
+    expect(
+      find.descendant(of: old, matching: find.text('Fare at booking')),
+      findsOneWidget,
+    );
+    // Unknown arrival is a dash, never a guess.
+    expect(find.descendant(of: old, matching: find.text('—')), findsOneWidget);
+  });
+
+  testWidgets('the date strip asks again; an empty day offers the next one', (
+    tester,
+  ) async {
+    final (ride, _) = await _pump(tester);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('GH₵${_nb}135'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ride-day-2026-12-25')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(rideDayKey(ride.searched.last.day), '2026-12-25');
+    expect(find.text('No departures left on Fri 25 Dec'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ride-next-day')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(rideDayKey(ride.searched.last.day), '2026-12-26');
+  });
+
+  testWidgets('from and to come from the picker and swap', (tester) async {
+    final (ride, _) = await _pump(tester);
+    await tester.tap(find.byKey(const Key('ride-from')));
+    await _frames(tester);
+    await tester.tap(find.text('Accra').last);
+    await _frames(tester);
+    await tester.tap(find.byKey(const Key('ride-to')));
+    await _frames(tester);
+    await tester.tap(find.text('Kumasi').last);
+    await _frames(tester);
+    expect(ride.searched.last.from, 'Accra');
+    expect(ride.searched.last.to, 'Kumasi');
+    await tester.tap(find.byKey(const Key('ride-swap')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(ride.searched.last.from, 'Kumasi');
+    expect(ride.searched.last.to, 'Accra');
+  });
+
+  testWidgets("an operator's own board lists its departures only", (
+    tester,
+  ) async {
+    final (ride, _) = await _pump(tester, businessProfileId: 'biz-1');
+    expect(find.text('Departures'), findsOneWidget);
+    expect(ride.searched.last.businessProfileId, 'biz-1');
+  });
+
+  testWidgets('My trips is one tap away', (tester) async {
+    final (_, pushed) = await _pump(tester);
+    await tester.tap(find.byKey(const Key('ride-my-trips')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(pushed, ['/marketplace/transit/my-trips']);
+  });
+
+  for (final dark in [false, true]) {
+    final name = 'ride_board_${dark ? 'dark' : 'light'}';
+    testWidgets('ride $name capture', (tester) async {
+      await _pump(tester, dark: dark);
+      await expectLater(
+        find.byType(RepaintBoundary).first,
+        matchesGoldenFile('../../goldens/transit/$name.png'),
+      );
+    });
+  }
+}

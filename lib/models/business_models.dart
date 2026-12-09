@@ -16,6 +16,7 @@
 //   • Image / gallery URL arrays are JSON arrays of Cloudinary strings.
 // =============================================================================
 
+import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:flutter/material.dart';
 import 'package:azaman/models/product_options.dart';
 import 'package:azaman/marketplace/store_order_amount.dart';
@@ -875,6 +876,13 @@ class BusinessProduct {
   /// Minutes the kitchen takes to make it, when the business set it.
   final int? preparationMins;
 
+  /// What the shop tells customers about stock ("Only 2 left", sold out,
+  /// back soon): the server's stockState / stockLeft / restock fields.
+  final ProductStock stock;
+
+  /// The catalogue section (a shelf in a shop) it sits in, when it has one.
+  final String? catalogSectionId;
+
   const BusinessProduct({
     required this.id,
     required this.businessProfileId,
@@ -896,6 +904,8 @@ class BusinessProduct {
     this.cutoutUrl,
     this.soldOut = false,
     this.preparationMins,
+    this.stock = ProductStock.untracked,
+    this.catalogSectionId,
   });
 
   /// Orderable right now as far as the product itself goes (a section's
@@ -946,9 +956,15 @@ class BusinessProduct {
         json['variants'],
         json['modifierGroups'],
       ),
-      cutoutUrl: _cutoutOf(json['media']),
+      // The Photo Studio cut-out: inside media on most reads, top level on
+      // the shop's shelves read.
+      cutoutUrl:
+          _cutoutOf(json['media']) ??
+          _cutoutOf({'cutoutUrl': json['cutoutUrl']}),
       soldOut: json['soldOut'] == true,
       preparationMins: _positiveIntOrNull(json['preparationMins']),
+      stock: ProductStock.fromJson(json),
+      catalogSectionId: json['catalogSectionId']?.toString(),
     );
   }
 
@@ -987,6 +1003,8 @@ class BusinessProduct {
     cutoutUrl: cutoutUrl,
     soldOut: soldOut,
     preparationMins: preparationMins,
+    stock: stock,
+    catalogSectionId: catalogSectionId,
   );
 }
 

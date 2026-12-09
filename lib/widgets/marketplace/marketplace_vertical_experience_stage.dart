@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/product_options.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -15,6 +17,9 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/marketplace_dossier_sheet.dart';
 import 'package:azaman/widgets/marketplace/marketplace_experience_scope.dart';
 import 'package:azaman/widgets/marketplace/retail_dossier_picker.dart';
+import 'package:azaman/widgets/marketplace/retail_tray_commit.dart';
+import 'package:azaman/marketplace/shop/shop_shelves.dart';
+import 'package:azaman/marketplace/shop/shop_shelf_wall_screen.dart';
 import 'package:azaman/widgets/marketplace/restaurant_menu_journey_adapter.dart';
 import 'package:azaman/widgets/marketplace/restaurant_commit_surface.dart';
 import 'package:azaman/marketplace/experience/marketplace_experience_capabilities.dart';
@@ -349,70 +354,127 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
       );
     final products = visibleProducts
         .take(6)
-        .map((product) {
-          // The shelf SHOWS the server's figure, cedi first: the merchant's
-          // exact GHS price when there is one, else the product's USDC
-          // price. Neither (or zero) → "Price unavailable", never 0. The
-          // tray is a USDC cart, so the USDC price travels separately and
-          // is the only figure that ever enters it.
-          final ghs = product.priceGhs;
-          final ghsValue = ghs != null ? double.tryParse(ghs) : null;
-          final hasGhs = ghsValue != null && ghsValue > 0;
-          final usdc = product.knownPriceUsdc;
-          return RetailProduct(
-            id: product.id,
-            name: product.name,
-            description: product.description,
-            price: hasGhs ? ghsValue : usdc,
-            currency: hasGhs ? 'GHS' : (usdc != null ? 'USDC' : null),
-            priceUsdc: usdc,
-            imageUrls: product.imageUrls,
-            tags: product.tags,
-            variants: retailSwatchVariants(product),
-            available: product.isActive,
-          );
-        })
+        .map(_retailOf)
         .toList(growable: false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // One header: the shelf's own ("Shelf" + its count).
+        // One shelf per catalogue section, in the merchant's order, the
+        // featured one first (GET /storefront/:id/shelves). Until they load,
+        // or if they cannot, the single shelf from the store read.
         Consumer(
-          builder: (context, ref, _) => RetailCollectionBox(
-            inset: 16,
-            style: _shelfStyle(ref.watch(themeProvider)),
-            collection: RetailCollection(
-              id: 'marketplace-${business.bizId}',
-              title: 'Shelf',
-              products: products,
-            ),
-            // No lift-to-commit here: the shelf sits in a scrolling page, and
-            // a card's vertical drag would take the page's scroll. "Add to
-            // bag" in the dossier is the commit.
-            onProductTap: (product) =>
-                _openRetailProduct(context, blueprint, product),
-          ),
+          builder: (context, ref, _) {
+            final style = _shelfStyle(ref.watch(themeProvider));
+            final shelves = ref
+                .watch(shopShelvesProvider(business.id))
+                .valueOrNull;
+            if (shelves == null || shelves.isEmpty) {
+              return RetailCollectionBox(
+                inset: 16,
+                style: style,
+                collection: RetailCollection(
+                  id: 'marketplace-${business.bizId}',
+                  title: 'Shelf',
+                  products: products,
+                ),
+                // No lift-to-commit here: the shelf sits in a scrolling
+                // page, and a card's vertical drag would take the page's
+                // scroll. Tap adds; hold opens the quick look.
+                onProductTap: (product) =>
+                    _tapRetail(context, ref, blueprint, product),
+                onProductLongPress: (product) =>
+                    _openRetailProduct(context, blueprint, product),
+              );
+            }
+            final sources = {
+              for (final shelf in shelves)
+                for (final p in shelf.products) p.id: p,
+            };
+            return Column(
+              key: const Key('shop-shelves'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final shelf in shelves)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: AzSpace.lg),
+                    child: RetailCollectionBox(
+                      key: Key('shop-shelf-${shelf.wallKey}'),
+                      inset: 16,
+                      style: style,
+                      featured: shelf.featured,
+                      totalCount: shelf.productCount,
+                      collection: RetailCollection(
+                        id: 'shelf-${shelf.wallKey}',
+                        title: shelf.name,
+                        products: shelf.products
+                            .map(_retailOf)
+                            .toList(growable: false),
+                      ),
+                      onProductTap: (product) => _tapRetail(
+                        context,
+                        ref,
+                        blueprint,
+                        product,
+                        source: sources[product.id],
+                      ),
+                      onProductLongPress: (product) => _openRetailProduct(
+                        context,
+                        blueprint,
+                        product,
+                        source: sources[product.id],
+                      ),
+                      onSeeAll: shelf.productCount > 6
+                          ? () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ShopShelfWallScreen(
+                                  businessProfileId: business.id,
+                                  businessName: business.businessName,
+                                  shelfKey: shelf.wallKey,
+                                  title: shelf.name,
+                                  retailOf: _retailOf,
+                                ),
+                              ),
+                            )
+                          : null,
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: onOpenCatalogView,
-              icon: Icon(
-                blueprint.commitStyle == MarketplaceCommitStyle.liftIntoTray
-                    ? Icons.shopping_bag_outlined
-                    : Icons.arrow_forward_outlined,
-              ),
-              label: Text(
-                blueprint.persistentTray
-                    ? 'Open full catalog'
-                    : 'Continue to catalog',
-              ),
-            ),
-          ),
-        ),
+        // No second way to the catalogue here: the store page's own
+        // "Open the full products" row below goes to the same screen.
       ],
+    );
+  }
+
+  /// A store product as a shelf card shows it.
+  static RetailProduct _retailOf(BusinessProduct product) {
+    // The shelf SHOWS the server's figure, cedi first: the merchant's
+    // exact GHS price when there is one, else the product's USDC
+    // price. Neither (or zero) → "Price unavailable", never 0. The
+    // tray is a USDC cart, so the USDC price travels separately and
+    // is the only figure that ever enters it.
+    final ghs = product.priceGhs;
+    final ghsValue = ghs != null ? double.tryParse(ghs) : null;
+    final hasGhs = ghsValue != null && ghsValue > 0;
+    final usdc = product.knownPriceUsdc;
+    return RetailProduct(
+      id: product.id,
+      name: product.name,
+      description: product.description,
+      price: hasGhs ? ghsValue : usdc,
+      currency: hasGhs ? 'GHS' : (usdc != null ? 'USDC' : null),
+      priceUsdc: usdc,
+      priceGhs: hasGhs ? ghs : null,
+      imageUrls: product.imageUrls,
+      tags: product.tags,
+      variants: retailSwatchVariants(product),
+      available: product.isActive,
+      // Sold out (shown, not addable) or low ("Only 2 left"), as the
+      // shop's own stock setting decided on the server.
+      stock: product.stock,
+      cutoutUrl: product.cutoutUrl,
     );
   }
 
@@ -445,9 +507,10 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
   void _openRetailProduct(
     BuildContext context,
     MarketplaceExperienceBlueprint blueprint,
-    RetailProduct product,
-  ) {
-    final source = _sourceOf(product);
+    RetailProduct product, {
+    BusinessProduct? source,
+  }) {
+    source ??= _sourceOf(product);
     if (source != null &&
         !retailSwatchesCoverOptions(source) &&
         onOrderProduct != null) {
@@ -456,6 +519,45 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
       return;
     }
     _openRetailDetail(context, blueprint, product);
+  }
+
+  /// Tap on a shelf card: a product with nothing to choose goes straight in
+  /// the bag; one with colours, sizes or priced options opens the quick look
+  /// to choose. A sold-out or unpriced product opens the quick look, which
+  /// says why it cannot be added.
+  Future<void> _tapRetail(
+    BuildContext context,
+    WidgetRef ref,
+    MarketplaceExperienceBlueprint blueprint,
+    RetailProduct product, {
+    BusinessProduct? source,
+  }) async {
+    source ??= _sourceOf(product);
+    final plain =
+        product.variants.isEmpty &&
+        (source == null ||
+            (source.optionGroups.isEmpty &&
+                retailSwatchesCoverOptions(source)));
+    if (!plain || !product.canEnterTray) {
+      _openRetailProduct(context, blueprint, product, source: source);
+      return;
+    }
+    AzamanHaptics.selection();
+    final added = await retailCommitToTray(
+      context,
+      ref,
+      businessProfileId: business.id,
+      businessName: business.businessName,
+      product: product,
+    );
+    if (added && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text('${product.name} is in your bag'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
   }
 
   /// `morph` keeps the shipped behaviour (tap -> full catalog). Every other
@@ -539,7 +641,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
           spacing: AzSpace.xs,
           runSpacing: AzSpace.xs,
           children: [
-            _statusPill(product.available),
+            _statusPill(product),
             for (final tag in product.tags.take(3)) _tagPill(tag),
           ],
         ),
@@ -552,7 +654,14 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
     );
   }
 
-  Widget _statusPill(bool available) {
+  Widget _statusPill(RetailProduct product) {
+    // Stock first ("Only 2 left", "Sold out", "Back 20 Dec"); a product the
+    // shop does not count says only whether it can be ordered.
+    final note = product.stock.shelfNote;
+    final available = product.available && !product.stock.soldOut;
+    if (product.stock.state == StockState.low) {
+      return StockNote(stock: product.stock, quietColor: colors.textSecondary);
+    }
     return Container(
       padding: AzSpace.tag,
       decoration: BoxDecoration(
@@ -560,7 +669,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
         borderRadius: AzRadius.brPill,
       ),
       child: Text(
-        available ? 'Available' : 'Unavailable',
+        note ?? (available ? 'Available' : 'Unavailable'),
         style: AzText.label.copyWith(
           color: available ? colors.accent : colors.textTertiary,
         ),
@@ -599,12 +708,14 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
             ),
           ),
         HotelFloorPlanPreview(
-          products: business.products,
-          selectedRoomId: null,
-          onRoomSelected: (_) => onNavigate?.call(
-            '/business-market/${business.bizId}/hotel-booking',
-          ),
+          bizId: business.bizId,
           colors: colors,
+          onRoom: (room) => onNavigate?.call(
+            Uri(
+              path: '/business-market/${business.bizId}/hotel-booking',
+              queryParameters: {'roomId': room.id},
+            ).toString(),
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
@@ -733,7 +844,7 @@ Map<String, dynamic> retailSwatchVariants(BusinessProduct product) {
   final out = <String, dynamic>{};
   for (final group in product.optionGroups) {
     if (!group.isVariant || !group.required || group.options.isEmpty) continue;
-    if (group.options.any((o) => o.priceDelta != 0)) continue;
+    if (group.options.any(_changesPrice)) continue;
     out[group.name] = [for (final o in group.options) o.name];
   }
   return out;
@@ -746,7 +857,11 @@ bool retailSwatchesCoverOptions(BusinessProduct product) {
   for (final group in product.optionGroups) {
     if (!group.required) continue;
     if (!group.isVariant) return false;
-    if (group.options.any((o) => o.priceDelta != 0)) return false;
+    if (group.options.any(_changesPrice)) return false;
   }
   return true;
 }
+
+/// An option that changes the price, in either currency.
+bool _changesPrice(ProductOption o) =>
+    o.priceDelta != 0 || (o.priceDeltaGhsPesewas ?? 0) != 0;

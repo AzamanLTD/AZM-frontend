@@ -126,7 +126,8 @@ import 'package:azaman/screens/marketplace/business_dashboard_screen.dart';
 import 'package:azaman/screens/marketplace/checkin_qr_screen.dart';
 import 'package:azaman/marketplace/experiences/hotel/hotel_experience.dart';
 import 'package:azaman/screens/marketplace/business_checkin_screen.dart';
-import 'package:azaman/screens/marketplace/transit_trip_list_screen.dart';
+import 'package:azaman/screens/marketplace/ride_crew_screen.dart';
+import 'package:azaman/screens/marketplace/ride_search_screen.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/screens/marketplace/orders_bookings_hub_screen.dart';
 import 'package:azaman/screens/marketplace/transit_boarding_qr_screen.dart';
@@ -837,13 +838,28 @@ GoRouter _buildAppRouter() => GoRouter(
         child: const BusinessCheckInScreen(),
       ),
     ),
+    // The conductor's phone: today's trips, status taps and boarding by
+    // scan, all working without a signal.
+    GoRoute(
+      path: '/marketplace/business/trips',
+      name: AzRouteNames.crewTrips,
+      pageBuilder: (context, state) => risePage(
+        key: state.pageKey,
+        restorationId: state.name,
+        child: const RideCrewScreen(),
+      ),
+    ),
     GoRoute(
       path: '/marketplace/transit',
       name: AzRouteNames.transitTrips,
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: const TransitTripListScreen(),
+        // Ride: the departure board (from, to, a day; every operator).
+        child: RideSearchScreen(
+          initialFrom: state.uri.queryParameters['from'],
+          initialTo: state.uri.queryParameters['to'],
+        ),
       ),
     ),
     GoRoute(
@@ -863,9 +879,9 @@ GoRouter _buildAppRouter() => GoRouter(
     GoRoute(
       path: '/business-market/:bizId/transit',
       name: AzRouteNames.businessTransitTrips,
-      builder: (context, state) => TransitTripListScreen(
-        businessProfileId: state.pathParameters['bizId'],
-      ),
+      // One operator's departure board.
+      builder: (context, state) =>
+          RideSearchScreen(businessProfileId: state.pathParameters['bizId']),
     ),
     // The passenger's own bookings, and each one's boarding QR.
     GoRoute(

@@ -63,7 +63,9 @@ Future<void> _pump(WidgetTester tester, StaffAccess? access) async {
 }
 
 void main() {
-  testWidgets('front desk with check-in rights gets the scanner tile', (tester) async {
+  testWidgets('front desk with check-in rights gets the scanner tile', (
+    tester,
+  ) async {
     await _pump(tester, _access({'reservations.manage', 'shifts.view'}));
     expect(find.text('Work at Labadi Beach Hotel'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('work-checkin')));
@@ -73,18 +75,90 @@ void main() {
     expect(find.text('scanner open'), findsOneWidget);
   });
 
-  testWidgets('a driver with manifest rights boards from the same tile', (tester) async {
+  testWidgets('a driver with manifest rights boards from the same tile', (
+    tester,
+  ) async {
     await _pump(tester, _access({'transit.manifests.manage'}));
     expect(find.byKey(const ValueKey('work-checkin')), findsOneWidget);
   });
 
-  testWidgets('staff without a check-in right see no work tile', (tester) async {
+  testWidgets('a conductor gets the trips tile', (tester) async {
+    await _pump(
+      tester,
+      _access({'transit.manifests.view', 'transit.manifests.manage'}),
+    );
+    expect(find.byKey(const ValueKey('work-crew-trips')), findsOneWidget);
+  });
+
+  testWidgets('staff who may only see the trips get no trips tile', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _access({'transit.trips.view', 'transit.manifests.view'}),
+    );
+    expect(find.byKey(const ValueKey('work-crew-trips')), findsNothing);
+  });
+
+  testWidgets('staff without a check-in right see no work tile', (
+    tester,
+  ) async {
     await _pump(tester, _access({'shifts.view', 'feedback.give'}));
     expect(find.byKey(const ValueKey('work-checkin')), findsNothing);
   });
 
-  testWidgets('no staff access (an older backend): no work tile', (tester) async {
+  testWidgets('a cashier can pair this phone with the portal', (tester) async {
+    await _pump(tester, _access({'orders.manage'}));
+    expect(find.byKey(const ValueKey('work-pair-portal')), findsOneWidget);
+    expect(find.text('Pair with the portal'), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-checkin')), findsNothing);
+  });
+
+  testWidgets('staff who may only see their shifts have nothing to pair', (
+    tester,
+  ) async {
+    await _pump(tester, _access({'shifts.view', 'feedback.give'}));
+    expect(find.byKey(const ValueKey('work-pair-portal')), findsNothing);
+  });
+
+  testWidgets('a waiter gets the floor and can pair, the tiles apart', (
+    tester,
+  ) async {
+    await _pump(tester, _access({'restaurant.dinein.manage'}));
+    final floor = find.byKey(const ValueKey('work-floor'));
+    final pair = find.byKey(const ValueKey('work-pair-portal'));
+    expect(floor, findsOneWidget);
+    expect(pair, findsOneWidget);
+    expect(
+      tester.getTopLeft(pair).dy - tester.getBottomLeft(floor).dy,
+      greaterThanOrEqualTo(10),
+    );
+  });
+
+  testWidgets('no staff access (an older backend): no work tile', (
+    tester,
+  ) async {
     await _pump(tester, null);
+    expect(find.byKey(const ValueKey('work-checkin')), findsNothing);
+    expect(find.byKey(const ValueKey('work-pair-portal')), findsNothing);
+  });
+
+  testWidgets('a receptionist gets the front desk; a housekeeper, my rooms', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _access({'hotel.front_desk.manage', 'reservations.manage'}),
+    );
+    expect(find.byKey(const ValueKey('work-front-desk')), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-my-rooms')), findsNothing);
+    expect(find.byKey(const ValueKey('work-checkin')), findsOneWidget);
+  });
+
+  testWidgets('a housekeeper has my rooms and no front desk', (tester) async {
+    await _pump(tester, _access({'hotel.housekeeping.manage', 'shifts.view'}));
+    expect(find.byKey(const ValueKey('work-my-rooms')), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-front-desk')), findsNothing);
     expect(find.byKey(const ValueKey('work-checkin')), findsNothing);
   });
 }

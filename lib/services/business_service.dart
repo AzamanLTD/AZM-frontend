@@ -652,8 +652,54 @@ class StaffAccess {
   ];
   bool get canShootProducts => canAny(productPhotoRights);
 
+  /// Running the day's coach trips on the conductor's phone: the passenger
+  /// lists (Manage boarding includes seeing them) and the status taps.
+  static const crewRights = [
+    'transit.manifests.manage',
+    'transit.trips.manage',
+  ];
+  bool get canRunTrips => can('transit.manifests.view') && canAny(crewRights);
+
+  /// The hotel's front desk: arrivals, departures, check-in by ID check,
+  /// checkout and room moves.
+  bool get canRunFrontDesk => can('hotel.front_desk.manage');
+
+  /// A housekeeper's own rooms, and reporting a problem with a room.
+  bool get canKeepRooms => can('hotel.housekeeping.manage');
+
+  /// Waiting tables: the floor on their phone (AZM-backend
+  /// /api/dine-in/floor). restaurant.dinein.manage covered tabs before the
+  /// waiter's own right existed, so either one opens the floor.
+  static const waiterRights = [
+    'restaurant.floor.serve',
+    'restaurant.dinein.manage',
+  ];
+  bool get canWaitTables => canAny(waiterRights);
+
+  /// Pairing this phone with the business portal as its scanner: for staff
+  /// whose job involves scanning at a counter (the till, stock, tables,
+  /// check-in, cargo, product photos). Someone who may only see their shifts
+  /// has nothing to scan, so no Work space. The server checks they work here;
+  /// the portal user who showed the code decides what a scan does.
+  static const pairWithPortalRights = [
+    ...checkInRights,
+    ...productPhotoRights,
+    'orders.manage',
+    'restaurant.dinein.manage',
+    'restaurant.inventory.manage',
+    'transit.cargo.manage',
+  ];
+  bool get canPairWithPortal => canAny(pairWithPortalRights);
+
   /// Whether any job with a screen in the app is theirs.
-  bool get hasWorkInApp => canCheckIn || canShootProducts;
+  bool get hasWorkInApp =>
+      canCheckIn ||
+      canShootProducts ||
+      canWaitTables ||
+      canPairWithPortal ||
+      canRunTrips ||
+      canRunFrontDesk ||
+      canKeepRooms;
 }
 
 final businessServiceProvider = Provider<BusinessService>(

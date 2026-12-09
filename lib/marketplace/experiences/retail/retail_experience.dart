@@ -1,3 +1,4 @@
+import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -90,10 +91,20 @@ class RetailProduct {
   /// Kept apart from [price] so a cedi figure is never put in the tray as
   /// if it were USDC.
   final double? priceUsdc;
+
+  /// The merchant's exact cedi price ("1800.00"), when it has one. A cart of
+  /// lines that all have one is checked out in cedis.
+  final String? priceGhs;
   final List<String> imageUrls;
   final List<String> tags;
   final Map<String, dynamic> variants;
   final bool available;
+
+  /// What the shop says about stock (only N left, sold out, back soon).
+  final ProductStock stock;
+
+  /// The product alone on a transparent background (Photo Studio cut-out).
+  final String? cutoutUrl;
 
   const RetailProduct({
     required this.id,
@@ -102,10 +113,13 @@ class RetailProduct {
     this.price,
     this.currency,
     this.priceUsdc,
+    this.priceGhs,
     this.imageUrls = const [],
     this.tags = const [],
     this.variants = const {},
     this.available = true,
+    this.stock = ProductStock.untracked,
+    this.cutoutUrl,
   });
 
   factory RetailProduct.fromJson(Map<String, dynamic> json) {
@@ -119,6 +133,10 @@ class RetailProduct {
       price: _toDouble(json['price'] ?? json['priceUsdc']),
       currency: json['currency']?.toString(),
       priceUsdc: _toDouble(json['priceUsdc']),
+      priceGhs: AzMoney.ghsExact(json['priceGhs']?.toString()) == null
+          ? null
+          : json['priceGhs'].toString().trim(),
+      stock: ProductStock.fromJson(json),
       imageUrls: images is List
           ? images.map((v) => v.toString()).where((v) => v.isNotEmpty).toList()
           : const [],
@@ -144,32 +162,35 @@ class RetailProduct {
     return null;
   }
 
-  /// Whether this product can go in the tray: available, with a USDC price.
-  bool get canEnterTray => available && trayUnitPriceUsdc != null;
+  /// Whether this product can go in the tray: available, not sold out, with
+  /// a price in cedis or USDC.
+  bool get canEnterTray =>
+      available &&
+      !stock.soldOut &&
+      (priceGhs != null || trayUnitPriceUsdc != null);
 
   /// The add button's label for this product.
   String get addLabel => !available
       ? 'Unavailable'
-      : price == null && trayUnitPriceUsdc == null
+      : stock.soldOut
+      ? (stock.shelfNote ?? 'Sold out')
+      : priceGhs == null && trayUnitPriceUsdc == null
       ? 'Price unavailable'
-      : trayUnitPriceUsdc == null
-      ? 'Not orderable yet'
       : 'Add to bag';
 
+  /// The price as the app's one money formatter writes it, the same as the
+  /// cart: "GH₵ 1,850.00", with thousands separators. A verified cedi price
+  /// is shown digit for digit.
   String get formattedPrice {
+    final exactGhs = AzMoney.ghsExact(priceGhs);
+    if (exactGhs != null) return exactGhs;
     if (price == null) return 'Price unavailable';
-    if ((currency?.toUpperCase() ?? '') == 'USDC') {
-      return '${AzMoney.amount(price!)} USDC';
+    final code = currency?.trim().toUpperCase() ?? '';
+    if (code == 'GHS') return AzMoney.ghs(price!);
+    if (code == 'USDC' || code == 'USD' || code.isEmpty) {
+      return AzMoney.usdc(price!);
     }
-    final symbol = switch (currency?.toUpperCase()) {
-      'GHS' => 'GH₵',
-      'NGN' => '₦',
-      'USD' => r'$',
-      'EUR' => '€',
-      'GBP' => '£',
-      _ => currency?.isNotEmpty == true ? '${currency!} ' : '',
-    };
-    return '$symbol${price!.toStringAsFixed(2)}';
+    return '$code${AzMoney.nbsp}${AzMoney.amount(price!)}';
   }
 
   static double? _toDouble(dynamic value) {
@@ -230,6 +251,22 @@ class RetailCollectionBox extends ConsumerStatefulWidget {
   /// under reduced motion (aligned with TASK-024).
   final bool enableParallax;
 
+  /// Hold on a card: a quick look (its options, its add).
+  final void Function(RetailProduct product)? onProductLongPress;
+
+  /// "See all": the shelf as a full wall. Shown when set.
+  final VoidCallback? onSeeAll;
+
+  /// How many products the shelf really holds (the server's count), when
+  /// more than the row shows.
+  final int? totalCount;
+
+  /// The merchant's featured shelf: marked in its header.
+  final bool featured;
+
+  /// Products in the row.
+  final int maxProducts;
+
   const RetailCollectionBox({
     super.key,
     required this.collection,
@@ -238,6 +275,11 @@ class RetailCollectionBox extends ConsumerStatefulWidget {
     this.enableParallax = true,
     this.inset = 0,
     this.style,
+    this.onProductLongPress,
+    this.onSeeAll,
+    this.totalCount,
+    this.featured = false,
+    this.maxProducts = 6,
   });
 
   @override
@@ -267,7 +309,9 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final products = widget.collection.products.take(6).toList(growable: false);
+    final products = widget.collection.products
+        .take(widget.maxProducts)
+        .toList(growable: false);
     final inset = widget.inset;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -303,6 +347,9 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
                       style: widget.style,
                       product: products[index],
                       onTap: () => widget.onProductTap(products[index]),
+                      onLongPress: widget.onProductLongPress == null
+                          ? null
+                          : () => widget.onProductLongPress!(products[index]),
                       onCommit: widget.liftCommit == null
                           ? null
                           : () => widget.liftCommit!(products[index]),
@@ -343,9 +390,38 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                widget.collection.title,
-                style: AzText.titleL.copyWith(color: colors.textPrimary),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      widget.collection.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AzText.titleL.copyWith(color: colors.textPrimary),
+                    ),
+                  ),
+                  if (widget.featured) ...[
+                    const SizedBox(width: AzSpace.xs),
+                    Container(
+                      key: const Key('retail-shelf-featured'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'Featured',
+                        style: AzText.caption.copyWith(
+                          color: colors.accent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
               if (widget.collection.subtitle?.isNotEmpty == true) ...[
                 const SizedBox(height: AzSpace.xxs),
@@ -357,7 +433,46 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
             ],
           ),
         ),
-        if (widget.collection.products.length > 1)
+        if (widget.onSeeAll != null)
+          // In the ink of the tone the shelf sits on, as Eat's section
+          // links are: never an accent that fights the lower tone.
+          Semantics(
+            button: true,
+            label:
+                'See all ${widget.totalCount ?? widget.collection.products.length} '
+                'in ${widget.collection.title}',
+            excludeSemantics: true,
+            child: InkWell(
+              key: Key('retail-shelf-see-all-${widget.collection.id}'),
+              onTap: widget.onSeeAll,
+              customBorder: const StadiumBorder(),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AzSpace.sm,
+                  vertical: AzSpace.xs,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'See all ${widget.totalCount ?? widget.collection.products.length}',
+                      style: AzText.caption.copyWith(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      HugeIconsStroke.arrowRight01,
+                      size: 16,
+                      color: colors.textPrimary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else if (widget.collection.products.length > 1)
           Text(
             // Honest count: when the shelf shows fewer products than
             // the collection holds, say so instead of understating.
@@ -417,12 +532,14 @@ class _ParallaxCard extends StatelessWidget {
 class _LiftableCard extends StatefulWidget {
   final RetailProduct product;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
   final VoidCallback? onCommit;
   final RetailShelfStyle? style;
 
   const _LiftableCard({
     required this.product,
     required this.onTap,
+    this.onLongPress,
     this.onCommit,
     this.style,
   });
@@ -521,6 +638,7 @@ class _LiftableCardState extends State<_LiftableCard>
             child: RetailProductCard(
               product: widget.product,
               onTap: widget.onTap,
+              onLongPress: widget.onLongPress,
               style: widget.style,
             ),
           ),
@@ -534,6 +652,9 @@ class RetailProductCard extends ConsumerStatefulWidget {
   final RetailProduct product;
   final VoidCallback onTap;
 
+  /// Hold: a quick look. Null when the shelf offers none.
+  final VoidCallback? onLongPress;
+
   /// The shelf's tile and image-well colours; the app's card colours when
   /// null.
   final RetailShelfStyle? style;
@@ -542,6 +663,7 @@ class RetailProductCard extends ConsumerStatefulWidget {
     super.key,
     required this.product,
     required this.onTap,
+    this.onLongPress,
     this.style,
   });
 
@@ -554,7 +676,12 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     final product = widget.product;
-    final image = product.imageUrls.isEmpty ? null : product.imageUrls.first;
+    // The Photo Studio cut-out, when the shop has one, stands on the shelf's
+    // one clean backdrop (the image well), whole and uncropped, so phone
+    // photos read as a tidy shelf. Otherwise the first photo fills the well.
+    final cutout = product.cutoutUrl;
+    final image =
+        cutout ?? (product.imageUrls.isEmpty ? null : product.imageUrls.first);
     return Semantics(
       button: true,
       label: '${product.name}, ${product.formattedPrice}',
@@ -569,6 +696,7 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
         ),
         child: InkWell(
           onTap: product.available ? widget.onTap : null,
+          onLongPress: widget.onLongPress,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -578,13 +706,32 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
                         _RetailImageFallback(well: widget.style?.imageWell),
                       )
                     : _desaturateWhenUnavailable(
-                        AzamanNetworkImage(
-                          imageUrl: image,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, __, ___) => _RetailImageFallback(
-                            well: widget.style?.imageWell,
-                          ),
-                        ),
+                        cutout != null
+                            ? ColoredBox(
+                                key: Key('retail-cutout-${product.id}'),
+                                color:
+                                    widget.style?.imageWell ??
+                                    colors.softSurface,
+                                child: Padding(
+                                  padding: const EdgeInsets.all(10),
+                                  child: AzamanNetworkImage(
+                                    imageUrl: cutout,
+                                    fit: BoxFit.contain,
+                                    errorWidget: (_, __, ___) =>
+                                        _RetailImageFallback(
+                                          well: widget.style?.imageWell,
+                                        ),
+                                  ),
+                                ),
+                              )
+                            : AzamanNetworkImage(
+                                imageUrl: image,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) =>
+                                    _RetailImageFallback(
+                                      well: widget.style?.imageWell,
+                                    ),
+                              ),
                       ),
               ),
               Padding(
@@ -613,12 +760,24 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
                           ? product.formattedPrice
                           : 'Currently unavailable',
                       style: AzText.bodyS.copyWith(
-                        color: product.available
+                        color: product.available && !product.stock.soldOut
                             ? colors.accent
                             : colors.textTertiary,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
+                    // "Only 2 left", "Sold out", "Back 20 Dec": the shop's
+                    // own count, said only when there is something to say.
+                    if (product.available && product.stock.shelfNote != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: StockNote(
+                          key: ValueKey('stock-note-${product.id}'),
+                          stock: product.stock,
+                          quietColor: colors.textSecondary,
+                          fontSize: 10.5,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -634,7 +793,9 @@ class _RetailProductCardState extends ConsumerState<RetailProductCard> {
   /// the whole product reads as out of stock. The state line is never
   /// wrapped: its text must stay readable.
   Widget _desaturateWhenUnavailable(Widget content) {
-    if (widget.product.available) return content;
+    if (widget.product.available && !widget.product.stock.soldOut) {
+      return content;
+    }
     return ColorFiltered(
       colorFilter: const ColorFilter.matrix(_kDesaturateMatrix),
       child: Opacity(opacity: 0.55, child: content),
@@ -891,7 +1052,7 @@ class _RetailImageFallback extends ConsumerWidget {
       color: well ?? colors.softSurface,
       child: Center(
         child: Icon(
-          Icons.shopping_bag_outlined,
+          HugeIconsStroke.shoppingBag01,
           size: 34,
           color: colors.textTertiary,
         ),

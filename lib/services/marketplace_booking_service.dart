@@ -249,7 +249,10 @@ class MarketplaceBookingService {
 
   /// The guest reports an ID-check check-in ("Not me"). The payment stays
   /// held while Azaman reviews it. Returns true when already reported.
-  Future<bool> reportStayIdCheckIn(String reservationId, {String? reason}) async {
+  Future<bool> reportStayIdCheckIn(
+    String reservationId, {
+    String? reason,
+  }) async {
     final res = await _client.post(
       '/reservations/$reservationId/checkin/report',
       {if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim()},
@@ -350,6 +353,22 @@ class MarketplaceBookingService {
         .toList();
   }
 
+  /// One trip by id, or null when the server has no such trip.
+  Future<TransitTrip?> getTrip(String tripId) async {
+    try {
+      final res = await _client.get('/marketplace/transit/trips/$tripId');
+      final body = jsonDecode(res.body) as Map<String, dynamic>;
+      final trip = body['trip'];
+      if (body['success'] != true || trip is! Map<String, dynamic>) {
+        return null;
+      }
+      return TransitTrip.fromJson(trip);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
   /// Get seat availability for a trip.
   Future<SeatAvailability> getTripSeats(String tripId) async {
     final res = await _client.get('/marketplace/transit/trips/$tripId/seats');
@@ -397,6 +416,8 @@ class MarketplaceBookingService {
     bool payWithWallet = false,
     SecondFactor? secondFactor,
     double? expectedTotalUsdc,
+    String? expectedTotalGhs,
+    String? holdId,
   }) async {
     final endpoint = '/marketplace/transit/trips/$tripId/book';
     final body = <String, dynamic>{
@@ -409,6 +430,11 @@ class MarketplaceBookingService {
       // with PRICE_CHANGED instead of charging anything else.
       if (payWithWallet && expectedTotalUsdc != null)
         'expectedTotalUsdc': expectedTotalUsdc.toStringAsFixed(6),
+      // A trip priced in cedis: the exact cedi total the passenger approved.
+      if (payWithWallet && expectedTotalGhs != null)
+        'expectedTotalGhs': expectedTotalGhs,
+      // The passenger's own seat hold, which the booking uses up.
+      if (holdId != null) 'holdId': holdId,
       ...?secondFactor?.toWire(),
     };
 

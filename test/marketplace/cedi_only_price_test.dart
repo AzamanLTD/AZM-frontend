@@ -197,7 +197,7 @@ void main() {
       return (ref, ctx);
     }
 
-    testWidgets('a cedi-only product goes in at its cedi price, never at 0', (
+    testWidgets('a cedi-only product is added and the cart pays in cedis', (
       tester,
     ) async {
       final (ref, context) = await host(tester);
@@ -233,7 +233,7 @@ void main() {
       );
     });
 
-    test('a saved line without a USDC price is dropped on restore', () {
+    test('a saved line with neither price is dropped on restore', () {
       final state = CartState.fromPersistJson({
         'businessProfileId': 'bp-1',
         'businessName': 'Auntie Ama Chop Bar',
@@ -254,8 +254,12 @@ void main() {
           },
         ],
       });
-      expect(state.items.map((i) => i.productId), ['priced']);
-      expect(state.subtotal, 5.0);
+      // The cedi-only line is kept (its USDC 0 read as no USDC price); the
+      // line with no price at all is dropped.
+      expect(state.items.map((i) => i.productId), ['free', 'priced']);
+      expect(state.items.first.unitPrice, isNull);
+      // Waakye has no USDC price and Kelewele no cedi price: not one order.
+      expect(state.checkoutCurrency, isNull);
     });
   });
 }

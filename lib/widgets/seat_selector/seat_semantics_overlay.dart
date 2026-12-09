@@ -73,7 +73,7 @@ class SeatSemanticsOverlay extends StatelessWidget {
           }
 
           if (slot.fare > 0) {
-            parts.add('\$${slot.fare.toStringAsFixed(0)}');
+            parts.add('GH₵ ${slot.fare.toStringAsFixed(2)}');
           }
 
           final label = parts.join(', ');
