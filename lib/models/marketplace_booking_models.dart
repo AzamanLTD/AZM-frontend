@@ -851,6 +851,10 @@ class TransitBookingSummary {
   /// Where the fare is: HELD, PAID_OUT, REPORTED, REFUNDED or UNPAID.
   final String? payment;
 
+  /// Where the coach is (boarding, late, on the road, arrived), from the
+  /// crew's taps. Null from an older server.
+  final RideJourney? journey;
+
   const TransitBookingSummary({
     required this.id,
     required this.bookingRef,
@@ -865,6 +869,7 @@ class TransitBookingSummary {
     this.boardedAt,
     this.boardingConfirmedAt,
     this.payment,
+    this.journey,
   });
 
   /// Paid and waiting to board: the boarding QR applies.
@@ -907,7 +912,86 @@ class TransitBookingSummary {
           ? DateTime.tryParse('${boarding['passengerConfirmedAt']}')
           : null,
       payment: json['payment']?.toString(),
+      journey: json['journey'] is Map
+          ? RideJourney.fromJson(Map<String, dynamic>.from(json['journey']))
+          : null,
     );
+  }
+}
+
+/// Where a coach is, from GET /transit/bookings (journey): what the crew
+/// tapped on the conductor's phone.
+class RideJourney {
+  final String status;
+  final DateTime? departureAt;
+  final DateTime? arrivalAt;
+  final DateTime? departedAt;
+  final DateTime? arrivedAt;
+  final int? delayMinutes;
+  final String? delayReason;
+  final bool delayOnRoad;
+  final DateTime? expectedArrivalAt;
+
+  const RideJourney({
+    required this.status,
+    this.departureAt,
+    this.arrivalAt,
+    this.departedAt,
+    this.arrivedAt,
+    this.delayMinutes,
+    this.delayReason,
+    this.delayOnRoad = false,
+    this.expectedArrivalAt,
+  });
+
+  factory RideJourney.fromJson(Map<String, dynamic> j) {
+    DateTime? d(Object? v) =>
+        v == null ? null : DateTime.tryParse('$v')?.toLocal();
+    final delay = j['delay'] is Map ? j['delay'] as Map : null;
+    return RideJourney(
+      status: '${j['status'] ?? ''}'.toUpperCase(),
+      departureAt: d(j['departureAt']),
+      arrivalAt: d(j['arrivalAt']),
+      departedAt: d(j['departedAt']),
+      arrivedAt: d(j['arrivedAt']),
+      delayMinutes: delay?['minutes'] is num
+          ? (delay!['minutes'] as num).toInt()
+          : null,
+      delayReason: delay?['reason']?.toString(),
+      delayOnRoad: delay?['onRoad'] == true,
+      expectedArrivalAt: d(delay?['expectedArrivalAt']),
+    );
+  }
+
+  static String _hm(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  /// One line for My trips, or null when there is nothing to add.
+  String? get line {
+    final late = delayMinutes == null
+        ? null
+        : 'Running $delayMinutes min late'
+              '${delayReason == null ? '' : ': $delayReason'}';
+    switch (status) {
+      case 'BOARDING':
+        return late == null ? 'Boarding now' : 'Boarding now · $late';
+      case 'DELAYED':
+        final at = departureAt == null
+            ? ''
+            : ' · now leaves ${_hm(departureAt!)}';
+        return '${late ?? 'Running late'}$at';
+      case 'DEPARTED':
+        final eta = expectedArrivalAt ?? arrivalAt;
+        return [
+          'On the road${departedAt == null ? '' : ' since ${_hm(departedAt!)}'}',
+          if (late != null && delayOnRoad) late,
+          if (eta != null) 'arrives about ${_hm(eta)}',
+        ].join(' · ');
+      case 'ARRIVED':
+        return 'Arrived${arrivedAt == null ? '' : ' at ${_hm(arrivedAt!)}'}';
+      default:
+        return null;
+    }
   }
 }
 

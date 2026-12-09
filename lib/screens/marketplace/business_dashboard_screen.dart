@@ -459,6 +459,12 @@ class _BusinessDashboardScreenState
         Icons.qr_code_scanner,
         () => context.push('/marketplace/business/checkin'),
       ),
+      if (profile.category == 'TRANSIT')
+        (
+          'Today\'s trips',
+          Icons.directions_bus_outlined,
+          () => context.push('/marketplace/business/trips'),
+        ),
     ];
     return Wrap(
       spacing: 4,

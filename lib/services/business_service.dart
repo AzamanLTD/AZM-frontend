@@ -652,6 +652,14 @@ class StaffAccess {
   ];
   bool get canShootProducts => canAny(productPhotoRights);
 
+  /// Running the day's coach trips on the conductor's phone: the passenger
+  /// lists (Manage boarding includes seeing them) and the status taps.
+  static const crewRights = [
+    'transit.manifests.manage',
+    'transit.trips.manage',
+  ];
+  bool get canRunTrips => can('transit.manifests.view') && canAny(crewRights);
+
   /// Waiting tables: the floor on their phone (AZM-backend
   /// /api/dine-in/floor). restaurant.dinein.manage covered tabs before the
   /// waiter's own right existed, so either one opens the floor.
@@ -678,7 +686,11 @@ class StaffAccess {
 
   /// Whether any job with a screen in the app is theirs.
   bool get hasWorkInApp =>
-      canCheckIn || canShootProducts || canWaitTables || canPairWithPortal;
+      canCheckIn ||
+      canShootProducts ||
+      canWaitTables ||
+      canPairWithPortal ||
+      canRunTrips;
 }
 
 final businessServiceProvider = Provider<BusinessService>(

@@ -126,6 +126,7 @@ import 'package:azaman/screens/marketplace/business_dashboard_screen.dart';
 import 'package:azaman/screens/marketplace/checkin_qr_screen.dart';
 import 'package:azaman/marketplace/experiences/hotel/hotel_experience.dart';
 import 'package:azaman/screens/marketplace/business_checkin_screen.dart';
+import 'package:azaman/screens/marketplace/ride_crew_screen.dart';
 import 'package:azaman/screens/marketplace/ride_search_screen.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/screens/marketplace/orders_bookings_hub_screen.dart';
@@ -835,6 +836,17 @@ GoRouter _buildAppRouter() => GoRouter(
         key: state.pageKey,
         restorationId: state.name,
         child: const BusinessCheckInScreen(),
+      ),
+    ),
+    // The conductor's phone: today's trips, status taps and boarding by
+    // scan, all working without a signal.
+    GoRoute(
+      path: '/marketplace/business/trips',
+      name: AzRouteNames.crewTrips,
+      pageBuilder: (context, state) => risePage(
+        key: state.pageKey,
+        restorationId: state.name,
+        child: const RideCrewScreen(),
       ),
     ),
     GoRoute(

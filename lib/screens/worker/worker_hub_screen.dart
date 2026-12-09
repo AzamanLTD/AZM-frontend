@@ -466,6 +466,18 @@ class _WorkSection extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
+          if (access.canRunTrips) ...[
+            _WorkTile(
+              tileKey: const ValueKey('work-crew-trips'),
+              colors: colors,
+              icon: Icons.directions_bus_rounded,
+              title: 'Today\'s trips',
+              body:
+                  'Passenger lists, boarding by scan, and departed, delayed or arrived for every passenger. Works without a signal.',
+              onTap: () => context.push('/marketplace/business/trips'),
+            ),
+            const SizedBox(height: 10),
+          ],
           if (access.canWaitTables) ...[
             _WorkTile(
               tileKey: const ValueKey('work-floor'),

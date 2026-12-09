@@ -214,6 +214,25 @@ class _TripCard extends StatelessWidget {
             ].join(' · '),
             style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
           ),
+          // Where the coach is, as the crew tapped it: boarding, late and
+          // why, on the road with the arrival, arrived.
+          if (trip.journey?.line != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                trip.journey!.line!,
+                key: ValueKey('my-trip-journey-${trip.id}'),
+                style: TextStyle(
+                  color:
+                      trip.journey!.delayMinutes != null &&
+                          trip.journey!.status != 'ARRIVED'
+                      ? colors.warning
+                      : colors.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
           const SizedBox(height: 10),
           Row(
             children: [
