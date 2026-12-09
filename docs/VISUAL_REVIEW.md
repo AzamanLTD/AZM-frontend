@@ -1,77 +1,48 @@
 # Public tour — visual review
 
-Six captures, three slides in both appearances, rendered by the capture suite at
-390x844 @3x and committed as the golden baselines. These are the images the app
-actually draws; they are not mockups.
+Five pages, each in both appearances, rendered on the Linux CI runner by
+`test/captures/onboarding_capture_test.dart` at 390x844 @3x with the Blue card,
+plus one frame from the middle of a page turn. These are the images the app
+actually draws; they are not mockups. Every illustration is painted in code
+(`lib/screens/intro/intro_art.dart`) from the card palette and the page's upper
+tone, so it follows light and dark and the member's card.
 
-A golden comparison only proves the rendering is *stable*. This page exists so a
-person can judge whether the material is good enough to be Azaman's first
-impression, which no assertion can decide.
+Layout, on every page: the scene on the upper tone (white in light, black in
+dark) with that page's doodles thinning out before the lower tone; the words,
+page dots and the button on the lower tone, which follows the card colour.
 
-Measured mean luminance (computed from the committed files, not asserted from
-intent) — the appearances are genuinely distinct:
+| Page | Light | Dark |
+|---|---|---|
+| 1. Your money, your people | ![](screenshots/onboarding/page_1_light.png) | ![](screenshots/onboarding/page_1_dark.png) |
+| 2. Pay anyone in cedi | ![](screenshots/onboarding/page_2_light.png) | ![](screenshots/onboarding/page_2_dark.png) |
+| 3. Eat, Shop, Stay, Ride, Fuel | ![](screenshots/onboarding/page_3_light.png) | ![](screenshots/onboarding/page_3_dark.png) |
+| 4. Save together | ![](screenshots/onboarding/page_4_light.png) | ![](screenshots/onboarding/page_4_dark.png) |
+| 5. Safe by design | ![](screenshots/onboarding/page_5_light.png) | ![](screenshots/onboarding/page_5_dark.png) |
+| Page turn, 1 to 2 | ![](screenshots/onboarding/turn_1_to_2_light.png) | ![](screenshots/onboarding/turn_1_to_2_dark.png) |
 
-| Slide | Dark | Light | Delta |
-|---|---|---|---|
-| Wallet | 55.0 | 201.4 | +146.3 |
-| Marketplace | 53.7 | 192.4 | +138.7 |
-| Community | 49.5 | 226.4 | +176.9 |
+## What each scene does
 
-`app_intro_slides_golden_test.dart` fails if a light capture is not at least 40
-luminance points brighter than its dark twin. That check exists because the tour
-once hardcoded the dark palette, so a "light" capture was a byte-identical copy
-of the dark one and the evidence was false.
+1. Two chat bubbles arrive; the member's reply grows into a GH₵ 50.00 transfer
+   card with a squircle avatar.
+2. GH₵ 20.00 leaves one phone and travels along a dashed curve to the other.
+   The receiver reads "Sending" first; the tick is drawn only once it reads
+   "Confirmed".
+3. The five verticals flip past in the crate (`AzCrate`), each with its own
+   drawing: plate, bag, key, coach, pump. Eat, Shop, Stay and Ride keep the
+   fixed category colours; Fuel takes the plum palette.
+4. A six-member Susu circle fills slice by slice; the progress ring and the pot
+   in the middle (a real sum of the paid slices) follow it.
+5. A shield draws its outline, fills, then an ID card and a padlock settle
+   inside it.
 
-All six shown here use the **Blue** card. A contract test renders Green, Red and
-Dark and asserts the wallet hero's card surface carries the applied variant, so
-a saved Green card is not silently shown as Blue. These captures are not the
-place for that proof: one baseline per appearance keeps the images reviewable.
-
----
-
-## Slide 1 — Wallet and balance
-
-The user's actual card, drawn by the same `AzamanCardSurface` and the same
-on-card ink ladder Home uses, sitting on a depth plate with a pool of the card's
-own light behind it. Badged **Example balance**, because a first-run screen must
-not imply real money.
-
-| Dark | Light |
-|---|---|
-| ![Wallet, dark](intro-slides/wallet-dark.png) | ![Wallet, light](intro-slides/wallet-light.png) |
-
-## Slide 2 — Shop, Stay, Eat, Ride
-
-Category identity is semantic and fixed: Shop dark, Stay blue, Eat green, Ride
-red. Applying a different card must never re-tint these, which is why this slide
-ignores the saved variant entirely.
-
-| Dark | Light |
-|---|---|
-| ![Marketplace, dark](intro-slides/marketplace-dark.png) | ![Marketplace, light](intro-slides/marketplace-light.png) |
-
-## Slide 3 — Community and Susu
-
-Chat and a Susu ring drawn with type-marks, no invented transactions and no
-amounts. Follows the appearance and the card accent without turning semantic
-states into brand colours.
-
-| Dark | Light |
-|---|---|
-| ![Community, dark](intro-slides/community-dark.png) | ![Community, light](intro-slides/community-light.png) |
-
----
+Under reduced motion every scene is shown at rest, nothing moves, and a page
+change is a short plain fade.
 
 ## How to regenerate deliberately
 
-Never automated. Regeneration is a local act with review after it:
+Captures are rendered on Linux, never committed from a developer machine:
 
 ```bash
-flutter test --update-goldens test/screens/intro/app_intro_slides_golden_test.dart
-cp test/screens/intro/goldens/intro_slide_1_dark.png  docs/intro-slides/wallet-dark.png
-# ...and the other five
-git status test docs
+AZ_CAPTURE=1 flutter test test/captures/onboarding_capture_test.dart --update-goldens
+git status docs/screenshots/onboarding
 ```
-
-`git status` must list the changed images. An empty list means nothing was
-actually copied, and the CI comparison is still running against the old files.
