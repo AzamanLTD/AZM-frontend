@@ -17,6 +17,7 @@ import '../../providers/theme_provider.dart';
 import '../../theme/az_space.dart';
 import '../../theme/az_text.dart';
 import '../../utils/azaman_haptics.dart';
+import '../../widgets/az_scroll_tilt.dart';
 import '../../widgets/marketplace/retail_dossier_picker.dart';
 import '../../widgets/marketplace/retail_tray_commit.dart';
 import '../experiences/retail/retail_experience.dart';
@@ -304,27 +305,33 @@ class _ShopShelfWallScreenState extends ConsumerState<ShopShelfWallScreen> {
                         ),
                       ),
                     )
-                  : GridView.builder(
-                      key: const Key('shop-wall-grid'),
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 2,
-                            mainAxisSpacing: 12,
-                            crossAxisSpacing: 12,
-                            childAspectRatio: 0.66,
-                          ),
-                      itemCount: wall.products.length,
-                      itemBuilder: (context, i) {
-                        final source = wall.products[i];
-                        final product = widget.retailOf(source);
-                        return RetailProductCard(
-                          key: Key('shop-wall-card-${product.id}'),
-                          product: product,
-                          onTap: () => _tap(product, source),
-                          onLongPress: () => _quickLook(product),
-                        );
-                      },
+                  // The goods lean with the speed of the scroll and settle
+                  // when it stops (flat under reduced motion).
+                  : AzScrollTilt(
+                      child: GridView.builder(
+                        key: const Key('shop-wall-grid'),
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              mainAxisSpacing: 12,
+                              crossAxisSpacing: 12,
+                              childAspectRatio: 0.66,
+                            ),
+                        itemCount: wall.products.length,
+                        itemBuilder: (context, i) {
+                          final source = wall.products[i];
+                          final product = widget.retailOf(source);
+                          return AzScrollTiltItem(
+                            child: RetailProductCard(
+                              key: Key('shop-wall-card-${product.id}'),
+                              product: product,
+                              onTap: () => _tap(product, source),
+                              onLongPress: () => _quickLook(product),
+                            ),
+                          );
+                        },
+                      ),
                     ),
             ),
           ),
