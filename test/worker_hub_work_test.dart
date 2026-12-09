@@ -124,4 +124,23 @@ void main() {
     expect(find.byKey(const ValueKey('work-checkin')), findsNothing);
     expect(find.byKey(const ValueKey('work-pair-portal')), findsNothing);
   });
+
+  testWidgets('a receptionist gets the front desk; a housekeeper, my rooms', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _access({'hotel.front_desk.manage', 'reservations.manage'}),
+    );
+    expect(find.byKey(const ValueKey('work-front-desk')), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-my-rooms')), findsNothing);
+    expect(find.byKey(const ValueKey('work-checkin')), findsOneWidget);
+  });
+
+  testWidgets('a housekeeper has my rooms and no front desk', (tester) async {
+    await _pump(tester, _access({'hotel.housekeeping.manage', 'shifts.view'}));
+    expect(find.byKey(const ValueKey('work-my-rooms')), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-front-desk')), findsNothing);
+    expect(find.byKey(const ValueKey('work-checkin')), findsNothing);
+  });
 }
