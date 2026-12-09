@@ -1,8 +1,8 @@
 // =============================================================================
-// AZAMAN — THE PUBLIC INTRO (P7) ACCEPTANCE SUITE (2026-10-28)
+// AZAMAN — THE PUBLIC TOUR ACCEPTANCE SUITE
 //
-// The intro is a PUBLIC tour that runs before login. These tests pin the
-// things that make it safe rather than decorative:
+// The tour is a PUBLIC walk-through that runs before login. These tests pin
+// the things that make it safe rather than decorative:
 //
 //   1. THE FLAG IS LOCAL AND SEPARATE. Finishing or SKIPPING writes only
 //      `azaman_intro_seen`. There is no request to the backend at all, so a
@@ -11,12 +11,14 @@
 //      reach: it has no API client and no auth dependency).
 //   2. UNREADABLE MEANS UNSEEN — a store that throws shows the tour rather
 //      than silently skipping it for every new install.
-//   3. THE COPY IS TRUE. No unprovable absolutes ("bank-level", "guaranteed",
-//      "100% secure", "instant"), and the currency contract is stated the way
-//      the app actually behaves: GHS exact, USDC an approximate conversion.
-//   4. THE TOUR BEHAVES. Next advances, the last page says "Get started",
-//      both exits land on sign-in, and no layout exception appears at the
-//      smallest phone size or at large text.
+//   3. THE COPY IS TRUE. No unprovable absolutes, and money is described in
+//      cedis, exact.
+//   4. THE TOUR BEHAVES. Five pages, by button or by swipe; the last page says
+//      "Get started"; both exits land on sign-in, where people sign up.
+//   5. REDUCED MOTION IS STILL. Scenes are shown at rest, nothing is left
+//      ticking, and a page change is a plain fade with no liquid turn.
+//   6. IT FITS. No layout exception at the smallest phone or at large text,
+//      48dp hit areas, and every scene and the page position are labelled.
 // =============================================================================
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,27 +28,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/intro/app_intro_screen.dart';
+import 'package:azaman/screens/intro/intro_art.dart';
 import 'package:azaman/services/intro_store.dart';
+import 'package:azaman/widgets/az_crate.dart';
 
 /// A store whose reads/writes can be made to fail, so the failure rules are
 /// pinned rather than assumed.
 class _FakeIntroStore implements IntroStore {
-  _FakeIntroStore({
-    this.readThrows = false,
-    this.writeThrows = false,
-    this.seen = false,
-  });
+  _FakeIntroStore({this.writeThrows = false});
 
-  bool readThrows;
   bool writeThrows;
-  bool seen;
+  bool seen = false;
   int writes = 0;
 
   @override
-  Future<bool> hasSeenIntro() async {
-    if (readThrows) throw StateError('unreadable');
-    return seen;
-  }
+  Future<bool> hasSeenIntro() async => seen;
 
   @override
   Future<bool> markSeen() async {
@@ -57,9 +53,9 @@ class _FakeIntroStore implements IntroStore {
   }
 }
 
-Widget _app({IntroStore? store, String initial = AzRoutes.intro}) {
+Widget _app({IntroStore? store}) {
   final router = GoRouter(
-    initialLocation: initial,
+    initialLocation: AzRoutes.intro,
     routes: [
       GoRoute(
         path: AzRoutes.intro,
@@ -80,20 +76,33 @@ Widget _app({IntroStore? store, String initial = AzRoutes.intro}) {
 Future<void> _pumpIntro(
   WidgetTester tester, {
   IntroStore? store,
-  Size? surface,
+  Size surface = const Size(390, 844),
   double textScale = 1.0,
+  bool reduceMotion = false,
+  bool settle = true,
 }) async {
-  if (surface != null) {
-    await tester.binding.setSurfaceSize(surface);
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-  }
-  await tester.pumpWidget(
-    MediaQuery(
-      data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
-      child: _app(store: store),
-    ),
-  );
+  await tester.binding.setSurfaceSize(surface);
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  // Through the platform, so MaterialApp's own MediaQuery carries them.
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  tester.platformDispatcher.accessibilityFeaturesTestValue =
+      FakeAccessibilityFeatures(disableAnimations: reduceMotion);
+  addTearDown(tester.platformDispatcher.clearAllTestValues);
+  await tester.pumpWidget(_app(store: store));
+  if (settle) await tester.pumpAndSettle();
+}
+
+Future<void> _tapNext(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('intro-next')));
   await tester.pumpAndSettle();
+}
+
+/// The `t` the visible scene is painted at.
+double _sceneT(WidgetTester tester, IntroArt art) {
+  final view = tester.widget<IntroArtView>(
+    find.byWidgetPredicate((w) => w is IntroArtView && w.art == art),
+  );
+  return view.t;
 }
 
 void main() {
@@ -107,7 +116,7 @@ void main() {
     });
 
     test('2. marking seen persists under the one documented key', () async {
-      final store = const IntroStore();
+      const store = IntroStore();
       expect(await store.markSeen(), isTrue);
       expect(await store.hasSeenIntro(), isTrue);
       final prefs = await SharedPreferences.getInstance();
@@ -119,10 +128,6 @@ void main() {
     test(
       '3. a corrupt stored value reports UNSEEN, never a silent skip',
       () async {
-        // A wrong-typed value (or a store from another generation of the app)
-        // must not read as "seen": failing toward SHOWING the tour is the safe
-        // direction, because the alternative hides the product explanation
-        // from every new install.
         SharedPreferences.setMockInitialValues(<String, Object>{
           kIntroSeenPrefKey: 'yes-please',
         });
@@ -136,36 +141,129 @@ void main() {
     );
   });
 
-  group('the tour itself', () {
-    testWidgets('4. it shows the first slide and can be advanced', (
+  group('the page flow', () {
+    testWidgets(
+      '4. five pages, each with its own scene, walked by the button',
+      (tester) async {
+        await _pumpIntro(tester, store: _FakeIntroStore());
+
+        expect(kIntroSlides, hasLength(5));
+        expect(
+          kIntroSlides.map((s) => s.art).toList(),
+          IntroArt.values,
+          reason: 'one scene per page, in the order of the brief',
+        );
+
+        for (var i = 0; i < kIntroSlides.length; i++) {
+          expect(find.text(kIntroSlides[i].headline), findsOneWidget);
+          expect(
+            find.byWidgetPredicate(
+              (w) => w is IntroArtView && w.art == kIntroSlides[i].art,
+            ),
+            findsOneWidget,
+          );
+          expect(find.bySemanticsLabel('Page ${i + 1} of 5'), findsOneWidget);
+          if (i < kIntroSlides.length - 1) {
+            expect(find.text('Next'), findsOneWidget);
+            await _tapNext(tester);
+          }
+        }
+        // The last page's action is an explicit start, not another "Next".
+        expect(find.text('Get started'), findsOneWidget);
+        expect(find.text('Next'), findsNothing);
+      },
+    );
+
+    testWidgets('5. the scene plays when its page arrives and comes to rest', (
       tester,
     ) async {
+      await _pumpIntro(tester, store: _FakeIntroStore(), settle: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      final early = _sceneT(tester, IntroArt.chat);
+      expect(early, greaterThan(0));
+      expect(early, lessThan(1));
+      await tester.pumpAndSettle();
+      expect(_sceneT(tester, IntroArt.chat), 1);
+    });
+
+    testWidgets(
+      '6. a page turn is a liquid reveal with a band in our colours',
+      (tester) async {
+        await _pumpIntro(tester, store: _FakeIntroStore());
+        await tester.tap(find.byKey(const ValueKey('intro-next')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byKey(const ValueKey('intro-liquid-band')), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('intro-liquid-band')), findsNothing);
+        expect(find.text(kIntroSlides[1].headline), findsOneWidget);
+      },
+    );
+
+    testWidgets('7. swipe left turns forward, right turns back, a nudge snaps '
+        'back', (tester) async {
       await _pumpIntro(tester, store: _FakeIntroStore());
+      final centre = tester.getCenter(find.byType(AppIntroScreen));
+      // Swipe on the words, clear of the illustration.
+      final start = Offset(centre.dx + 120, centre.dy + 200);
 
-      expect(find.text(kIntroSlides.first.headline), findsOneWidget);
-      expect(find.text('Next'), findsOneWidget);
-
-      await tester.tap(find.text('Next'));
+      await tester.dragFrom(start, const Offset(-260, 0));
       await tester.pumpAndSettle();
       expect(find.text(kIntroSlides[1].headline), findsOneWidget);
 
-      await tester.tap(find.text('Next'));
+      await tester.dragFrom(start - const Offset(240, 0), const Offset(260, 0));
       await tester.pumpAndSettle();
-      expect(find.text(kIntroSlides.last.headline), findsOneWidget);
-      // The last page's action is an explicit start, not another "Next".
-      expect(find.text('Get started'), findsOneWidget);
-      expect(find.text('Next'), findsNothing);
+      expect(find.text(kIntroSlides[0].headline), findsOneWidget);
+
+      // A short, slow drag does not turn the page.
+      final gesture = await tester.startGesture(start);
+      for (var i = 0; i < 6; i++) {
+        await gesture.moveBy(const Offset(-8, 0));
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text(kIntroSlides[0].headline), findsOneWidget);
+
+      // Swiping back from the first page goes nowhere.
+      await tester.dragFrom(start - const Offset(240, 0), const Offset(260, 0));
+      await tester.pumpAndSettle();
+      expect(find.text(kIntroSlides[0].headline), findsOneWidget);
     });
 
-    testWidgets('5. Get started records the flag and hands off to sign-in', (
+    testWidgets('8. the five verticals sit in the crate and flip past', (
+      tester,
+    ) async {
+      await _pumpIntro(tester, store: _FakeIntroStore());
+      await _tapNext(tester);
+      await _tapNext(tester);
+      expect(find.text('Eat, Shop, Stay, Ride, Fuel'), findsOneWidget);
+      expect(find.byType(AzCrate<IntroVertical>), findsOneWidget);
+      final crate = tester.widget<AzCrate<IntroVertical>>(
+        find.byType(AzCrate<IntroVertical>),
+      );
+      expect(crate.items.map((v) => v.label).toList(), [
+        'Eat',
+        'Shop',
+        'Stay',
+        'Ride',
+        'Fuel',
+      ]);
+      // The scene flipped through to the last one.
+      expect(crate.controller!.focusedIndex, IntroVertical.values.length - 1);
+    });
+  });
+
+  group('the hand-off to sign-up', () {
+    testWidgets('9. Get started records the flag and hands off to sign-in', (
       tester,
     ) async {
       final store = _FakeIntroStore();
       await _pumpIntro(tester, store: store);
 
       for (var i = 0; i < kIntroSlides.length - 1; i++) {
-        await tester.tap(find.text('Next'));
-        await tester.pumpAndSettle();
+        await _tapNext(tester);
       }
       await tester.tap(find.text('Get started'));
       await tester.pumpAndSettle();
@@ -175,17 +273,16 @@ void main() {
       expect(find.text('LOGIN DESTINATION'), findsOneWidget);
     });
 
-    testWidgets('6. Skip records the flag, goes to sign-in, and is not a '
+    testWidgets('10. Skip records the flag, goes to sign-in, and is not a '
         'setup-complete claim', (tester) async {
       // The REAL store: the point is what actually lands in prefs.
       await _pumpIntro(tester, store: const IntroStore());
+      await _tapNext(tester);
 
       await tester.tap(find.text('Skip'));
       await tester.pumpAndSettle();
 
       expect(find.text('LOGIN DESTINATION'), findsOneWidget);
-      // The ONLY thing written is the local intro flag. No onboarding key,
-      // no server call — this screen has no API client to call one with.
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getKeys().toSet(), {kIntroSeenPrefKey});
       expect(
@@ -194,25 +291,82 @@ void main() {
         reason: 'skip must leave the authenticated setup untouched',
       );
     });
+
+    testWidgets('11. a failed flag write still hands off to sign-in', (
+      tester,
+    ) async {
+      final store = _FakeIntroStore(writeThrows: true);
+      await _pumpIntro(tester, store: store);
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
+      // An unwritable flag only means the tour shows again next launch; it
+      // must not trap the person here.
+      expect(tester.takeException(), isNull);
+      expect(store.writes, 1);
+      expect(find.text('LOGIN DESTINATION'), findsOneWidget);
+    });
+  });
+
+  group('reduced motion', () {
+    testWidgets('12. scenes rest, nothing ticks, and a turn is a plain fade', (
+      tester,
+    ) async {
+      await _pumpIntro(
+        tester,
+        store: _FakeIntroStore(),
+        reduceMotion: true,
+        settle: false,
+      );
+      await tester.pump();
+      // At rest from the first frame.
+      expect(_sceneT(tester, IntroArt.chat), 1);
+      // The saved theme loads asynchronously and Material's own buttons ease
+      // to its colours (a framework transition of under 300ms). Past that,
+      // nothing of the tour's is running: a playing scene would still be
+      // ticking here, well inside its 1800ms.
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(_sceneT(tester, IntroArt.chat), 1);
+      expect(tester.binding.transientCallbackCount, 0);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+
+      await tester.tap(find.byKey(const ValueKey('intro-next')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      // Mid-change: no liquid band, the incoming page is not clipped, only
+      // faded, and its scene is already at rest.
+      expect(find.byKey(const ValueKey('intro-liquid-band')), findsNothing);
+      expect(_sceneT(tester, IntroArt.pay), 1);
+      await tester.pumpAndSettle();
+      expect(find.text(kIntroSlides[1].headline), findsOneWidget);
+      expect(tester.binding.transientCallbackCount, 0);
+
+      // The crate does not flip by itself either.
+      await tester.tap(find.byKey(const ValueKey('intro-next')));
+      await tester.pumpAndSettle();
+      final crate = tester.widget<AzCrate<IntroVertical>>(
+        find.byType(AzCrate<IntroVertical>),
+      );
+      expect(crate.controller!.focusedIndex, 0);
+      expect(tester.binding.transientCallbackCount, 0);
+
+      // Swipe still turns the page.
+      final centre = tester.getCenter(find.byType(AppIntroScreen));
+      await tester.dragFrom(
+        Offset(centre.dx + 120, centre.dy + 200),
+        const Offset(-260, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(kIntroSlides[3].headline), findsOneWidget);
+      expect(_sceneT(tester, IntroArt.susu), 1);
+    });
   });
 
   group('the copy is honest', () {
-    testWidgets('7. no unprovable absolutes and the currency contract holds', (
-      tester,
-    ) async {
-      await _pumpIntro(tester, store: _FakeIntroStore());
-
-      final claims = <String>[];
-      for (var i = 0; i < kIntroSlides.length; i++) {
-        claims
-          ..add(kIntroSlides[i].headline)
-          ..add(kIntroSlides[i].body);
-        if (i < kIntroSlides.length - 1) {
-          await tester.tap(find.text('Next'));
-          await tester.pumpAndSettle();
-        }
-      }
-      final corpus = claims.join(' ').toLowerCase();
+    test('13. no unprovable absolutes and money is in cedis, exact', () {
+      final corpus = kIntroSlides
+          .expand((s) => [s.headline, s.body, s.artLabel])
+          .join(' ')
+          .toLowerCase();
 
       for (final banned in <String>[
         'bank-level',
@@ -230,16 +384,30 @@ void main() {
         );
       }
 
-      // GHS is the native balance, described as exact; USDC is a conversion.
+      // Cedi first: the balance is in cedis and exact. USDC is not part of
+      // the tour; if it ever is, it must be an approximate conversion.
       expect(corpus.contains('cedis'), isTrue);
       expect(corpus.contains('exact'), isTrue);
-      expect(corpus.contains('≈'), isTrue);
-      expect(corpus.contains('conversion'), isTrue);
+      if (corpus.contains('usdc')) {
+        expect(corpus.contains('≈'), isTrue);
+        expect(corpus.contains('conversion'), isTrue);
+      }
+      expect(corpus.contains('gh₵ 0'), isFalse);
+    });
+
+    test('14. the payment scene ticks only once it reads "Confirmed"', () {
+      // The tick is drawn under `t >= confirmedAt`, the same condition that
+      // swaps "Sending" for "Confirmed"; the scene must still be travelling
+      // or pending before that point.
+      expect(PhoneToPhonePainter.confirmedAt, greaterThan(0.7));
+      expect(PhoneToPhonePainter.confirmedAt, lessThan(1));
     });
   });
 
-  group('it behaves on real phones', () {
-    testWidgets('8. no layout exception at 320dp or 1.6x text', (tester) async {
+  group('it fits real phones and assistive tech', () {
+    testWidgets('15. no layout exception at 320dp or 1.6x text, every page', (
+      tester,
+    ) async {
       for (final surface in <Size>[
         const Size(320, 640),
         const Size(360, 780),
@@ -252,12 +420,30 @@ void main() {
             surface: surface,
             textScale: scale,
           );
-          expect(
-            tester.takeException(),
-            isNull,
-            reason: 'intro overflowed at ${surface.width}dp / ${scale}x',
-          );
+          for (var i = 0; i < kIntroSlides.length; i++) {
+            expect(
+              tester.takeException(),
+              isNull,
+              reason:
+                  'page ${i + 1} overflowed at ${surface.width}dp / ${scale}x',
+            );
+            if (i < kIntroSlides.length - 1) await _tapNext(tester);
+          }
+          await tester.pumpWidget(const SizedBox());
         }
+      }
+    });
+
+    testWidgets('16. 48dp hit areas and labelled scenes', (tester) async {
+      await _pumpIntro(tester, store: _FakeIntroStore());
+      for (final key in const ['intro-skip', 'intro-next']) {
+        final size = tester.getSize(find.byKey(ValueKey(key)));
+        expect(size.height, greaterThanOrEqualTo(48), reason: key);
+        expect(size.width, greaterThanOrEqualTo(48), reason: key);
+      }
+      for (var i = 0; i < kIntroSlides.length; i++) {
+        expect(find.bySemanticsLabel(kIntroSlides[i].artLabel), findsOneWidget);
+        if (i < kIntroSlides.length - 1) await _tapNext(tester);
       }
     });
   });
