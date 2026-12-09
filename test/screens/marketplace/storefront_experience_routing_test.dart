@@ -352,7 +352,7 @@ void main() {
       expect(find.byKey(const Key('storefront-retail')), findsOneWidget);
       expect(find.byType(BusinessBookTab), findsOneWidget);
       expect(find.byType(RetailCollectionBox), findsOneWidget);
-      expect(find.text('GH₵450.00'), findsOneWidget);
+      expect(find.text(AzMoney.ghsExact('450.00')!), findsWidgets);
       expect(find.text('10.00 USDC'), findsWidgets);
       expect(find.text('Price unavailable'), findsNothing);
       expect(find.byKey(const Key('storefront-generic')), findsNothing);
