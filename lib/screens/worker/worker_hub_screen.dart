@@ -3,6 +3,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/screens/worker/portal_companion_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -509,6 +510,24 @@ class _WorkSection extends ConsumerWidget {
                 ),
               ),
             ),
+          if (access.canPairWithPortal) ...[
+            if (access.canWaitTables ||
+                access.canCheckIn ||
+                access.canShootProducts)
+              const SizedBox(height: 10),
+            _WorkTile(
+              tileKey: const ValueKey('work-pair-portal'),
+              colors: colors,
+              icon: HugeIconsStroke.smartPhone01,
+              title: 'Pair with the portal',
+              body: 'Use this phone as the portal\'s scanner for your shift',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const PortalCompanionScreen(),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
