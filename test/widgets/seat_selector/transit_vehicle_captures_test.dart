@@ -36,6 +36,12 @@ Future<void> _loadAppFonts() async {
     'test/goldens/fonts/MaterialIcons-Regular.otf',
   );
   await _loadFace('DejaVuSans', 'test/goldens/fonts/DejaVuSans.ttf');
+  // The booking dock's bus is a Hugeicons glyph; without the face it would
+  // be captured as a missing-glyph box.
+  await _loadFace(
+    'packages/hugeicons_pro/HugeIconsStroke',
+    'test/goldens/fonts/hugeicons-stroke.ttf',
+  );
   _fontsLoaded = true;
 }
 

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/config.dart';
@@ -29,6 +30,7 @@ import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/marketplace/booking_success_sheet.dart';
@@ -990,6 +992,14 @@ class _BookingDock extends StatelessWidget {
                   ),
                   if (holdExpiresAt != null) ...[
                     const SizedBox(width: 8),
+                    // Only ever built from a hold the server confirmed
+                    // (holdExpiresAt comes from TransitHoldSuccess), so the
+                    // bus never arrives for seats that are not kept.
+                    TransitBusPullsIn(
+                      key: ValueKey(holdExpiresAt),
+                      color: colors.textSecondary,
+                    ),
+                    const SizedBox(width: 6),
                     TransitHoldRing(
                       expiresAt: holdExpiresAt,
                       window: holdWindow,
@@ -1182,5 +1192,38 @@ class _BookingDock extends StatelessWidget {
         ),
       ),
     ).animate().slideY(begin: 0.12, end: 0, duration: 220.ms);
+  }
+}
+
+/// A small coach that pulls in from the right and settles, played once when
+/// the server confirms a seat hold (rebuilt with a new key for each new
+/// hold). Reduced motion shows it parked, with no travel.
+class TransitBusPullsIn extends StatelessWidget {
+  final Color color;
+
+  const TransitBusPullsIn({super.key, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AzMotion.tokens(context);
+    final icon = Icon(HugeIconsStroke.bus01, size: 18, color: color);
+    final travel = AzMotion.duration(context, tokens.page);
+    if (travel == Duration.zero) {
+      return KeyedSubtree(key: const Key('transit-bus-parked'), child: icon);
+    }
+    return TweenAnimationBuilder<double>(
+      key: const Key('transit-bus-pulls-in'),
+      tween: Tween(begin: 0, end: 1),
+      duration: travel,
+      curve: tokens.overshoot,
+      child: icon,
+      builder: (context, t, child) => Opacity(
+        opacity: t.clamp(0.0, 1.0),
+        child: Transform.translate(
+          offset: Offset(28 * (1 - t), 0),
+          child: child,
+        ),
+      ),
+    );
   }
 }

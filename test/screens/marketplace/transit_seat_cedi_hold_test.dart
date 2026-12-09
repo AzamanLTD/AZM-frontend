@@ -9,6 +9,7 @@
 //      seat and says so.
 //   5. Clearing the selection, and leaving the screen, let the hold go.
 //   6. The cedi wallet short: Add money, with the shortfall in cedis.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -147,9 +148,14 @@ class _ServerHold implements TransitHoldGateway, TransitHoldReleaser {
   final released = <String>[];
   TransitHoldFailure? refuse;
 
+  /// When set, the hold answers only once this completes.
+  Completer<void>? gate;
+
   @override
   Future<TransitHoldResult> hold(TransitSeatSelection selection) async {
     holds.add(selection.seatIds);
+    final g = gate;
+    if (g != null) await g.future;
     final r = refuse;
     if (r != null) {
       refuse = null;
@@ -296,6 +302,20 @@ void main() {
     // The paid drop belongs to the confirmed booking only.
     expect(find.byKey(const ValueKey('booking-paid-drop')), findsOneWidget);
     expect(find.text('GH₵${_nb}162.00'), findsWidgets);
+    await _unmount(tester);
+  });
+
+  testWidgets('the bus pulls in only after the server confirms the hold', (
+    tester,
+  ) async {
+    final (_, gateway) = await _pump(tester);
+    final bus = find.byKey(const Key('transit-bus-pulls-in'));
+    gateway.gate = Completer<void>();
+    await _pick(tester, '1A');
+    expect(bus, findsNothing, reason: 'no bus before the hold is confirmed');
+    gateway.gate!.complete();
+    await _settle(tester);
+    expect(bus, findsOneWidget);
     await _unmount(tester);
   });
 
