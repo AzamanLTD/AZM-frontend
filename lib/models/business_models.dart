@@ -618,6 +618,10 @@ class BusinessProfile {
   /// the server doesn't say.
   final bool selfServiceDineIn;
 
+  /// Whether the restaurant takes table bookings from the app (the owner
+  /// switches it on). False when the server doesn't say.
+  final bool acceptsReservations;
+
   List<String> get showcaseUrls {
     if (businessMeta == null || !businessMeta!.containsKey('showcaseUrls'))
       return [];
@@ -675,6 +679,7 @@ class BusinessProfile {
     this.storyState,
     this.featured,
     this.selfServiceDineIn = false,
+    this.acceptsReservations = false,
     required this.username,
     this.description,
     this.website,
@@ -729,6 +734,7 @@ class BusinessProfile {
         storyState: storyState,
         featured: featured,
         selfServiceDineIn: selfServiceDineIn,
+        acceptsReservations: acceptsReservations,
         username: username,
         description: description,
         website: website,
@@ -812,6 +818,7 @@ class BusinessProfile {
       adAccentColor: json['adAccentColor'] as String?,
       featured: json['featured'] is bool ? json['featured'] as bool : null,
       selfServiceDineIn: json['selfServiceDineIn'] == true,
+      acceptsReservations: json['acceptsReservations'] == true,
       storyState: json['storyState'] is Map<String, dynamic>
           ? BusinessStoryState.fromJson(
               json['storyState'] as Map<String, dynamic>,
