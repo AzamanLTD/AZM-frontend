@@ -138,6 +138,10 @@ class _FakeService extends MarketplaceBookingService {
   }
 }
 
+/// The test's own clock: the hold ring is drawn against it, so a capture
+/// does not depend on how long the machine took to get there.
+final _now = DateTime(2026, 12, 24, 5, 30);
+
 /// Stands in for the server hold: records holds and releases; can refuse.
 class _ServerHold implements TransitHoldGateway, TransitHoldReleaser {
   final holds = <List<String>>[];
@@ -154,7 +158,7 @@ class _ServerHold implements TransitHoldGateway, TransitHoldReleaser {
     }
     return TransitHoldSuccess(
       holdId: 'hold-${holds.length}',
-      expiresAt: DateTime.now().add(const Duration(minutes: 8)),
+      expiresAt: _now.add(const Duration(minutes: 6)),
       window: const Duration(minutes: 8),
     );
   }
@@ -223,6 +227,7 @@ Future<(_FakeService, _ServerHold)> _pump(
           child: TransitSeatSelectionScreen(
             tripId: 'trip-6am',
             holdGateway: gateway,
+            holdClock: () => _now,
             secondFactorPrompt: ({required kind, errorText}) async =>
                 const SecondFactor.password('pw'),
           ),
