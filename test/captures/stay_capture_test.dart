@@ -32,6 +32,8 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/hotel_marketplace_service.dart';
 import 'package:azaman/models/room_bill_models.dart';
 import 'package:azaman/services/room_bill_service.dart';
+import 'package:azaman/models/stay_request_models.dart';
+import 'package:azaman/services/stay_request_service.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 
 import '../goldens/golden_harness.dart';
@@ -147,6 +149,62 @@ class _RoomBills extends RoomBillService {
   });
 }
 
+/// What the couple asked for, and the hotel's late checkout.
+class _Requests extends StayRequestService {
+  _Requests() : super(ApiClient());
+
+  @override
+  Future<List<StayRequest>> requests(String reservationId) async => [
+    StayRequest.fromJson(const {
+      'id': 'q2',
+      'kind': 'MAINTENANCE',
+      'label': 'Something needs fixing',
+      'note': 'The shower tap drips',
+      'statusLabel': 'On the way',
+      'done': false,
+    }),
+    StayRequest.fromJson(const {
+      'id': 'q1',
+      'kind': 'TOWELS',
+      'label': 'Fresh towels',
+      'statusLabel': 'Done',
+      'done': true,
+    }),
+  ];
+
+  @override
+  Future<StayExtras> extras(String reservationId) async =>
+      StayExtras.fromJson(const {
+        'role': 'HOST',
+        'charging': true,
+        'extend': {'possible': true, 'maxNights': 14},
+        'lateCheckout': {
+          'priceGhs': '150.00',
+          'until': '14:00',
+          'taken': null,
+          'possible': true,
+        },
+        'earlyCheckIn': {
+          'priceGhs': '100.00',
+          'from': '10:00',
+          'taken': null,
+          'possible': true,
+        },
+      });
+
+  @override
+  Future<ExtensionQuote> quoteExtension(
+    String reservationId,
+    int nights,
+  ) async => ExtensionQuote.fromJson({
+    'nights': nights,
+    'from': DateTime.utc(2026, 12, 13, 11).toIso8601String(),
+    'to': DateTime.utc(2026, 12, 13 + nights, 11).toIso8601String(),
+    'totalGhs': nights == 1 ? '520.00' : '${520 + (nights - 1) * 450}.00',
+    'available': true,
+  });
+}
+
 ReservationSummary _stay({String status = 'CONFIRMED'}) =>
     ReservationSummary.fromJson({
       'id': 'res-1',
@@ -220,10 +278,8 @@ Future<void> _shot(
   );
 
   final Widget body = switch (shot) {
-    'your_stay' || 'room_bill' => YourStayScreen(
-      reservationId: 'res-1',
-      now: DateTime(2026, 12, 11, 9),
-    ),
+    'your_stay' || 'room_bill' || 'stay_requests' || 'stay_extend' =>
+      YourStayScreen(reservationId: 'res-1', now: DateTime(2026, 12, 11, 9)),
     _ => Builder(
       builder: (context) {
         final lower = homeLowerColors(theme);
@@ -254,10 +310,16 @@ Future<void> _shot(
         themeProvider.overrideWith((ref) => theme),
         myReservationsProvider.overrideWith(
           (ref) async => [
-            _stay(status: shot == 'room_bill' ? 'CHECKED_IN' : 'CONFIRMED'),
+            _stay(
+              status:
+                  ['room_bill', 'stay_requests', 'stay_extend'].contains(shot)
+                  ? 'CHECKED_IN'
+                  : 'CONFIRMED',
+            ),
           ],
         ),
         roomBillServiceProvider.overrideWithValue(_RoomBills()),
+        stayRequestServiceProvider.overrideWithValue(_Requests()),
         hotelMarketplaceServiceProvider.overrideWithValue(
           HotelMarketplaceService(apiClient: _Client()),
         ),
@@ -279,6 +341,20 @@ Future<void> _shot(
     await tester.ensureVisible(find.byKey(const Key('room-bill')));
     await tester.pump(const Duration(milliseconds: 100));
   }
+  if (shot == 'stay_requests') {
+    await tester.ensureVisible(find.byKey(const Key('stay-extras')));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  if (shot == 'stay_extend') {
+    await tester.ensureVisible(find.byKey(const Key('stay-extras')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.tap(find.byKey(const Key('stay-extend-action')));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
   if (shot == 'building') {
     await tester.ensureVisible(find.text('Pick your room'));
     await tester.pump(const Duration(milliseconds: 100));
@@ -294,7 +370,13 @@ Future<void> _shot(
 }
 
 void main() {
-  for (final shot in ['your_stay', 'room_bill', 'building']) {
+  for (final shot in [
+    'your_stay',
+    'room_bill',
+    'stay_requests',
+    'stay_extend',
+    'building',
+  ]) {
     for (final dark in [false, true]) {
       testWidgets(
         'Stay, $shot, ${dark ? 'dark' : 'light'}',
