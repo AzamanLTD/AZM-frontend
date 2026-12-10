@@ -6,11 +6,6 @@ import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 
-/// TASK-011 permanent guard: `MarketplaceHomeScreen(initialCategory:)` is the
-/// TASK-010b entry contract. It must accept a wire, normalise it through the
-/// launch allowlist, and establish the search's starting category — while a
-/// null / unknown wire opens the marketplace unfiltered.
-
 class _RecordingSearchNotifier extends BusinessSearchNotifier {
   _RecordingSearchNotifier() : super(BusinessService());
 
@@ -24,7 +19,6 @@ class _RecordingSearchNotifier extends BusinessSearchNotifier {
     String? subcategory,
   }) async {
     searchedCategories.add(category);
-    // Recorded, not fired — no network in this guard.
   }
 }
 
@@ -41,9 +35,6 @@ Future<_RecordingSearchNotifier> _pumpHome(
       ),
     ),
   );
-  // The seeding search fires from a post-frame callback in initState; give the
-  // frame (and any one-shot child timers) time to elapse so no timer is left
-  // pending at teardown.
   await tester.pump(const Duration(milliseconds: 600));
   return notifier;
 }
@@ -71,9 +62,9 @@ void main() {
     expect(notifier.searchedCategories, ['HOSPITALITY']);
   });
 
-  testWidgets('initialCategory accepts REAL_ESTATE', (tester) async {
+  testWidgets('legacy REAL_ESTATE folds into HOSPITALITY', (tester) async {
     final notifier = await _pumpHome(tester, initialCategory: 'REAL_ESTATE');
-    expect(notifier.searchedCategories, ['REAL_ESTATE']);
+    expect(notifier.searchedCategories, ['HOSPITALITY']);
   });
 
   testWidgets('null initialCategory opens unfiltered', (tester) async {
