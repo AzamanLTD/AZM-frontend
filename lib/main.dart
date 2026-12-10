@@ -354,14 +354,9 @@ class AzamanApp extends ConsumerWidget {
 // replace the sheet's body with the unified radial launcher; the seam below
 // ([openVerticalLauncherForTab] + the nav's `onTabLongPress`) is what stays.
 //
-// WEIGHT NOTE (deviation from the brief's "Whisper-weight sheet"): five
-// fixed rows plus a header (~430 logical px) exceed the grammar's whisper
-// ceiling (45% of the viewport) on phone heights, and the sheet grammar's
-// own rule (I.10.2) routes content that cannot fit the whisper band to the
-// Panel weight. The launcher therefore ships as an AzamanSheet Panel — the
-// same compact single-column list the brief intended, but bounded: it opens
-// at the 45% detent, scrolls its rows, and can never extend into an
-// unusable region at any screen size.
+// WEIGHT NOTE (deviation from the brief's "Whisper-weight sheet"): the
+// launcher ships as an AzamanSheet Panel so it opens at the 45% detent,
+// scrolls cleanly, and never extends into an unusable region at any size.
 // ═════════════════════════════════════════════════════════════════════════════
 
 /// The Marketplace tab's index in the shell (Home 0 · Chat 1 · Marketplace 2)
@@ -369,16 +364,12 @@ class AzamanApp extends ConsumerWidget {
 /// P2P module and its canonical routes.
 const int kMarketTabIndex = 2;
 
-/// The launcher's five targets — exactly the wires TASK-011's launch allowlist
+/// The launcher's verticals — exactly the wires TASK-011's launch allowlist
 /// guards (`MarketplaceHomeScreen._launchableCategoryWires`), so a launcher
 /// landing can never offer a wire the marketplace would reject or guess at.
 ///
-/// Order mirrors the in-app category dial (Restaurants, Hotels, Transit,
-/// Retail). The app carries two hotel wire variants (F-029): the dial's
-/// `REAL_ESTATE` entry and the model-canonical `HOSPITALITY` wire that backend
-/// records are tagged with — the launcher surfaces both as distinct targets,
-/// labelled distinctly. Icons follow F-035 (only Hugeicons names verified
-/// in-repo).
+/// REAL_ESTATE was removed: Stay uses canonical `HOSPITALITY` directly.
+/// Icons follow F-035 (only Hugeicons names verified in-repo).
 const List<({String wire, String label, IconData icon, String subtitle})>
 kVerticalLauncherEntries = [
   (
@@ -388,7 +379,7 @@ kVerticalLauncherEntries = [
     subtitle: 'Menus & tables',
   ),
   (
-    wire: 'REAL_ESTATE',
+    wire: 'HOSPITALITY',
     label: 'Hotels',
     icon: HugeIconsSolid.bank,
     subtitle: 'Rooms & floors',
@@ -404,12 +395,6 @@ kVerticalLauncherEntries = [
     label: 'Retail',
     icon: HugeIconsStroke.shoppingBag01,
     subtitle: 'Shop the shelf',
-  ),
-  (
-    wire: 'HOSPITALITY',
-    label: 'Hospitality',
-    icon: HugeIconsSolid.bank,
-    subtitle: 'Book rooms & check availability',
   ),
 ];
 
@@ -506,14 +491,6 @@ class VerticalLauncherSheet extends ConsumerWidget {
             ],
           ),
         ),
-        // TASK-018: the radial burst replaces the five-row list. The launcher
-        // solves its own satellite geometry inside this box (bounded
-        // constraints are part of its contract) and fires exactly one
-        // confirm() haptic per pick — no extra haptic here or in the entry
-        // point (3e). scrollController stays in the constructor
-        // contract (AzamanSheet.showPanel provides it); the fixed-height
-        // burst needs no scrollable, and the sheet surface still owns the
-        // detent drag.
         Flexible(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 190),
