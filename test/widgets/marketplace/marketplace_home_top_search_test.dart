@@ -1,19 +1,3 @@
-// =============================================================================
-// AZAMAN — MARKETPLACE HOME: top search + two-tone (owner brief, Dec 2026)
-//
-// Pins the redesigned top of the Marketplace screen:
-//   • a bold "Marketplace" title with ONE clean rounded search field under
-//     it, at the top of the screen (above stories, the category controls
-//     and the results)
-//   • the field drives the AUTHORITATIVE marketplace search provider:
-//     typing runs the live (debounced) search, the search key commits at
-//     once (recent searches recorded) with the selected category kept,
-//     and the clear control empties both the field and the results query
-//   • two-tone, as on Home: the upper panel follows the MODE, the rest of
-//     the screen follows the chosen CARD COLOUR (homeLowerFill), and the
-//     result cards take the lower area's colours
-// =============================================================================
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,7 +33,6 @@ const _kitchen = BusinessProfile(
   username: 'palm-court',
 );
 
-/// Records every search the screen runs and answers with one business.
 class _RecordingSearch extends BusinessSearchNotifier {
   _RecordingSearch() : super(BusinessService());
 
@@ -135,8 +118,6 @@ ProviderContainer _container(WidgetTester tester) => ProviderScope.containerOf(
   tester.element(find.byType(MarketplaceHomeScreen)),
 );
 
-/// testWidgets, plus a clean teardown: the result list's entrance
-/// animations leave zero-length timers that must run before the test ends.
 void _testScreen(String name, Future<void> Function(WidgetTester) body) {
   testWidgets(name, (tester) async {
     await body(tester);
@@ -180,7 +161,7 @@ void main() {
         fieldRect.bottom,
         lessThan(
           tester
-              .getRect(find.byKey(const ValueKey('marketplace-category-dial')))
+              .getRect(find.byKey(const ValueKey('marketplace-category-pills')))
               .top,
         ),
       );
@@ -189,8 +170,6 @@ void main() {
         lessThan(tester.getRect(find.byType(BusinessGridCard).first).top),
       );
 
-      // A full stadium pill on the glass layer, about 52dp tall, with no
-      // cast shadow and no outline border on the field.
       final boxFinder = find.byKey(
         const ValueKey('marketplace-top-search-box'),
       );
@@ -223,7 +202,7 @@ void main() {
         'jollof',
       );
       expect(_container(tester).read(marketplaceSearchProvider).text, 'jollof');
-      expect(search.calls, isEmpty, reason: 'debounced, not per keystroke');
+      expect(search.calls, isEmpty);
 
       await tester.pump(const Duration(milliseconds: 450));
       expect(search.calls, [('jollof', null)]);
@@ -250,7 +229,6 @@ void main() {
         contains('waakye'),
       );
 
-      // The pending debounce was cancelled: no second, duplicate search.
       await tester.pump(const Duration(milliseconds: 450));
       expect(search.calls, hasLength(1));
     });
@@ -263,7 +241,6 @@ void main() {
       expect(
         find.byKey(const ValueKey('marketplace-top-search-clear')),
         findsNothing,
-        reason: 'no clear control on an empty field',
       );
       await tester.enterText(field, 'kenkey');
       await tester.pump();
@@ -320,8 +297,6 @@ void main() {
           );
           expect(scaffold.backgroundColor, homeLowerFill(dark, variant));
 
-          // The lower area publishes the card-variant colours, and the
-          // grid cards are painted from the same mode and card variant.
           final lower = tester.widget<HomePanelScope>(
             find.byKey(const ValueKey('marketplace-lower-area')),
           );

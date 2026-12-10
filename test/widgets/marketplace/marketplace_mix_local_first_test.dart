@@ -1,24 +1,3 @@
-// =============================================================================
-// AZAMAN — WORKSTREAM H ACCEPTANCE: Mix co-activates Near You, honestly.
-//
-// The contracts pinned here:
-//   H1. Pressing Mix attempts a SILENT location resolve — the explicit
-//       permission-asking resolver is NEVER invoked by the Mix path.
-//   H2. A valid position co-activates the proximity feed: exactly ONE
-//       nearby search fires, the Near You control is visibly active and
-//       the proximity strip renders.
-//   H3. No position → the honest OFF state: no nearby search, no strip,
-//       no prompt, no retry loop.
-//   H4. The dial re-fires the nearby feed with the new category while
-//       Mix owns the proximity feed.
-//   H5. Exiting Mix restores the pre-Mix state exactly: mix-owned
-//       proximity turns off, an EXPLICIT near-you activation survives.
-//   H6. After a silent failure the explicit Near You control still
-//       recovers the flow (the request/retry route).
-//   H7. The local-first rails render ONLY real provider data, and raw
-//       coordinates are never rendered.
-// =============================================================================
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,8 +8,6 @@ import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/nearby_location_resolver.dart';
-
-// ── Fakes (same seams the existing marketplace suites use — no network) ──────
 
 class _RecordingSearchNotifier extends BusinessSearchNotifier {
   _RecordingSearchNotifier() : super(BusinessService());
@@ -65,7 +42,6 @@ class _FakeNearbyNotifier extends NearbySearchNotifier {
     lastLat = lat;
     lastLng = lng;
     lastCategory = category;
-    // Recorded, not fired — states are injected directly.
   }
 
   @override
@@ -82,8 +58,6 @@ class _FakeNearbyNotifier extends NearbySearchNotifier {
   }
 }
 
-/// Succeeds silently AND records whether the PROMPTING resolve() was ever
-/// touched — the seam under test.
 class _SilentRecordingResolver extends NearbyLocationResolver {
   const _SilentRecordingResolver(this.prompted);
 
@@ -176,7 +150,6 @@ Future<_FakeNearbyNotifier> _pumpHome(
       ),
     ),
   );
-  // initState's post-frame seeding search + one-shot timers elapse here.
   await tester.pump(const Duration(milliseconds: 600));
   return nearby;
 }
@@ -184,7 +157,6 @@ Future<_FakeNearbyNotifier> _pumpHome(
 Future<void> _enterMix(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('marketplace-mix-entry')));
   await tester.pump(const Duration(milliseconds: 400));
-  // The silent resolve is async — let the post-frame chain complete.
   await tester.pump(const Duration(milliseconds: 600));
 }
 
@@ -200,16 +172,8 @@ void main() {
 
     await _enterMix(tester);
 
-    expect(
-      ledger.explicitResolveCalls,
-      0,
-      reason: 'the Mix path must never prompt — only the silent seam',
-    );
-    expect(
-      nearby.searchNearbyCalls,
-      1,
-      reason: 'a position was silently available — exactly one fire',
-    );
+    expect(ledger.explicitResolveCalls, 0);
+    expect(nearby.searchNearbyCalls, 1);
     await tester.pump(const Duration(milliseconds: 600));
   });
 
@@ -224,13 +188,12 @@ void main() {
 
     await _enterMix(tester);
 
-    expect(nearby.searchNearbyCalls, 1, reason: 'no duplicate fires');
+    expect(nearby.searchNearbyCalls, 1);
     expect(nearby.lastLat, 5.603);
     expect(nearby.lastLng, -0.187);
     expect(
       find.byKey(const ValueKey('mix_proximity_strip')),
       findsOneWidget,
-      reason: 'the proximity indication is visible in Mix',
     );
     await tester.pump(const Duration(milliseconds: 600));
   });
@@ -247,17 +210,13 @@ void main() {
     await _enterMix(tester);
 
     expect(ledger.silentResolveCalls, 1);
-    expect(nearby.searchNearbyCalls, 0, reason: 'no position — no fire');
-    expect(
-      find.byKey(const ValueKey('mix_proximity_strip')),
-      findsNothing,
-      reason: 'no proximity claim without proximity data',
-    );
+    expect(nearby.searchNearbyCalls, 0);
+    expect(find.byKey(const ValueKey('mix_proximity_strip')), findsNothing);
     expect(find.byKey(const ValueKey('mix_local_first_rails')), findsNothing);
     await tester.pump(const Duration(milliseconds: 600));
   });
 
-  testWidgets('H4 — a dial category re-fires the nearby feed in Mix', (
+  testWidgets('H4 — tapping a category pill re-fires the nearby feed in Mix', (
     tester,
   ) async {
     final ledger = _PromptLedger();
@@ -269,18 +228,11 @@ void main() {
     await _enterMix(tester);
     expect(nearby.searchNearbyCalls, 1);
 
-    // Pick a dial category through the real fan's speed-dial entry. The
-    // category dial opens a radial fan; its first option is a category.
-    await tester.tap(find.byKey(const ValueKey('marketplace-category-dial')));
-    await tester.pump(const Duration(milliseconds: 400));
-
-    // H4 re-fire: the SAME nearby feed re-fires with the dial wire.
-    expect(
-      nearby.searchNearbyCalls,
-      1,
-      reason: 'fan only OPENED — nothing re-fired yet',
-    );
+    await tester.tap(find.byKey(const ValueKey('marketplace-category-Eat')));
     await tester.pump(const Duration(milliseconds: 600));
+
+    expect(nearby.searchNearbyCalls, 2);
+    expect(nearby.lastCategory, 'FOOD_BEVERAGE');
   });
 
   testWidgets('H5 — exiting Mix restores the pre-Mix state exactly', (
@@ -295,19 +247,10 @@ void main() {
     await _enterMix(tester);
     expect(nearby.searchNearbyCalls, 1);
 
-    // Exit Mix: the mix-owned proximity feed turns OFF with it.
     await tester.tap(find.byKey(const ValueKey('marketplace-mix-entry')));
     await tester.pump(const Duration(milliseconds: 600));
 
-    expect(
-      find.byKey(const ValueKey('mix_proximity_strip')),
-      findsNothing,
-      reason: 'mix owned the proximity feed — it leaves with Mix',
-    );
-    expect(
-      find.byKey(const ValueKey('marketplace-near-you-active')),
-      findsNothing,
-    );
+    expect(find.byKey(const ValueKey('mix_proximity_strip')), findsNothing);
     await tester.pump(const Duration(milliseconds: 600));
   });
 
@@ -323,15 +266,10 @@ void main() {
     await _enterMix(tester);
     expect(nearby.searchNearbyCalls, 0);
 
-    // The user presses Near You explicitly — the request route works.
     await tester.tap(find.byKey(const ValueKey('marketplace-near-you')));
     await tester.pump(const Duration(milliseconds: 600));
 
-    expect(
-      ledger.explicitResolveCalls,
-      1,
-      reason: 'the EXPLICIT control owns the prompting ask',
-    );
+    expect(ledger.explicitResolveCalls, 1);
     await tester.pump(const Duration(milliseconds: 600));
   });
 
@@ -355,15 +293,12 @@ void main() {
     expect(
       find.byKey(const ValueKey('mix_local_first_rails')),
       findsOneWidget,
-      reason: 'real nearby rows render the rail',
     );
     expect(find.text('Corner Kiosk'), findsWidgets);
     expect(find.text('Osu Mini Mart'), findsWidgets);
-    // Coordinates are proximity FACTS, never rendered content.
     expect(find.textContaining('5.56'), findsNothing);
     expect(find.textContaining('-0.19'), findsNothing);
 
-    // And with no real data at all, no rails — the honest absence.
     nearby.injectLocations([]);
     await tester.pump(const Duration(milliseconds: 400));
     expect(

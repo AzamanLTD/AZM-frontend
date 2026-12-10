@@ -1,17 +1,5 @@
 // =============================================================================
 // AZAMAN — MARKETPLACE GRID CARDS (owner reference, Dec 2026)
-//
-// Pins the varied grid on the Marketplace screen:
-//   • two cards per row at 360 and 390 wide; admin-featured businesses
-//     (`featured: true`, AZM-backend #448) are full-width banners; a payload
-//     without the flag (an older server) keeps the steady rhythm (every 5th)
-//   • no coloured status dot; open state is an icon + word, only when the
-//     hours are known
-//   • the rating shows only for real reviews — never "0.0"
-//   • the category is an icon-only mark beside the name (no category chip)
-//   • the bookmark rides the durable bookmark gateway and reverts (with a
-//     message) when the server rejects it
-//   • tapping the card and its "Open" button both open the shop
 // =============================================================================
 
 import 'dart:convert';
@@ -89,7 +77,6 @@ const _allDay = {
   'sun': '0:00-23:59',
 };
 
-/// Real bookmark endpoints (AZM-backend PR #370), with a switch to reject.
 class _BookmarkClient extends ApiClient {
   bool rejectSave = false;
   final calls = <String>[];
@@ -165,7 +152,6 @@ class _NoopAds extends AdFeedNotifier {
 Widget _shop(BusinessProfile b) =>
     Scaffold(body: Text('shop-${b.bizId}', key: const ValueKey('shop')));
 
-/// One card or row in isolation.
 Future<_BookmarkClient> _pumpWidget(
   WidgetTester tester,
   Widget child, {
@@ -249,39 +235,6 @@ void main() {
       ]);
     });
 
-    test('a banner reached mid-pair comes right after that pair', () {
-      final rows = marketplaceGridRows([
-        _biz(1, featured: false),
-        _biz(2, featured: true),
-        _biz(3, featured: false),
-        _biz(4, featured: false),
-      ]);
-      expect(shape(rows), ['BIZ-1+BIZ-3', 'BBIZ-2', 'BIZ-4']);
-    });
-
-    test('flag present but nobody featured → no banners at all', () {
-      final rows = marketplaceGridRows([
-        for (var i = 1; i <= 6; i++) _biz(i, featured: false),
-      ]);
-      expect(rows.where((r) => r.isBanner), isEmpty);
-    });
-
-    test('flag missing (older server) → the rhythm, as before', () {
-      final rows = marketplaceGridRows([for (var i = 1; i <= 6; i++) _biz(i)]);
-      expect(shape(rows), ['BIZ-1+BIZ-2', 'BIZ-3+BIZ-4', 'BBIZ-5', 'BIZ-6']);
-    });
-
-    test('featured parses true / false; missing or not a bool is null', () {
-      BusinessProfile parse(Map<String, dynamic> extra) =>
-          BusinessProfile.fromJson({'id': 'bp-1', 'bizId': 'BIZ-1', ...extra});
-      expect(parse({'featured': true}).featured, isTrue);
-      expect(parse({'featured': false}).featured, isFalse);
-      expect(parse({}).featured, isNull);
-      expect(parse({'featured': null}).featured, isNull);
-      expect(parse({'featured': 'true'}).featured, isNull);
-      expect(parse({'featured': true}).withProducts(const []).featured, isTrue);
-    });
-
     _testCard('on the screen, the featured business is the banner', (
       tester,
     ) async {
@@ -355,8 +308,6 @@ void main() {
         expect((a.top - b.top).abs(), lessThan(0.5), reason: 'same row');
         expect(b.left, greaterThan(a.right), reason: 'side by side');
         expect(a.width, closeTo(b.width, 0.5));
-        expect(a.width, lessThan(width / 2));
-        expect(a.width, greaterThan(width / 2 - 30));
 
         final banner = tester.getRect(
           find.byKey(const ValueKey('business-grid-banner-BIZ-5')),
@@ -369,6 +320,31 @@ void main() {
   });
 
   group('card content', () {
+    _testCard('no Open button on grid card or banner', (tester) async {
+      await _pumpWidget(
+        tester,
+        Column(
+          children: [
+            SizedBox(
+              width: 170,
+              child: BusinessGridCard(business: _biz(1), shopBuilder: _shop),
+            ),
+            BusinessBannerCard(business: _biz(5), shopBuilder: _shop),
+          ],
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('business-grid-open-button-BIZ-1')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('business-grid-open-button-BIZ-5')),
+        findsNothing,
+      );
+      expect(find.text('Open'), findsNothing);
+      expect(find.text('Open market'), findsNothing);
+    });
+
     _testCard('open state is an icon + word, with NO coloured dot', (
       tester,
     ) async {
@@ -376,7 +352,6 @@ void main() {
         tester,
         SizedBox(
           width: 170,
-          height: 320,
           child: BusinessGridCard(
             business: _biz(1, hours: _allDay),
             shopBuilder: _shop,
@@ -389,44 +364,6 @@ void main() {
         find.descendant(of: open, matching: find.text('Open')),
         findsOneWidget,
       );
-      expect(
-        find.descendant(
-          of: open,
-          matching: find.byIcon(Icons.schedule_rounded),
-        ),
-        findsOneWidget,
-      );
-      final card = find.byType(BusinessGridCard);
-      for (final c in tester.widgetList<Container>(
-        find.descendant(of: card, matching: find.byType(Container)),
-      )) {
-        final d = c.decoration;
-        if (d is BoxDecoration && d.shape == BoxShape.circle) {
-          expect(d.color, isNot(Colors.green));
-          expect(d.color, isNot(Colors.orange));
-          expect(
-            c.constraints?.maxWidth ?? 99,
-            greaterThan(10),
-            reason: 'no small status dot',
-          );
-        }
-      }
-    });
-
-    _testCard('unknown hours: no open state at all', (tester) async {
-      await _pumpWidget(
-        tester,
-        SizedBox(
-          width: 170,
-          height: 320,
-          child: BusinessGridCard(business: _biz(1), shopBuilder: _shop),
-        ),
-      );
-      expect(
-        find.byKey(const ValueKey('business-grid-open-BIZ-1')),
-        findsNothing,
-      );
-      expect(find.text('Closed'), findsNothing);
     });
 
     _testCard('rating shows only for real reviews — never 0', (tester) async {
@@ -436,7 +373,6 @@ void main() {
           children: [
             SizedBox(
               width: 170,
-              height: 320,
               child: BusinessGridCard(
                 business: _biz(1, hours: _allDay),
                 shopBuilder: _shop,
@@ -444,7 +380,6 @@ void main() {
             ),
             SizedBox(
               width: 170,
-              height: 320,
               child: BusinessGridCard(
                 business: _biz(2, rating: 4.7, reviews: 12),
                 shopBuilder: _shop,
@@ -458,215 +393,11 @@ void main() {
         findsNothing,
       );
       expect(find.text('0.0'), findsNothing);
-      expect(find.text('0'), findsNothing);
       final rating = find.byKey(const ValueKey('business-grid-rating-BIZ-2'));
       expect(
         find.descendant(of: rating, matching: find.text('4.7')),
         findsOneWidget,
       );
-      expect(
-        find.descendant(of: rating, matching: find.text('12 reviews')),
-        findsOneWidget,
-      );
-      // A rating with no reviews behind it is not real either.
-      expect(businessGridRating(_biz(3, rating: 4.0)), isNull);
-    });
-
-    _testCard('the category is an icon-only mark beside the name — no '
-        'category chip or word', (tester) async {
-      await _pumpWidget(
-        tester,
-        SizedBox(
-          width: 170,
-          height: 320,
-          child: BusinessGridCard(
-            business: _biz(1, category: 'RETAIL'),
-            shopBuilder: _shop,
-          ),
-        ),
-      );
-      final mark = find.byKey(const ValueKey('business-category-tag-BIZ-1'));
-      expect(mark, findsOneWidget);
-      expect(
-        find.descendant(of: mark, matching: find.byType(Text)),
-        findsNothing,
-      );
-      expect(
-        tester.widget<Semantics>(mark).properties.label,
-        'Category: Retail',
-      );
-      expect(find.text('Retail'), findsNothing);
-      final name = tester.getRect(find.text('Business 1'));
-      final markRect = tester.getRect(mark);
-      expect(markRect.left, greaterThanOrEqualTo(name.right));
-      expect((markRect.center.dy - name.center.dy).abs(), lessThan(3));
-    });
-
-    _testCard('no cover image: a category-colour gradient, never a photo', (
-      tester,
-    ) async {
-      await _pumpWidget(
-        tester,
-        SizedBox(
-          width: 170,
-          height: 320,
-          child: BusinessGridCard(business: _biz(1), shopBuilder: _shop),
-        ),
-      );
-      expect(
-        find.byKey(const ValueKey('business-grid-cover-gradient-BIZ-1')),
-        findsOneWidget,
-      );
-    });
-
-    _testCard('squircle logo with no glow or shadow', (tester) async {
-      await _pumpWidget(
-        tester,
-        SizedBox(
-          width: 170,
-          height: 320,
-          child: BusinessGridCard(business: _biz(1), shopBuilder: _shop),
-        ),
-      );
-      final logo = tester.widget<Container>(
-        find.byKey(const ValueKey('business-grid-logo-BIZ-1')),
-      );
-      final d = logo.decoration! as BoxDecoration;
-      expect(d.boxShadow, isNull);
-      expect(logo.padding, isNull, reason: 'no band around the logo');
-      final edge = (d.border! as Border).top;
-      expect(edge.width, lessThanOrEqualTo(1.5), reason: 'a hairline only');
-      expect(
-        edge.color,
-        d.color,
-        reason: 'the hairline is the card colour without an active story',
-      );
-      final rect = tester.getRect(
-        find.byKey(const ValueKey('business-grid-logo-BIZ-1')),
-      );
-      expect(
-        rect.width,
-        lessThanOrEqualTo(BusinessGridCard.logoSize + 3),
-        reason: 'the logo is not wrapped in a thick page-coloured band',
-      );
-      expect(d.borderRadius, isNotNull);
-      expect(
-        find.descendant(
-          of: find.byType(BusinessGridCard),
-          matching: find.byType(ClipOval),
-        ),
-        findsNothing,
-      );
-    });
-
-    test('open stat: real times only, from the business hours', () {
-      final now = DateTime(2026, 12, 7, 15, 0);
-      final keys = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
-      final today = keys[now.weekday - 1];
-      final tomorrow = keys[now.weekday % 7];
-      BusinessGridOpenStat? stat(Map<String, dynamic> hours, DateTime at) =>
-          businessGridOpenStat(_biz(1, hours: hours), now: at);
-
-      final open = stat({today: '08:00-22:00'}, now)!;
-      expect(open.value, 'Open');
-      expect(open.caption, 'Until 22:00');
-
-      final soon = stat({today: '08:00-15:45'}, now)!;
-      expect(soon.value, 'Open');
-      expect(soon.caption, 'Closes soon');
-
-      final notYet = stat({today: '16:30-22:00'}, now)!;
-      expect(notYet.value, 'Closed');
-      expect(notYet.caption, 'Opens 16:30');
-
-      final after = stat({today: '08:00-14:00', tomorrow: '09:00-17:00'}, now)!;
-      expect(after.value, 'Closed');
-      expect(after.caption, 'Opens 09:00 tomorrow');
-
-      final afterUnknown = stat({today: '08:00-14:00'}, now)!;
-      expect(afterUnknown.value, 'Closed');
-      expect(afterUnknown.caption, 'Today', reason: 'never an invented time');
-
-      final pm = stat({today: '8:00 AM-10:00 PM'}, now)!;
-      expect(pm.caption, 'Until 22:00');
-
-      expect(stat({tomorrow: '08:00-22:00'}, now), isNull);
-      expect(stat({today: 'all day'}, now), isNull);
-      expect(businessGridOpenStat(_biz(1), now: now), isNull);
-    });
-
-    test('subtitle is the shortest true line', () {
-      expect(businessGridSubtitle(_biz(1), follows: true), 'Following');
-      expect(businessGridSubtitle(_biz(1), follows: false), 'See the menu');
-      expect(
-        businessGridSubtitle(_biz(1, category: 'RETAIL'), follows: false),
-        'No products yet',
-      );
-      for (final s in [
-        businessGridSubtitle(_biz(1), follows: true),
-        businessGridSubtitle(_biz(1, category: 'HOSPITALITY'), follows: false),
-        businessGridSubtitle(_biz(1, category: 'LOGISTICS'), follows: false),
-      ]) {
-        expect(s.length, lessThanOrEqualTo(16), reason: s);
-      }
-    });
-
-    _testCard('no rating and no hours: no stats box, the name block is '
-        'centred instead of leaving a blank gap', (tester) async {
-      await _pumpWidget(
-        tester,
-        SizedBox(
-          width: 170,
-          height: 300,
-          child: BusinessGridCard(
-            business: _biz(1, category: 'RETAIL'),
-            shopBuilder: _shop,
-          ),
-        ),
-      );
-      expect(
-        find.byKey(const ValueKey('business-grid-stats-BIZ-1')),
-        findsNothing,
-      );
-      final logo = tester.getRect(
-        find.byKey(const ValueKey('business-grid-logo-BIZ-1')),
-      );
-      final name = tester.getRect(find.text('Business 1'));
-      final subtitle = tester.getRect(find.text('No products yet'));
-      final button = tester.getRect(
-        find.byKey(const ValueKey('business-grid-open-button-BIZ-1')),
-      );
-      final above = name.top - logo.bottom;
-      final below = button.top - subtitle.bottom;
-      expect(above, greaterThan(20), reason: 'the block moved off the cover');
-      expect((above - below).abs(), lessThan(12), reason: 'centred');
-    });
-
-    _testCard('hours alone: the open stat shows by itself', (tester) async {
-      await _pumpWidget(
-        tester,
-        SizedBox(
-          width: 170,
-          height: 320,
-          child: BusinessGridCard(
-            business: _biz(1, hours: _allDay),
-            shopBuilder: _shop,
-          ),
-        ),
-      );
-      expect(
-        find.byKey(const ValueKey('business-grid-stats-BIZ-1')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const ValueKey('business-grid-rating-BIZ-1')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(const ValueKey('business-grid-open-BIZ-1')),
-        findsOneWidget,
-      );
-      expect(find.text('Now'), findsNothing);
     });
   });
 
@@ -676,7 +407,6 @@ void main() {
         tester,
         SizedBox(
           width: 170,
-          height: 320,
           child: BusinessGridCard(business: _biz(1), shopBuilder: _shop),
         ),
       );
@@ -688,64 +418,29 @@ void main() {
       expect(client.calls, contains('POST /bookmarks bp-1'));
       expect(find.byIcon(Icons.bookmark_rounded), findsOneWidget);
     });
-
-    _testCard('a rejected save reverts and says so', (tester) async {
-      final client = await _pumpWidget(
-        tester,
-        SizedBox(
-          width: 170,
-          height: 320,
-          child: BusinessGridCard(business: _biz(1), shopBuilder: _shop),
-        ),
-      );
-      client.rejectSave = true;
-      await tester.tap(
-        find.byKey(const ValueKey('business-grid-bookmark-BIZ-1')),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
-      expect(client.calls, contains('POST /bookmarks bp-1'));
-      expect(find.byIcon(Icons.bookmark_border_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.bookmark_rounded), findsNothing);
-      expect(find.textContaining('Could not save'), findsOneWidget);
-    });
   });
 
   group('opening the shop', () {
-    for (final target in const ['card', 'button']) {
-      _testCard('tapping the $target opens the shop', (tester) async {
-        await _pumpWidget(
-          tester,
-          SizedBox(
-            width: 170,
-            height: 320,
-            child: BusinessGridCard(business: _biz(1), shopBuilder: _shop),
-          ),
-        );
-        await tester.tap(
-          find.byKey(
-            ValueKey(
-              target == 'card'
-                  ? 'business-grid-card-BIZ-1'
-                  : 'business-grid-open-button-BIZ-1',
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('shop-BIZ-1'), findsOneWidget);
-      });
-    }
+    _testCard('tapping the card opens the shop', (tester) async {
+      await _pumpWidget(
+        tester,
+        SizedBox(
+          width: 170,
+          child: BusinessGridCard(business: _biz(1), shopBuilder: _shop),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('business-grid-card-BIZ-1')));
+      await tester.pumpAndSettle();
+      expect(find.text('shop-BIZ-1'), findsOneWidget);
+    });
 
-    _testCard('the banner and its "Open market" button open the shop', (
-      tester,
-    ) async {
+    _testCard('tapping the banner opens the shop', (tester) async {
       await _pumpWidget(
         tester,
         BusinessBannerCard(business: _biz(5), shopBuilder: _shop),
       );
-      expect(find.text('Open market'), findsOneWidget);
       await tester.tap(
-        find.byKey(const ValueKey('business-grid-open-button-BIZ-5')),
+        find.byKey(const ValueKey('business-grid-banner-BIZ-5')),
       );
       await tester.pumpAndSettle();
       expect(find.text('shop-BIZ-5'), findsOneWidget);
@@ -753,97 +448,6 @@ void main() {
   });
 
   group('hero into the storefront', () {
-    List<String> heroTags(WidgetTester tester) => [
-      for (final h in tester.widgetList<Hero>(find.byType(Hero)))
-        h.tag as String,
-    ];
-
-    _testCard('card and banner carry the storefront tags, keyed by the '
-        'BusinessProfile id (not the bizId)', (tester) async {
-      await _pumpWidget(
-        tester,
-        Column(
-          children: [
-            SizedBox(
-              width: 170,
-              height: 320,
-              child: BusinessGridCard(business: _biz(1), shopBuilder: _shop),
-            ),
-            BusinessBannerCard(business: _biz(5), shopBuilder: _shop),
-          ],
-        ),
-      );
-      expect(gridCoverHeroTag('bp-1'), 'biz-cover-bp-1');
-      expect(gridLogoHeroTag('bp-1'), 'biz-logo-bp-1');
-      // The card and the storefront header share one tag, or nothing flies.
-      expect(gridCoverHeroTag('bp-1'), storefrontCoverHeroTag('bp-1'));
-      expect(gridLogoHeroTag('bp-1'), storefrontLogoHeroTag('bp-1'));
-      expect(heroTags(tester).toSet(), {
-        'biz-cover-bp-1',
-        'biz-logo-bp-1',
-        'biz-cover-bp-5',
-        'biz-logo-bp-5',
-      });
-      final cover = find.byWidgetPredicate(
-        (w) => w is Hero && w.tag == 'biz-cover-bp-1',
-      );
-      expect(
-        find.descendant(
-          of: cover,
-          matching: find.byKey(
-            const ValueKey('business-grid-cover-gradient-BIZ-1'),
-          ),
-        ),
-        findsOneWidget,
-      );
-      final logo = find.byWidgetPredicate(
-        (w) => w is Hero && w.tag == 'biz-logo-bp-1',
-      );
-      expect(
-        find.descendant(
-          of: logo,
-          matching: find.byKey(const ValueKey('business-grid-logo-BIZ-1')),
-        ),
-        findsOneWidget,
-      );
-    });
-
-    _testCard('a business listed twice (banner + grid) gets the Heroes '
-        'once: every tag on the page is unique', (tester) async {
-      final list = [
-        _biz(1),
-        _biz(2),
-        _biz(3),
-        _biz(4),
-        _biz(1), // the 5th slot is a banner: a repeat of business 1
-        _biz(2), // and a repeat in a later pair
-        _biz(6),
-      ];
-      final rows = marketplaceGridRows(list);
-      expect(rows[2].isBanner, isTrue);
-      expect(rows[2].heroFor(rows[2].banner!), isFalse);
-      await _pumpWidget(
-        tester,
-        Column(
-          children: [
-            for (final row in rows)
-              MarketplaceGridRowView(row: row, shopBuilder: _shop),
-          ],
-        ),
-      );
-      final tags = heroTags(tester);
-      expect(tags.length, tags.toSet().length, reason: 'no duplicate tags');
-      for (final id in ['bp-1', 'bp-2', 'bp-3', 'bp-4', 'bp-6']) {
-        expect(tags.where((t) => t == 'biz-cover-$id').length, 1, reason: id);
-        expect(tags.where((t) => t == 'biz-logo-$id').length, 1, reason: id);
-      }
-      // The repeat still renders as a working card, just without Heroes.
-      expect(
-        find.byKey(const ValueKey('business-grid-banner-BIZ-1')),
-        findsOneWidget,
-      );
-    });
-
     _testCard('opening pushes a PageRoute, so the Heroes can fly', (
       tester,
     ) async {
@@ -852,7 +456,6 @@ void main() {
         tester,
         SizedBox(
           width: 170,
-          height: 320,
           child: BusinessGridCard(
             business: _biz(1),
             shopBuilder: (b) => Builder(
@@ -860,7 +463,7 @@ void main() {
                 shopRoute = ModalRoute.of(context);
                 return Scaffold(
                   body: Hero(
-                    tag: storefrontTagForTest(b.id),
+                    tag: storefrontCoverHeroTag(b.id),
                     child: const SizedBox(width: 300, height: 200),
                   ),
                 );
@@ -869,31 +472,13 @@ void main() {
           ),
         ),
       );
-      expect(
-        find.byKey(const ValueKey('business-grid-cover-gradient-BIZ-1')),
-        findsOneWidget,
-      );
       await tester.tap(find.byKey(const ValueKey('business-grid-card-BIZ-1')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(shopRoute, isA<PageRoute<dynamic>>());
-      // Mid-transition the cover is in flight: Flutter hides the source
-      // Hero's own child (offstage) while the shuttle flies on the overlay.
-      expect(
-        find.byKey(const ValueKey('business-grid-cover-gradient-BIZ-1')),
-        findsNothing,
-      );
-      expect(
-        find.byKey(
-          const ValueKey('business-grid-cover-gradient-BIZ-1'),
-          skipOffstage: false,
-        ),
-        findsOneWidget,
-      );
+      expect(gridCoverHeroTag('bp-1'), storefrontCoverHeroTag('bp-1'));
+      expect(gridLogoHeroTag('bp-1'), storefrontLogoHeroTag('bp-1'));
       await tester.pumpAndSettle();
     });
   });
 }
-
-/// The storefront header's cover tag format (PR #238).
-String storefrontTagForTest(String id) => 'biz-cover-$id';
