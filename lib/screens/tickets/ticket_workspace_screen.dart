@@ -811,7 +811,7 @@ class _Bubble extends StatelessWidget {
 
     if (isTransfer) {
       final amt = (msg.metadata?['amount'] as num?)?.toDouble() ?? 0.0;
-      final cur = msg.metadata?['currency']?.toString() ?? 'USDC';
+      final cur = msg.metadata?['currency']?.toString() ?? 'GHS';
       final isRequest = msg.type == 'TRANSFER_REQUEST';
       // If we don't have senderUsername, we can fall back to 'Unknown' or ''
       final contactName = msg.sender?['username']?.toString() ?? '';
