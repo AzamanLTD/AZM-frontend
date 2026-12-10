@@ -1,4 +1,3 @@
-// lib/screens/marketplace/marketplace_home_screen.dart
 // =============================================================================
 // AZAMAN — MARKETPLACE HOME SCREEN (Redesign, 2026-07-04)
 //
@@ -10,14 +9,13 @@
 //                             AUTHORITATIVE marketplace search provider
 //     stories rail         — scroll-collapsing (Telegram-style)
 //   LOWER AREA (the chosen card colour's tone, as on Home)
-//     _controlRow()        — category dial · Mix · Near You
+//     _controlRow()        — visible category pills (All · Eat · Shop ·
+//                             Ride · Stay) + Mix · Near You utility bar
 //     Expanded(_listMode() / _mapMode() / _mixMode())
 //
-// Category selection now lives entirely in the horizontal _categoryStrip()
-// (the old side endDrawer was removed as redundant, 2026-07-06).
-// All list items are BusinessResultCard (Workstream D): the body opens
-// the business profile directly; the avatar opens the action panel. There
-// is no inline accordion in the feed.
+// Category selection is a 1-tap visible pill strip (replacing the hidden
+// CategorySpeedDial). All list items are BusinessGridCard / BannerCard:
+// tapping the card opens the store directly with Hero transitions.
 // =============================================================================
 
 import 'dart:async';
@@ -57,7 +55,6 @@ import 'package:azaman/widgets/marketplace/follow_onboarding_sheet.dart';
 import 'package:azaman/widgets/marketplace/follow_onboarding_spotlight.dart';
 import 'package:azaman/marketplace/mix/mix_models.dart';
 import 'package:azaman/providers/marketplace_mix_provider.dart';
-import 'package:azaman/widgets/liquid/category_speed_dial.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_dice.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_feed_surface.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_local_first_rails.dart';
@@ -83,6 +80,20 @@ enum _ViewMode { list, map }
 
 enum _SortMode { topRated, mostPopular, nearest, newest }
 
+class _MarketplaceCategoryOption {
+  final String? wire;
+  final IconData icon;
+  final String label;
+  final Color? accent;
+
+  const _MarketplaceCategoryOption({
+    required this.wire,
+    required this.icon,
+    required this.label,
+    this.accent,
+  });
+}
+
 class MarketplaceHomeScreen extends ConsumerStatefulWidget {
   const MarketplaceHomeScreen({
     super.key,
@@ -91,11 +102,8 @@ class MarketplaceHomeScreen extends ConsumerStatefulWidget {
   });
 
   /// Wire value of the vertical to open with: `'RETAIL'`, `'FOOD_BEVERAGE'`,
-  /// `'LOGISTICS'`, `'HOSPITALITY'` or `'REAL_ESTATE'` (the wire the in-app
-  /// category dial itself sends for Hotels). `null` or an unknown value opens
-  /// the marketplace unfiltered ("All").
-  ///
-  /// Added for the TASK-010b vertical launcher and future deep links.
+  /// `'LOGISTICS'`, or `'HOSPITALITY'`. Legacy `'REAL_ESTATE'` links normalize
+  /// to `'HOSPITALITY'`. `null` or an unknown value opens unfiltered ("All").
   final String? initialCategory;
 
   /// One-shot location resolution (services check + permission dance +
@@ -118,105 +126,39 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   late final TextEditingController _searchCtrl;
   late final FocusNode _searchFocus;
 
-  // ── WORKSTREAM F1 — the EXPLICIT story-rail expansion state ──────────────
-  //
-  // The collapsed affordance used to `_scrollCtrl.animateTo(0)`: tapping the
-  // stories strip while scrolled down DRAGGED THE FEED BACK TO THE TOP,
-  // destroying the scroll anchor. The pin is the fix: tapping expands the
-  // rail IN PLACE (explicit expansion state) while the list scrolls DOWN by
-  // exactly the rail's growth, so the first visible results stay visually
-  // stationary while the rail slides in over them. The scroll-driven
-  // collapse keeps all its authority whenever the pin is not held; the pin
-  // hands back seamlessly when the user scrolls the feed to its top (the
-  // scroll ratio there is already 1 — no height jump, no opacity pop).
   late final AnimationController _storyPinCtrl;
   late final CurvedAnimation _storyPinCurve;
   bool _storyPinHeld = false;
-  // Live results while typing: debounce the already-updated provider text
-  // into the existing search plumbing.
   Timer? _debounce;
 
   // Category filter — wire value string (null = All)
   String? _selectedCategory;
 
-  // Story height is driven by scroll offset — no manual toggle needed.
-  // At offset 0: fully expanded (96px). At offset 96: fully collapsed (0px).
-
-  // ── NEAR YOU / MAP SPLIT (Programme G2/G3) ────────────────────────────────
-  // Near You and Map are SEPARATE controls with SEPARATE state:
-  //   • `_nearYouActive` governs the proximity FEED — the list renders the
-  //     distance-ordered nearby results while it is on, and returns to the
-  //     untouched normal search list when it goes off (the plain list keeps
-  //     its provider state: nothing re-fires, nothing is lost).
-  //   • `_viewMode` (list/map, the view segmented control) governs the
-  //     GEOGRAPHIC surface. The pill no longer switches the view.
   bool _nearYouActive = false;
-
-  /// True when the proximity feed was co-activated BY MIX (Workstream H):
-  /// exiting Mix then restores the pre-Mix near-you state exactly — a
-  /// user who explicitly enabled Near You first keeps it on exit.
   bool _nearYouFromMix = false;
-
-  /// Foreground-only position stream (started only while a proximity
-  /// consumer is active and the app is foregrounded; stopped on exit,
-  /// toggle-off and app pause — late events are dropped by the tracker's
-  /// generation guard).
   NearbyLocationTracker? _nearbyTracker;
-
-  /// The position the last nearby request was fired from — the
-  /// significant-move re-fire baseline.
   Position? _lastFiredPosition;
 
-  // View / sort / filter state
   _ViewMode _viewMode = _ViewMode.list;
-  // 2026-10-20 discovery refinement: the DEFAULT sort is Newest — a
-  // transparent, data-grounded ordering (the backend's createdAt). The
-  // old default (topRated) ranked by averageRating while the star
-  // widgets were being removed from the cards — ranking by a signal
-  // the surface no longer shows was silently dishonest. Top rated
-  // (Audit note: there is NO sort menu on this surface — the stale
-  // "_resultsBar: Sort ▼" comment predates its removal — so topRated
-  // was a hidden hard-wired ranking, which is exactly what the
-  // refinement forbids. mostPopular (completedEscrows) and nearest
-  // (map mode) are the other real, data-grounded modes.)
   _SortMode _sort = _SortMode.newest;
 
-  // MARKETPLACE MIX — the in-place cross-store mode. Toggled by the Mix
-  // button INSIDE this screen; NO route is pushed. While active the feed
-  // below the category selector is the cross-store discovery feed.
   bool _mixActive = false;
-
-  /// Whole-button press cue for the Mix entry pill (visual only — the
-  /// mode still toggles on a completed tap).
   bool _mixEntryPressed = false;
+  String? _preMixCategoryWire;
 
-  /// The dial's selection before Mix was entered — restored on exit so
-  /// the normal marketplace view returns exactly as it was (the list
-  /// beneath never changed, so no re-fire is needed).
-  String? _preMixDialWire;
-
-  // Location
   Position? _position;
   bool _resolvingLocation = false;
   String? _locationError;
 
-  // §1: Google Map controller
   GoogleMapController? _mapController;
-
-  // ── Lifecycle ──────────────────────────────────────────────────────────────
 
   @override
   void initState() {
     super.initState();
-    // Part 6.6: entering the marketplace is an approved Nearby trigger.
-    // Deferred past first paint and fully gated by the controller.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       NearbyScanTriggers(ref: ref).onMarketplaceEntered();
     });
-    // Seed the category BEFORE the first post-frame search, so a launcher or a
-    // deep link lands on an already-filtered marketplace rather than flashing
-    // "All" and then filtering a frame later.
     _selectedCategory = _validatedInitialCategory();
     _searchCtrl = TextEditingController(
       text: ref.read(marketplaceSearchProvider).text,
@@ -228,9 +170,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     _scrollCtrl.addListener(_onScroll);
     _scrollCtrl.addListener(() {
       if (_scrollCtrl.hasClients) {
-        // WORKSTREAM F1 — the pin hands back to the scroll-driven grammar
-        // exactly when the feed returns to its top; there the scroll ratio
-        // is already 1, so this is a seamless handoff, never a jump.
         if (_storyPinHeld &&
             _scrollCtrl.offset <= 0.5 &&
             _storyPinCtrl.value >= 1) {
@@ -244,27 +183,16 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       ref
           .read(businessSearchProvider.notifier)
           .search('', category: _selectedCategory);
-      // Prefetch the signed-in user's own business profile so the
-      // Register/Your-Business FAB shows the correct state immediately
-      // instead of waiting on whatever triggered it before (opening the
-      // settings drawer, which the user may never do on this screen).
       final biz = ref.read(myBusinessProvider);
       if (!biz.hasLoaded && !biz.isLoading) {
         ref.read(myBusinessProvider.notifier).load();
       }
     });
-    // FOREGROUND-ONLY LOCATION (G3): no location permission is requested at
-    // Marketplace open. The permission ask happens in context — when the
-    // user engages Near You (or the map resolves its camera) — and the
-    // position stream that follows runs only while the consuming surface is
-    // active and the app is foregrounded.
     WidgetsBinding.instance.addObserver(this);
     _storyPinCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 400),
     );
-    // The rail's growth and the list's compensation scroll run on the SAME
-    // curve and duration, so the visible content stays anchored.
     _storyPinCurve = CurvedAnimation(
       parent: _storyPinCtrl,
       curve: Curves.easeOut,
@@ -272,15 +200,12 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     _storyPinCtrl.addListener(() => setState(() {}));
   }
 
-  // ── App lifecycle: the location stream is FOREGROUND-ONLY ────────────────
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final streamConsumerActive = _nearYouActive || _viewMode == _ViewMode.map;
     if (state == AppLifecycleState.resumed) {
       if (streamConsumerActive) _startNearbyUpdates();
     } else if (state != AppLifecycleState.inactive) {
-      // paused / hidden / detached — never keep a location stream alive
-      // outside the foreground.
       _nearbyTracker?.stop();
     }
   }
@@ -298,43 +223,30 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     super.dispose();
   }
 
-  // ── Unified search state (Overhaul 02 §4) ─────────────────────────────────
-
   MarketplaceSearchBinding get _binding => MarketplaceSearchBinding(ref);
 
-  /// The committed query text — read from the provider, never from the
-  /// controller, so the in-pill search (when it lands) and this screen agree.
   String get _query => ref.read(marketplaceSearchProvider).text.trim();
 
   bool get _searchActive => ref.read(marketplaceSearchProvider).isActive;
 
-  /// Wire values a launcher or deep link may use to open the marketplace with a
-  /// vertical already selected. Includes `REAL_ESTATE` because that is the wire
-  /// the in-app category dial itself sends for Hotels (`_controlRow`).
   static const Set<String> _launchableCategoryWires = <String>{
     'FOOD_BEVERAGE',
     'RETAIL',
     'LOGISTICS',
     'HOSPITALITY',
-    'REAL_ESTATE',
   };
 
-  /// Normalises [MarketplaceHomeScreen.initialCategory] into a wire the dial
-  /// already understands, or `null` for "open unfiltered".
-  ///
-  /// Why an allowlist rather than `BusinessCategories.fromWire`: `fromWire`
-  /// does not model `REAL_ESTATE` and falls back to `OTHER` (see F-029), so
-  /// round-tripping a hotel launch through it would mislabel the result. The
-  /// allowlist accepts exactly what the app itself can send today, and nothing
-  /// else — an unrecognised value is a caller bug, not a licence to guess.
+  /// Normalises [MarketplaceHomeScreen.initialCategory] into a canonical wire
+  /// (`FOOD_BEVERAGE`, `RETAIL`, `LOGISTICS`, `HOSPITALITY`), or `null` for
+  /// "open unfiltered". Legacy `REAL_ESTATE` links fold into `HOSPITALITY`
+  /// ("Stay").
   String? _validatedInitialCategory() {
     final wire = widget.initialCategory;
     if (wire == null || wire.trim().isEmpty) return null;
     final normalised = wire.trim().toUpperCase();
+    if (normalised == 'REAL_ESTATE') return 'HOSPITALITY';
     return _launchableCategoryWires.contains(normalised) ? normalised : null;
   }
-
-  // ── Query plumbing ─────────────────────────────────────────────────────────
 
   void _onScroll() {
     if (_viewMode == _ViewMode.list &&
@@ -346,29 +258,14 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         ref.read(businessSearchProvider.notifier).loadMore();
       }
     }
-
-    // Story expand/collapse is now handled via NotificationListener
-    // (UserScrollNotification) in the build method — see _handleScrollNotification.
   }
 
-  // Story expand/collapse is now driven directly by _scrollOffset.
-  // No manual toggle or direction detection needed — the height
-  // interpolates smoothly with scroll position, just like Telegram.
-
-  /// The search field sits at the top of this screen and writes to the
-  /// AUTHORITATIVE provider through the SAME [MarketplaceSearchBinding]
-  /// seam — no second search provider exists. The screen reacts to text
-  /// changes with its existing debounced plumbing (live results while
-  /// typing). Called from build via `ref.listen`.
   void _onProviderTextChanged(String text) {
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), _fireSearch);
   }
 
   void _fireSearch() {
-    // The proximity feed follows the SAME committed query + category —
-    // a typed search inside Near You re-fires the nearby search, it does
-    // not silently drop the user back to the plain list.
     if (_nearYouActive || _viewMode == _ViewMode.map) {
       _fireNearby();
       return;
@@ -425,14 +322,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }
   }
 
-  // ── Near You control (G2): a SEPARATE toggle from the map ──────────────────
-
-  /// Toggles the proximity feed. ON: resolves location (asking permission
-  /// in context if needed), starts the foreground-only significant-move
-  /// stream and fires the nearby search with the CURRENT query + category.
-  /// OFF: stops the stream and returns to the normal search list, which
-  /// kept its own provider state the whole time — no re-fetch, no lost
-  /// scroll, no lost filters.
   void _toggleNearYou() {
     AzamanHaptics.toggle();
     final enabling = !_nearYouActive;
@@ -445,7 +334,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }
   }
 
-  /// Starts the foreground-only position stream. Idempotent.
   void _startNearbyUpdates() {
     _nearbyTracker ??= NearbyLocationTracker(
       onPosition: _onNearbyPositionUpdate,
@@ -453,17 +341,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     _nearbyTracker!.start();
   }
 
-  /// Stops the stream unless the map (a still-active position consumer)
-  /// is on screen.
   void _stopNearbyUpdates() {
     if (_viewMode == _ViewMode.map) return;
     _nearbyTracker?.stop();
   }
 
-  /// Significant-move handler: each event the tracker delivers already
-  /// passed its 100 m distanceFilter — re-fire the nearby search from the
-  /// NEW position. The provider's generation guard makes the in-flight
-  /// response of the previous position irrelevant.
   void _onNearbyPositionUpdate(Position position) {
     if (!mounted) return;
     if (!_nearYouActive && _viewMode != _ViewMode.map) return;
@@ -474,7 +356,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         position.latitude,
         position.longitude,
       );
-      if (moved < 100) return; // not a significant move
+      if (moved < 100) return;
     }
     setState(() => _position = position);
     _fireNearby();
@@ -488,9 +370,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       if (mode == _ViewMode.map) _sort = _SortMode.nearest;
     });
     if (mode == _ViewMode.map) {
-      // The map is the geographic surface — it keeps the nearby
-      // machinery (position + radius-bounded markers) and now also holds
-      // the position stream while it is on screen.
       _startNearbyUpdates();
       _fireNearby();
     } else {
@@ -498,18 +377,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }
   }
 
-  // ── Sort + filter (client-side) ─────────────────────────────────────────────
-
-  /// Client-side category match that tolerates the historical hotel launcher
-  /// wire value REAL_ESTATE: the backend/demo search already normalizes it to
-  /// HOSPITALITY, but a literal equality here would empty the result list.
   bool _categoryMatchesBusiness(
     String businessCategory,
     String selectedCategory,
   ) {
     final actual = businessCategory.trim().toUpperCase();
     final wanted = selectedCategory.trim().toUpperCase();
-    if (wanted == 'REAL_ESTATE') {
+    if (wanted == 'HOSPITALITY' || wanted == 'REAL_ESTATE') {
       return actual == 'HOSPITALITY' || actual == 'REAL_ESTATE';
     }
     return actual == wanted;
@@ -532,8 +406,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         list.sort((a, b) => b.completedEscrows.compareTo(a.completedEscrows));
         break;
       case _SortMode.newest:
-        // Real createdAt ordering — the previous `break` silently left
-        // the list in fetch order while the UI labelled it "Newest".
         list.sort((a, b) => b.createdOrEpoch.compareTo(a.createdOrEpoch));
         break;
       case _SortMode.nearest:
@@ -548,14 +420,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         .search(_query, category: _selectedCategory);
   }
 
-  // ── Back + search clear (correction H/I) ────────────────────────────────────
-  //
-  // Back semantics: a committed search clears first; otherwise the bare
-  // marketplace root lets the system back do its thing.
-
   void _handleBack() {
-    // In-place modes unwind from the inside out: Mix first, then the
-    // committed search, then the system default.
     if (_mixActive) {
       _toggleMixMode();
       return;
@@ -563,28 +428,17 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     if (_searchActive) _clearSearch();
   }
 
-  /// Toggles the in-place Mix mode. Entering: the dial renders ALL and the
-  /// unfiltered discovery feed loads (the provider's null category). No
-  /// navigation happens — the mode lives inside this screen.
   void _toggleMixMode() {
     AzamanHaptics.toggle();
     if (!_mixActive) {
-      _preMixDialWire = _selectedCategory;
+      _preMixCategoryWire = _selectedCategory;
       setState(() {
         _mixActive = true;
-        _selectedCategory = null; // the dial renders All — Mix's default
+        _selectedCategory = null;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
-        // Entering Mix defaults to ALL: the UNFILTERED discovery feed (the
-        // gateway omits the category parameter entirely).
         await ref.read(marketplaceMixProvider.notifier).selectCategory(null);
-        // WORKSTREAM H — pressing Mix co-activates Near You when a valid
-        // foreground location is ALREADY available. The resolve is SILENT:
-        // it never asks for permission, so pressing Mix can't surprise
-        // the user with a system prompt. No position → the honest off
-        // state; the Near You control remains the explicit ask/retry
-        // route. No coordinates are invented and no fake feed loads.
         try {
           final pos = await widget.locationResolver.resolveSilently();
           if (!mounted || !_mixActive) return;
@@ -605,22 +459,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 q: _query.isEmpty ? null : _query,
                 category: _selectedCategory,
               );
-        } catch (_) {
-          // Silent by design: Mix stays a pure discovery surface. No
-          // prompt, no retry loop, no error banner on this path.
-        }
+        } catch (_) {}
       });
     } else {
       final mixOwnedNearYou = _nearYouFromMix;
       setState(() {
         _mixActive = false;
-        // Restore the pre-Mix dial selection — the marketplace list
-        // underneath never changed, so the view returns exactly as left.
-        _selectedCategory = _preMixDialWire;
-        // WORKSTREAM H exit restoration: if MIX was what turned the
-        // proximity feed on, it turns it back off — the user returns to
-        // the exact marketplace they left. An explicitly-enabled Near You
-        // survives the Mix round trip.
+        _selectedCategory = _preMixCategoryWire;
         if (mixOwnedNearYou) {
           _nearYouActive = false;
           _nearYouFromMix = false;
@@ -630,16 +475,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }
   }
 
-  /// Opens the OFFERING store from the Mix feed — the only navigation Mix
-  /// triggers, and it is the same storefront route the old Mix screen
-  /// used (offer identity travels through the real events contract).
   void _openMixStore(MixOffer offer) {
     ref.read(marketplaceMixProvider.notifier).trackOfferTap(offer);
     context.push('/business/${offer.bizId}');
   }
 
-  /// Clears the AUTHORITATIVE provider — the top search field mirrors the
-  /// committed text out of it, and the results re-fire unfiltered.
   void _clearSearch() {
     AzamanHaptics.toggle();
     _debounce?.cancel();
@@ -648,51 +488,43 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     _fireSearch();
   }
 
-  /// Search-key commit from the top field: records the query in the
-  /// provider's recent searches and runs it straight away through this
-  /// screen's own plumbing (which keeps the selected category and the
-  /// Near You / map mode), instead of waiting for the typing debounce.
   void _submitSearch(String _) {
     _debounce?.cancel();
     ref.read(marketplaceSearchProvider.notifier).submit(fetch: false);
     _fireSearch();
   }
 
-  // ── Root build ─────────────────────────────────────────────────────────────
+  Future<void> _selectCategory(String? wire) async {
+    AzamanHaptics.toggle();
+    setState(() => _selectedCategory = wire);
+    if (_mixActive) {
+      await ref
+          .read(marketplaceMixProvider.notifier)
+          .selectCategory(MixDialCategoryBoundary.dialToMix(wire));
+      if (_nearYouActive) _fireNearby();
+    } else {
+      _fireSearch();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    // TWO-TONE, as on Home: the upper panel (title, search, stories)
-    // follows the MODE — white in light, near-black in dark — and the
-    // rest of the screen sits on the lower tone of the user's chosen card
-    // colour. The lower widgets read [lowerColors] (also published through
-    // [HomePanelScope] for the result cards), so ink stays readable on the
-    // coloured ground.
     final theme = ref.watch(themeProvider);
     final panelColors = homePanelColors(theme);
     final panelFill = panelColors.background;
     final lowerFill = homeLowerFill(panelColors.isDark, theme.cardVariant);
     final colors = homeLowerColors(theme);
 
-    // The top search field writes to the AUTHORITATIVE provider through
-    // [MarketplaceSearchBinding]; the screen reacts to text changes with
-    // its existing debounced plumbing, and the field mirrors a clear.
     ref.listen(marketplaceSearchProvider.select((s) => s.text), (_, text) {
       if (_searchCtrl.text != text) _searchCtrl.text = text;
       _onProviderTextChanged(text);
     });
 
-    // §16 — the story rail's collapse speaks the SAME grammar as chat's
-    // story rail; WORKSTREAM F1 layers the explicit pin on top (the pin
-    // only ever OPENS — scroll keeps its authority everywhere else).
     final storyExpandRatio = _storyRailRatio(context);
 
     final searchActive = ref.watch(
       marketplaceSearchProvider.select((s) => s.isActive),
     );
-    // Back semantics (correction H): the marketplace root is ONE result
-    // screen. A committed search clears first; otherwise the system back
-    // does its normal thing.
     final canPop = !searchActive;
 
     return PopScope(
@@ -704,14 +536,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       child: Scaffold(
         key: const ValueKey('marketplace-two-tone'),
         backgroundColor: lowerFill,
-        // FAB removed — store management moved to the storefront button (item 9)
         body: Stack(
           children: [
             AzPullToRefresh(
               onRefresh: () async {
-                // WORKSTREAM H: with Mix and the co-activated proximity
-                // feed both live, one deliberate pull refreshes BOTH —
-                // never a silent stale half.
                 if (_mixActive && _nearYouActive) {
                   await Future.wait([
                     ref.read(marketplaceMixProvider.notifier).retry(),
@@ -728,22 +556,15 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // ── UPPER PANEL: the mode's tone, under the status bar too.
                   ColoredBox(
                     key: const ValueKey('marketplace-upper-panel'),
                     color: panelFill,
                     child: Stack(
                       children: [
-                        // Owner (8 Dec 2026): the marketplace doodle pack
-                        // (the five verticals) on this upper tone, never on
-                        // the coloured tone where the listings are.
                         Positioned.fill(
                           child: AzDoodleWallpaper(
                             page: DoodlePage.marketplace,
                             ink: panelColors.textPrimary,
-                            // Thinned out to nothing by the search bar's
-                            // lower edge: the stories and listings below
-                            // start clean.
                             fadeBottom: 64,
                           ),
                         ),
@@ -765,12 +586,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                       ],
                     ),
                   ),
-                  // CORRECTION I: tapping anywhere on Marketplace content (while
-                  // the user is on this root screen) restores the focused
-                  // Marketplace nav — the "…" exit is a presentation change of
-                  // the SAME tab, and content interaction brings it back. The
-                  // Listener is observational: it never consumes or blocks the
-                  // child's own taps and gestures.
                   Expanded(
                     child: Listener(
                       behavior: HitTestBehavior.translucent,
@@ -783,18 +598,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // ── Stories: smooth scroll-driven height (Telegram-
-                          //    style), still on the upper tone. 2026-10-20:
-                          //    Stories stay in their normal position ABOVE the
-                          //    selectors/feed while Mix is active — Mix is an
-                          //    in-place mode of THIS page, not a separate page.
                           ColoredBox(
                             color: panelFill,
                             child: SizedBox(
-                              // Testable seam: this box's height IS the rail's
-                              // collapsed extent — the child inside the
-                              // OverflowBox always lays out at full height and
-                              // is clipped away, so assertions must read HERE.
                               key: const ValueKey(
                                 'marketplace_story_rail_extent',
                               ),
@@ -823,8 +629,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                               ),
                             ),
                           ),
-                          // The two tones meet softly, like Home's blend: no
-                          // hard edge, no corner radius.
                           Container(
                             key: const ValueKey('marketplace-tone-blend'),
                             height: 18,
@@ -836,7 +640,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                               ),
                             ),
                           ),
-                          // ── LOWER AREA: the card colour's tone.
                           Expanded(
                             child: HomePanelScope(
                               key: const ValueKey('marketplace-lower-area'),
@@ -844,15 +647,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  // ── §11: the category SPEED DIAL is the
-                                  // category system + Near You as the only
-                                  // additional control. §12: no star/featured
-                                  // surface.
-                                  // ── I1: the follow-onboarding spotlight card.
-                                  //    Renders itself ONLY in the proven-
-                                  //    eligible state; every other state is an
-                                  //    honest SizedBox that takes no space.
-                                  //    Non-modal by construction.
                                   FollowOnboardingSpotlight(
                                     userId: ref.watch(authProvider).user?.id,
                                     onStart: () =>
@@ -883,28 +677,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  // ── The in-place MIX MODE surface ──────────────────────────────────────
-
-  /// Mix active: the server-canonical subcategory BUBBLES for the selected
-  /// category sit immediately below the category selector (the dial), and
-  /// the shared state-honest discovery feed fills the rest. The bottom
-  /// clearance is the shell tab's live nav-band inset — never a guess.
   Widget _mixMode(AzamanColors colors) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // WORKSTREAM H — the proximity strip: the one-glance answer to
-        // "why am I seeing these results?" Rendered ONLY while the
-        // proximity feed is live, showing REAL states only (resolving,
-        // nearby results, nearby failure) and NEVER coordinates.
         if (_nearYouActive)
           const MixProximityStrip(key: ValueKey('mix_proximity_strip')),
         const MixTaxonomyBubbleRail(),
-        // WORKSTREAM H — local-first rails: "Nearby for you" (real
-        // distance-ordered results) ABOVE "From your network" (offers
-        // from businesses the user actually follows on the server).
-        // Real-data-only: a rail with nothing honest to show renders
-        // nothing at all — no fabricated popularity, no guessed rows.
         if (_nearYouActive)
           MixLocalFirstRails(
             key: const ValueKey('mix_local_first_rails'),
@@ -921,9 +700,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  // ── Store management sheet (replaces old FAB) ──────────────────────────────
-  // The FAB was removed — store management now lives in the storefront
-  // button in the header. See _showStoreManagementSheet().
   void _showStoreManagementSheet(AzamanColors colors) {
     final bizState = ref.read(myBusinessProvider);
     final isRegistered = bizState.profile != null;
@@ -941,7 +717,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Drag handle
               Center(
                 child: Container(
                   width: 36,
@@ -963,12 +738,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               ),
               const SizedBox(height: 16),
               if (isRegistered) ...[
-                // Show existing store
                 GestureDetector(
                   onTap: () {
                     Navigator.pop(sheetCtx);
                     AzamanHaptics.nav();
-                    // NEW-A: canonical business dashboard route.
                     context.push(AzRoutes.businessMarketDashboard);
                   },
                   child: Container(
@@ -1036,12 +809,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 ),
                 const SizedBox(height: 12),
               ],
-              // Add store button (always visible)
               GestureDetector(
                 onTap: () {
                   Navigator.pop(sheetCtx);
                   AzamanHaptics.nav();
-                  // NEW-A: canonical /business/register route.
                   context.push(AzRoutes.businessRegister);
                 },
                 child: Container(
@@ -1092,12 +863,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  // ── WORKSTREAM F1 — explicit story expansion (pin) ──────────────────────────
-
-  /// The rail's EFFECTIVE open ratio: the scroll-driven shared collapse
-  /// grammar, layered with the explicit pinned-open animation. The pin
-  /// only ever OPENS the rail (max) — the scroll keeps its authority for
-  /// every collapse that is not an explicit expansion.
   double _storyRailRatio(BuildContext context) {
     final scrollRatio = StoryRailCollapse.ratio(
       scrollOffset: _scrollOffset,
@@ -1108,13 +873,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         : scrollRatio;
   }
 
-  /// Expands the stories rail IN PLACE from the collapsed affordance.
-  ///
-  /// F1 contract: the page is NEVER scrolled to the top. The rail opens
-  /// (explicit expansion state) and the results list scrolls DOWN by
-  /// exactly the rail's growth on the same curve/duration, so the first
-  /// visible results stay visually stationary while the rail slides in.
-  /// Reduced motion lands directly, per the shared rail grammar.
   void _pinStoriesOpen(BuildContext context) {
     if (_storyPinHeld || _storyPinCtrl.value >= 1) return;
     _storyPinHeld = true;
@@ -1124,10 +882,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }
     if (!_scrollCtrl.hasClients) return;
     final pos = _scrollCtrl.position;
-    // Compensate only the rail's REMAINING growth: tapping mid-collapse
-    // (partial ratio) grows the rail by the unfilled part, and the list
-    // scrolls by exactly that — the anchor is preserved at every tap
-    // point, not just from fully collapsed.
     final growth = StoryRailCollapse.extentPx * (1 - _storyRailRatio(context));
     final target = (pos.pixels + growth).clamp(
       pos.minScrollExtent,
@@ -1145,21 +899,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }
   }
 
-  // ── Header (title + actions) ────────────────────────────────────────────────
-
   Widget _header(AzamanColors colors) {
-    // The bold screen title, like the chat home. When the stories rail has
-    // collapsed on scroll, the collapsed story avatars take the title's
-    // place (tap to expand them in place — the feed is never dragged back
-    // to the top).
     final storyExpandRatio = _storyRailRatio(context);
     final storyCollapsedOpacity = (1.0 - storyExpandRatio).clamp(0.0, 1.0);
     final showCollapsedStories = storyCollapsedOpacity > 0.5;
 
-    // Review A1 — the collapsed story affordance renders with the
-    // CompactStoryRail's OWN AzSpace.xl (20) horizontal padding, exactly
-    // like the chat strip, so the row contributes NO leading padding in
-    // that state; the title carries the same 20 itself.
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 10, 16, 0),
       child: Row(
@@ -1168,13 +912,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           Expanded(
             child: showCollapsedStories
                 ? MarketplaceCollapsedAvatars(
-                    // WORKSTREAM F1 — expand IN PLACE.
                     onTap: () => _pinStoriesOpen(context),
                   )
                 : Padding(
                     padding: const EdgeInsets.only(left: 20),
-                    // Never truncated: on a narrow phone the title scales
-                    // down a touch instead of losing letters.
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: AlignmentDirectional.centerStart,
@@ -1193,8 +934,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                   ),
           ),
           const SizedBox(width: 6),
-
-          // Store management — shows your stores + add button
           _iconAction(
             icon: Icons.storefront_rounded,
             semanticLabel: 'Your stores',
@@ -1203,18 +942,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             colors: colors,
           ),
           const SizedBox(width: 6),
-
-          // My Orders
           _iconAction(
             icon: Icons.receipt_long_rounded,
             semanticLabel: 'Orders and bookings',
-            // Orders & bookings: orders, trips, reservations, bills.
             onTap: () => context.push(AzRoutes.ordersBookings),
             colors: colors,
           ),
           const SizedBox(width: 6),
-
-          // View mode toggle (list / map)
           Container(
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
@@ -1233,17 +967,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  /// Height of the top search pill; its radius is half of it (a stadium).
   static const double kTopSearchHeight = 52;
 
-  /// The top search field: a full stadium pill on the glass layer
-  /// ([AzGlassSurface], frosted tier, no cast shadow), washed with the
-  /// theme accent — which is the chosen card's colour — so it belongs to
-  /// the two-tone upper panel instead of reading as a stock Material field.
-  /// A refined stroke magnifier, a placeholder, no outline border. It
-  /// drives the AUTHORITATIVE marketplace search provider (live results
-  /// while typing; the search key commits at once). A clear control shows
-  /// only while there is text.
   Widget _topSearch(AzamanColors colors) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
@@ -1338,10 +1063,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  /// The muted fill of the header controls on the
-  /// upper panel: the light theme's soft grey on white; on the near-black
-  /// panel a lifted grey (the dark soft surface is darker than the panel,
-  /// so it would read as a hole).
   Color _mutedFill(AzamanColors colors) =>
       colors.isDark ? const Color(0xFF242424) : colors.softSurface;
 
@@ -1391,284 +1112,230 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  // UX-CORRECTION §1 — the category set is EXACTLY All / Shop / Ride /
-  // Stay / Eat (All is a REAL selectable state, wire null, and the
-  // default). Services and Wellness are removed: no other user-facing
-  // satellite exists.
-  /// The category dial. Colour comes from the SHARED card palettes through
-  /// the fixed vertical mapping (Shop->azadark, Stay->azablue, Eat->azagreen,
-  /// Ride->azared) in lib/theme/balance_card_brand.dart — one palette system
-  /// for the card and the Marketplace, never two disconnected colour tables.
-  ///
-  /// Resolved per brightness because a solid pill has to read on both the
-  /// light canvas and the near-black one; the mapping itself is fixed and
-  /// never consults the user's applied balance card.
-  List<CategoryDialItem> _dialCategoriesFor(bool isDark) {
+  List<_MarketplaceCategoryOption> _categoryOptions(bool isDark) {
     Color accentFor(MarketplaceVertical v) =>
         verticalAccentFor(v, isDark).accent;
     return [
-      // "All" stays the quiet neutral pill — it is a real selectable state.
-      const CategoryDialItem(
+      const _MarketplaceCategoryOption(
         wire: null,
         icon: Icons.apps_rounded,
         label: 'All',
       ),
-      CategoryDialItem(
+      _MarketplaceCategoryOption(
         wire: 'FOOD_BEVERAGE',
         icon: Icons.restaurant_rounded,
         label: 'Eat',
         accent: accentFor(MarketplaceVertical.eat),
       ),
-      CategoryDialItem(
+      _MarketplaceCategoryOption(
         wire: 'RETAIL',
         icon: Icons.shopping_bag_rounded,
         label: 'Shop',
         accent: accentFor(MarketplaceVertical.shop),
       ),
-      CategoryDialItem(
+      _MarketplaceCategoryOption(
         wire: 'LOGISTICS',
         icon: Icons.directions_bus_rounded,
         label: 'Ride',
         accent: accentFor(MarketplaceVertical.ride),
       ),
-      CategoryDialItem(
-        wire: 'REAL_ESTATE',
-        icon: Icons.apartment_rounded,
+      _MarketplaceCategoryOption(
+        wire: 'HOSPITALITY',
+        icon: Icons.hotel_rounded,
         label: 'Stay',
         accent: accentFor(MarketplaceVertical.stay),
       ),
     ];
   }
 
-  // EXPERIENCE PASS §11 — the category SPEED DIAL is THE category system.
-  // The radial fan / goo-morph arms remain the visual grammar; the old row
-  // of standalone category buttons (correction H) is gone — the spec
-  // explicitly rejects a second flat control row. Near You stays as the
-  // ONLY additional control, with a location icon in the same visual
-  // language, driving the existing near-you map machinery.
   Widget _controlRow(AzamanColors colors) {
-    // G2 — the pill reads the PROXIMITY FEED state, never the view mode.
     final nearYou = _nearYouActive;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      // MARKETPLACE MIX overflow fix (rebase audit): the Mix entry pill made
-      // the row's natural width exceed phone content widths (16px over at
-      // 360dp). The strip stays PIXEL-IDENTICAL whenever the row fits —
-      // ConstrainedBox minWidth stretches the row to the full available
-      // width, so the dial/Mix/Near-You grammar is unchanged — and only
-      // when the controls would overflow does it become horizontally
-      // scrollable (every control stays reachable; nothing is dropped or
-      // shrunk).
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          return SingleChildScrollView(
+    final categories = _categoryOptions(colors.isDark);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 40,
+          child: ListView.separated(
+            key: const ValueKey('marketplace-category-pills'),
             scrollDirection: Axis.horizontal,
             physics: const ClampingScrollPhysics(),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minWidth: constraints.maxWidth),
-              // spaceBetween (NOT a flex Spacer — a Spacer is illegal in a
-              // horizontal scrollable's unbounded width) keeps the dial+Mix
-              // cluster at the left edge and Near You pinned to the right
-              // edge exactly as the old Spacer did whenever the strip fits.
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // UX-CORRECTION: the dial is COMPACT — intrinsic pill width, no
-                  // Expanded stretch. The radial fan anchors to the pill's real
-                  // box; a stretched slot made the whole empty row-width part of
-                  // the anchor (and the fan fanned off a rect the eye doesn't
-                  // see). The dial and the Mix pill form the LEFT cluster that
-                  // spaceBetween pins to the row's leading edge.
-                  Row(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: categories.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (_, i) => _categoryPill(categories[i], colors),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              GestureDetector(
+                key: const ValueKey('marketplace-mix-entry'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _toggleMixMode,
+                onTapDown: (_) => setState(() => _mixEntryPressed = true),
+                onTapUp: (_) => setState(() => _mixEntryPressed = false),
+                onTapCancel: () => setState(() => _mixEntryPressed = false),
+                child: AnimatedScale(
+                  scale: _mixEntryPressed ? 0.96 : 1.0,
+                  duration: const Duration(milliseconds: 110),
+                  curve: Curves.easeOutCubic,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _mixActive
+                          ? colors.accent.withValues(alpha: 0.12)
+                          : colors.card,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: _mixActive ? colors.accent : colors.divider,
+                        width: _mixActive ? 1.2 : 0.5,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: MixDie(active: _mixActive),
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          'Mix',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _mixActive
+                                ? colors.accent
+                                : colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              GestureDetector(
+                key: const ValueKey('marketplace-near-you'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _toggleNearYou,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: nearYou
+                        ? colors.accent.withValues(alpha: 0.12)
+                        : colors.card,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: nearYou ? colors.accent : colors.divider,
+                      width: nearYou ? 1.2 : 0.5,
+                    ),
+                  ),
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      CategorySpeedDial(
-                        key: const ValueKey('marketplace-category-dial'),
-                        categories: _dialCategoriesFor(colors.isDark),
-                        selectedWire: _selectedCategory,
-                        colors: colors,
-                        onSelected: (wire) async {
-                          AzamanHaptics.toggle();
-                          setState(() => _selectedCategory = wire);
-                          if (_mixActive) {
-                            // Inside Mix the dial is the CATEGORY SELECTOR: translate
-                            // through the ONE dial↔discovery boundary (the dial's
-                            // REAL_ESTATE "Stay" is the discovery endpoint's
-                            // HOSPITALITY; the mismatch can never build an invalid
-                            // query and never silently defaults to Eat).
-                            await ref
-                                .read(marketplaceMixProvider.notifier)
-                                .selectCategory(
-                                  MixDialCategoryBoundary.dialToMix(wire),
-                                );
-                            // WORKSTREAM H: while Mix co-activated the
-                            // proximity feed, the dial is BOTH feeds'
-                            // category selector — the nearby search
-                            // re-fires with the same wire, so the rails
-                            // and the discovery feed never disagree.
-                            if (_nearYouActive) _fireNearby();
-                          } else {
-                            _fireSearch();
-                          }
-                        },
+                      Icon(
+                        Icons.near_me_rounded,
+                        size: 14,
+                        color: nearYou ? colors.accent : colors.textTertiary,
                       ),
-                      // 2026-10-20: the faint vertical divider separates the
-                      // CATEGORY DIAL from the MIX CONTROL — it no longer
-                      // lives inside the Mix pill between its die and label.
-                      // One 1px rule + 8px breathing space on each side:
-                      // the cluster stays usable at 320dp without clipping.
-                      const SizedBox(width: 8),
-                      Container(
-                        key: const ValueKey('marketplace-dial-mix-divider'),
-                        width: 1,
-                        height: 18,
-                        color: colors.divider.withValues(alpha: 0.7),
-                      ),
-                      const SizedBox(width: 8),
-                      // MARKETPLACE MIX — the in-place cross-store mode. The button
-                      // TOGGLES the mode inside this screen (no route is pushed); the
-                      // custom-painted isometric die is its mark, separated from the
-                      // label by a faint vertical divider with breathing space around
-                      // it. Same control-row grammar as Near You — additive slot, no
-                      // other control moves.
-                      GestureDetector(
-                        key: const ValueKey('marketplace-mix-entry'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _toggleMixMode,
-                        // Whole-button pressed feedback: the entire pill
-                        // (die + label together) dips on pointer-down and
-                        // springs back — visual only; nothing commits
-                        // before the completed tap.
-                        onTapDown: (_) =>
-                            setState(() => _mixEntryPressed = true),
-                        onTapUp: (_) =>
-                            setState(() => _mixEntryPressed = false),
-                        onTapCancel: () =>
-                            setState(() => _mixEntryPressed = false),
-                        child: AnimatedScale(
-                          scale: _mixEntryPressed ? 0.96 : 1.0,
-                          duration: const Duration(milliseconds: 110),
-                          curve: Curves.easeOutCubic,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 7,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _mixActive
-                                  ? colors.accent.withValues(alpha: 0.12)
-                                  : colors.card,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: _mixActive
-                                    ? colors.accent
-                                    : colors.divider,
-                                width: _mixActive ? 1.2 : 0.5,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                // The die: breathing space around it, then
-                                // the label. (The vertical divider used to
-                                // sit here, inside the pill — it now separates
-                                // the dial from this control.)
-                                Padding(
-                                  padding: const EdgeInsets.all(2),
-                                  child: MixDie(active: _mixActive),
-                                ),
-                                const SizedBox(width: 7),
-                                Text(
-                                  'Mix',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: _mixActive
-                                        ? colors.accent
-                                        : colors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                      const SizedBox(width: 5),
+                      Text(
+                        'Near You',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: nearYou
+                              ? FontWeight.w700
+                              : FontWeight.w600,
+                          color: nearYou
+                              ? colors.accent
+                              : colors.textSecondary,
                         ),
                       ),
                     ],
                   ),
-                  // 2026-10-06 VISUAL PASS — Near You moves to the FAR END of the
-                  // control row: it reads as the secondary location/filter
-                  // utility, visually belonging to the row's end rather than to the
-                  // category fan. The dial is NOT stretched to force the
-                  // alignment; spaceBetween takes the free row width between the
-                  // clusters (a flex Spacer is illegal inside a horizontal
-                  // scrollable, where the strip can exceed the viewport).
-                  // Near You — the ONLY control outside the category selector
-                  // (location icon, same pill language). Toggling off returns to
-                  // the list view.
-                  GestureDetector(
-                    key: const ValueKey('marketplace-near-you'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _toggleNearYou,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: nearYou
-                            ? colors.accent.withValues(alpha: 0.12)
-                            : colors.card,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: nearYou ? colors.accent : colors.divider,
-                          width: nearYou ? 1.2 : 0.5,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.near_me_rounded,
-                            size: 14,
-                            color: nearYou
-                                ? colors.accent
-                                : colors.textTertiary,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            'Near You',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: nearYou
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                              color: nearYou
-                                  ? colors.accent
-                                  : colors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          );
-        },
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _categoryPill(
+    _MarketplaceCategoryOption option,
+    AzamanColors colors,
+  ) {
+    final selected = _selectedCategory == option.wire;
+    final fill = selected
+        ? (option.accent ?? colors.textPrimary)
+        : colors.card;
+    final ink = !selected
+        ? colors.textPrimary
+        : (option.accent == null
+              ? colors.background
+              : (option.accent!.computeLuminance() > 0.4
+                    ? const Color(0xFF1A1F2B)
+                    : Colors.white));
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Category: ${option.label}',
+      child: GestureDetector(
+        key: ValueKey('marketplace-category-${option.label}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _selectCategory(option.wire),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(999),
+            border: selected ? null : Border.all(color: colors.divider),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.12),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(option.icon, size: 16, color: ink),
+              const SizedBox(width: 6),
+              Text(
+                option.label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: ink,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  /// Opens the story viewer for a business's stories (not their profile).
-  ///
-  /// Real rail: GET /api/marketplace/business/:id/stories (the only backend
-  /// route that serves business stories). The former stories fetch used a
-  /// dead path — that route never existed on the backend, so every
-  /// production tap silently fell back to the profile. Demo mode serves the
-  /// same production shape from the seeded marketplace stories.
   Future<void> _openBusinessStories(BuildContext context, String bizId) async {
     try {
       final stories = await ref
@@ -1698,6 +1365,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     switch (cat) {
       case 'FOOD_BEVERAGE':
         return 'restaurants';
+      case 'HOSPITALITY':
       case 'REAL_ESTATE':
         return 'hotels & stays';
       case 'LOGISTICS':
@@ -1712,10 +1380,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         return 'businesses';
     }
   }
-
-  // ── Results bar (slim control row) ─────────────────────────────────────────
-
-  // ── Real map mode (§1) ─────────────────────────────────────────────────────
 
   void _showBusinessPreviewSheet(BusinessLocation loc) {
     showModalBottomSheet(
@@ -1822,12 +1486,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   ]
   ''';
 
-  // ── Near You proximity feed (G2) ───────────────────────────────────────────
-
-  /// The distance-ordered proximity list. Server-ordered by distance
-  /// (haversine, 0.1 km rounding) — the client NEVER re-sorts it, so the
-  /// list and the map markers can never disagree. Failure and emptiness
-  /// are distinct truthful states, exactly like the search list.
   Widget _nearYouList(AzamanColors colors) {
     final state = ref.watch(nearbySearchProvider);
 
@@ -1852,9 +1510,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }
 
     if (state.locations.isEmpty) {
-      // A failed location resolve is its OWN truthful state — not "no
-      // businesses" and not a search failure. The neighborhood was never
-      // queried because there is no origin to measure from.
       if (_locationError != null && !_resolvingLocation) {
         return ListView(
           children: [
@@ -1917,7 +1572,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               location: loc,
               onTap: () {
                 final bizId = loc.bizId ?? loc.businessProfileId;
-                if (bizId.isEmpty) return; // nothing to open — never guess
+                if (bizId.isEmpty) return;
                 context.push(AzRoutes.businessProfile(bizId));
               },
             )
@@ -1932,20 +1587,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  // ── List mode ──────────────────────────────────────────────────────────────
-
   Widget _listMode(AzamanColors colors) {
-    // G2 — Near You owns the LIST while active: the distance-ordered
-    // proximity feed, an entirely separate provider from the search list.
     if (_nearYouActive) return _nearYouList(colors);
 
     final state = ref.watch(businessSearchProvider);
 
     if (state.isLoading) return _listShimmer(colors);
 
-    // TRUTHFUL FAILURE (Workstream F): a DEAD search request is never
-    // "No businesses found" — an empty result and a failed request are
-    // different facts; the failure gets its own state and a real retry.
     if (state.error != null && state.results.isEmpty) {
       return ListView(
         children: [
@@ -1963,9 +1611,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }
 
     final results = _applySortFilter(state.results);
-    // The varied grid: two cards per row; admin-featured businesses
-    // (`featured`, AZM-backend #448) are full-width banners. An older
-    // server without the flag keeps the steady rhythm (every 5th).
     final rows = marketplaceGridRows(results);
 
     if (results.isEmpty) {
@@ -2017,23 +1662,16 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     return ListView.builder(
       key: const ValueKey('marketplace_results_list'),
       controller: _scrollCtrl,
-      // Persistent-nav occlusion fix: the bottom inset is the LIVE band
-      // height the shell publishes (navBandClearance) — not a magic 120
-      // that could under/over-pad per device — plus breathing room.
       padding: EdgeInsets.fromLTRB(
         12,
         4,
         12,
         navBandClearance(context) + kNavBandGap,
       ),
-      // REVIEW §5 — the tail sentinel renders while more pages exist OR a
-      // later-page fetch failed (the inline retry replaces the spinner).
       itemCount:
           rows.length +
           ((state.hasMore || state.loadMoreError != null) ? 1 : 0),
       itemBuilder: (ctx, i) {
-        // Tail sentinel: inline accessible retry when a later-page fetch
-        // failed; the infinite-scroll spinner while a page is in flight.
         if (i >= rows.length) {
           if (state.loadMoreError != null) {
             return Semantics(
@@ -2092,19 +1730,12 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  // ── LIST shimmer ────────────────────────────────────────────────────────────
-
   Widget _listShimmer(AzamanColors colors) {
     return Shimmer.fromColors(
       baseColor: colors.card,
       highlightColor: colors.softSurface,
       child: ListView.builder(
         key: const ValueKey('marketplace_shimmer_list'),
-        // Occlusion fix: the loading list is a scrollable under the
-        // persistent band too — the old hardcoded 60 left the last
-        // skeleton rows painting behind the pill on devices where the
-        // band's published inset is larger. Same live clearance as the
-        // results list, plus the same breathing room.
         padding: EdgeInsets.fromLTRB(
           12,
           4,
@@ -2112,7 +1743,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           navBandClearance(context) + kNavBandGap,
         ),
         itemCount: 4,
-        // The skeleton has the grid's shape: two card blocks per row.
         itemBuilder: (_, __) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 5),
           child: Row(
@@ -2121,7 +1751,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 if (i > 0) const SizedBox(width: 10),
                 Expanded(
                   child: Container(
-                    height: 236,
+                    height: 196,
                     decoration: BoxDecoration(
                       color: colors.card,
                       borderRadius: BorderRadius.circular(kGridCardRadius),
@@ -2135,8 +1765,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       ),
     );
   }
-
-  // ── MAP mode (unchanged from previous version) ─────────────────────────────
 
   Widget _mapMode(AzamanColors colors) {
     final state = ref.watch(nearbySearchProvider);
@@ -2178,14 +1806,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }
 
     final locations = state.locations;
-    // TRUTHFUL FAILURE (Workstream E): a failed nearby search is a FAILURE,
-    // never "No businesses nearby" — an empty result and a dead request are
-    // different facts; NearbyOutcome decides the two in ONE place.
     if (locations.isEmpty) {
       return NearbyOutcome(error: state.error, onRetry: _fireNearby);
     }
 
-    // §1: Real embedded GoogleMap instead of a list view
     return Stack(
       children: [
         GoogleMap(
@@ -2196,8 +1820,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           markers: markersFromSpecs(
             buildNearbyMarkerSpecs(locations),
             onTap: (spec) {
-              // A pin no longer in the list opens nothing, never the
-              // first business in its place.
               final loc = nearbyLocationForSpec(locations, spec);
               if (loc != null) _showBusinessPreviewSheet(loc);
             },
@@ -2209,10 +1831,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         ),
         Positioned(
           right: 16,
-          // Occlusion fix: this Expanded area ends BEHIND the persistent
-          // band (the page is the Marketplace root tab under extendBody),
-          // so a fixed 16 sat the button under the pill. Anchor it to the
-          // live band clearance instead.
           bottom: navBandClearance(context) + kNavBandGap,
           child: _recenterButton(colors),
         ),
@@ -2293,9 +1911,3 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 }
-
-// =============================================================================
-// ── Portal world card (2026-09-30) ───────────────────────────────────────────
-
-/// Immutable view-model for one portal world: the category identity plus a
-/// truthful count and preview derived from the loaded search state.
