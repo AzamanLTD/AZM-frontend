@@ -1,9 +1,9 @@
 // lib/widgets/peer_transfer_card.dart
 // =============================================================================
 // PEER TRANSFER CARD — animated money-card rendering for friend-to-friend
-// USDC transfers in chat (TRANSFER_SENT / TRANSFER_COMPLETED / TRANSFER_
-// DECLINED / TRANSFER_REQUEST). Replaces the old plain-text "Sent 12.00 USDC"
-// bubble with a proper card: gradient face, big amount, direction, status.
+// transfers in chat (TRANSFER_SENT / TRANSFER_COMPLETED / TRANSFER_
+// DECLINED / TRANSFER_REQUEST). Replaces the old plain-text bubble with a
+// proper card: gradient face, big amount, direction, status.
 //
 // Skins: `skin` picks the gradient. Default skin (null / 'classic') uses the
 // Azaman brand gradient. Additional skins are purchasable in the Azaman
@@ -75,7 +75,7 @@ class PeerTransferCard extends StatelessWidget {
     final status = (meta['status'] ?? 'COMPLETED').toString().toUpperCase();
     final skin = resolveSkin(meta['cardSkin']?.toString());
     final amount = message.amount ?? 0.0;
-    final currency = message.currency ?? 'USDC';
+    final currency = message.currency ?? 'GHS';
     final isRequest = message.kind == MessageKind.transferRequest;
     final isDeclined = status == 'DECLINED';
 
