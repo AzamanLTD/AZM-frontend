@@ -228,7 +228,7 @@ class ReceiptItem {
       amount: amountRaw is num
           ? amountRaw.toDouble()
           : double.tryParse(amountRaw.toString()) ?? 0.0,
-      currency: (json['currency'] ?? 'USDC').toString(),
+      currency: (json['currency'] ?? 'GHS').toString(),
       reference: json['reference']?.toString(),
       type: (json['type'] ?? 'SEND').toString(),
       status: (json['status'] ?? 'COMPLETED').toString(),
