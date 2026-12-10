@@ -6,11 +6,12 @@
 //   • [BusinessGridCard] — the compact card, two per row: a cover inset at
 //     the top with its own rounded corners, the squircle logo overlapping
 //     the cover's bottom-left edge, the name with the icon-only category
-//     mark beside it, a bookmark button, a muted subtitle, a small stats
-//     box (rating, open status) and a full-width "Open" stadium button.
+//     mark beside it, a bookmark button, a muted subtitle, and a small
+//     stats box (rating, open status). Tapping anywhere on the card opens
+//     the shop directly (Hero cover + logo flight).
 //   • [BusinessBannerCard] — the full-bleed banner that spans both
 //     columns: the cover fills the card under a colour gradient, the
-//     bookmark is glass, the stats box a translucent outline.
+//     bookmark is glass, and the stats box is a translucent outline.
 //
 // Banners ([marketplaceGridRows]): an Azaman admin features a business
 // (`featured: true` on the search payload, AZM-backend #448) and it is drawn
@@ -31,13 +32,13 @@
 //     [toggleBusinessSaved], AZM-backend PR #370): a rejected toggle rolls
 //     back and says so.
 //
-// Opening: tapping the card, or its "Open" button, pushes the real
-// /business/:bizId route. The card's cover and logo are Heroes tagged
-// like the storefront header ('biz-cover-<id>' / 'biz-logo-<id>'), so they
-// fly into the store. Hero flights only run between PageRoutes, which is
-// why this is a route push and not an OpenContainer (its ModalRoute never
-// starts a Hero flight). A business that shows twice on the page gets the
-// Heroes only on its first card, so every tag stays unique.
+// Opening: tapping the card pushes the real /business/:bizId route. The
+// card's cover and logo are Heroes tagged like the storefront header
+// ('biz-cover-<id>' / 'biz-logo-<id>'), so they fly into the store. Hero
+// flights only run between PageRoutes, which is why this is a route push
+// and not an OpenContainer (its ModalRoute never starts a Hero flight). A
+// business that shows twice on the page gets the Heroes only on its first
+// card, so every tag stays unique.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -704,54 +705,6 @@ class _StatItem extends StatelessWidget {
   }
 }
 
-class _OpenButton extends StatelessWidget {
-  const _OpenButton({
-    required this.business,
-    required this.label,
-    required this.fill,
-    required this.ink,
-    required this.onTap,
-    required this.height,
-  });
-
-  final BusinessProfile business;
-  final String label;
-  final Color fill;
-  final Color ink;
-  final VoidCallback onTap;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: '$label ${business.businessName}',
-      excludeSemantics: true,
-      child: GestureDetector(
-        key: ValueKey('business-grid-open-button-${business.bizId}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          height: height,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(height / 2),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: ink,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 bool _follows(WidgetRef ref, BusinessProfile business) {
   final following = ref.watch(followingListProvider).valueOrNull ?? const [];
   return following.any(
@@ -799,12 +752,14 @@ class BusinessGridCard extends ConsumerWidget {
       shopBuilder: shopBuilder,
       builder: (context, open) => Semantics(
         container: true,
+        button: true,
+        label: 'Open ${business.businessName}',
         child: GestureDetector(
           key: ValueKey('business-grid-card-${business.bizId}'),
           behavior: HitTestBehavior.opaque,
           onTap: open,
           child: Padding(
-            padding: const EdgeInsets.all(5),
+            padding: const EdgeInsets.fromLTRB(5, 5, 5, 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -849,11 +804,8 @@ class BusinessGridCard extends ConsumerWidget {
                     ],
                   ),
                 ),
-                // With no rating and no hours, centre the name block in
-                // the space the row gives this card instead of a blank gap.
-                if (!hasStats) const Spacer(),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(7, 6, 5, 0),
+                  padding: const EdgeInsets.fromLTRB(7, 8, 5, 0),
                   child: Row(
                     children: [
                       Expanded(
@@ -905,20 +857,6 @@ class BusinessGridCard extends ConsumerWidget {
                     ),
                   ),
                 ],
-                // Rows of cards share one height; the button stays at
-                // the bottom whatever the stats box shows.
-                const Spacer(),
-                const SizedBox(height: 8),
-                _OpenButton(
-                  business: business,
-                  label: 'Open',
-                  fill: dark
-                      ? const Color(0xFFFFFFFF)
-                      : const Color(0xFF15181C),
-                  ink: dark ? const Color(0xFF15181C) : const Color(0xFFFFFFFF),
-                  onTap: open,
-                  height: 34,
-                ),
               ],
             ),
           ),
@@ -931,7 +869,7 @@ class BusinessGridCard extends ConsumerWidget {
 // ── The full-bleed banner (spans both columns) ───────────────────────────────
 
 const double kGridBannerRadius = 26;
-const double kGridBannerHeight = 216;
+const double kGridBannerHeight = 200;
 
 class BusinessBannerCard extends ConsumerWidget {
   const BusinessBannerCard({
@@ -951,6 +889,7 @@ class BusinessBannerCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
     final cat = BusinessCategories.fromWire(business.category);
+    final hasStats = businessGridHasStats(business);
     const ink = Color(0xFFFFFFFF);
     const muted = Color(0xCCFFFFFF);
     final tint = Color.lerp(cat.color, const Color(0xFF000000), 0.55)!;
@@ -962,6 +901,8 @@ class BusinessBannerCard extends ConsumerWidget {
       shopBuilder: shopBuilder,
       builder: (context, open) => Semantics(
         container: true,
+        button: true,
+        label: 'Open ${business.businessName}',
         child: GestureDetector(
           key: ValueKey('business-grid-banner-${business.bizId}'),
           behavior: HitTestBehavior.opaque,
@@ -1055,33 +996,16 @@ class BusinessBannerCard extends ConsumerWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            child: _Stats(
-                              business: business,
-                              ink: ink,
-                              muted: muted,
-                              outline: const Color(0x40FFFFFF),
-                              fill: const Color(0x14FFFFFF),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          SizedBox(
-                            width: 120,
-                            child: _OpenButton(
-                              business: business,
-                              label: 'Open market',
-                              fill: const Color(0xFFFFFFFF),
-                              ink: const Color(0xFF15181C),
-                              onTap: open,
-                              height: 38,
-                            ),
-                          ),
-                        ],
-                      ),
+                      if (hasStats) ...[
+                        const SizedBox(height: 10),
+                        _Stats(
+                          business: business,
+                          ink: ink,
+                          muted: muted,
+                          outline: const Color(0x40FFFFFF),
+                          fill: const Color(0x14FFFFFF),
+                        ),
+                      ],
                     ],
                   ),
                 ),
