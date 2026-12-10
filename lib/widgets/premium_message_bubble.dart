@@ -262,7 +262,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '${msg.senderUsername ?? 'They'} requested ${(msg.amount ?? 0).toStringAsFixed(2)} ${msg.currency ?? 'USDC'}',
+              '${msg.senderUsername ?? 'They'} requested ${(msg.amount ?? 0).toStringAsFixed(2)} ${msg.currency ?? 'GHS'}',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: c.textPrimary,
@@ -464,7 +464,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
             ],
             ChatMoneyCard(
               amount: msg.amount ?? 0.0,
-              currency: msg.currency ?? 'USDC',
+              currency: msg.currency ?? 'GHS',
               isMe: _isMe,
               contactName: !_isMe ? (msg.senderUsername ?? 'Unknown') : '',
               status:
