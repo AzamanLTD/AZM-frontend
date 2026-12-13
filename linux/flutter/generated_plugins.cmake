@@ -9,6 +9,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   flutter_webrtc
   printing
   record_linux
+  rive_native
   sentry_flutter
   url_launcher_linux
 )

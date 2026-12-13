@@ -10,12 +10,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
+import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/az_paid_drop.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/seal/az_seal.dart';
 
 class BookingSuccessSheet extends ConsumerWidget {
   final String bookingRef;
@@ -121,6 +123,14 @@ class BookingSuccessSheet extends ConsumerWidget {
     );
   }
 
+  /// The paid figure exactly as the Paid row shows it; null when the sheet
+  /// only knows a fare it did not charge (nothing to confirm).
+  String? _sealFigure() {
+    if (paidTotalGhs != null) return AzMoney.ghsExact(paidTotalGhs);
+    if (paidTotalUsdc != null) return '\$${_exact(paidTotalUsdc!)} USDC';
+    return null;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
@@ -137,18 +147,19 @@ class BookingSuccessSheet extends ConsumerWidget {
           if (!pending)
             AzPaidDrop(
               key: const ValueKey('booking-paid-drop'),
-              child: Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  color: colors.success.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
+              // The server confirmed the booking: the Seal, carrying the
+              // paid figure only while the money lock allows it.
+              child: AzSeal(
+                key: const ValueKey('booking-seal'),
+                state: AzSealState.confirmed,
+                accent: azSealAccent(
+                  variant: ref.watch(themeProvider).cardVariant,
                 ),
-                child: Icon(
-                  Icons.check_circle_rounded,
-                  color: colors.success,
-                  size: 40,
+                amountText: azSealAmountText(
+                  canViewMoney: ref.watch(moneyAccessProvider).canViewMoney,
+                  formatted: _sealFigure(),
                 ),
+                size: 88,
               ),
             )
           else
