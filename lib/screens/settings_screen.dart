@@ -34,7 +34,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/user_model.dart';
+import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/screens/labs_screen.dart';
 import 'package:azaman/providers/settings_provider.dart';
 import 'package:azaman/widgets/sensory_preferences_section.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -274,7 +276,27 @@ class SettingsScreen extends ConsumerWidget {
             ],
           ),
 
-          // ── SECURITY ──────────────────────────────────────────────────
+          // ── LABS ──────────────────────────────────────────────────────
+          _SectionHeader('Labs', colors: colors),
+          _Card(
+            colors: colors,
+            children: [
+              _NavRow(
+                colors: colors,
+                icon: Icons.science_outlined,
+                title: 'Labs',
+                subtitle: 'Early features, off by default',
+                // Unknown until the saved choices are read: "—", never 0.
+                trailingText: _labsLabel(ref.watch(labsProvider).enabledCount),
+                onTap: () {
+                  AzamanHaptics.nav();
+                  pushWithVerticalTransition(context, const LabsScreen());
+                },
+              ),
+            ],
+          ),
+
+          // ── SECURITY ──
           _SectionHeader('Security', colors: colors),
           _Card(
             colors: colors,
@@ -582,6 +604,9 @@ class SettingsScreen extends ConsumerWidget {
 // the same height (56–64) regardless of variant (nav, toggle), so the
 // list reads as a coherent stack.
 // =============================================================================
+
+String _labsLabel(int? enabled) =>
+    enabled == null ? '\u2014' : (enabled == 0 ? 'Off' : '$enabled on');
 
 class _SectionHeader extends StatelessWidget {
   final String title;
