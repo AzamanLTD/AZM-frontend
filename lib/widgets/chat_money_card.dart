@@ -7,6 +7,8 @@
 //   • SENT → shows amount + recipient + reference, download receipt icon
 //   • REQUEST (isMe=false, pending) → shows Accept / Decline action buttons
 //     embedded in the card, like Add Money / Withdraw on the P2P card
+//   • RECEIVED (isMe=false, completed) → the first time it is seen, it drops
+//     into place like an Eat / Shop checkout (ChatPaidMoment, 2026-12-09)
 //
 // Usage:
 //   ChatMoneyCard(
@@ -33,6 +35,7 @@ import 'package:intl/intl.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
 import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/widgets/chat/chat_paid_moment.dart';
 import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 
 /// Money that arrives in a CHAT is still money. A transfer card carries the
@@ -216,6 +219,23 @@ class _ChatMoneyCardState extends ConsumerState<ChatMoneyCard>
     return fmt.format(v);
   }
 
+  // ── Paid moment ────────────────────────────────────────────────────────────
+  /// Money a friend sent the viewer that the server says has landed. Only
+  /// this gets the drop: what you sent, requests and pending/failed
+  /// transfers never celebrate.
+  bool get _isIncomingPayment =>
+      !widget.isMe && !widget.isRequest && widget.status == 'completed';
+
+  /// One payment, one key: its reference when it has one.
+  String get _paidMomentKey {
+    final reference = widget.reference;
+    if (reference != null && reference.isNotEmpty) {
+      return 'transfer:$reference';
+    }
+    return 'transfer:${widget.timestamp.millisecondsSinceEpoch}:'
+        '${widget.amount}:${widget.contactName}';
+  }
+
   // ── Build ──────────────────────────────────────────────────────────────────
   /// True while the money gate is shut: figures are masked and no money
   /// action can be composed from a chat bubble.
@@ -224,7 +244,7 @@ class _ChatMoneyCardState extends ConsumerState<ChatMoneyCard>
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width * 0.74;
-    return Align(
+    final card = Align(
       alignment: widget.isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),
@@ -323,6 +343,14 @@ class _ChatMoneyCardState extends ConsumerState<ChatMoneyCard>
           ),
         ),
       ),
+    );
+    // Getting paid lands like a checkout: once, when fresh, never replayed.
+    // The amount stays behind the money gate either way.
+    return ChatPaidMoment(
+      momentKey: _paidMomentKey,
+      at: widget.timestamp,
+      landed: _isIncomingPayment,
+      child: card,
     );
   }
 

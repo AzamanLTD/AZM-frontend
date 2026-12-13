@@ -9,6 +9,9 @@
 // The card reads its live state from the server (paid by someone else,
 // declined, expired) and falls back to the snapshot in the message while
 // that loads. Flat, on the chat's own bubble colours.
+//
+// When the server says it was paid, the person it was paid for sees the card
+// drop into place once, like a checkout (ChatPaidMoment).
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -21,6 +24,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/shared_bill_service.dart';
+import 'package:azaman/widgets/chat/chat_paid_moment.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
@@ -120,18 +124,26 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
     final live = ref.watch(billPayRequestProvider(snapshot.id));
     final r = live.valueOrNull ?? snapshot;
     final tone = ChatToneScope.maybeOf(context) ?? ChatTone.of(ref.watch(themeProvider));
-    return BillPayRequestCardBody(
-      request: r,
-      isMe: widget.isMe,
-      tone: tone,
-      busy: _busy,
-      // Until the live state arrives, never offer to pay a card the server
-      // may already have closed.
-      canPay: live.hasValue && r.canPay,
-      onPay: () => _pay(r),
-      onDecline: () => _respond(r, decline: true),
-      onCancel: () => _respond(r, decline: false),
-      onReceipt: r.paymentId == null ? null : () => _receipt(r.paymentId!),
+    return ChatPaidMoment(
+      momentKey: 'bill-pay:${snapshot.id}',
+      at: widget.message.timestamp,
+      // Only the server's word counts (never the message snapshot), and only
+      // for the person the bill was paid for: the payer already had their
+      // moment in the receipt sheet.
+      landed: widget.isMe && live.valueOrNull?.status == 'PAID',
+      child: BillPayRequestCardBody(
+        request: r,
+        isMe: widget.isMe,
+        tone: tone,
+        busy: _busy,
+        // Until the live state arrives, never offer to pay a card the server
+        // may already have closed.
+        canPay: live.hasValue && r.canPay,
+        onPay: () => _pay(r),
+        onDecline: () => _respond(r, decline: true),
+        onCancel: () => _respond(r, decline: false),
+        onReceipt: r.paymentId == null ? null : () => _receipt(r.paymentId!),
+      ),
     );
   }
 }
