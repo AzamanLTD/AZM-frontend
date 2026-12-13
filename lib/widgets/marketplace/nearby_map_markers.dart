@@ -63,7 +63,10 @@ const double kNearbyMarkerFallbackHue = 0.0;
 List<NearbyMarkerSpec> buildNearbyMarkerSpecs(
   List<BusinessLocation> locations,
 ) {
+  // A location without coordinates (an online-only shop) has no pin: it is
+  // skipped, never drawn at 0,0. Order of the rest is preserved.
   return locations
+      .where((loc) => loc.hasCoordinates)
       .map((loc) {
         final wire = loc.businessCategory?.trim().isEmpty == true
             ? null
@@ -77,10 +80,10 @@ List<NearbyMarkerSpec> buildNearbyMarkerSpecs(
         }
         return NearbyMarkerSpec(
           id: loc.id,
-          position: LatLng(loc.latitude, loc.longitude),
+          position: LatLng(loc.latitude!, loc.longitude!),
           hue: hue,
           categoryWire: wire,
-          distanceKm: loc.distanceKm,
+          distanceKm: loc.distanceKmOrNull,
         );
       })
       .toList(growable: false);

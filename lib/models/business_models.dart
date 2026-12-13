@@ -563,8 +563,7 @@ class BusinessProfile {
   final String? description;
   final String? website;
   final String? logoUrl;
-  final String?
-  coverImageUrl; // Banner shown at top of StorefrontScreen AND marketplace accordion drop-down
+  final String? coverImageUrl; // Banner shown at top of StorefrontScreen AND marketplace accordion drop-down
   final String? contactEmail;
   final String? phoneNumber;
   final String? address;
@@ -1021,8 +1020,12 @@ class BusinessLocation {
   final String? region;
   final String? country;
   final String? phoneNumber;
-  final double latitude;
-  final double longitude;
+
+  /// Null when the outlet has no GPS fix (an online-only shop). Never treat
+  /// null as 0: that is a real point in the Gulf of Guinea. Use
+  /// [hasCoordinates] before drawing a pin, a distance or a directions link.
+  final double? latitude;
+  final double? longitude;
   final Map<String, dynamic>? operatingHours; // {mon: "8:00-22:00", ...}
   final List<String> galleryUrls;
   final bool isPrimary;
@@ -1044,11 +1047,11 @@ class BusinessLocation {
     required this.businessProfileId,
     required this.label,
     required this.address,
-    required this.latitude,
-    required this.longitude,
     required this.galleryUrls,
     required this.isPrimary,
     required this.isActive,
+    this.latitude,
+    this.longitude,
     this.city,
     this.region,
     this.country,
@@ -1072,8 +1075,8 @@ class BusinessLocation {
       region: json['region']?.toString(),
       country: json['country']?.toString(),
       phoneNumber: json['phoneNumber']?.toString(),
-      latitude: _toDouble(json['latitude']),
-      longitude: _toDouble(json['longitude']),
+      latitude: _toDoubleOrNull(json['latitude']),
+      longitude: _toDoubleOrNull(json['longitude']),
       operatingHours: json['operatingHours'] is Map<String, dynamic>
           ? json['operatingHours'] as Map<String, dynamic>
           : null,
@@ -1087,6 +1090,53 @@ class BusinessLocation {
       businessLogoUrl: _embeddedString(json, 'logoUrl'),
       businessVerified: _embeddedBool(json, 'isVerified'),
     );
+  }
+
+  /// True only when both coordinates are real, finite and in range. A
+  /// location without them (an online-only shop) has no map pin, no
+  /// distance and no directions.
+  bool get hasCoordinates {
+    final lat = latitude;
+    final lng = longitude;
+    return lat != null &&
+        lng != null &&
+        lat.isFinite &&
+        lng.isFinite &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180;
+  }
+
+  /// The maps directions link, or null when there are no coordinates.
+  String? get directionsUrl => hasCoordinates
+      ? 'https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude'
+      : null;
+
+  /// The distance to show, or null (render "—" or nothing, never 0 km).
+  /// Hidden when the location has no coordinates, whatever a payload says.
+  double? get distanceKmOrNull => hasCoordinates ? distanceKm : null;
+
+  /// Sorts nearest first; locations without a known distance go last, in
+  /// their original order. Does not change the input list.
+  static List<BusinessLocation> sortedByDistance(
+    Iterable<BusinessLocation> locations,
+  ) {
+    final indexed = locations.toList(growable: false);
+    final order = <BusinessLocation, int>{
+      for (var i = 0; i < indexed.length; i++) indexed[i]: i,
+    };
+    final copy = [...indexed];
+    copy.sort((a, b) {
+      final da = a.distanceKmOrNull;
+      final db = b.distanceKmOrNull;
+      if (da == null && db == null) return order[a]!.compareTo(order[b]!);
+      if (da == null) return 1;
+      if (db == null) return -1;
+      final c = da.compareTo(db);
+      return c != 0 ? c : order[a]!.compareTo(order[b]!);
+    });
+    return copy;
   }
 
   /// Reads a field from the row's slim embedded `businessProfile` object.

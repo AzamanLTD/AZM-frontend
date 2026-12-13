@@ -826,18 +826,18 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           onBookRoomType: (type) {
             if (route == null) return;
             context.push(
-              Uri.parse(
-                route,
-              ).replace(queryParameters: {'roomType': type}).toString(),
+              Uri.parse(route)
+                  .replace(queryParameters: {'roomType': type})
+                  .toString(),
             );
           },
           // A room picked from the building: the booking flow opens on it.
           onBookRoom: route == null
               ? null
               : (room) => context.push(
-                  Uri.parse(
-                    route,
-                  ).replace(queryParameters: {'roomId': room.id}).toString(),
+                  Uri.parse(route)
+                      .replace(queryParameters: {'roomId': room.id})
+                      .toString(),
                 ),
         ),
         const SizedBox(height: 16),
@@ -1560,9 +1560,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                   ),
                 ),
               ),
-              if (loc.distanceKm != null)
+              if (loc.distanceKmOrNull != null)
                 Text(
-                  '${loc.distanceKm!.toStringAsFixed(1)} km',
+                  '${loc.distanceKmOrNull!.toStringAsFixed(1)} km',
                   style: TextStyle(
                     color: colors.textTertiary,
                     fontSize: 12,
@@ -1585,29 +1585,30 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               style: TextStyle(color: colors.textTertiary, fontSize: 11.5),
             ),
           ],
-          const SizedBox(height: 10),
-          ScaleTap(
-            onTap: () {
-              AzamanHaptics.nav();
-              _launch(
-                'https://www.google.com/maps/dir/?api=1&destination=${loc.latitude},${loc.longitude}',
-              );
-            },
-            child: Row(
-              children: [
-                Icon(Icons.widgets_outlined, size: 15, color: colors.accent),
-                const SizedBox(width: 6),
-                Text(
-                  'Get directions',
-                  style: TextStyle(
-                    color: colors.accent,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
+          if (loc.directionsUrl != null) ...[
+            const SizedBox(height: 10),
+            ScaleTap(
+              key: const ValueKey('location-card-directions'),
+              onTap: () {
+                AzamanHaptics.nav();
+                _launch(loc.directionsUrl!);
+              },
+              child: Row(
+                children: [
+                  Icon(Icons.widgets_outlined, size: 15, color: colors.accent),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Get directions',
+                    style: TextStyle(
+                      color: colors.accent,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );

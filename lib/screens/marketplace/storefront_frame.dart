@@ -857,21 +857,17 @@ class _InfoSheet extends StatelessWidget {
         ? primaryLocation!.address
         : (business.address ?? '');
     if (address.isNotEmpty) {
-      final loc = primaryLocation;
+      // No coordinates (an online-only shop) → the address shows as plain
+      // text with no directions action.
+      final directions = primaryLocation?.directionsUrl;
       rows.add(
         _row(
           Icons.place_outlined,
           address,
-          loc == null || frame.onLaunch == null
+          directions == null || frame.onLaunch == null
               ? null
-              : () => _closeThen(
-                  context,
-                  () => frame.onLaunch!(
-                    'https://www.google.com/maps/dir/?api=1&destination='
-                    '${loc.latitude},${loc.longitude}',
-                  ),
-                ),
-          trailing: loc == null ? null : 'Directions',
+              : () => _closeThen(context, () => frame.onLaunch!(directions)),
+          trailing: directions == null ? null : 'Directions',
         ),
       );
     }
