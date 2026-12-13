@@ -128,7 +128,7 @@ class MixLocalFirstRails extends ConsumerWidget {
           _NearbyRowData(
             name: name,
             logoUrl: loc.businessLogoUrl,
-            distanceKm: loc.distanceKm,
+            distanceKm: loc.distanceKmOrNull,
           ),
         );
         if (nearbyRows.length >= maxNearby) break;

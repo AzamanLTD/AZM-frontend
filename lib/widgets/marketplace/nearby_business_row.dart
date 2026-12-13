@@ -39,7 +39,7 @@ class NearbyBusinessRow extends ConsumerWidget {
         ? colors.textTertiary
         : BusinessCategories.fromWire(categoryWire).color;
 
-    final distance = location.distanceKm;
+    final distance = location.distanceKmOrNull;
     final String? distanceLabel = distance == null
         ? null
         : distance < 1

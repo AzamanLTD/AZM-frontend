@@ -28,7 +28,7 @@ final discoverySnapshotProvider = Provider<DiscoverySnapshot>((ref) {
   if (nearby.locations.isNotEmpty) {
     distances = {};
     for (final loc in nearby.locations) {
-      final d = loc.distanceKm;
+      final d = loc.distanceKmOrNull;
       if (d == null) continue;
       final prev = distances[loc.businessProfileId];
       // A business with several locations is as near as its nearest one.
