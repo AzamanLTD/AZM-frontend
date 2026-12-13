@@ -182,6 +182,7 @@ dependencies:
   firebase_auth: ^5.7.0
   google_sign_in: ^7.2.0
   sign_in_with_apple: ^8.2.0
+  sensors_plus: ^7.1.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -203,6 +204,10 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
+
+  # Fragment shaders (lib/visual). Compiled at build time.
+  shaders:
+    - shaders/az_lit.frag
 
   # Binance-style assets
   assets:
