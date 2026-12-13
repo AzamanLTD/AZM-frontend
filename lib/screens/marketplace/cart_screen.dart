@@ -20,10 +20,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/widgets/az_paid_drop.dart';
+import 'package:azaman/widgets/seal/az_seal.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/saved_carts_provider.dart';
+import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -252,6 +254,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
       final itemCount = cart.items.length;
       final storeName = cart.businessName;
+      final totalLabel = cart.totalLabel;
       // The order exists now (paid or not): the cart's job is done. An
       // unpaid order is paid from My orders.
       ref.read(cartProvider.notifier).clearCart();
@@ -289,6 +292,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           orderId: choosing ? (orderData?['id'])?.toString() : null,
           outcome: outcome,
           colors: colors,
+          totalLabel: totalLabel,
         );
         widget.onCheckoutComplete?.call();
       }
@@ -326,7 +330,17 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     String? orderId,
     required _OrderOutcome outcome,
     required AzamanColors colors,
+    String? totalLabel,
   }) {
+    // The Seal's amount follows the money lock; its colour is the app's
+    // brand variant (the cart does not carry the store's own accent).
+    final sealAmount = azSealAmountText(
+      canViewMoney: ref.read(moneyAccessProvider).canViewMoney,
+      formatted: totalLabel,
+    );
+    final sealAccent = azSealAccent(
+      variant: ref.read(themeProvider).cardVariant,
+    );
     final store = businessName ?? 'the store';
     final (title, body, icon, tint) = switch (outcome) {
       _OrderOutcome.paid => (
@@ -384,15 +398,23 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             AzPaidDrop(
               key: ValueKey('order-paid-drop-${outcome.name}'),
               play: outcome == _OrderOutcome.paid,
-              child: Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: tint.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, color: tint, size: 36),
-              ),
+              child: outcome == _OrderOutcome.paid
+                  ? AzSeal(
+                      key: const ValueKey('order-paid-seal'),
+                      state: AzSealState.confirmed,
+                      accent: sealAccent,
+                      amountText: sealAmount,
+                      size: 88,
+                    )
+                  : Container(
+                      width: 64,
+                      height: 64,
+                      decoration: BoxDecoration(
+                        color: tint.withValues(alpha: 0.12),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(icon, color: tint, size: 36),
+                    ),
             ),
             const SizedBox(height: 16),
             Text(
@@ -1053,7 +1075,8 @@ class _CartPresentation {
           notesHint: 'Kitchen notes, allergies, preferences…',
           checkoutLabel: 'Send order',
           emptyTitle: 'Your tray is waiting',
-          emptyBody: 'Pick a dish from the menu and it will land here before you send the order.',
+          emptyBody:
+              'Pick a dish from the menu and it will land here before you send the order.',
           successTitle: 'Order sent!',
           icon: Icons.restaurant_menu_outlined,
           checkoutIcon: Icons.restaurant_rounded,
