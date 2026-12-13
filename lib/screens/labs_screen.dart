@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/labs/lab_flags.dart';
 import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/pouch_preview_screen.dart';
 import 'package:azaman/widgets/az_toggle.dart';
 
 class LabsScreen extends ConsumerWidget {
@@ -97,6 +98,44 @@ class LabsScreen extends ConsumerWidget {
               ],
             ),
           ),
+          if (labs.isEnabled(LabIds.newVisualEffects))
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              decoration: BoxDecoration(
+                color: colors.card,
+                borderRadius: BorderRadius.circular(18),
+                border: colors.isDark
+                    ? Border.all(color: colors.divider.withValues(alpha: 0.45))
+                    : null,
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: ListTile(
+                  key: const ValueKey('lab-open-pouch-preview'),
+                  title: Text(
+                    'Pouch preview',
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'The lit leather pouch you can tug. Shows no balance.',
+                    style: TextStyle(color: colors.textTertiary, fontSize: 12),
+                  ),
+                  trailing: Icon(
+                    Icons.chevron_right,
+                    color: colors.textTertiary,
+                  ),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const PouchPreviewScreen(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
