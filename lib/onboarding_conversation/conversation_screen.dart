@@ -1,0 +1,742 @@
+// =============================================================================
+// AZAMAN — CONVERSATIONAL ONBOARDING: THE SCREEN
+//
+// One question at a time, in a thread of lines that flow like lyrics. Behind
+// the Labs flag `conversation_onboarding` (off by default); the existing
+// sign-up and set-up screens stay the default until the owner flips it.
+//
+// Layout (two-tone): the upper tone carries the header, the progress ticks and
+// the greeter (or the celebration); the lower tone carries the thread and the
+// action bar that rides the keyboard. No glow, no decorative shadow.
+//
+// Everything the person has answered is shown only after the server said so
+// (see conversation_controller.dart). Unknown values show "—".
+// =============================================================================
+
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/onboarding_conversation/conversation_action_bar.dart';
+import 'package:azaman/onboarding_conversation/conversation_animation.dart';
+import 'package:azaman/onboarding_conversation/conversation_controller.dart';
+import 'package:azaman/onboarding_conversation/conversation_copy.dart';
+import 'package:azaman/onboarding_conversation/conversation_models.dart';
+import 'package:azaman/onboarding_conversation/conversation_rive.dart';
+import 'package:azaman/onboarding_conversation/conversation_widgets.dart';
+import 'package:azaman/onboarding_conversation/lyric_flow.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/screens/kyc_verification_screen.dart';
+import 'package:azaman/services/connectivity_service.dart';
+import 'package:azaman/services/sso_service.dart';
+import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/google_logo.dart';
+import 'package:azaman/widgets/seal/az_seal.dart';
+
+class ConversationOnboardingScreen extends ConsumerStatefulWidget {
+  const ConversationOnboardingScreen({
+    super.key,
+    this.onFinished,
+    this.onExistingAccount,
+  });
+
+  /// Called once the server confirmed the set-up. Defaults to the phone step,
+  /// the same place the current onboarding goes next.
+  final VoidCallback? onFinished;
+
+  /// Called when Google or Apple signed in to an account that already existed.
+  final VoidCallback? onExistingAccount;
+
+  @override
+  ConsumerState<ConversationOnboardingScreen> createState() =>
+      _ConversationOnboardingScreenState();
+}
+
+class _ConversationOnboardingScreenState
+    extends ConsumerState<ConversationOnboardingScreen>
+    with WidgetsBindingObserver {
+  final TextEditingController _text = TextEditingController();
+  final FocusNode _focus = FocusNode();
+  final LyricSkip _skip = LyricSkip();
+  String _email = '';
+  bool _hidePassword = true;
+
+  ConversationController get _ctrl =>
+      ref.read(conversationControllerProvider.notifier);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final online = ref.read(connectivityProvider).value;
+      if (online != null) _ctrl.setOnline(online);
+      _focus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _text.dispose();
+    _focus.dispose();
+    _skip.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final s = ref.read(conversationControllerProvider);
+    if (state == AppLifecycleState.resumed &&
+        s.step == ConvStep.kyc &&
+        s.kycStarted &&
+        s.kyc != KycPhase.verified) {
+      _ctrl.refreshKyc();
+    }
+  }
+
+  bool _isTextStep(ConversationState s) =>
+      s.step == ConvStep.handle ||
+      s.step == ConvStep.referral ||
+      (s.step == ConvStep.signIn &&
+          (s.signInStage == SignInStage.emailAddress ||
+              s.signInStage == SignInStage.emailPassword));
+
+  void _onStateChange(ConversationState? prev, ConversationState next) {
+    final moved =
+        prev == null ||
+        prev.step != next.step ||
+        prev.signInStage != next.signInStage;
+    if (moved) {
+      if (next.step == ConvStep.handle) {
+        _text.value = TextEditingValue(
+          text: next.handleDraft,
+          selection: TextSelection.collapsed(offset: next.handleDraft.length),
+        );
+      } else {
+        _text.clear();
+      }
+      if (_isTextStep(next)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _focus.requestFocus();
+        });
+      } else {
+        _focus.unfocus();
+      }
+      if (prev != null && prev.step != next.step) _announce(next);
+    }
+    if (next.completed && !(prev?.completed ?? false)) {
+      (widget.onFinished ?? () => context.go(AzRoutes.verifyPhone))();
+    }
+    if (next.existingAccount && !(prev?.existingAccount ?? false)) {
+      (widget.onExistingAccount ?? () => context.go(AzRoutes.shell))();
+    }
+  }
+
+  /// A step's lines are read once, as one announcement, not word by word.
+  void _announce(ConversationState s) {
+    final lines = s.thread
+        .where((t) => t.step == s.step && t.kind != ThreadKind.answer)
+        .map((t) => t.text)
+        .join(' ');
+    if (lines.isEmpty) return;
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      lines,
+      Directionality.of(context),
+    );
+  }
+
+  // ── sign-in with Google or Apple ──────────────────────────────────────────
+
+  Future<void> _sso(SsoProvider provider) async {
+    final ctrl = _ctrl;
+    ctrl.setBusy(true);
+    try {
+      final svc = ref.read(ssoServiceProvider);
+      final res = provider == SsoProvider.google
+          ? await svc.signInWithGoogle(ref)
+          : await svc.signInWithApple(ref);
+      ctrl.setBusy(false);
+      ctrl.ssoSucceeded(username: res.user.username, isNewUser: res.isNewUser);
+    } on SsoCancelledException {
+      ctrl.setBusy(false);
+    } on SsoNotConfiguredException catch (e) {
+      ctrl.ssoFailed(e.reason);
+    } on SsoException catch (e) {
+      ctrl.ssoFailed(e.message);
+    } catch (_) {
+      ctrl.ssoFailed(ConversationCopy.serverTrouble);
+    }
+  }
+
+  // ── build ─────────────────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.watch(conversationControllerProvider);
+    final colors = ref.watch(themeProvider).colors;
+    final tier = azTierOf(context, ref);
+    final anim = ref.watch(onboardingAnimationsProvider);
+
+    ref.listen<ConversationState>(
+      conversationControllerProvider,
+      _onStateChange,
+    );
+    ref.listen<AsyncValue<bool>>(connectivityProvider, (_, next) {
+      final v = next.value;
+      if (v != null) _ctrl.setOnline(v);
+    });
+
+    final mq = MediaQuery.of(context);
+    final scale = mq.textScaler.scale(16) / 16;
+    final availableH = mq.size.height - mq.viewInsets.bottom;
+    final short = availableH < 520;
+    final showGreeter = scale < 1.3 && !short;
+    final upperInk = colors.isDark ? Colors.white : Colors.black;
+
+    final mood = switch (s.handlePhase) {
+      HandleCheckPhase.free => 1,
+      HandleCheckPhase.taken || HandleCheckPhase.invalid => 2,
+      _ => 0,
+    };
+
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      backgroundColor: colors.background,
+      body: Stack(
+        children: [
+          Column(
+            children: [
+              // ── upper tone ──
+              SafeArea(
+                bottom: false,
+                child: Column(
+                  children: [
+                    ConvHeader(state: s, colors: colors, onBack: _ctrl.back),
+                    if (s.step == ConvStep.celebration && scale < 1.6)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: anim.build(
+                          context,
+                          SlotRequest(
+                            slot: OnboardingSlot.celebrate,
+                            tier: tier,
+                            accent: colors.accent,
+                            ink: upperInk,
+                            size: short ? 72 : 104,
+                            handle: s.accountHandle,
+                          ),
+                        ),
+                      )
+                    else if (showGreeter)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: anim.build(
+                          context,
+                          SlotRequest(
+                            slot: OnboardingSlot.greeter,
+                            tier: tier,
+                            accent: colors.accent,
+                            ink: upperInk,
+                            size: 56,
+                            listening: _focus.hasFocus,
+                            mood: mood,
+                            offline: !s.online,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              // ── lower tone ──
+              Expanded(
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: colors.surface,
+                    shape: const ContinuousRectangleBorder(
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(40),
+                      ),
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          // Finishes the lines still arriving. Never touches
+                          // focus, so the keyboard stays where it is.
+                          onTap: _skip.finishAll,
+                          child: ConvThread(
+                            state: s,
+                            colors: colors,
+                            tier: tier,
+                            skip: _skip,
+                            choices: _choices(context, s, colors, tier),
+                          ),
+                        ),
+                      ),
+                      _bar(context, s, colors, tier, anim),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          // Chapter transition.
+          Positioned.fill(
+            child: anim.build(
+              context,
+              SlotRequest(
+                slot: OnboardingSlot.chapterWipe,
+                tier: tier,
+                accent: colors.accent,
+                ink: upperInk,
+                chapter: s.step.chapter,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── the choices that live in the thread ───────────────────────────────────
+
+  Widget _choices(
+    BuildContext context,
+    ConversationState s,
+    AzamanColors colors,
+    AzTier tier,
+  ) {
+    switch (s.step) {
+      case ConvStep.signIn:
+        if (s.signInStage != SignInStage.choose) return const SizedBox.shrink();
+        final apple = ConvMethodRow(
+          id: 'apple',
+          colors: colors,
+          leading: Icon(
+            HugeIconsStroke.apple01,
+            size: 24,
+            color: colors.textPrimary,
+          ),
+          title: 'Continue with Apple',
+          onTap: s.busy ? null : () => _sso(SsoProvider.apple),
+        );
+        final google = ConvMethodRow(
+          id: 'google',
+          colors: colors,
+          leading: const GoogleLogo(size: 22),
+          title: 'Continue with Google',
+          onTap: s.busy ? null : () => _sso(SsoProvider.google),
+        );
+        final ios = defaultTargetPlatform == TargetPlatform.iOS;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Phone sign-up needs server routes that do not exist yet, so it
+            // is shown honestly as unavailable instead of pretending.
+            ConvMethodRow(
+              id: 'phone',
+              colors: colors,
+              leading: Icon(
+                HugeIconsStroke.smartPhone01,
+                size: 24,
+                color: colors.textTertiary,
+              ),
+              title: 'Phone number',
+              subtitle: 'Not available yet',
+              onTap: null,
+            ),
+            if (ios) ...[apple, google] else ...[google, apple],
+            ConvMethodRow(
+              id: 'email',
+              colors: colors,
+              leading: Icon(
+                HugeIconsStroke.mail01,
+                size: 24,
+                color: colors.textPrimary,
+              ),
+              title: 'Email and password',
+              onTap: s.busy ? null : _ctrl.chooseEmail,
+            ),
+          ],
+        );
+      case ConvStep.source:
+        return ConvChipGroup<HeardAbout>(
+          colors: colors,
+          values: [
+            for (final v in HeardAbout.values)
+              if (v != HeardAbout.noAnswer) v,
+          ],
+          label: (v) => v.label,
+          isSelected: (v) => s.source == v,
+          onTap: _ctrl.selectSource,
+          idOf: (v) => v.wire,
+        );
+      case ConvStep.interests:
+        return ConvChipGroup<Vertical>(
+          colors: colors,
+          values: Vertical.values,
+          label: (v) => v.label,
+          icon: verticalIcon,
+          isSelected: (v) => s.interests.contains(v),
+          onTap: _ctrl.toggleInterest,
+          idOf: (v) => v.wire,
+        );
+      case ConvStep.city:
+        return ConvChipGroup<String>(
+          colors: colors,
+          values: kOnboardingCities,
+          label: (v) => v,
+          isSelected: (v) => s.city == v,
+          onTap: _ctrl.selectCity,
+          idOf: (v) => v.toLowerCase().replaceAll(' ', '_'),
+        );
+      case ConvStep.kyc:
+        final seal = switch (s.kyc) {
+          KycPhase.verified => AzSealState.confirmed,
+          KycPhase.rejected => AzSealState.failed,
+          _ => AzSealState.waiting,
+        };
+        final text = switch (s.kyc) {
+          KycPhase.verified => 'Verified.',
+          KycPhase.rejected =>
+            'We could not verify you. You can try again or do it later.',
+          KycPhase.pending => 'Waiting for the check to finish.',
+          _ => s.kycStarted ? 'Checking the status.' : null,
+        };
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(
+            children: [
+              ExcludeSemantics(
+                child: AzSeal(
+                  key: const Key('conv-kyc-seal'),
+                  state: seal,
+                  accent: colors.accent,
+                  size: 96,
+                  animate: tier == AzTier.full,
+                ),
+              ),
+              if (text != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      text,
+                      key: const Key('conv-kyc-status'),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 16,
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  // ── the action bar for the current step ───────────────────────────────────
+
+  BarTextField _field(
+    AzamanColors colors, {
+    required String hint,
+    required ValueChanged<String> onChanged,
+    required ValueChanged<String> onSubmitted,
+    String? prefix,
+    bool obscure = false,
+    TextInputType keyboard = TextInputType.text,
+    TextCapitalization caps = TextCapitalization.none,
+    Iterable<String>? hints,
+    TextInputAction action = TextInputAction.send,
+    Widget? suffix,
+    int? maxLength,
+  }) => BarTextField(
+    controller: _text,
+    focusNode: _focus,
+    colors: colors,
+    hint: hint,
+    prefix: prefix,
+    obscure: obscure,
+    keyboardType: keyboard,
+    textCapitalization: caps,
+    autofillHints: hints,
+    textInputAction: action,
+    suffix: suffix,
+    maxLength: maxLength,
+    onChanged: onChanged,
+    onSubmitted: onSubmitted,
+  );
+
+  Widget _bar(
+    BuildContext context,
+    ConversationState s,
+    AzamanColors colors,
+    AzTier tier,
+    OnboardingAnimationSet anim,
+  ) {
+    final noticeIcon = switch (s.noticeKind) {
+      NoticeKind.offline => HugeIconsStroke.wifiOff01,
+      _ => HugeIconsStroke.alert02,
+    };
+    Widget? input;
+    Widget? status;
+    var send = SendState.disabled;
+    VoidCallback? onSend;
+    var actions = <BarAction>[];
+
+    switch (s.step) {
+      case ConvStep.handle:
+        input = _field(
+          colors,
+          hint: 'yourname',
+          prefix: '@',
+          hints: const [AutofillHints.newUsername],
+          maxLength: 40,
+          onChanged: _ctrl.onHandleChanged,
+          onSubmitted: (_) => _ctrl.submitHandle(),
+        );
+        status = ConvHandleStatus(
+          state: s,
+          colors: colors,
+          tier: tier,
+          animations: anim,
+          onPick: (h) {
+            _ctrl.pickSuggestion(h);
+            _text.value = TextEditingValue(
+              text: h,
+              selection: TextSelection.collapsed(offset: h.length),
+            );
+          },
+        );
+        send = s.busy
+            ? SendState.busy
+            : (s.canSendHandle && s.online
+                  ? SendState.ready
+                  : SendState.disabled);
+        onSend = _ctrl.submitHandle;
+      case ConvStep.signIn:
+        if (s.signInStage == SignInStage.emailAddress) {
+          input = _field(
+            colors,
+            hint: 'Email',
+            keyboard: TextInputType.emailAddress,
+            hints: const [AutofillHints.email],
+            action: TextInputAction.next,
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _sendEmail(),
+          );
+          send = EmailRules.looksValid(_text.text)
+              ? SendState.ready
+              : SendState.disabled;
+          onSend = _sendEmail;
+        } else if (s.signInStage == SignInStage.emailPassword) {
+          input = _field(
+            colors,
+            hint: 'Password',
+            obscure: _hidePassword,
+            hints: const [AutofillHints.newPassword],
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _sendPassword(),
+            suffix: SizedBox.square(
+              dimension: kBarTarget,
+              child: IconButton(
+                key: const Key('conv-password-toggle'),
+                tooltip: _hidePassword ? 'Show password' : 'Hide password',
+                onPressed: () => setState(() => _hidePassword = !_hidePassword),
+                icon: Icon(
+                  _hidePassword
+                      ? HugeIconsStroke.view
+                      : HugeIconsStroke.viewOff,
+                  size: 22,
+                  color: colors.textSecondary,
+                ),
+              ),
+            ),
+          );
+          status = ConvPasswordChecklist(password: _text.text, colors: colors);
+          send = s.busy
+              ? SendState.busy
+              : (PasswordRules.ok(_text.text) && s.online
+                    ? SendState.ready
+                    : SendState.disabled);
+          onSend = _sendPassword;
+        }
+      case ConvStep.celebration:
+        actions = [
+          BarAction(
+            id: 'continue',
+            label: 'Continue',
+            primary: true,
+            onPressed: _ctrl.continueFromCelebration,
+          ),
+        ];
+      case ConvStep.access:
+        actions = [
+          BarAction(
+            id: 'continue',
+            label: 'Continue',
+            primary: true,
+            onPressed: _ctrl.continueFromAccess,
+          ),
+        ];
+      case ConvStep.source:
+        actions = [
+          BarAction(
+            id: 'continue',
+            label: 'Continue',
+            primary: true,
+            busy: s.busy,
+            onPressed: s.source == null ? null : () => _ctrl.submitSource(),
+          ),
+          BarAction(
+            id: 'skip',
+            label: "I'd rather not say",
+            onPressed: s.busy ? null : () => _ctrl.submitSource(skip: true),
+          ),
+        ];
+      case ConvStep.referral:
+        input = _field(
+          colors,
+          hint: 'Code',
+          caps: TextCapitalization.characters,
+          maxLength: 20,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) => _ctrl.submitReferral(_text.text),
+        );
+        status = ConvReferralStatus(state: s, colors: colors);
+        send = s.busy
+            ? SendState.busy
+            : (_text.text.trim().length >= 4 && s.online
+                  ? SendState.ready
+                  : SendState.disabled);
+        onSend = () => _ctrl.submitReferral(_text.text);
+        actions = [
+          BarAction(
+            id: 'skip',
+            label: "I don't have it",
+            onPressed: s.busy ? null : _ctrl.skipReferral,
+          ),
+        ];
+      case ConvStep.interests:
+        actions = [
+          BarAction(
+            id: 'continue',
+            label: 'Continue',
+            primary: true,
+            busy: s.busy,
+            onPressed: s.interests.isEmpty
+                ? null
+                : () => _ctrl.submitInterests(),
+          ),
+          BarAction(
+            id: 'skip',
+            label: 'Not sure yet',
+            onPressed: s.busy ? null : () => _ctrl.submitInterests(skip: true),
+          ),
+        ];
+      case ConvStep.city:
+        actions = [
+          BarAction(
+            id: 'continue',
+            label: 'Continue',
+            primary: true,
+            busy: s.busy,
+            onPressed: s.city == null ? null : () => _ctrl.submitCity(),
+          ),
+          BarAction(
+            id: 'skip',
+            label: 'Skip',
+            onPressed: s.busy ? null : () => _ctrl.submitCity(skip: true),
+          ),
+        ];
+      case ConvStep.kyc:
+        if (s.kyc == KycPhase.verified) {
+          actions = [
+            BarAction(
+              id: 'continue',
+              label: 'Continue',
+              primary: true,
+              onPressed: _ctrl.continueAfterKyc,
+            ),
+          ];
+        } else {
+          actions = [
+            BarAction(
+              id: 'verify',
+              label: !s.kycStarted
+                  ? 'Verify now'
+                  : (s.kyc == KycPhase.rejected ? 'Try again' : 'Check status'),
+              primary: true,
+              busy: s.busy,
+              onPressed: !s.kycStarted || s.kyc == KycPhase.rejected
+                  ? _openKyc
+                  : _ctrl.refreshKyc,
+            ),
+            BarAction(
+              id: 'later',
+              label: 'Later',
+              onPressed: s.busy ? null : _ctrl.kycLater,
+            ),
+          ];
+        }
+      case ConvStep.done:
+        actions = [
+          BarAction(
+            id: 'open',
+            label: 'Open Azaman',
+            primary: true,
+            busy: s.busy,
+            onPressed: _ctrl.finish,
+          ),
+        ];
+    }
+
+    return ConversationActionBar(
+      colors: colors,
+      tier: tier,
+      animations: anim,
+      status: status,
+      notice: s.notice,
+      noticeIcon: noticeIcon,
+      input: input,
+      sendState: send,
+      onSend: onSend,
+      actions: actions,
+    );
+  }
+
+  /// Opens the existing identity screen (its server call is `/kyc/submit`,
+  /// which the server does not have; see the PR notes), then asks the server
+  /// where the check stands.
+  Future<void> _openKyc() async {
+    _ctrl.beginKyc();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const KycVerificationScreen()),
+    );
+    if (mounted) await _ctrl.refreshKyc();
+  }
+
+  void _sendEmail() {
+    final e = _text.text.trim();
+    _email = e;
+    _ctrl.submitEmail(e);
+  }
+
+  void _sendPassword() {
+    _ctrl.submitPassword(_email, _text.text);
+  }
+}
