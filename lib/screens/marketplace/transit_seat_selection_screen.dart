@@ -31,6 +31,7 @@ import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/visual/az_vehicle_image.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/marketplace/booking_success_sheet.dart';
@@ -747,8 +748,15 @@ class _JourneyStrip extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Padding(
-              padding: const EdgeInsets.all(11),
-              child: Icon(Icons.directions_bus_rounded, color: colors.accent),
+              padding: EdgeInsets.all(trip == null ? 11 : 6),
+              child: trip == null
+                  ? Icon(Icons.directions_bus_rounded, color: colors.accent)
+                  : AzVehicleImage.real(
+                      make: trip!.vehicleMake,
+                      model: trip!.vehicleModel,
+                      width: 46,
+                      height: 34,
+                    ),
             ),
           ),
           const SizedBox(width: 12),

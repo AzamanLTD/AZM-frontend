@@ -33,6 +33,7 @@ import 'package:azaman/services/ride_service.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/visual/az_vehicle_image.dart';
 import 'package:azaman/widgets/az_crate.dart';
 
 /// The departures for a query (one day).
@@ -508,10 +509,13 @@ class RideDepartureRow extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
-                                    HugeIconsStroke.bus01,
-                                    size: 16,
-                                    color: soft,
+                                  AzVehicleImage.generic(
+                                    type: d.vehicleType,
+                                    make: d.vehicleMake,
+                                    model: d.vehicleModel,
+                                    width: 56,
+                                    height: 36,
+                                    placeholderColor: soft,
                                   ),
                                   if (duration != null)
                                     Text(
@@ -996,7 +1000,14 @@ class _DepartureStub extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Icon(HugeIconsStroke.bus01, size: 16, color: sub),
+              AzVehicleImage.generic(
+                type: d.vehicleType,
+                make: d.vehicleMake,
+                model: d.vehicleModel,
+                width: 36,
+                height: 24,
+                placeholderColor: sub,
+              ),
               Text(
                 rideClock(d.departureAt),
                 maxLines: 1,
