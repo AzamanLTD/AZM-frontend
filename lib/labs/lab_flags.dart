@@ -47,6 +47,7 @@ abstract final class LabIds {
   static const newVisualEffects = 'new_visual_effects';
   static const redesignPreviews = 'redesign_previews';
   static const conversationOnboarding = 'conversation_onboarding';
+  static const storeRewards = 'store_rewards';
 }
 
 /// Every flag the app knows about, in the order Settings shows them.
@@ -78,6 +79,14 @@ const List<LabFlag> kLabFlags = [
     description:
         'Creating an account becomes a short conversation, one question at a '
         'time. Still being built; some steps are not connected yet.',
+  ),
+  LabFlag(
+    id: LabIds.storeRewards,
+    name: 'Store rewards',
+    description:
+        'Adds a Rewards page with your progress at the stores you order from, '
+        'your vouchers and the weekly draw. Still being built; stores may not '
+        'offer rewards yet.',
   ),
 ];
 

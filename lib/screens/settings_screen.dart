@@ -28,6 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'package:azaman/labs/lab_flags.dart';
 import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/user_model.dart';
@@ -43,6 +44,7 @@ import 'package:azaman/screens/accounts_screen.dart';
 import 'package:azaman/screens/azaman_store_screen.dart';
 import 'package:azaman/screens/change_password_screen.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
+import 'package:azaman/rewards/rewards_screen.dart';
 import 'package:azaman/screens/labs_screen.dart';
 import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/referral_screen.dart';
@@ -85,6 +87,11 @@ enum SettingsDestination {
     'Refer & Earn',
     'Invite friends, earn rewards',
     'invite referral friends rewards',
+  ),
+  rewards(
+    'Rewards',
+    'Progress and vouchers from your stores',
+    'loyalty vouchers stamps store rewards draw streak',
   ),
   accounts(
     'Accounts',
@@ -147,6 +154,7 @@ enum SettingsDestination {
     myQr => HugeIconsStroke.qrCode01,
     identity => HugeIconsStroke.checkmarkBadge02,
     refer => HugeIconsStroke.gift,
+    rewards => HugeIconsStroke.giftCard,
     accounts => HugeIconsStroke.wallet01,
     theme => HugeIconsStroke.paintBoard,
     labs => HugeIconsStroke.labs,
@@ -184,6 +192,8 @@ enum SettingsDestination {
         pushWithVerticalTransition(context, const KycVerificationScreen());
       case refer:
         pushWithVerticalTransition(context, const ReferralScreen());
+      case rewards:
+        pushWithVerticalTransition(context, const RewardsScreen());
       case accounts:
         pushWithVerticalTransition(context, const AccountsScreen());
       case theme:
@@ -506,7 +516,13 @@ class _SearchSheetState extends State<_SearchSheet> {
     final colors = widget.tone.upper;
     final results = [
       for (final d in SettingsDestination.values)
-        if (d.matches(_query)) d,
+        if (d.matches(_query) &&
+            (d != SettingsDestination.rewards ||
+                ProviderScope.containerOf(
+                  widget.pageContext,
+                  listen: false,
+                ).read(labEnabledProvider(LabIds.storeRewards))))
+          d,
     ];
     return ListView(
       controller: widget.controller,
@@ -657,6 +673,13 @@ class _LowerSection extends ConsumerWidget {
                 dest: SettingsDestination.refer,
                 onTap: SettingsDestination.refer.open,
               ),
+              // Store rewards: only while the Labs flag is on (off by default).
+              if (ref.watch(labEnabledProvider(LabIds.storeRewards)))
+                _NavRow(
+                  tone: tone,
+                  dest: SettingsDestination.rewards,
+                  onTap: SettingsDestination.rewards.open,
+                ),
             ],
           ),
 
