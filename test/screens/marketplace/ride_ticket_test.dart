@@ -1,0 +1,329 @@
+// Ride: the trip status strip, the real vehicle on the opened ticket and the
+// fare in cedis. Every figure is the server's own; unknown shows "—".
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/screens/marketplace/my_transit_trips_screen.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/marketplace_booking_service.dart';
+import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
+
+class _StillTier extends AzTierController {
+  @override
+  AzTierState build() =>
+      const AzTierState(override: AzTierOverride.still, loaded: true);
+}
+
+class _FakeService extends MarketplaceBookingService {
+  _FakeService(this.trips);
+  final List<TransitBookingSummary> trips;
+  @override
+  Future<List<TransitBookingSummary>> myTransitBookings() async => trips;
+}
+
+AzamanColors _colors() {
+  SharedPreferences.setMockInitialValues({});
+  return ThemeProvider().colors;
+}
+
+String _at(int h, int m) =>
+    DateTime(2026, 12, 24, h, m).toUtc().toIso8601String();
+
+Map<String, dynamic> _booking({
+  Map<String, dynamic>? journey,
+  Object? amountGhs = '120',
+  Object? feeGhs = '6.5',
+  Object? currency = 'GHS',
+  String status = 'CONFIRMED',
+  String payment = 'HELD',
+  Map<String, dynamic>? vehicle,
+}) => {
+  'id': 'b1',
+  'bookingRef': 'TRN-1',
+  'status': status,
+  'pickupAddress': 'Accra',
+  'dropoffAddress': 'Kumasi',
+  'scheduledAt': _at(6, 20),
+  'amountUsdc': 0,
+  'currency': currency,
+  'amountGhs': amountGhs,
+  'feeGhs': feeGhs,
+  'payment': payment,
+  'journey': journey,
+  'vehicle':
+      vehicle ??
+      {
+        'type': 'MINIBUS',
+        'make': 'Mercedes-Benz',
+        'model': 'Sprinter',
+        'licensePlate': 'GR 1234-22',
+        'driverName': 'Kofi',
+      },
+  'businessProfile': {'businessName': 'VIP Jeoun'},
+};
+
+TransitBookingSummary _t(Map<String, dynamic> m) =>
+    TransitBookingSummary.fromJson(m);
+
+Future<void> _pump(
+  WidgetTester tester,
+  TransitBookingSummary trip, {
+  double textScale = 1,
+}) async {
+  const secure = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    secure,
+    (call) async => null,
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      secure,
+      null,
+    ),
+  );
+  SharedPreferences.setMockInitialValues({});
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        azTierControllerProvider.overrideWith(_StillTier.new),
+        marketplaceBookingServiceProvider.overrideWithValue(
+          _FakeService([trip]),
+        ),
+      ],
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: const MyTransitTripsScreen(),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 50));
+}
+
+void main() {
+  group('booking from the server', () {
+    test('cedi amounts are padded to two decimals, never rounded', () {
+      final t = _t(_booking());
+      expect(t.amountGhs, '120.00');
+      expect(t.feeGhs, '6.50');
+      expect(t.isCedi, isTrue);
+      expect(t.vehicleMake, 'Mercedes-Benz');
+      expect(t.licensePlate, 'GR 1234-22');
+      expect(t.driverName, 'Kofi');
+    });
+
+    test('a missing or odd amount is unknown, not zero', () {
+      final t = _t(_booking(amountGhs: null, feeGhs: '1.234'));
+      expect(t.amountGhs, isNull);
+      expect(t.feeGhs, isNull);
+      expect(t.isCedi, isFalse);
+    });
+
+    test('an older booking has no cedi fare', () {
+      expect(_t(_booking(currency: null, amountGhs: null)).isCedi, isFalse);
+    });
+  });
+
+  group('journey words', () {
+    test('steps and statement of each status', () {
+      RideJourney j(String s, [Map<String, dynamic>? more]) =>
+          RideJourney.fromJson({'status': s, ...?more});
+      expect(j('SCHEDULED').step, 0);
+      expect(j('DELAYED').step, 0);
+      expect(j('BOARDING').step, 1);
+      expect(j('DEPARTED').step, 2);
+      expect(j('ARRIVED').step, 3);
+      expect(j('CANCELLED').step, isNull);
+      expect(j('CANCELLED').statusText, 'Trip cancelled');
+      expect(j('SOMETHING_NEW').step, isNull);
+      expect(j('SOMETHING_NEW').statusText, 'Trip status —');
+      expect(
+        j('SCHEDULED', {'departureAt': _at(6, 20)}).statusText,
+        'Scheduled · leaves 06:20',
+      );
+      expect(
+        j('BOARDING', {
+          'delay': {'minutes': 10, 'reason': 'Fuel'},
+        }).isLate,
+        isTrue,
+      );
+      expect(j('ARRIVED').isLate, isFalse);
+    });
+  });
+
+  group('fare breakdown', () {
+    testWidgets('shows the fare, the fee and their exact total in cedis', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RideFareBreakdown(trip: _t(_booking()), colors: _colors()),
+          ),
+        ),
+      );
+      expect(find.text('GH₵ 120.00'), findsOneWidget);
+      expect(find.text('GH₵ 6.50'), findsOneWidget);
+      expect(find.text('GH₵ 126.50'), findsOneWidget);
+      expect(
+        find.text('Held safely until you board and the trip ends'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('USDC'), findsNothing);
+    });
+
+    testWidgets('an unpaid booking has no fee or total yet: "—"', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RideFareBreakdown(
+              trip: _t(_booking(feeGhs: null, payment: 'UNPAID')),
+              colors: _colors(),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('GH₵ 120.00'), findsOneWidget);
+      expect(find.text('—'), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('ride-fare-pending')), findsOneWidget);
+      expect(find.text('Not paid yet'), findsOneWidget);
+    });
+
+    testWidgets('a booking from before cedi fares converts nothing', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RideFareBreakdown(
+              trip: _t(_booking(currency: null, amountGhs: null, feeGhs: null)),
+              colors: _colors(),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('—'), findsNWidgets(3));
+      expect(find.byKey(const ValueKey('ride-fare-legacy')), findsOneWidget);
+      expect(find.textContaining('USDC'), findsNothing);
+      expect(find.textContaining(r'$'), findsNothing);
+    });
+  });
+
+  group('Your trips', () {
+    testWidgets('the card shows the type picture and the live status', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _t(
+          _booking(
+            journey: {
+              'status': 'DELAYED',
+              'departureAt': _at(6, 40),
+              'delay': {'minutes': 20, 'reason': 'Tyre change'},
+            },
+          ),
+        ),
+      );
+      // The list shows the type (a minibus is the HiAce picture), not the
+      // Sprinter the operator runs.
+      expect(
+        find.byKey(const ValueKey('az-vehicle-toyota-hiace')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Running 20 min late: Tyre change · now leaves 06:40'),
+        findsOneWidget,
+      );
+      expect(find.text('Step 1 of 4 · Scheduled'), findsOneWidget);
+    });
+
+    testWidgets('a trip the server did not describe reads "Trip status —"', (
+      tester,
+    ) async {
+      await _pump(tester, _t(_booking(journey: null)));
+      expect(find.text('Trip status —'), findsOneWidget);
+    });
+
+    testWidgets('opening the trip shows the real model and the fare', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _t(_booking(journey: {'status': 'BOARDING', 'boardingAt': _at(6, 0)})),
+      );
+      await tester.tap(find.byKey(const ValueKey('my-trip-open-b1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('ride-ticket-sheet')), findsOneWidget);
+      expect(find.text('Mercedes-Benz Sprinter'), findsOneWidget);
+      expect(find.text('Plate GR 1234-22 · Driver Kofi'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('az-vehicle-mercedes-benz-sprinter')),
+        findsOneWidget,
+      );
+      expect(find.text('GH₵ 126.50'), findsOneWidget);
+      expect(find.text('Boarding now'), findsWidgets);
+      expect(find.byKey(const ValueKey('ride-ticket-qr')), findsOneWidget);
+    });
+
+    testWidgets(
+      'a model with no picture shows a neutral mark, not another van',
+      (tester) async {
+        await _pump(
+          tester,
+          _t(
+            _booking(
+              journey: {'status': 'SCHEDULED'},
+              vehicle: {'type': 'MINIBUS', 'make': 'Nissan', 'model': 'Urvan'},
+            ),
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('my-trip-open-b1')));
+        await tester.pumpAndSettle();
+        expect(find.text('Nissan Urvan'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('az-vehicle-placeholder')),
+          findsOneWidget,
+        );
+        expect(find.text('Plate — · Driver —'), findsOneWidget);
+      },
+    );
+
+    testWidgets('holds up at the largest text size', (tester) async {
+      tester.view
+        ..physicalSize = const Size(360, 740)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _pump(
+        tester,
+        _t(
+          _booking(
+            journey: {
+              'status': 'DELAYED',
+              'departureAt': _at(6, 40),
+              'delay': {'minutes': 20, 'reason': 'Tyre change on the road'},
+            },
+          ),
+        ),
+        textScale: 2,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('my-trip-open-b1')));
+      await tester.pumpAndSettle();
+      final e = tester.takeException();
+      expect(e == null ? null : e.toString(), isNull);
+    });
+  });
+}

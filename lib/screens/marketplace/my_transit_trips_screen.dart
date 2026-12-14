@@ -17,6 +17,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
@@ -24,6 +25,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/marketplace/transit/ride_ticket_sheet.dart';
+import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
 
 class MyTransitTripsScreen extends ConsumerWidget {
   const MyTransitTripsScreen({super.key});
@@ -144,6 +147,14 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
                   onBoardingQr: () => context.push(
                     '/marketplace/transit/boarding/${items[i].id}',
                   ),
+                  onOpenTicket: () => showRideTicketSheet(
+                    context,
+                    trip: items[i],
+                    colors: colors,
+                    onBoardingQr: () => context.push(
+                      '/marketplace/transit/boarding/${items[i].id}',
+                    ),
+                  ),
                   onConfirmBoarding: () => _confirm(items[i]),
                   onReportBoarding: () => _report(items[i]),
                 ),
@@ -160,6 +171,7 @@ class _TripCard extends StatelessWidget {
     required this.onBoardingQr,
     required this.onConfirmBoarding,
     required this.onReportBoarding,
+    required this.onOpenTicket,
     this.busy = false,
   });
 
@@ -168,6 +180,7 @@ class _TripCard extends StatelessWidget {
   final VoidCallback onBoardingQr;
   final VoidCallback onConfirmBoarding;
   final VoidCallback onReportBoarding;
+  final VoidCallback onOpenTicket;
   final bool busy;
 
   String get _statusLabel => switch (trip.status.toUpperCase()) {
@@ -189,61 +202,95 @@ class _TripCard extends StatelessWidget {
               '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(trip.departureAt!.toLocal()))}';
     return Container(
       key: ValueKey('my-trip-${trip.id}'),
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: colors.card,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: colors.divider, width: 0.6),
       ),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '${trip.origin} → ${trip.destination}',
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            [
-              if (when != null) when,
-              if (trip.operatorName != null) trip.operatorName!,
-            ].join(' · '),
-            style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
-          ),
-          // Where the coach is, as the crew tapped it: boarding, late and
-          // why, on the road with the arrival, arrived.
-          if (trip.journey?.line != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                trip.journey!.line!,
-                key: ValueKey('my-trip-journey-${trip.id}'),
-                style: TextStyle(
-                  color:
-                      trip.journey!.delayMinutes != null &&
-                          trip.journey!.status != 'ARRIVED'
-                      ? colors.warning
-                      : colors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
+          // The trip itself opens the ticket: the real vehicle, the fare in
+          // cedis and where the coach is.
+          Semantics(
+            button: true,
+            label: 'Open ticket, ${trip.origin} to ${trip.destination}',
+            child: InkWell(
+              key: ValueKey('my-trip-open-${trip.id}'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: onOpenTicket,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 52),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    RideVehicleAvatar(trip: trip, colors: colors),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${trip.origin} → ${trip.destination}',
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            [
+                              if (when != null) when,
+                              if (trip.operatorName != null) trip.operatorName!,
+                            ].join(' · '),
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2, left: 6),
+                      child: Icon(
+                        HugeIconsStroke.arrowRight01,
+                        size: 18,
+                        color: colors.textTertiary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
+          ),
+          // Where the coach is, as the crew tapped it: boarding, late and
+          // why, on the road with the arrival, arrived.
+          if (trip.isLive || trip.journey?.line != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: RideTripStatusStrip(
+                journey: trip.journey,
+                colors: colors,
+                keyPrefix: 'my-trip-journey-${trip.id}',
+                showTrack: trip.isLive,
+              ),
+            ),
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 6,
             children: [
-              Expanded(
-                child: Text(
-                  '$_statusLabel · ${trip.bookingRef}',
-                  style: TextStyle(
-                    color: colors.textTertiary,
-                    fontSize: 12,
-                    fontFeatures: AzText.tabular,
-                  ),
+              Text(
+                '$_statusLabel · ${trip.bookingRef}',
+                style: TextStyle(
+                  color: colors.textTertiary,
+                  fontSize: 12,
+                  fontFeatures: AzText.tabular,
                 ),
               ),
               if (trip.canShowBoardingQr)
@@ -251,7 +298,7 @@ class _TripCard extends StatelessWidget {
                   key: ValueKey('my-trip-qr-${trip.id}'),
                   style: FilledButton.styleFrom(
                     shape: const StadiumBorder(),
-                    visualDensity: VisualDensity.compact,
+                    minimumSize: const Size(48, 48),
                   ),
                   onPressed: onBoardingQr,
                   icon: const Icon(Icons.qr_code_2_rounded, size: 18),
