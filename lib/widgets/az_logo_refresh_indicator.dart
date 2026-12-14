@@ -27,6 +27,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 
 class AzLogoRefreshIndicator extends ConsumerStatefulWidget {
   final Widget child;
@@ -193,22 +194,29 @@ class _AzLogoRefreshIndicatorState extends ConsumerState<AzLogoRefreshIndicator>
                     child: AnimatedOpacity(
                       duration: const Duration(milliseconds: 200),
                       opacity: indicatorOpacity,
-                      child: SizedBox(
-                        width: plateSize,
-                        height: plateSize + 4,
-                        child: CustomPaint(
-                          painter: _RoundedTrianglePlatePainter(
-                            color: colors.card,
-                            shadowColor: Colors.black,
-                          ),
-                          child: Center(
-                            child: _ThreePartLogoTrace(
-                              size: _indicatorSize,
-                              traceAnimation: _traceController,
-                              fadeAnimation: _fadeController,
-                              color: indicatorColor,
-                              isRefreshing: _isRefreshing,
-                              pullProgress: pullProgress,
+                      // Rive mark when its file plays; the traced logo on its
+                      // plate stays as the fallback (and under tests).
+                      child: AzRivePullRefresh(
+                        pull: pullProgress,
+                        busy: _isRefreshing,
+                        size: plateSize + 4,
+                        fallback: SizedBox(
+                          width: plateSize,
+                          height: plateSize + 4,
+                          child: CustomPaint(
+                            painter: _RoundedTrianglePlatePainter(
+                              color: colors.card,
+                              shadowColor: Colors.black,
+                            ),
+                            child: Center(
+                              child: _ThreePartLogoTrace(
+                                size: _indicatorSize,
+                                traceAnimation: _traceController,
+                                fadeAnimation: _fadeController,
+                                color: indicatorColor,
+                                isRefreshing: _isRefreshing,
+                                pullProgress: pullProgress,
+                              ),
                             ),
                           ),
                         ),
