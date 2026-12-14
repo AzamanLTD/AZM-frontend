@@ -393,6 +393,9 @@ void main() {
 
       await tester.tap(find.text('101'));
       await _frames(tester);
+      // The room card above the action makes the sheet taller than the screen.
+      await tester.ensureVisible(find.text('Select this room'));
+      await tester.pump();
       await tester.tap(find.text('Select this room'));
       await _frames(tester);
       await tester.tap(find.text('Request stay'));

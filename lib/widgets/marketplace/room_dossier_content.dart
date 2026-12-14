@@ -11,8 +11,8 @@
 //   2. a horizontal gallery with drag-to-explore parallax (the image layer
 //      drifts at 0.75× the page velocity while the caption rides at full
 //      velocity),
-//   3. a spec sheet — capacity / floor / bed / type / amenities — as a grid
-//      of glyph+label cells. Never a Chip.
+//   3. the amenities as a grid of glyph+label cells. Never a Chip. (Type,
+//      floor, sleeps and beds now live on the room card at the top.)
 //
 // The amenity icon mapper deliberately mirrors the booking screen's private
 // `_hotelAmenityIcon` (that screen deletes its copy in this task); a shared
@@ -20,6 +20,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -27,22 +28,27 @@ import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/marketplace/stay_room_card.dart';
 
 IconData _amenityIcon(String amenity) {
   final a = amenity.toLowerCase();
-  if (a.contains('wifi') || a.contains('internet')) return Icons.wifi;
-  if (a.contains('ac') || a.contains('air')) return Icons.ac_unit;
-  if (a.contains('tv')) return Icons.tv;
-  if (a.contains('pool') || a.contains('spa')) return Icons.pool;
-  if (a.contains('gym') || a.contains('fitness')) return Icons.fitness_center;
-  if (a.contains('breakfast')) return Icons.free_breakfast;
-  if (a.contains('parking')) return Icons.local_parking;
-  if (a.contains('balcony') || a.contains('terrace')) return Icons.balcony;
-  if (a.contains('kitchen')) return Icons.kitchen;
-  if (a.contains('bar')) return Icons.local_bar;
-  if (a.contains('pet')) return Icons.pets;
-  if (a.contains('smoke')) return Icons.smoke_free;
-  return Icons.check_circle_outline;
+  if (a.contains('wifi') || a.contains('wi-fi') || a.contains('internet')) {
+    return HugeIconsStroke.wifi01;
+  }
+  if (a == 'ac' || a.contains('air') || a.contains('a/c')) {
+    return HugeIconsStroke.snow;
+  }
+  if (a.contains('tv')) return HugeIconsStroke.tv01;
+  if (a.contains('pool') || a.contains('spa')) return HugeIconsStroke.pool;
+  if (a.contains('gym') || a.contains('fitness')) {
+    return HugeIconsStroke.dumbbell01;
+  }
+  if (a.contains('breakfast') || a.contains('coffee')) {
+    return HugeIconsStroke.coffee01;
+  }
+  if (a.contains('kitchen')) return HugeIconsStroke.kitchenUtensils;
+  if (a.contains('sofa') || a.contains('lounge')) return HugeIconsStroke.sofa01;
+  return HugeIconsStroke.checkmarkCircle02;
 }
 
 class RoomDossierContent extends StatelessWidget {
@@ -50,11 +56,22 @@ class RoomDossierContent extends StatelessWidget {
   final List<HotelRoom> floorMates;
   final AzamanColors colors;
 
+  /// The server's stay quote for this room and the chosen dates, [nights]
+  /// long (0: no dates chosen), and whether the quote is still loading. They
+  /// feed the room card's availability and total; without them the card says
+  /// "—" rather than guess.
+  final RoomQuote? quote;
+  final int nights;
+  final bool pricing;
+
   const RoomDossierContent({
     super.key,
     required this.room,
     required this.floorMates,
     required this.colors,
+    this.quote,
+    this.nights = 0,
+    this.pricing = false,
   });
 
   @override
@@ -63,6 +80,13 @@ class RoomDossierContent extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        StayRoomCard(
+          room: room,
+          quote: quote,
+          nights: nights,
+          pricing: pricing,
+        ),
+        const SizedBox(height: AzSpace.md),
         _PlanHero(room: room, floorMates: floorMates, colors: colors),
         if (room.imageUrls.isNotEmpty) ...[
           const SizedBox(height: AzSpace.md),
@@ -72,13 +96,6 @@ class RoomDossierContent extends StatelessWidget {
             colors: colors,
           ),
         ],
-        const SizedBox(height: AzSpace.md),
-        Text(
-          'ROOM SPEC',
-          style: AzText.eyebrow.copyWith(color: colors.textTertiary),
-        ),
-        const SizedBox(height: AzSpace.sm),
-        _specGrid(),
         if (room.amenities.isNotEmpty) ...[
           const SizedBox(height: AzSpace.md),
           Text(
@@ -88,39 +105,6 @@ class RoomDossierContent extends StatelessWidget {
           const SizedBox(height: AzSpace.sm),
           _amenityGrid(),
         ],
-      ],
-    );
-  }
-
-  Widget _specGrid() {
-    return Wrap(
-      spacing: AzSpace.sm,
-      runSpacing: AzSpace.sm,
-      children: [
-        _SpecCell(
-          icon: Icons.people_outline,
-          label: 'Capacity',
-          value: '${room.capacity} guest${room.capacity == 1 ? '' : 's'}',
-          colors: colors,
-        ),
-        _SpecCell(
-          icon: Icons.stairs_outlined,
-          label: 'Floor',
-          value: room.floor == null ? '—' : '${room.floor}',
-          colors: colors,
-        ),
-        _SpecCell(
-          icon: Icons.bed_outlined,
-          label: 'Bed',
-          value: room.bedConfig ?? room.displayType,
-          colors: colors,
-        ),
-        _SpecCell(
-          icon: Icons.meeting_room_outlined,
-          label: 'Type',
-          value: room.displayType,
-          colors: colors,
-        ),
       ],
     );
   }
@@ -219,7 +203,11 @@ class _PlanHero extends StatelessWidget {
       children: [
         Row(
           children: [
-            Icon(Icons.map_outlined, size: 15, color: colors.textTertiary),
+            Icon(
+              HugeIconsStroke.mapsLocation01,
+              size: 15,
+              color: colors.textTertiary,
+            ),
             const SizedBox(width: AzSpace.xs),
             Text(
               'FLOOR PLAN',
@@ -299,7 +287,7 @@ class _PlanFootprint extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Icon(
-            bookable ? Icons.bed_outlined : Icons.lock_outline,
+            bookable ? HugeIconsStroke.bedSingle01 : HugeIconsStroke.cancel01,
             size: 14,
             color: focused ? colors.accent : colors.textTertiary,
           ),

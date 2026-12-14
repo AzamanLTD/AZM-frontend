@@ -244,6 +244,21 @@ double _hotelToDouble(dynamic value) {
 List<String> _hotelStrings(dynamic value) =>
     value is List ? value.map((item) => item.toString()).toList() : const [];
 
+/// One night of a quoted stay: the date and the cedi rate the server priced it
+/// at (exact 2dp), or null when that night has no cedi rate. Never a
+/// conversion and never 0.
+class NightRate {
+  final DateTime? date;
+  final String? priceGhs;
+
+  const NightRate({this.date, this.priceGhs});
+
+  factory NightRate.fromJson(Map<String, dynamic> json) => NightRate(
+    date: DateTime.tryParse('${json['date'] ?? ''}'),
+    priceGhs: _hotelGhs(json['priceGhs']),
+  );
+}
+
 /// One room in a stay quote: its exact total for the dates (the server's own
 /// per-night pricing) and whether it can be booked, with the reason if not.
 class RoomQuote {
@@ -278,6 +293,10 @@ class RoomQuote {
   final String? roomNumber;
   final int? floor;
 
+  /// The server's price for each night, in order (empty from an older
+  /// server). Shown only; the total is always the server's own [totalGhs].
+  final List<NightRate> nightly;
+
   const RoomQuote({
     required this.roomId,
     required this.bookable,
@@ -293,6 +312,7 @@ class RoomQuote {
     this.payCurrency,
     this.roomNumber,
     this.floor,
+    this.nightly = const [],
   });
 
   /// The stay's price for these dates: cedis first, else USDC, else null.
@@ -343,6 +363,12 @@ class RoomQuote {
     // 0 when the server has no USDC price: [total] reads it as unknown.
     totalUsdc: _hotelUsdc(json['totalUsdc']) ?? 0,
     capacity: int.tryParse('${json['capacity'] ?? 1}') ?? 1,
+    nightly: json['nightly'] is List
+        ? [
+            for (final n in json['nightly'] as List)
+              if (n is Map) NightRate.fromJson(Map<String, dynamic>.from(n)),
+          ]
+        : const [],
     feeUsdc: json['feeUsdc'] == null
         ? null
         : double.tryParse('${json['feeUsdc']}'),

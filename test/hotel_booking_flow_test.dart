@@ -386,6 +386,9 @@ void main() {
     // Room 102 fits: open it and select it.
     await tester.tap(find.text('102'));
     await _frames(tester);
+    // The room card above the action makes the sheet taller than the screen.
+    await tester.ensureVisible(find.text('Select this room'));
+    await tester.pump();
     await tester.tap(find.text('Select this room'));
     await _frames(tester);
     expect(find.text('\$130.00 USDC · 1 night'), findsOneWidget);
@@ -453,6 +456,9 @@ void main() {
       await _frames(tester);
       await tester.tap(find.text('101'));
       await _frames(tester);
+      // The room card above the action makes the sheet taller than the screen.
+      await tester.ensureVisible(find.text('Select this room'));
+      await tester.pump();
       await tester.tap(find.text('Select this room'));
       await _frames(tester);
     }
