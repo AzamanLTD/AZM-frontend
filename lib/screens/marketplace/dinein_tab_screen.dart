@@ -31,9 +31,13 @@ import 'package:azaman/services/shared_bill_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
+import 'package:azaman/widgets/shared_bill/kitchen_state_pill.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
 import 'package:azaman/widgets/shared_bill/table_bill_view.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
+
+export 'package:azaman/widgets/shared_bill/kitchen_state_pill.dart'
+    show KitchenStatePill;
 
 class DineInTabScreen extends ConsumerStatefulWidget {
   final String tabId;
@@ -310,9 +314,8 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Payment failed: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Payment failed: $e')));
       }
     }
   }
@@ -723,6 +726,9 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                 onOpenReceipt: (id) => _openReceipt(id, table.viewerId),
                 onLineTap: (line) => _changeLine(table, line),
                 onChangeSplit: () => _split(table),
+                kitchenByLine: {
+                  for (final item in tab.items) item.id: item.kitchenState,
+                },
               ),
             ),
           ),
@@ -997,46 +1003,5 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       ),
     );
     return Column(mainAxisSize: MainAxisSize.min, children: children);
-  }
-}
-
-/// Where a dish is in the kitchen, as a small tinted pill on its bill line.
-class KitchenStatePill extends StatelessWidget {
-  final KitchenState state;
-  final AzamanColors colors;
-
-  const KitchenStatePill({
-    super.key,
-    required this.state,
-    required this.colors,
-  });
-
-  Color _tone() => switch (state.tone) {
-    KitchenTone.quiet => colors.textTertiary,
-    KitchenTone.waiting => colors.warning,
-    KitchenTone.active => colors.accent,
-    KitchenTone.ready => colors.success,
-    KitchenTone.done => colors.textSecondary,
-    KitchenTone.problem => colors.danger,
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final tone = _tone();
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: tone.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        state.customerLabel,
-        style: TextStyle(
-          fontSize: 11,
-          color: tone,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
   }
 }
