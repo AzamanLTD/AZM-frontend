@@ -28,6 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'package:azaman/azaman_id/azaman_id_screen.dart';
 import 'package:azaman/labs/lab_flags.dart';
 import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/models/currency_model.dart';
@@ -77,6 +78,11 @@ enum SettingsDestination {
     'My QR code',
     'Your handle and Azaman number to scan',
     'qr code share handle azaman number scan',
+  ),
+  azamanId(
+    'Azaman ID',
+    'Your card, Seal and QR',
+    'azaman id card seal verified number qr share link scan',
   ),
   identity(
     'Identity Verification',
@@ -152,6 +158,7 @@ enum SettingsDestination {
   IconData get icon => switch (this) {
     editProfile => HugeIconsStroke.user,
     myQr => HugeIconsStroke.qrCode01,
+    azamanId => HugeIconsStroke.userIdVerification,
     identity => HugeIconsStroke.checkmarkBadge02,
     refer => HugeIconsStroke.gift,
     rewards => HugeIconsStroke.giftCard,
@@ -188,6 +195,8 @@ enum SettingsDestination {
         pushWithVerticalTransition(context, const ProfileScreen());
       case myQr:
         pushWithVerticalTransition(context, const ShareProfileScreen());
+      case azamanId:
+        pushWithVerticalTransition(context, const AzamanIdScreen());
       case identity:
         pushWithVerticalTransition(context, const KycVerificationScreen());
       case refer:
@@ -647,6 +656,11 @@ class _LowerSection extends ConsumerWidget {
                 tone: tone,
                 dest: SettingsDestination.editProfile,
                 onTap: SettingsDestination.editProfile.open,
+              ),
+              _NavRow(
+                tone: tone,
+                dest: SettingsDestination.azamanId,
+                onTap: SettingsDestination.azamanId.open,
               ),
               _NavRow(
                 tone: tone,

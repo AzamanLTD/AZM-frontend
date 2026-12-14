@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
+import 'package:azaman/azaman_id/azaman_id_screen.dart';
 import 'package:azaman/screens/security_settings.dart';
 import 'package:azaman/widgets/profile/az_profile_header.dart';
 import 'package:azaman/widgets/qr_profile_popup.dart';
@@ -419,6 +420,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           icon: Icons.edit_outlined,
           primary: true,
           onTap: _showEditSheet,
+        ),
+        AzProfileAction(
+          key: const ValueKey('profile-azaman-id'),
+          label: '',
+          icon: Icons.badge_outlined,
+          onTap: () =>
+              pushWithVerticalTransition(context, const AzamanIdScreen()),
         ),
         AzProfileAction(
           key: const ValueKey('profile-qr'),

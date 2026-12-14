@@ -300,7 +300,12 @@ class RecipientDiscoveryService {
       );
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>?;
-        final user = data?['user'] as Map<String, dynamic>?;
+        // The server wraps it as {success, data: {user}}; older fixtures sent
+        // {user} at the top. Both are read.
+        final inner = data?['data'];
+        final user =
+            (inner is Map<String, dynamic> ? inner['user'] : data?['user'])
+                as Map<String, dynamic>?;
         if (user != null &&
             user['azamanId'] != null &&
             _azmIdPattern.hasMatch(user['azamanId'].toString())) {
