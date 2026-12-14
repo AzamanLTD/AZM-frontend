@@ -1318,6 +1318,7 @@ class DemoSeedData {
   // ── /kyc/status ──────────────────────────────────────────────────────
   static Map<String, dynamic> kycStatus() => {
     'data': {'status': 'VERIFIED'},
+    'kyc': {'status': 'VERIFIED', 'canReinitialize': false},
   };
 
   // ── /users/profile ───────────────────────────────────────────────────

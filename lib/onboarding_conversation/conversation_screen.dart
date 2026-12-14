@@ -719,9 +719,8 @@ class _ConversationOnboardingScreenState
     );
   }
 
-  /// Opens the existing identity screen (its server call is `/kyc/submit`,
-  /// which the server does not have; see the PR notes), then asks the server
-  /// where the check stands.
+  /// Opens the identity screen (it uses `/kyc/status` and `/kyc/initialize`),
+  /// then asks the server where the check stands.
   Future<void> _openKyc() async {
     _ctrl.beginKyc();
     await Navigator.of(context).push(

@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'dart:io';
-import 'dart:convert';
-import 'package:image_picker/image_picker.dart';
-import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/services/api_client.dart';
-import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/kyc/kyc_repository.dart';
+import 'package:azaman/providers/theme_provider.dart';
+
+/// Identity verification, driven only by what the server says.
+///
+/// Opens by asking `GET /kyc/status`. Nothing reads as verified until that
+/// answer says so. Starting a check calls `POST /kyc/initialize`, opens the
+/// hosted page when the server returns one, then asks the status again.
+///
+/// The screen holds no animation of its own (progress indicators are the
+/// platform's), so its Full, Lite and Still behaviours are the same: still.
 class KycVerificationScreen extends ConsumerStatefulWidget {
   const KycVerificationScreen({super.key});
 
@@ -17,723 +22,733 @@ class KycVerificationScreen extends ConsumerStatefulWidget {
       _KycVerificationScreenState();
 }
 
+enum _Load { loading, failed, ready }
+
 class _KycVerificationScreenState extends ConsumerState<KycVerificationScreen> {
-  final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _idNumberController = TextEditingController();
+  final _first = TextEditingController();
+  final _last = TextEditingController();
+  final _idNumber = TextEditingController();
+  final _dob = TextEditingController();
 
-  String _selectedIdType = 'National ID';
-  final List<String> _idTypes = [
-    'National ID',
-    'Passport',
-    'Driver\'s License',
-  ];
+  KycIdType _idType = KycIdType.passport;
 
-  File? _frontImage;
-  File? _backImage;
-  bool _isLoading = false;
-  bool _isSuccess = false;
+  _Load _load = _Load.loading;
+  bool _offline = false;
+  String? _loadMessage;
+  KycStatusInfo? _info;
 
-  // Current KYC status fetched from backend
-  String? _currentStatus;
-  bool _isCheckingStatus = true;
-
-  final ImagePicker _picker = ImagePicker();
-  final ApiClient _apiClient = ApiClient();
+  bool _starting = false;
+  String? _formError;
+  String? _widgetUrl;
+  bool _showForm = false;
 
   @override
   void initState() {
     super.initState();
-    _checkKycStatus();
-  }
-
-  Future<void> _checkKycStatus() async {
-    try {
-      final response = await _apiClient.get('/kyc/status');
-
-      if (response.statusCode == 200 && mounted) {
-        final data = jsonDecode(response.body);
-        setState(() {
-          _currentStatus = data['kyc']?['kycStatus'];
-          _isCheckingStatus = false;
-        });
-      } else {
-        if (mounted) setState(() => _isCheckingStatus = false);
-      }
-    } catch (e) {
-      if (mounted) setState(() => _isCheckingStatus = false);
-    }
-  }
-
-  Future<void> _pickImage(bool isFront) async {
-    HapticFeedback.lightImpact();
-
-    final colors = ref.read(themeProvider).colors;
-
-    // Let user choose camera or gallery.
-    //
-    // Migration note: Whisper weight — two decisions, no scroll, sized to
-    // content. AzSheetSurface now supplies the surface, the 28px sheetTop
-    // radius and the bottom safe-area, so the old local Container/Padding
-    // chrome is deleted rather than ported (I.8.1).
-    final source = await AzamanSheet.showWhisper<ImageSource>(
-      context,
-      builder: (ctx) => AzStaggeredColumn(
-        children: [
-          Text(
-            "Select Image Source",
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                child: _sourceOption(
-                  colors,
-                  Icons.camera_alt_outlined,
-                  "Camera",
-                  () => Navigator.pop(ctx, ImageSource.camera),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _sourceOption(
-                  colors,
-                  Icons.image_outlined,
-                  "Gallery",
-                  () => Navigator.pop(ctx, ImageSource.gallery),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-
-    if (source == null) return;
-
-    final XFile? pickedFile = await _picker.pickImage(
-      source: source,
-      imageQuality: 80,
-    );
-    if (pickedFile != null && mounted) {
-      setState(() {
-        if (isFront) {
-          _frontImage = File(pickedFile.path);
-        } else {
-          _backImage = File(pickedFile.path);
-        }
-      });
-    }
-  }
-
-  Widget _sourceOption(
-    AzamanColors colors,
-    IconData icon,
-    String label,
-    VoidCallback onTap,
-  ) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: colors.divider),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: colors.accent, size: 32),
-            const SizedBox(height: 8),
-            Text(
-              label,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _submitKyc() async {
-    final colors = ref.read(themeProvider).colors;
-
-    if (_nameController.text.trim().isEmpty ||
-        _idNumberController.text.trim().isEmpty) {
-      _showSnack("Please fill in all text fields.", colors.danger);
-      return;
-    }
-    if (_frontImage == null) {
-      _showSnack("Please upload the front of your ID.", colors.danger);
-      return;
-    }
-
-    setState(() => _isLoading = true);
-
-    try {
-      final uri = Uri.parse('${ApiClient.baseUrl}/kyc/submit');
-
-      var request = http.MultipartRequest('POST', uri);
-
-      request.fields['legalName'] = _nameController.text.trim();
-      request.fields['idType'] = _selectedIdType;
-      request.fields['idNumber'] = _idNumberController.text.trim();
-
-      request.files.add(
-        await http.MultipartFile.fromPath('idImages', _frontImage!.path),
-      );
-      if (_backImage != null) {
-        request.files.add(
-          await http.MultipartFile.fromPath('idImages', _backImage!.path),
-        );
-      }
-
-      final response = await _apiClient.multipart('/kyc/submit', request);
-
-      if (response.statusCode == 200) {
-        HapticFeedback.heavyImpact();
-        if (mounted) setState(() => _isSuccess = true);
-      } else {
-        final resData = jsonDecode(response.body);
-        _showSnack(resData['message'] ?? "Upload failed.", colors.danger);
-      }
-    } catch (e) {
-      _showSnack("Network Error. Please check your connection.", colors.danger);
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  void _showSnack(String msg, Color bg) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(msg),
-          backgroundColor: bg,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
+    _refresh();
   }
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _idNumberController.dispose();
+    _first.dispose();
+    _last.dispose();
+    _idNumber.dispose();
+    _dob.dispose();
     super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _load = _Load.loading;
+      _loadMessage = null;
+    });
+    try {
+      final info = await ref.read(kycRepositoryProvider).status();
+      if (!mounted) return;
+      setState(() {
+        _info = info;
+        _load = _Load.ready;
+        _offline = false;
+        if (info.phase != KycPhase.unverified &&
+            info.phase != KycPhase.rejected) {
+          _showForm = false;
+        }
+      });
+    } on KycOffline {
+      if (!mounted) return;
+      setState(() {
+        _load = _Load.failed;
+        _offline = true;
+      });
+    } on KycFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _load = _Load.failed;
+        _offline = false;
+        _loadMessage = e.message;
+      });
+    }
+  }
+
+  static final _dobPattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+  String? _validate() {
+    if (_first.text.trim().isEmpty || _last.text.trim().isEmpty) {
+      return 'Enter your first and last name as they appear on the ID.';
+    }
+    if (_idNumber.text.trim().isEmpty) {
+      return 'Enter the ${_idType.label}.';
+    }
+    final dob = _dob.text.trim();
+    if (!_dobPattern.hasMatch(dob) || DateTime.tryParse(dob) == null) {
+      return 'Enter your date of birth as YYYY-MM-DD.';
+    }
+    return null;
+  }
+
+  Future<void> _start() async {
+    final problem = _validate();
+    if (problem != null) {
+      setState(() => _formError = problem);
+      return;
+    }
+    HapticFeedback.lightImpact();
+    setState(() {
+      _starting = true;
+      _formError = null;
+    });
+    try {
+      final start = await ref
+          .read(kycRepositoryProvider)
+          .initialize(
+            firstName: _first.text.trim(),
+            lastName: _last.text.trim(),
+            idType: _idType,
+            idNumber: _idNumber.text.trim(),
+            dob: _dob.text.trim(),
+          );
+      _widgetUrl = start.widgetUrl;
+      var openFailed = false;
+      if (start.widgetUrl != null) {
+        final uri = Uri.tryParse(start.widgetUrl!);
+        openFailed = uri == null || !await ref.read(kycUrlOpenerProvider)(uri);
+      }
+      if (!mounted) return;
+      // The answer that counts is the status route, not this response.
+      await _refresh();
+      if (!mounted) return;
+      setState(() {
+        _starting = false;
+        if (openFailed) {
+          _formError =
+              'We could not open the verification page. Try opening it again.';
+        }
+      });
+    } on KycOffline {
+      if (!mounted) return;
+      setState(() {
+        _starting = false;
+        _formError =
+            'No connection. Check your network and try again. Nothing was sent.';
+      });
+    } on KycFailure catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _starting = false;
+        _formError = e.message;
+      });
+    }
+  }
+
+  Future<void> _reopen() async {
+    final url = _widgetUrl;
+    if (url == null) return;
+    final uri = Uri.tryParse(url);
+    final ok = uri != null && await ref.read(kycUrlOpenerProvider)(uri);
+    if (!ok && mounted) {
+      setState(() => _formError = 'We could not open the verification page.');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
+    final head = _headFor(colors);
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        title: Text(
-          "Identity Verification",
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 16,
-            fontWeight: FontWeight.bold,
-          ),
+      backgroundColor: colors.background,
+      body: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        child: Column(
+          children: [
+            _UpperTone(colors: colors, head: head),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+                child: _lower(colors),
+              ),
+            ),
+          ],
         ),
-        centerTitle: true,
-        iconTheme: IconThemeData(color: colors.textPrimary),
       ),
-      body: _isCheckingStatus
-          ? Center(child: CircularProgressIndicator(color: colors.accent))
-          : _buildBody(colors),
     );
   }
 
-  Widget _buildBody(AzamanColors colors) {
-    // If already verified
-    if (_currentStatus == 'VERIFIED')
-      return _buildStatusView(
-        colors,
-        "Verified",
-        Icons.shield_outlined,
-        colors.success,
-        "Your identity has been verified. You have full Vendor access.",
-      );
-    // If pending review
-    if (_currentStatus == 'PENDING' && !_isSuccess)
-      return _buildStatusView(
-        colors,
-        "Under Review",
-        Icons.hourglass_empty,
-        colors.warning,
-        "Your documents are being reviewed by our compliance team. You will be notified once approved.",
-      );
-    // If just submitted
-    if (_isSuccess) return _buildSuccessState(colors);
-    // If rejected, allow resubmission
-    if (_currentStatus == 'REJECTED') {
-      return _buildFormState(colors, showRejectionBanner: true);
+  _Head _headFor(AzamanColors colors) {
+    switch (_load) {
+      case _Load.loading:
+        return _Head(
+          icon: HugeIconsStroke.userIdVerification,
+          tint: colors.textSecondary,
+          title: 'Identity check',
+          body: 'Asking the server where your check stands.',
+        );
+      case _Load.failed:
+        return _Head(
+          icon: _offline
+              ? HugeIconsStroke.wifiDisconnected01
+              : HugeIconsStroke.alert02,
+          tint: colors.warning,
+          title: _offline ? 'You are offline' : 'We could not check',
+          body: _offline
+              ? 'We cannot tell where your check stands until you are back online.'
+              : (_loadMessage ?? 'The server did not answer. Try again.'),
+        );
+      case _Load.ready:
+        final info = _info!;
+        switch (info.phase) {
+          case KycPhase.verified:
+            return _Head(
+              icon: HugeIconsStroke.checkmarkBadge01,
+              tint: colors.success,
+              title: 'Verified',
+              body: 'The server confirms your identity is verified.',
+            );
+          case KycPhase.pending:
+            return _Head(
+              icon: HugeIconsStroke.hourglass,
+              tint: colors.warning,
+              title: 'Under review',
+              body:
+                  'Your check has started but is not finished. Nothing is '
+                  'verified until the server says so.',
+            );
+          case KycPhase.rejected:
+            return _Head(
+              icon: HugeIconsStroke.cancelCircle,
+              tint: colors.danger,
+              title: 'Not verified',
+              body: 'The check did not pass.',
+            );
+          case KycPhase.unverified:
+            return _Head(
+              icon: HugeIconsStroke.userIdVerification,
+              tint: colors.accent,
+              title: 'Verify your identity',
+              body:
+                  'It unlocks withdrawals and higher limits. We check the ID '
+                  'you give us with the national records.',
+            );
+        }
     }
-    // Default: UNVERIFIED - show form
-    return _buildFormState(colors);
   }
 
-  Widget _buildStatusView(
-    AzamanColors colors,
-    String title,
-    IconData icon,
-    Color statusColor,
-    String message,
-  ) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(30),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+  Widget _lower(AzamanColors colors) {
+    switch (_load) {
+      case _Load.loading:
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 40),
+          child: Center(child: CircularProgressIndicator(color: colors.accent)),
+        );
+      case _Load.failed:
+        return Column(
           children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(icon, color: statusColor, size: 56),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              title,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-              ),
+            _PrimaryButton(
+              colors: colors,
+              label: 'Try again',
+              onPressed: _refresh,
             ),
             const SizedBox(height: 12),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: colors.textSecondary,
-                fontSize: 14,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 40),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colors.card,
-                  foregroundColor: colors.textPrimary,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  elevation: 0,
-                ),
-                onPressed: () => Navigator.pop(context),
-                child: const Text(
-                  "RETURN",
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-              ),
+            _SecondaryButton(
+              colors: colors,
+              label: 'Back',
+              onPressed: () => Navigator.maybePop(context),
             ),
           ],
+        );
+      case _Load.ready:
+        final info = _info!;
+        switch (info.phase) {
+          case KycPhase.verified:
+            return Column(
+              children: [
+                _facts(colors, info),
+                const SizedBox(height: 20),
+                _SecondaryButton(
+                  colors: colors,
+                  label: 'Done',
+                  onPressed: () => Navigator.maybePop(context),
+                ),
+              ],
+            );
+          case KycPhase.pending:
+            return Column(
+              children: [
+                _facts(colors, info),
+                if (_formError != null) _ErrorLine(colors, _formError!),
+                const SizedBox(height: 20),
+                if (_widgetUrl != null) ...[
+                  _PrimaryButton(
+                    colors: colors,
+                    label: 'Open the verification page',
+                    onPressed: _reopen,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                _SecondaryButton(
+                  colors: colors,
+                  label: 'Check status',
+                  icon: HugeIconsStroke.refresh,
+                  onPressed: _refresh,
+                ),
+              ],
+            );
+          case KycPhase.rejected:
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _FactRow(
+                  colors: colors,
+                  label: 'Reason from the server',
+                  value: info.reason ?? '—',
+                ),
+                const SizedBox(height: 20),
+                if (!info.canReinitialize)
+                  _Note(
+                    colors,
+                    'The server is not accepting a new attempt right now. '
+                    'Contact support if you think this is wrong.',
+                  )
+                else if (!_showForm)
+                  _PrimaryButton(
+                    colors: colors,
+                    label: 'Try again',
+                    onPressed: () => setState(() => _showForm = true),
+                  )
+                else
+                  _form(colors),
+                const SizedBox(height: 12),
+                _SecondaryButton(
+                  colors: colors,
+                  label: 'Check status',
+                  icon: HugeIconsStroke.refresh,
+                  onPressed: _refresh,
+                ),
+              ],
+            );
+          case KycPhase.unverified:
+            return info.canReinitialize
+                ? _form(colors)
+                : _Note(
+                    colors,
+                    'The server is not accepting a check right now. Try '
+                    'again later.',
+                  );
+        }
+    }
+  }
+
+  Widget _facts(AzamanColors colors, KycStatusInfo info) {
+    return Column(
+      children: [
+        _FactRow(colors: colors, label: 'Name', value: info.legalName ?? '—'),
+        _FactRow(colors: colors, label: 'ID type', value: info.idType ?? '—'),
+        _FactRow(
+          colors: colors,
+          label: 'ID number',
+          value: info.maskedIdNumber ?? '—',
         ),
-      ),
+      ],
     );
   }
 
-  Widget _buildFormState(
-    AzamanColors colors, {
-    bool showRejectionBanner = false,
-  }) {
-    return SingleChildScrollView(
-      physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (showRejectionBanner) ...[
-            Container(
-              padding: const EdgeInsets.all(15),
-              decoration: BoxDecoration(
-                color: colors.danger.withValues(alpha: 0.05),
-                border: Border.all(color: colors.danger.withValues(alpha: 0.2)),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.error_outline, color: colors.danger, size: 28),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          "Previous Submission Rejected",
-                          style: TextStyle(
-                            color: colors.danger,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          "Please resubmit with clearer documents.",
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-          ],
-
-          // Security header
-          Container(
-            padding: const EdgeInsets.all(15),
-            decoration: BoxDecoration(
-              color: colors.success.withValues(alpha: 0.05),
-              border: Border.all(color: colors.success.withValues(alpha: 0.2)),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.lock_outline, color: colors.success, size: 30),
-                const SizedBox(width: 15),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        "Become a Verified Vendor",
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        "Verify your identity to unlock vendor privileges and higher trading limits.",
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+  Widget _form(AzamanColors colors) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Field(
+          colors: colors,
+          label: 'First name',
+          controller: _first,
+          action: TextInputAction.next,
+          capitalization: TextCapitalization.words,
+        ),
+        const SizedBox(height: 12),
+        _Field(
+          colors: colors,
+          label: 'Last name',
+          controller: _last,
+          action: TextInputAction.next,
+          capitalization: TextCapitalization.words,
+        ),
+        const SizedBox(height: 12),
+        InputDecorator(
+          decoration: _decoration(colors, 'ID type'),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<KycIdType>(
+              key: const Key('kyc-id-type'),
+              value: _idType,
+              isExpanded: true,
+              dropdownColor: colors.card,
+              style: TextStyle(color: colors.textPrimary, fontSize: 15),
+              items: [
+                for (final t in KycIdType.values)
+                  DropdownMenuItem(value: t, child: Text(t.label)),
               ],
+              onChanged: _starting
+                  ? null
+                  : (v) => setState(() => _idType = v ?? _idType),
             ),
           ),
-          const SizedBox(height: 30),
+        ),
+        const SizedBox(height: 12),
+        _Field(
+          colors: colors,
+          label: _idType.label,
+          controller: _idNumber,
+          action: TextInputAction.next,
+          capitalization: TextCapitalization.characters,
+        ),
+        const SizedBox(height: 12),
+        _Field(
+          colors: colors,
+          label: 'Date of birth (YYYY-MM-DD)',
+          controller: _dob,
+          keyboard: TextInputType.datetime,
+          action: TextInputAction.done,
+        ),
+        if (_formError != null) _ErrorLine(colors, _formError!),
+        const SizedBox(height: 20),
+        _PrimaryButton(
+          colors: colors,
+          label: 'Start verification',
+          busy: _starting,
+          onPressed: _starting ? null : _start,
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Your details go to the server to check against national records. '
+          'Your ID number is stored encrypted.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: colors.textTertiary, fontSize: 12),
+        ),
+      ],
+    );
+  }
 
-          // Legal info section
-          Text(
-            "LEGAL INFORMATION",
-            style: TextStyle(
-              color: colors.textTertiary,
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const SizedBox(height: 15),
-          _buildTextField(
-            colors,
-            "Full Legal Name",
-            _nameController,
-            Icons.person_outline,
-          ),
-          const SizedBox(height: 15),
-          _buildDropdownField(colors),
-          const SizedBox(height: 15),
-          _buildTextField(
-            colors,
-            "ID Number",
-            _idNumberController,
-            Icons.badge_outlined,
-          ),
+  InputDecoration _decoration(AzamanColors colors, String label) {
+    return InputDecoration(
+      labelText: label,
+      labelStyle: TextStyle(color: colors.textTertiary),
+      filled: true,
+      fillColor: colors.card,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: colors.accent.withValues(alpha: 0.5)),
+      ),
+    );
+  }
+}
 
-          const SizedBox(height: 30),
+class _Head {
+  const _Head({
+    required this.icon,
+    required this.tint,
+    required this.title,
+    required this.body,
+  });
+  final IconData icon;
+  final Color tint;
+  final String title;
+  final String body;
+}
 
-          // Document upload section
-          Text(
-            "DOCUMENT UPLOAD",
-            style: TextStyle(
-              color: colors.textTertiary,
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const SizedBox(height: 15),
-          Row(
+/// The upper tone: back control, a squircle badge, the state in words.
+class _UpperTone extends StatelessWidget {
+  const _UpperTone({required this.colors, required this.head});
+  final AzamanColors colors;
+  final _Head head;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: _buildImageUploader(
-                  colors,
-                  "Front of ID",
-                  _frontImage,
-                  true,
+              IconButton(
+                tooltip: 'Back',
+                onPressed: () => Navigator.maybePop(context),
+                icon: Icon(
+                  HugeIconsStroke.arrowLeft01,
+                  color: colors.textPrimary,
                 ),
               ),
-              const SizedBox(width: 15),
-              Expanded(
-                child: _buildImageUploader(
-                  colors,
-                  "Back of ID",
-                  _backImage,
-                  false,
+              Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      key: const Key('kyc-badge'),
+                      width: 64,
+                      height: 64,
+                      decoration: ShapeDecoration(
+                        color: head.tint.withValues(alpha: 0.14),
+                        shape: ContinuousRectangleBorder(
+                          borderRadius: BorderRadius.circular(26),
+                        ),
+                      ),
+                      child: Icon(head.icon, color: head.tint, size: 32),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      head.title,
+                      key: const Key('kyc-title'),
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      head.body,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 14,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
 
-          const SizedBox(height: 40),
+class _FactRow extends StatelessWidget {
+  const _FactRow({
+    required this.colors,
+    required this.label,
+    required this.value,
+  });
+  final AzamanColors colors;
+  final String label;
+  final String value;
 
-          // Submit button
-          SizedBox(
-            width: double.infinity,
-            height: 55,
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: colors.accent,
-                foregroundColor: colors.isDark ? Colors.black : Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                elevation: 0,
-              ),
-              onPressed: _isLoading ? null : _submitKyc,
-              child: _isLoading
-                  ? SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(
-                        color: colors.isDark ? Colors.black : Colors.white,
-                        strokeWidth: 2,
-                      ),
-                    )
-                  : const Text(
-                      "SUBMIT DOCUMENTS",
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1,
-                        fontSize: 15,
-                      ),
-                    ),
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(color: colors.textTertiary, fontSize: 12),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 16),
-          Center(
-            child: Text(
-              "Your data is encrypted and stored securely.",
-              style: TextStyle(color: colors.textTertiary, fontSize: 11),
-            ),
-          ),
-          const SizedBox(height: 20),
         ],
       ),
     );
   }
+}
 
-  Widget _buildTextField(
-    AzamanColors colors,
-    String hint,
-    TextEditingController controller,
-    IconData icon,
-  ) {
+class _Field extends StatelessWidget {
+  const _Field({
+    required this.colors,
+    required this.label,
+    required this.controller,
+    this.keyboard,
+    this.action,
+    this.capitalization = TextCapitalization.none,
+  });
+  final AzamanColors colors;
+  final String label;
+  final TextEditingController controller;
+  final TextInputType? keyboard;
+  final TextInputAction? action;
+  final TextCapitalization capitalization;
+
+  @override
+  Widget build(BuildContext context) {
     return TextField(
       controller: controller,
+      keyboardType: keyboard,
+      textInputAction: action,
+      textCapitalization: capitalization,
       style: TextStyle(color: colors.textPrimary),
       decoration: InputDecoration(
+        labelText: label,
+        labelStyle: TextStyle(color: colors.textTertiary),
         filled: true,
         fillColor: colors.card,
-        prefixIcon: Icon(icon, color: colors.textTertiary),
-        hintText: hint,
-        hintStyle: TextStyle(color: colors.textTertiary),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           borderSide: BorderSide(color: colors.accent.withValues(alpha: 0.5)),
         ),
       ),
     );
   }
+}
 
-  Widget _buildDropdownField(AzamanColors colors) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 15),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: _selectedIdType,
-          dropdownColor: colors.card,
-          isExpanded: true,
-          icon: Icon(Icons.arrow_downward, color: colors.textTertiary),
-          style: TextStyle(color: colors.textPrimary, fontSize: 15),
-          items: _idTypes.map((type) {
-            return DropdownMenuItem<String>(
-              value: type,
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.credit_card_outlined,
-                    color: colors.textTertiary,
-                    size: 20,
-                  ),
-                  const SizedBox(width: 10),
-                  Text(type),
-                ],
-              ),
-            );
-          }).toList(),
-          onChanged: (val) {
-            if (val != null) setState(() => _selectedIdType = val);
-          },
-        ),
-      ),
-    );
-  }
+class _ErrorLine extends StatelessWidget {
+  const _ErrorLine(this.colors, this.text);
+  final AzamanColors colors;
+  final String text;
 
-  Widget _buildImageUploader(
-    AzamanColors colors,
-    String label,
-    File? image,
-    bool isFront,
-  ) {
-    final bool hasImage = image != null;
-    return GestureDetector(
-      onTap: () => _pickImage(isFront),
-      child: Container(
-        height: 130,
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: hasImage ? colors.success : colors.divider,
-            width: hasImage ? 2 : 1,
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12),
+    child: Text(
+      text,
+      key: const Key('kyc-error'),
+      style: TextStyle(color: colors.danger, fontSize: 13, height: 1.4),
+    ),
+  );
+}
+
+class _Note extends StatelessWidget {
+  const _Note(this.colors, this.text);
+  final AzamanColors colors;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: TextStyle(color: colors.textSecondary, fontSize: 14, height: 1.45),
+  );
+}
+
+class _PrimaryButton extends StatelessWidget {
+  const _PrimaryButton({
+    required this.colors,
+    required this.label,
+    required this.onPressed,
+    this.busy = false,
+  });
+  final AzamanColors colors;
+  final String label;
+  final VoidCallback? onPressed;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = colors.isDark ? Colors.black : Colors.white;
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: colors.accent,
+          foregroundColor: on,
+          minimumSize: const Size.fromHeight(52),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
           ),
         ),
-        child: hasImage
-            ? ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Image.file(image, fit: BoxFit.cover),
-                    Container(color: colors.background.withValues(alpha: 0.3)),
-                    Center(
-                      child: Icon(
-                        Icons.check_circle_outline,
-                        color: colors.success,
-                        size: 35,
-                      ),
-                    ),
-                  ],
-                ),
+        onPressed: onPressed,
+        child: busy
+            ? SizedBox(
+                height: 20,
+                width: 20,
+                child: CircularProgressIndicator(color: on, strokeWidth: 2),
               )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.camera_alt_outlined,
-                    color: colors.accent.withValues(alpha: 0.7),
-                    size: 30,
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: colors.textTertiary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
+            : Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
       ),
     );
   }
+}
 
-  Widget _buildSuccessState(AzamanColors colors) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(30),
-        child: Column(
+class _SecondaryButton extends StatelessWidget {
+  const _SecondaryButton({
+    required this.colors,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+  });
+  final AzamanColors colors;
+  final String label;
+  final VoidCallback onPressed;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: colors.card,
+          foregroundColor: colors.textPrimary,
+          minimumSize: const Size.fromHeight(52),
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+        onPressed: onPressed,
+        child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.all(24),
-              decoration: BoxDecoration(
-                color: colors.success.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.how_to_reg_outlined,
-                color: colors.success,
-                size: 56,
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-              "Under Review",
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              "Your documents have been submitted securely. Our compliance team will review them shortly. You will be notified once approved.",
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: colors.textSecondary,
-                fontSize: 14,
-                height: 1.5,
-              ),
-            ),
-            const SizedBox(height: 40),
-            SizedBox(
-              width: double.infinity,
-              height: 50,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colors.card,
-                  foregroundColor: colors.textPrimary,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  elevation: 0,
-                ),
-                onPressed: () => Navigator.pop(context),
-                child: const Text(
-                  "RETURN TO SETTINGS",
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
+            if (icon != null) ...[
+              Icon(icon, size: 18),
+              const SizedBox(width: 8),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
           ],
