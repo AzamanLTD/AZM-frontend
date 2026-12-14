@@ -30,6 +30,7 @@ import 'package:intl/intl.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/marketplace/experiences/hotel/room_bill_section.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_requests_section.dart';
+import 'package:azaman/marketplace/experiences/hotel/stay_timeline_section.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/services/room_bill_service.dart';
 import 'package:azaman/services/stay_request_service.dart';
@@ -465,6 +466,8 @@ class _Lower extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // The stay as steps, each marked pending until the server confirms.
+          if (stayHasTimeline(r)) StayTimelineSection(stay: r, tone: tone),
           // From check-in: the stay's one bill, live (room_bill_section).
           if (stayMayHaveRoomBill(r)) RoomBillSection(stay: r, tone: tone),
           // Ask the hotel, stay longer, message the front desk.
