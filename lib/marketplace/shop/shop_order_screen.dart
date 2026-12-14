@@ -20,6 +20,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/receipt/az_receipt_data.dart';
+import 'package:azaman/widgets/receipt/az_receipt_share.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class ShopOrderScreen extends ConsumerStatefulWidget {
@@ -33,6 +35,23 @@ class ShopOrderScreen extends ConsumerStatefulWidget {
 class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen> {
   late final void Function(Map<String, dynamic>, String) _onEvent;
   bool _renewing = false;
+  bool _sharing = false;
+
+  Future<void> _shareReceipt(ShopOrderView o) async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    final ok = await AzReceiptShare.share(
+      context,
+      AzReceiptData.fromShopOrder(o),
+    );
+    if (!mounted) return;
+    setState(() => _sharing = false);
+    if (!ok) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('The receipt could not be shared.')),
+      );
+    }
+  }
 
   Future<void> _newCode() async {
     if (_renewing) return;
@@ -93,6 +112,8 @@ class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen> {
           tone: tone,
           renewing: _renewing,
           onNewCode: _newCode,
+          sharing: _sharing,
+          onShareReceipt: () => _shareReceipt(o),
         ),
       ),
       lower: (context, tone) => order.maybeWhen(
@@ -135,7 +156,11 @@ class _Upper extends StatelessWidget {
     required this.tone,
     required this.renewing,
     required this.onNewCode,
+    required this.sharing,
+    required this.onShareReceipt,
   });
+  final bool sharing;
+  final VoidCallback onShareReceipt;
   final ShopOrderView order;
   final AzTwoTone tone;
   final bool renewing;
@@ -244,6 +269,15 @@ class _Upper extends StatelessWidget {
               child: _NewCodeButton(busy: renewing, onTap: onNewCode),
             ),
           ],
+          const SizedBox(height: 12),
+          Center(
+            child: AzFrameAction(
+              key: const ValueKey('shop-order-share-receipt'),
+              icon: HugeIconsStroke.share08,
+              label: sharing ? 'Preparing receipt…' : 'Share receipt',
+              onTap: sharing ? null : onShareReceipt,
+            ),
+          ),
           const SizedBox(height: 8),
         ],
       ),
