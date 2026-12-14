@@ -178,12 +178,17 @@ void main() {
   testWidgets('the Bills pill carries the reminder bar and its words', (
     tester,
   ) async {
+    // The pill reads the real clock, so the reminder day is set five days
+    // ahead of today: the words are then always "due in 5 days", whatever
+    // day the test runs on (a fixed day turned into "due tomorrow" or "due
+    // today" on the 14th and 15th).
+    final dueDay = DateTime.now().add(const Duration(days: 5)).day;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           moneyAccessProvider.overrideWith((ref) => _unlocked()),
           savedBillAccountsProvider.overrideWith(
-            (ref) async => [_bill('a', day: 15, alias: 'Electricity')],
+            (ref) async => [_bill('a', day: dueDay, alias: 'Electricity')],
           ),
         ],
         child: MaterialApp(
@@ -215,7 +220,9 @@ void main() {
         matching: find.byWidgetPredicate(
           (w) =>
               w is Semantics &&
-              (w.properties.value ?? '').contains('Electricity due in') &&
+              (w.properties.value ?? '').contains(
+                'Electricity due in 5 days',
+              ) &&
               (w.properties.value ?? '').contains('by your own reminder'),
         ),
       ),
