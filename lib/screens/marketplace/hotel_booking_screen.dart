@@ -206,10 +206,21 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
       title: '${room.displayType} · Room ${room.roomNumber}',
       colors: colors,
       tempo: MarketplaceMotionTempo.relaxed,
-      content: (_) => RoomDossierContent(
-        room: room,
-        floorMates: floorMates,
-        colors: colors,
+      content: (_) => Consumer(
+        builder: (context, ref, _) {
+          final key = _quoteKey;
+          final quoteAsync = key == null
+              ? null
+              : ref.watch(stayQuoteProvider(key));
+          return RoomDossierContent(
+            room: room,
+            floorMates: floorMates,
+            colors: colors,
+            quote: quoteAsync?.valueOrNull?.rooms[room.id],
+            nights: _nights,
+            pricing: quoteAsync?.isLoading == true,
+          );
+        },
       ),
       footer: SizedBox(
         width: double.infinity,
