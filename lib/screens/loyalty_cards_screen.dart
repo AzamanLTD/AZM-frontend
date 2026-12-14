@@ -18,6 +18,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/rive/az_rive_loaders.dart';
+import 'package:azaman/widgets/rive/az_rive_result.dart';
 
 // ── State ─────────────────────────────────────────────────────────────────────
 
@@ -93,8 +95,12 @@ class _LoyaltyCardsScreenState extends ConsumerState<LoyaltyCardsScreen> {
         ),
       ),
       body: cards.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
+        // The Rive loader; the original spinner stays as its fallback.
+        loading: () => Center(
+          child: AzRiveLoader(
+            fallback: CircularProgressIndicator(color: colors.accent),
+          ),
+        ),
         error: (_, __) => Center(
           child: Text(
             'Failed to load loyalty cards',
@@ -138,7 +144,17 @@ class _LoyaltyCardsScreenState extends ConsumerState<LoyaltyCardsScreen> {
                 final success = await ref
                     .read(loyaltyCardsProvider.notifier)
                     .redeem(programId);
-                if (success && context.mounted) {
+                if (!context.mounted) return;
+                // Only now, with the server's answer in hand.
+                showAzRiveResult(context, success: success);
+                if (!success) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: const Text('Could not redeem. Try again.'),
+                      backgroundColor: colors.danger,
+                    ),
+                  );
+                } else {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: const Text(
