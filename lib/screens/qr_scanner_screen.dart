@@ -23,6 +23,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import 'package:azaman/azaman_id/azaman_id_config.dart';
+import 'package:azaman/azaman_id/azaman_id_repository.dart';
+import 'package:azaman/azaman_id/azaman_id_scan_result.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -101,6 +104,18 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen> {
       return;
     }
 
+    // An Azaman ID code (azaman://id/{number} or a share link) holds the
+    // person's Azaman number, which survives a handle rename.
+    final number = (widget.pickUsername || widget.pickTable)
+        ? null
+        : azamanNumberFromPayload(rawValue);
+    if (number != null) {
+      setState(() => _isProcessing = true);
+      _controller.stop();
+      _showAzamanIdResult(number);
+      return;
+    }
+
     // Parse azaman://user/{username}
     final username = _parseAzamanUri(rawValue);
     if (username == null) {
@@ -132,6 +147,26 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen> {
     setState(() => _isProcessing = true);
     _controller.stop();
     _searchAndConfirm(username);
+  }
+
+  Future<void> _showAzamanIdResult(String number) async {
+    final mine = normalizeAzamanNumber(ref.read(authProvider).user?.azamanId);
+    if (mine != null && mine == number) {
+      _showSnack(azamanIdScanFailureText(AzamanIdScanFailure.self));
+      _resetScanner();
+      return;
+    }
+    try {
+      final person = await ref.read(azamanIdRepositoryProvider).lookup(number);
+      if (!mounted) return;
+      await AzamanSheet.showWhisper<void>(
+        context,
+        builder: (_) => AzamanIdScanResult(person: person),
+      );
+    } on AzamanIdScanError catch (e) {
+      _showSnack(azamanIdScanFailureText(e.reason));
+    }
+    _resetScanner();
   }
 
   /// The audited person-identity contract lives in ONE place:
