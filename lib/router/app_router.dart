@@ -55,6 +55,7 @@ import 'package:azaman/screens/marketplace/business_stories_screen.dart'; // Com
 
 import 'package:azaman/screens/splash_screen.dart';
 import 'package:azaman/screens/auth/login_screen.dart';
+import 'package:azaman/onboarding_conversation/conversation_screen.dart';
 import 'package:azaman/screens/intro/app_intro_screen.dart';
 import 'package:azaman/screens/bills/bills_add_account_screen.dart';
 import 'package:azaman/screens/bills/bills_home_screen.dart';
@@ -199,6 +200,7 @@ GoRouter _buildAppRouter() => GoRouter(
     // Public routes always pass
     if (path == '/' ||
         path == '/login' ||
+        path == AzRoutes.welcome ||
         path == AzRoutes.intro ||
         path == '/force-update' ||
         path.startsWith('/susu/invite/') ||
@@ -262,6 +264,11 @@ GoRouter _buildAppRouter() => GoRouter(
       path: AzRoutes.login,
       name: AzRouteNames.login,
       builder: (context, state) => const LoginScreen(),
+    ),
+    GoRoute(
+      path: AzRoutes.welcome,
+      name: 'welcome',
+      builder: (context, state) => const ConversationOnboardingScreen(),
     ),
     GoRoute(
       path: AzRoutes.onboarding,
