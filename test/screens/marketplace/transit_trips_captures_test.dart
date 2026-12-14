@@ -24,6 +24,10 @@ Future<void> _loadFonts() async {
   for (final (family, path) in [
     ('Inter', 'assets/fonts/Inter-Variable.ttf'),
     ('MaterialIcons', 'test/goldens/fonts/MaterialIcons-Regular.otf'),
+    (
+      'packages/hugeicons_pro/HugeIconsStroke',
+      'test/goldens/fonts/hugeicons-stroke.ttf',
+    ),
   ]) {
     final bytes = await File(path).readAsBytes();
     await (FontLoader(family)..addFont(
@@ -150,6 +154,10 @@ void main() {
           ),
         );
         await tester.pump();
+        // Let the vehicle pictures decode before the capture.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 300)),
+        );
         await tester.pump(const Duration(milliseconds: 100));
         await expectLater(
           find.byType(RepaintBoundary).first,
