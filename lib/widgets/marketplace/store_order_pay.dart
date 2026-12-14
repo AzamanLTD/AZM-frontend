@@ -14,12 +14,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/labs/lab_flags.dart';
+import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/marketplace/store_price.dart'
     show cediPesewas, pesewasToGhsString;
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/rewards/checkout_vouchers.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
+import 'package:azaman/storefront/services/storefront_conflict_exception.dart';
+import 'package:azaman/storefront/services/storefront_service.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
@@ -36,6 +41,8 @@ class StoreOrderPayment {
     this.inCedi = false,
     this.amountGhs,
     this.feeGhs,
+    this.orderId,
+    this.businessProfileId,
   });
 
   final String escrowId;
@@ -52,6 +59,28 @@ class StoreOrderPayment {
   /// them, or null when missing or unreadable. Never filled in with 0.
   final String? amountGhs;
   final String? feeGhs;
+
+  /// The order and the store it is from, for vouchers at checkout. Null when
+  /// the server did not send them (then no voucher is offered).
+  final String? orderId;
+  final String? businessProfileId;
+
+  /// The same payment with the cedi amount and fee the server now holds. A
+  /// part the server did not send stays unknown (null), never 0.
+  StoreOrderPayment withCedi({String? amountGhs, String? feeGhs}) =>
+      StoreOrderPayment(
+        escrowId: escrowId,
+        amountUsdc: amountUsdc,
+        feeUsdc: feeUsdc,
+        storeName: storeName,
+        orderRef: orderRef,
+        itemCount: itemCount,
+        inCedi: inCedi,
+        amountGhs: amountGhs,
+        feeGhs: feeGhs,
+        orderId: orderId,
+        businessProfileId: businessProfileId,
+      );
 
   double get totalUsdc =>
       double.parse((amountUsdc + feeUsdc).toStringAsFixed(6));
@@ -130,6 +159,10 @@ class StoreOrderPayment {
       inCedi: cedi,
       amountGhs: amountGhs,
       feeGhs: cedi ? exact(escrow['feeGhs']) : null,
+      orderId: order['id']?.toString(),
+      businessProfileId:
+          (business is Map ? business['id']?.toString() : null) ??
+          order['businessProfileId']?.toString(),
     );
   }
 }
@@ -155,8 +188,46 @@ bool _isShortBalance(Object e) =>
     (e.code == 'INSUFFICIENT_BALANCE' ||
         RegExp('insufficient', caseSensitive: false).hasMatch(e.message));
 
+/// The order's price moved while it was being paid (a voucher was applied or
+/// let go, or the total was repriced): nothing was charged.
+bool isOrderPriceChanged(Object e) {
+  final code = e is ApiException
+      ? e.code
+      : (e is StorefrontApiException
+            ? e.code
+            : (e is StorefrontConflictException ? e.code : null));
+  return code == 'ESCROW_PRICE_CHANGED' || code == 'ORDER_PRICE_CHANGED';
+}
+
+/// Reads the order again from the server and returns its payment as it stands
+/// now, or null when it cannot be read or is no longer waiting for payment.
+Future<StoreOrderPayment?> reloadStoreOrderPayment(
+  WidgetRef ref,
+  StoreOrderPayment payment,
+) async {
+  final id = payment.orderId;
+  if (id == null) return null;
+  try {
+    final detail = await ref.read(storefrontServiceProvider).getOrderDetail(id);
+    final order = detail['order'];
+    if (order is! Map) return null;
+    return StoreOrderPayment.fromOrder(
+      Map<String, dynamic>.from(order),
+      storeName: payment.storeName,
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
 /// Shows the summary, then the second factor, then funds the escrow.
 /// [ask] replaces the second-factor sheet (tests).
+///
+/// The price paid is always the one the server holds: a voucher applied in
+/// the summary changes the payment the sheet hands back, and if the server
+/// says the price moved while paying (ESCROW_PRICE_CHANGED), the order is
+/// read again and the summary is shown once more with the new total. Nothing
+/// is charged at a price the buyer has not seen.
 Future<StorePayResult> payStoreOrder(
   BuildContext context,
   WidgetRef ref,
@@ -167,59 +238,115 @@ Future<StorePayResult> payStoreOrder(
   })?
   ask,
 }) async {
-  final total = payment.totalLabel;
-  final approved = await showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    backgroundColor: ref.read(themeProvider).colors.surface,
-    builder: (_) => StoreOrderPaySummary(payment: payment),
-  );
-  if (approved != true || !context.mounted || !payment.canPay) {
-    return StorePayResult.notPaid;
-  }
+  var current = payment;
+  String? notice;
+  while (true) {
+    if (!context.mounted) return StorePayResult.notPaid;
+    var live = current;
+    final approved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: ref.read(themeProvider).colors.surface,
+      builder: (_) => StoreOrderPaySummary(
+        payment: current,
+        notice: notice,
+        onPaymentChanged: (p) => live = p,
+      ),
+    );
+    if (approved != true || !context.mounted || !live.canPay) {
+      return StorePayResult.notPaid;
+    }
+    final toPay = live;
+    final total = toPay.totalLabel;
 
-  var short = false;
-  final paid = await withSecondFactor<bool>(
-    context,
-    initial: secondFactorKindFor(ref.read(authProvider).user),
-    title: 'Pay $total',
-    actionLabel: 'Pay $total',
-    detail: 'Held until you get your order.',
-    ask: ask,
-    attempt: (factor) async {
-      final wire = factor.toWire();
-      try {
-        await ref
-            .read(storefrontServiceProvider)
-            .fundEscrow(
-              escrowId: payment.escrowId,
-              totpToken: wire['totpToken'],
-              password: wire['password'],
-            );
-        return true;
-      } catch (e) {
-        if (_isShortBalance(e)) {
-          short = true;
-          return false;
+    var short = false;
+    var priceChanged = false;
+    final paid = await withSecondFactor<bool>(
+      context,
+      initial: secondFactorKindFor(ref.read(authProvider).user),
+      title: 'Pay $total',
+      actionLabel: 'Pay $total',
+      detail: 'Held until you get your order.',
+      ask: ask,
+      attempt: (factor) async {
+        final wire = factor.toWire();
+        try {
+          await ref
+              .read(storefrontServiceProvider)
+              .fundEscrow(
+                escrowId: toPay.escrowId,
+                totpToken: wire['totpToken'],
+                password: wire['password'],
+              );
+          return true;
+        } catch (e) {
+          if (_isShortBalance(e)) {
+            short = true;
+            return false;
+          }
+          if (isOrderPriceChanged(e)) {
+            priceChanged = true;
+            return false;
+          }
+          rethrow;
         }
-        rethrow;
-      }
-    },
-  );
-  if (short) return StorePayResult.shortBalance;
-  return paid == true ? StorePayResult.paid : StorePayResult.notPaid;
+      },
+    );
+    if (short) return StorePayResult.shortBalance;
+    if (priceChanged) {
+      final fresh = await reloadStoreOrderPayment(ref, toPay);
+      if (fresh == null || !context.mounted) return StorePayResult.notPaid;
+      current = fresh;
+      notice =
+          'The price of this order changed, so nothing was charged. '
+          'Check the new total.';
+      continue;
+    }
+    return paid == true ? StorePayResult.paid : StorePayResult.notPaid;
+  }
 }
 
 /// The order's numbers as the server set them, and the Pay button.
-class StoreOrderPaySummary extends ConsumerWidget {
-  const StoreOrderPaySummary({super.key, required this.payment});
+class StoreOrderPaySummary extends ConsumerStatefulWidget {
+  const StoreOrderPaySummary({
+    super.key,
+    required this.payment,
+    this.onPaymentChanged,
+    this.notice,
+  });
   final StoreOrderPayment payment;
 
+  /// Called with the payment as the server holds it after a voucher is
+  /// applied or removed.
+  final ValueChanged<StoreOrderPayment>? onPaymentChanged;
+
+  /// A calm line above the numbers (the price moved and was read again).
+  final String? notice;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<StoreOrderPaySummary> createState() =>
+      _StoreOrderPaySummaryState();
+}
+
+class _StoreOrderPaySummaryState extends ConsumerState<StoreOrderPaySummary> {
+  late StoreOrderPayment _payment = widget.payment;
+
+  void _changed(StoreOrderPayment next) {
+    setState(() => _payment = next);
+    widget.onPaymentChanged?.call(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final payment = _payment;
     final colors = ref.watch(themeProvider).colors;
     final total = payment.totalLabel;
+    final vouchersOn =
+        ref.watch(labEnabledProvider(LabIds.storeRewards)) &&
+        payment.inCedi &&
+        payment.orderId != null &&
+        payment.businessProfileId != null;
     TextStyle row({bool strong = false}) => TextStyle(
       color: strong ? colors.textPrimary : colors.textSecondary,
       fontSize: strong ? 16 : 14,
@@ -237,7 +364,7 @@ class StoreOrderPaySummary extends ConsumerWidget {
       ),
     );
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -258,7 +385,23 @@ class StoreOrderPaySummary extends ConsumerWidget {
                 style: TextStyle(color: colors.textTertiary, fontSize: 12.5),
               ),
             ],
+            if (widget.notice != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                widget.notice!,
+                key: const ValueKey('store-pay-notice'),
+                style: TextStyle(color: colors.warning, fontSize: 13),
+              ),
+            ],
             const SizedBox(height: 14),
+            if (vouchersOn) ...[
+              CheckoutVouchersSection(
+                key: ValueKey('checkout-vouchers-${payment.orderId}'),
+                payment: payment,
+                onPaymentChanged: _changed,
+              ),
+              const SizedBox(height: 12),
+            ],
             line(
               payment.itemCount == null
                   ? 'Order'

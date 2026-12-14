@@ -251,6 +251,8 @@ class Voucher {
     this.expiresAt,
     this.redeemedAt,
     this.daysLeft,
+    this.appliedOrderId,
+    this.inUse,
   });
 
   final String id;
@@ -262,6 +264,12 @@ class Voucher {
   final DateTime? expiresAt;
   final DateTime? redeemedAt;
   final int? daysLeft;
+
+  /// The unpaid order this voucher is applied to at checkout, or null.
+  final String? appliedOrderId;
+
+  /// True only when the server says the voucher is held by an order.
+  final bool? inUse;
 
   bool get isAvailable => status == 'AVAILABLE';
   bool get isUsed => status == 'REDEEMED';
@@ -281,6 +289,151 @@ class Voucher {
       expiresAt: _date(m['expiresAt']),
       redeemedAt: _date(m['redeemedAt']),
       daysLeft: _int(m['daysLeft']),
+      appliedOrderId: _str(m['appliedOrderId']),
+      inUse: m['inUse'] is bool ? m['inUse'] as bool : null,
+    );
+  }
+}
+
+/// What a voucher would take off one unpaid cedi order, as the server worked
+/// it out (GET .../quote). Nothing here is computed by the app: a figure the
+/// server did not send is null and shown as "—".
+@immutable
+class VoucherQuote {
+  const VoucherQuote({
+    required this.grantId,
+    required this.orderId,
+    this.applicable,
+    this.reason,
+    this.applied,
+    this.orderTotalCedi,
+    this.discountCedi,
+    this.totalAfterCedi,
+    this.minSpendCedi,
+    this.expiresAt,
+    this.reward,
+  });
+
+  final String grantId;
+  final String orderId;
+
+  /// True only when the server says the voucher can be applied now.
+  final bool? applicable;
+
+  /// Why it cannot be (AT_THE_TILL, BELOW_MINIMUM, ORDER_TOO_SMALL,
+  /// ALREADY_APPLIED), or null.
+  final String? reason;
+
+  /// True when the voucher is already applied to this order.
+  final bool? applied;
+  final String? orderTotalCedi;
+  final String? discountCedi;
+  final String? totalAfterCedi;
+  final String? minSpendCedi;
+  final DateTime? expiresAt;
+  final VoucherReward? reward;
+
+  static VoucherQuote? fromJson(Object? raw) {
+    final m = _map(raw);
+    if (m == null) return null;
+    final grantId = _str(m['grantId']);
+    final orderId = _str(m['orderId']);
+    if (grantId == null || orderId == null) return null;
+    return VoucherQuote(
+      grantId: grantId,
+      orderId: orderId,
+      applicable: m['applicable'] is bool ? m['applicable'] as bool : null,
+      reason: _str(m['reason']),
+      applied: m['applied'] is bool ? m['applied'] as bool : null,
+      orderTotalCedi: _str(m['orderTotalCedi']),
+      discountCedi: _str(m['discountCedi']),
+      totalAfterCedi: _str(m['totalAfterCedi']),
+      minSpendCedi: _str(m['minSpendCedi']),
+      expiresAt: _date(m['expiresAt']),
+      reward: VoucherReward.fromJson(m['reward']),
+    );
+  }
+}
+
+/// The server's confirmation that a voucher is now on an order (POST .../apply).
+@immutable
+class VoucherApplied {
+  const VoucherApplied({
+    required this.grantId,
+    required this.orderId,
+    this.replayed,
+    this.discountCedi,
+    this.orderTotalBeforeCedi,
+    this.orderTotalCedi,
+    this.escrowFeeCedi,
+    this.status,
+    this.reward,
+  });
+
+  final String grantId;
+  final String orderId;
+  final bool? replayed;
+  final String? discountCedi;
+  final String? orderTotalBeforeCedi;
+
+  /// The order's cedi total now, after the discount.
+  final String? orderTotalCedi;
+
+  /// The escrow fee on that total, when the server priced one.
+  final String? escrowFeeCedi;
+  final String? status;
+  final VoucherReward? reward;
+
+  /// Null unless the server said `applied: true`: only then is it done.
+  static VoucherApplied? fromJson(Object? raw) {
+    final m = _map(raw);
+    if (m == null || m['applied'] != true) return null;
+    final grantId = _str(m['grantId']);
+    final orderId = _str(m['orderId']);
+    if (grantId == null || orderId == null) return null;
+    return VoucherApplied(
+      grantId: grantId,
+      orderId: orderId,
+      replayed: m['replayed'] is bool ? m['replayed'] as bool : null,
+      discountCedi: _str(m['discountCedi']),
+      orderTotalBeforeCedi: _str(m['orderTotalBeforeCedi']),
+      orderTotalCedi: _str(m['orderTotalCedi']),
+      escrowFeeCedi: _str(m['escrowFeeCedi']),
+      status: _str(m['status']),
+      reward: VoucherReward.fromJson(m['reward']),
+    );
+  }
+}
+
+/// The server's confirmation that a voucher was let go (DELETE .../apply).
+@immutable
+class VoucherReleased {
+  const VoucherReleased({
+    required this.grantId,
+    required this.orderId,
+    this.orderTotalCedi,
+    this.escrowFeeCedi,
+  });
+
+  final String grantId;
+  final String orderId;
+
+  /// The order's cedi total once the voucher is off it.
+  final String? orderTotalCedi;
+  final String? escrowFeeCedi;
+
+  /// Null unless the server said `applied: false` (the voucher is off).
+  static VoucherReleased? fromJson(Object? raw) {
+    final m = _map(raw);
+    if (m == null || m['applied'] != false) return null;
+    final grantId = _str(m['grantId']);
+    final orderId = _str(m['orderId']);
+    if (grantId == null || orderId == null) return null;
+    return VoucherReleased(
+      grantId: grantId,
+      orderId: orderId,
+      orderTotalCedi: _str(m['orderTotalCedi']),
+      escrowFeeCedi: _str(m['escrowFeeCedi']),
     );
   }
 }

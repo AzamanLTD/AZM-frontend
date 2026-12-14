@@ -8,7 +8,11 @@
 
 import 'package:intl/intl.dart';
 
+import 'package:azaman/marketplace/store_price.dart'
+    show cediPesewas, pesewasToGhsString;
 import 'package:azaman/rewards/rewards_models.dart';
+import 'package:azaman/rewards/rewards_repository.dart';
+import 'package:azaman/utils/az_money.dart';
 
 const String kUnknown = '—';
 
@@ -143,4 +147,114 @@ String groupCode(String code) {
     buf.write(code[i]);
   }
   return buf.toString();
+}
+
+// ── At checkout ─────────────────────────────────────────────────────────────
+
+/// "GH₵ 12.50" from the server's decimal string, or "—" when it is missing or
+/// not a plain amount. Never 0.
+String checkoutCedi(String? value) {
+  final p = cediPesewas(value);
+  final exact = p == null ? null : pesewasToGhsString(p);
+  return AzMoney.ghsExact(exact) ?? kUnknown;
+}
+
+/// True when the server's own "total after" is the GHS 1.00 minimum payable:
+/// the voucher was held back to that floor (or only just reaches it).
+bool quoteHitsMinimum(VoucherQuote q) => cediPesewas(q.totalAfterCedi) == 100;
+
+/// The plain note shown beside a quote that lands on the GHS 1.00 floor.
+String minimumPayableNote(VoucherQuote q) =>
+    'You always pay at least GH₵ 1.00, so this voucher may take off less '
+    'than its full value. It takes off ${checkoutCedi(q.discountCedi)}.';
+
+/// Why a voucher cannot be applied to this order, in plain words, from the
+/// server's own reason. Null when it can be.
+String? quoteBlockedText(VoucherQuote q) {
+  if (q.applicable == true) return null;
+  switch (q.reason) {
+    case 'ALREADY_APPLIED':
+      return 'This voucher is already on this order.';
+    case 'BELOW_MINIMUM':
+      final min = q.minSpendCedi == null ? null : checkoutCedi(q.minSpendCedi);
+      return min == null || min == kUnknown
+          ? "This order is below the voucher's minimum spend."
+          : 'Spend $min or more to use this voucher.';
+    case 'ORDER_TOO_SMALL':
+      return 'This order is too small to take a voucher off.';
+    case 'AT_THE_TILL':
+      return 'This voucher is worked out at the till, not online.';
+    default:
+      return 'This voucher cannot be used on this order.';
+  }
+}
+
+/// Server codes that mean "the order or its price moved: read it again".
+bool rewardsNeedsReread(RewardsFailure f) {
+  if (f is! RewardsRefused) return false;
+  switch (f.code) {
+    case 'ORDER_PRICE_CHANGED':
+    case 'ESCROW_PRICE_CHANGED':
+    case 'ORDER_NOT_OPEN':
+    case 'ORDER_HAS_VOUCHER':
+    case 'DISCOUNT_ALREADY_ON_ORDER':
+    case 'VOUCHER_UNAVAILABLE':
+    case 'VOUCHER_IN_USE':
+      return true;
+  }
+  return false;
+}
+
+/// A calm, plain sentence for a refused or failed voucher action. Names the
+/// server's code where it has a better sentence than the server's own.
+String rewardsCheckoutFailureText(Object failure) {
+  if (failure is RewardsNotAvailable) return 'Vouchers are not available yet.';
+  if (failure is RewardsOffline) {
+    return 'No connection. Nothing was changed. Try again.';
+  }
+  if (failure is RewardsRefused) {
+    switch (failure.code) {
+      case 'ORDER_PRICE_CHANGED':
+      case 'ESCROW_PRICE_CHANGED':
+        return 'The price of this order changed. We read it again, so check '
+            'the new total before you pay. Nothing was charged.';
+      case 'IDEMPOTENCY_KEY_REUSED':
+        return 'That request was already used. Tap again to try once more.';
+      case 'ORDER_HAS_VOUCHER':
+        return 'This order already has a voucher. One voucher per order.';
+      case 'DISCOUNT_ALREADY_ON_ORDER':
+        return 'This order already has a discount. One discount per order.';
+      case 'VOUCHER_EXPIRED':
+        return 'This voucher has expired.';
+      case 'VOUCHER_REDEEMED':
+      case 'ALREADY_REDEEMED':
+        return 'This voucher has already been used.';
+      case 'VOUCHER_REVOKED':
+        return 'The store cancelled this voucher.';
+      case 'REWARDS_DISABLED':
+        return 'Vouchers are switched off for now. Your order is unchanged.';
+      case 'VOUCHER_IN_USE':
+        return 'This voucher is already on another order.';
+      case 'VOUCHER_UNAVAILABLE':
+        return 'This voucher can no longer be used.';
+      case 'ORDER_NOT_OPEN':
+        return 'This order is already being paid, so vouchers can no longer '
+            'be changed on it.';
+      case 'ORDER_NOT_CEDI':
+        return 'Vouchers work on cedi orders only.';
+      case 'BELOW_MINIMUM':
+        return "This order is below the voucher's minimum spend.";
+      case 'ORDER_TOO_SMALL':
+        return 'This order is too small to take a voucher off.';
+      case 'VOUCHER_AT_THE_TILL':
+        return 'This voucher is worked out at the till, not online.';
+      case 'NOT_APPLIED':
+        return 'This voucher is not on the order.';
+      case 'GRANT_NOT_FOUND':
+        return 'We could not find this voucher.';
+    }
+    final m = failure.message.trim();
+    return m.isEmpty ? 'The voucher could not be changed. Try again.' : m;
+  }
+  return 'The voucher could not be changed. Try again.';
 }
