@@ -15,6 +15,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_transit_trips_screen.dart';
 import 'package:azaman/screens/marketplace/transit_boarding_qr_screen.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_sheet.dart';
 
 bool _fontsLoaded = false;
@@ -84,6 +85,12 @@ final _trips = [
   ),
 ];
 
+class _StillTier extends AzTierController {
+  @override
+  AzTierState build() =>
+      const AzTierState(override: AzTierOverride.still, loaded: true);
+}
+
 class _Fake extends MarketplaceBookingService {
   @override
   Future<List<TransitBookingSummary>> myTransitBookings() async => _trips;
@@ -114,6 +121,7 @@ void main() {
           ProviderScope(
             overrides: [
               themeProvider.overrideWith((ref) => tp),
+              azTierControllerProvider.overrideWith(_StillTier.new),
               marketplaceBookingServiceProvider.overrideWithValue(_Fake()),
             ],
             child: MaterialApp(

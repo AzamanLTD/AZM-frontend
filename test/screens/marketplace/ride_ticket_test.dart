@@ -10,7 +10,14 @@ import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/screens/marketplace/my_transit_trips_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
+
+class _StillTier extends AzTierController {
+  @override
+  AzTierState build() =>
+      const AzTierState(override: AzTierOverride.still, loaded: true);
+}
 
 class _FakeService extends MarketplaceBookingService {
   _FakeService(this.trips);
@@ -83,6 +90,7 @@ Future<void> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        azTierControllerProvider.overrideWith(_StillTier.new),
         marketplaceBookingServiceProvider.overrideWithValue(
           _FakeService([trip]),
         ),
