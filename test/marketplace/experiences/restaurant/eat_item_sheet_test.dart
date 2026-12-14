@@ -1,0 +1,289 @@
+// The Eat item sheet: size and add-on groups as the restaurant set them
+// (required blocks Add, a limit stops at its number), a quantity stepper, and
+// a line total from the server's cedi prices only, "—" when unknown. Also the
+// dish photo: the Photo Studio cut-out leads, an unavailable dish goes grey
+// and says why.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:azaman/marketplace/experiences/restaurant/eat_dish_photo.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_item_sheet.dart';
+import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/utils/az_money.dart';
+
+BusinessProduct _product({
+  String? priceGhs = '50.00',
+  double? priceUsdc = 3.25,
+  Map<String, dynamic>? media,
+  List<String> images = const [],
+}) => BusinessProduct.fromJson({
+  'id': 'p1',
+  'businessProfileId': 'biz-1',
+  'name': 'Jollof',
+  'slug': 'jollof',
+  'description': 'Smoky, with shito',
+  'priceUsdc': priceUsdc,
+  'priceGhs': priceGhs,
+  'isActive': true,
+  'imageUrls': images,
+  'media': ?media,
+});
+
+RestaurantDish _dish({bool requireSide = true}) => RestaurantDish.fromJson({
+  'id': 'p1',
+  'name': 'Jollof',
+  'variants': [
+    {'id': 's', 'name': 'Small', 'priceDelta': 0, 'priceDeltaGhs': '0.00'},
+    {'id': 'l', 'name': 'Large', 'priceDelta': 1, 'priceDeltaGhs': '15.00'},
+  ],
+  'modifierGroups': [
+    {
+      'id': 'side',
+      'name': 'Side',
+      'required': requireSide,
+      'maxSelection': 1,
+      'options': [
+        {'id': 'plantain', 'name': 'Plantain', 'priceDelta': 0},
+        {'id': 'salad', 'name': 'Salad', 'priceDelta': 0},
+      ],
+    },
+    {
+      'id': 'extras',
+      'name': 'Extras',
+      'maxSelection': 2,
+      'options': [
+        {
+          'id': 'egg',
+          'name': 'Egg',
+          'priceDelta': 0.5,
+          'priceDeltaGhs': '5.00',
+        },
+        {
+          'id': 'fish',
+          'name': 'Fish',
+          'priceDelta': 1,
+          'priceDeltaGhs': '10.00',
+        },
+        {
+          'id': 'meat',
+          'name': 'Meat',
+          'priceDelta': 1,
+          'priceDeltaGhs': '12.00',
+        },
+      ],
+    },
+  ],
+});
+
+String _g(String v) => AzMoney.ghsExact(v)!;
+
+void main() {
+  group('EatItemQuote', () {
+    test('cedi unit plus stored cedi deltas, times quantity, exact', () {
+      final q = EatItemQuote.of(
+        product: _product(),
+        dish: _dish(),
+        selections: {'size': 'Large', 'Extras': 'Egg, Fish'},
+      );
+      expect(q.unitGhs, '80.00');
+      expect(q.total(3), _g('240.00'));
+    });
+
+    test('no server price at all is "—", never 0', () {
+      final q = EatItemQuote.of(
+        product: _product(priceGhs: null, priceUsdc: null),
+        dish: null,
+        selections: const {},
+      );
+      expect(q.known, isFalse);
+      expect(q.total(2), '—');
+    });
+
+    test('USDC only stays USDC, unconverted', () {
+      final q = EatItemQuote.of(
+        product: _product(priceGhs: null),
+        dish: null,
+        selections: const {},
+      );
+      expect(q.unitGhs, isNull);
+      expect(q.total(2), '6.50 USDC');
+    });
+
+    test('choices are complete only with a size and every required group', () {
+      final dish = _dish();
+      expect(eatChoicesComplete(dish, null, {}), isFalse);
+      expect(eatChoicesComplete(dish, 'Small', {}), isFalse);
+      expect(
+        eatChoicesComplete(dish, 'Small', {
+          'side': {'plantain'},
+        }),
+        isTrue,
+      );
+      expect(eatChoicesComplete(null, null, {}), isTrue);
+    });
+  });
+
+  group('EatItemSheet', () {
+    final colors = ThemeProvider.getColors(AzamanTheme.light);
+    final added = <(Map<String, String>, int)>[];
+
+    Future<void> pump(
+      WidgetTester tester, {
+      BusinessProduct? product,
+      RestaurantDish? dish,
+      String? reason,
+    }) async {
+      added.clear();
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: EatItemSheet(
+              product: product ?? _product(),
+              dish: dish ?? _dish(),
+              icon: Icons.restaurant_rounded,
+              colors: colors,
+              scrollController: ScrollController(),
+              unavailableReason: reason,
+              onAdd: (s, q) => added.add((s, q)),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('required choices block Add; the total follows the choices', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(find.text('Choose what is required'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('eat-dish-add')))
+            .onPressed,
+        isNull,
+      );
+
+      await tester.tap(find.byKey(const Key('eat-size-l')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('eat-option-side-salad')));
+      await tester.pump();
+      expect(find.text('Add · ${_g('65.00')}'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('eat-qty-plus')));
+      await tester.tap(find.byKey(const Key('eat-qty-plus')));
+      await tester.pump();
+      expect(find.text('Add · ${_g('130.00')}'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('eat-dish-add')));
+      await tester.pump();
+      expect(added.single.$2, 2);
+      expect(added.single.$1['size'], 'Large');
+      expect(added.single.$1['Side'], 'Salad');
+    });
+
+    testWidgets('a group stops at its limit; quantity never goes below one', (
+      tester,
+    ) async {
+      await pump(tester, dish: _dish(requireSide: false));
+      await tester.ensureVisible(
+        find.byKey(const Key('eat-option-extras-egg')),
+      );
+      for (final id in ['egg', 'fish', 'meat']) {
+        await tester.ensureVisible(find.byKey(Key('eat-option-extras-$id')));
+        await tester.tap(find.byKey(Key('eat-option-extras-$id')));
+        await tester.pump();
+      }
+      await tester.tap(find.byKey(const Key('eat-size-s')));
+      await tester.pump();
+      // Egg (5.00) and Fish (10.00) only: the third is refused.
+      expect(find.text('Add · ${_g('65.00')}'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('eat-qty-minus')));
+      await tester.pump();
+      expect(find.byKey(const Key('eat-qty')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const Key('eat-qty'))).data, '1');
+    });
+
+    testWidgets('no price from the server: "—" and Add stays off', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        product: _product(priceGhs: null, priceUsdc: null),
+        dish: null,
+      );
+      expect(find.byKey(const Key('eat-item-price')), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.byKey(const Key('eat-item-price'))).data,
+        '—',
+      );
+      expect(find.text('Price unavailable'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('eat-dish-add')))
+            .onPressed,
+        isNull,
+      );
+    });
+
+    testWidgets('a sold-out dish shows the reason and offers no Add', (
+      tester,
+    ) async {
+      await pump(tester, reason: 'Sold out today');
+      expect(find.byKey(const Key('eat-dish-add')), findsNothing);
+      expect(find.text('Sold out today'), findsWidgets);
+    });
+
+    testWidgets('large text keeps every control reachable', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(tester, dish: _dish(requireSide: false));
+      expect(tester.takeException(), isNull);
+      final size = tester.getSize(find.byKey(const Key('eat-qty-plus')));
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+    });
+  });
+
+  group('EatDishPhoto', () {
+    final colors = ThemeProvider.getColors(AzamanTheme.light);
+
+    test('the cut-out leads, then the first photo, then nothing', () {
+      final cut = _product(
+        media: {'cutoutUrl': 'https://x/cut.png'},
+        images: ['https://x/a.jpg'],
+      );
+      expect(eatPhotoOf(cut), (url: 'https://x/cut.png', cutout: true));
+      expect(eatPhotoOf(_product(images: ['https://x/a.jpg'])), (
+        url: 'https://x/a.jpg',
+        cutout: false,
+      ));
+      expect(eatPhotoOf(_product()).url, isNull);
+    });
+
+    testWidgets('an unavailable dish says why on the picture', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EatDishPhoto(
+            product: _product(),
+            icon: Icons.restaurant_rounded,
+            colors: colors,
+            width: 100,
+            height: 100,
+            unavailableLabel: 'Sold out',
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const Key('eat-dish-unavailable-label')),
+        findsOneWidget,
+      );
+      expect(find.text('Sold out'), findsOneWidget);
+    });
+  });
+}

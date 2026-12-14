@@ -18,6 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/experiences/restaurant/eat_dish_photo.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_ordering.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_section_icons.dart';
@@ -306,7 +307,8 @@ class _EatMenuBookState extends ConsumerState<EatMenuBook> {
     final id = widget.config.business.id;
     final cart = ref.watch(cartProvider);
     final mine = cart.businessProfileId == id && !cart.isEmpty;
-    final total = cart.subtotalGhs;
+    final ghs = cart.subtotalGhs;
+    final total = ghs != null ? 'GH₵ $ghs' : cart.totalLabel;
     return SafeArea(
       top: false,
       child: Padding(
@@ -335,8 +337,7 @@ class _EatMenuBookState extends ConsumerState<EatMenuBook> {
                       ),
                       onPressed: () => Navigator.of(context).maybePop(),
                       child: Text(
-                        '${cart.itemCount} in basket'
-                        '${total == null ? '' : ' · GH₵ $total'}',
+                        '${cart.itemCount} in basket · ${total ?? '—'}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w800),
@@ -696,13 +697,12 @@ class _PrintedDish extends ConsumerWidget {
     final reason = section.unavailableReason(item);
     final price = StorePrice.of(product);
     final from = config.ordering.hasOptions(product);
-    final url = product.primaryImage;
     final strong = MediaQuery.highContrastOf(context);
     final paper = homePanelFill(c.isDark);
     return Semantics(
       button: reason == null,
       label:
-          '${product.name}, ${price.label(from: from)}'
+          '${product.name}, ${price.isKnown ? price.label(from: from) : 'no price'}'
           '${reason == null ? '' : ', $reason'}'
           '${count > 0 ? ', $count in basket' : ''}',
       hint: reason == null ? 'Tap to add, hold for details' : null,
@@ -766,7 +766,9 @@ class _PrintedDish extends ConsumerWidget {
                                 child: Padding(
                                   padding: const EdgeInsets.only(left: 6),
                                   child: Text(
-                                    price.label(from: from),
+                                    price.isKnown
+                                        ? price.label(from: from)
+                                        : '—',
                                     style: TextStyle(
                                       color: c.textPrimary,
                                       fontSize: 14,
@@ -816,23 +818,14 @@ class _PrintedDish extends ConsumerWidget {
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(18),
-                        child: SizedBox.expand(
-                          child: url != null && url.isNotEmpty
-                              ? AzamanNetworkImage(
-                                  imageUrl: url,
-                                  fit: BoxFit.cover,
-                                )
-                              : ColoredBox(
-                                  color: c.textPrimary.withValues(alpha: 0.05),
-                                  child: Icon(
-                                    section.icon,
-                                    size: 22,
-                                    color: c.textTertiary,
-                                  ),
-                                ),
-                        ),
+                      EatDishPhoto(
+                        product: product,
+                        icon: section.icon,
+                        colors: c,
+                        width: 64,
+                        height: 64,
+                        radius: 18,
+                        greyed: reason != null,
                       ),
                       if (reason == null)
                         Positioned(

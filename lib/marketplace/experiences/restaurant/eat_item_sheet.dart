@@ -1,0 +1,625 @@
+// =============================================================================
+// EAT ITEM SHEET — one dish, close up, with its choices and how many.
+//
+// Photo (Photo Studio cut-out first), name, price, words, then the dish's
+// size and add-on groups exactly as the restaurant set them: a group the
+// restaurant requires is marked "Required" and blocks Add until chosen; a
+// group with a limit says "Up to N" and stops at it. A stepper sets how
+// many, and the Add button carries the line total.
+//
+// Every figure comes from the server's prices: the cedi price plus each
+// chosen option's stored cedi delta, times the quantity, in whole pesewas.
+// Nothing is converted. A line the server gave no price for says "—" and
+// cannot be added. Adding only hands the choices to [EatOrdering]; nothing
+// is called ordered here (at a table the kitchen confirms it, and the page
+// says so only after the server has).
+// =============================================================================
+
+import 'package:flutter/material.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/marketplace/experiences/restaurant/eat_dish_photo.dart';
+import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart';
+import 'package:azaman/marketplace/store_price.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_radius.dart';
+import 'package:azaman/theme/az_space.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/marketplace/restaurant_native_menu_journey.dart'
+    show restaurantSelectionsFor;
+
+/// The most of one dish a single add may carry.
+const int eatMaxQuantity = 20;
+
+/// What a configured dish costs, from the server's prices only.
+class EatItemQuote {
+  const EatItemQuote({this.unitGhs, this.unitUsdc});
+
+  /// The cedi unit price, exact 2dp, or null when the server gave none (or a
+  /// chosen option has no stored cedi delta).
+  final String? unitGhs;
+
+  /// The USDC unit price (a customer opt-in), or null.
+  final double? unitUsdc;
+
+  factory EatItemQuote.of({
+    required BusinessProduct product,
+    required RestaurantDish? dish,
+    required Map<String, String> selections,
+  }) {
+    if (dish == null) {
+      final ghs = AzMoney.ghsExact(product.priceGhs) == null
+          ? null
+          : ((cediPesewas(product.priceGhs) ?? 0) > 0
+                ? product.priceGhs
+                : null);
+      return EatItemQuote(unitGhs: ghs, unitUsdc: product.knownPriceUsdc);
+    }
+    final ghs = restaurantEffectiveUnitPriceGhs(
+      dish: dish,
+      productPriceGhs: product.priceGhs,
+      productPriceUsdc: product.priceUsdc,
+      selections: selections,
+    );
+    return EatItemQuote(
+      unitGhs: ghs,
+      unitUsdc: restaurantEffectiveUnitPrice(
+        dish: dish,
+        fallbackPrice: product.priceUsdc,
+        selections: selections,
+      ),
+    );
+  }
+
+  bool get known => unitGhs != null || unitUsdc != null;
+
+  /// The line total as printed: cedi when the server priced the dish in
+  /// cedi, else the USDC figure the customer opted into, else "—".
+  String total(int quantity) {
+    final ghs = cediTimes(unitGhs, quantity);
+    if (ghs != null) return AzMoney.ghsExact(ghs) ?? '—';
+    final usdc = unitUsdc;
+    if (usdc != null) return '${AzMoney.amount(usdc * quantity)} USDC';
+    return '—';
+  }
+}
+
+/// Whether the choices so far satisfy the dish: a size when it has sizes,
+/// and at least one option in every required group.
+bool eatChoicesComplete(
+  RestaurantDish? dish,
+  String? size,
+  Map<String, Set<String>> options,
+) {
+  if (dish == null) return true;
+  if (dish.variants.isNotEmpty && (size == null || size.isEmpty)) return false;
+  for (final g in dish.optionGroups) {
+    if (g.required && (options[g.id]?.isEmpty ?? true)) return false;
+  }
+  return true;
+}
+
+/// An option's price on its row: its stored cedi delta when the dish is
+/// priced in cedi; else its USDC delta, unconverted; nothing when it is free.
+String? eatDeltaLabel({
+  required double usdcDelta,
+  required int? ghsDeltaPesewas,
+  required bool cedi,
+}) {
+  if (cedi && ghsDeltaPesewas != null) {
+    return ghsDeltaPesewas == 0 ? null : cediDeltaLabel(ghsDeltaPesewas);
+  }
+  if (usdcDelta == 0) return null;
+  return '+${usdcDelta.toStringAsFixed(2)}';
+}
+
+class EatItemSheet extends StatefulWidget {
+  const EatItemSheet({
+    super.key,
+    required this.product,
+    required this.dish,
+    required this.icon,
+    required this.colors,
+    required this.scrollController,
+    required this.onAdd,
+    this.unavailableReason,
+    this.unavailableTag,
+    this.atTable = false,
+  });
+
+  final BusinessProduct product;
+  final RestaurantDish? dish;
+  final IconData icon;
+  final AzamanColors colors;
+  final ScrollController scrollController;
+
+  /// Called with the chosen selections and quantity when Add is pressed.
+  final void Function(Map<String, String> selections, int quantity) onAdd;
+
+  /// Why the dish cannot be ordered now, in the customer's words; null when
+  /// it can.
+  final String? unavailableReason;
+  final String? unavailableTag;
+
+  /// A table bill is open: Add sends to the kitchen, so the button says so.
+  final bool atTable;
+
+  @override
+  State<EatItemSheet> createState() => _EatItemSheetState();
+}
+
+class _EatItemSheetState extends State<EatItemSheet> {
+  String? _size;
+  final Map<String, Set<String>> _options = {};
+  int _quantity = 1;
+
+  RestaurantDish? get _dish => widget.dish;
+
+  Map<String, String> get _selections => _dish == null
+      ? const {}
+      : restaurantSelectionsFor(_dish!, _size, _options);
+
+  /// Option prices show in cedi only when the dish itself is priced in cedi.
+  bool get _cedi => AzMoney.ghsExact(widget.product.priceGhs) != null;
+
+  void _setQuantity(int q) {
+    if (q < 1 || q > eatMaxQuantity) {
+      AzamanHaptics.warn();
+      return;
+    }
+    AzamanHaptics.selection();
+    setState(() => _quantity = q);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.colors;
+    final product = widget.product;
+    final dish = _dish;
+    final reason = widget.unavailableReason;
+    final quote = EatItemQuote.of(
+      product: product,
+      dish: dish,
+      selections: _selections,
+    );
+    final complete = eatChoicesComplete(dish, _size, _options);
+    final canAdd = reason == null && complete && quote.known;
+    final description = product.description?.trim();
+    final facts = [
+      if (product.preparationMins != null)
+        'About ${product.preparationMins} min',
+      ...product.tags.where((t) => t.trim().isNotEmpty).take(3),
+    ];
+    final configurable =
+        dish != null &&
+        (dish.variants.isNotEmpty || dish.optionGroups.isNotEmpty);
+    final from = StorePrice.of(product).label(from: configurable);
+
+    return Column(
+      key: Key('eat-dish-sheet-${product.id}'),
+      children: [
+        Expanded(
+          child: ListView(
+            controller: widget.scrollController,
+            padding: const EdgeInsets.fromLTRB(
+              AzSpace.lg,
+              AzSpace.sm,
+              AzSpace.lg,
+              AzSpace.lg,
+            ),
+            children: [
+              AspectRatio(
+                aspectRatio: 16 / 10,
+                child: LayoutBuilder(
+                  builder: (context, box) => EatDishPhoto(
+                    product: product,
+                    icon: widget.icon,
+                    colors: c,
+                    width: box.maxWidth,
+                    height: box.maxHeight,
+                    unavailableLabel: reason == null
+                        ? null
+                        : (widget.unavailableTag ?? reason),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AzSpace.md),
+              Text(
+                product.name,
+                style: AzText.titleL.copyWith(
+                  color: c.textPrimary,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                reason ?? (quote.known ? from : '—'),
+                key: const Key('eat-item-price'),
+                style: AzText.label.copyWith(
+                  color: reason == null ? c.textPrimary : c.warning,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (description != null && description.isNotEmpty) ...[
+                const SizedBox(height: AzSpace.sm),
+                Text(
+                  description,
+                  style: AzText.body.copyWith(color: c.textSecondary),
+                ),
+              ],
+              if (facts.isNotEmpty) ...[
+                const SizedBox(height: AzSpace.md),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final f in facts)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(AzRadius.pill),
+                          border: Border.all(color: c.divider),
+                        ),
+                        child: Text(
+                          f,
+                          style: AzText.caption.copyWith(
+                            color: c.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              if (reason == null && dish != null) ...[
+                if (dish.variants.isNotEmpty) _sizeGroup(dish, c),
+                for (final g in dish.optionGroups) _optionGroup(g, c),
+              ],
+            ],
+          ),
+        ),
+        if (reason == null) _actionBar(c, quote, canAdd, complete),
+      ],
+    );
+  }
+
+  Widget _sizeGroup(RestaurantDish dish, AzamanColors c) {
+    return _GroupFrame(
+      title: 'Size',
+      note: 'Required',
+      colors: c,
+      children: [
+        for (final v in dish.variants)
+          _OptionRow(
+            key: Key('eat-size-${v.id}'),
+            label: v.name,
+            delta: eatDeltaLabel(
+              usdcDelta: v.priceDelta,
+              ghsDeltaPesewas: v.priceDeltaGhsPesewas,
+              cedi: _cedi,
+            ),
+            selected: _size == v.name,
+            single: true,
+            colors: c,
+            onTap: () {
+              AzamanHaptics.selection();
+              setState(() => _size = v.name);
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _optionGroup(RestaurantOptionGroup g, AzamanColors c) {
+    final chosen = _options.putIfAbsent(g.id, () => <String>{});
+    final multi = g.maxSelection > 1;
+    return _GroupFrame(
+      title: g.name,
+      note: g.required
+          ? (multi ? 'Required · up to ${g.maxSelection}' : 'Required')
+          : (multi ? 'Up to ${g.maxSelection}' : 'Optional'),
+      required: g.required,
+      done: chosen.isNotEmpty,
+      colors: c,
+      children: [
+        for (final o in g.options)
+          _OptionRow(
+            key: Key('eat-option-${g.id}-${o.id}'),
+            label: o.name,
+            delta: eatDeltaLabel(
+              usdcDelta: o.priceDelta,
+              ghsDeltaPesewas: o.priceDeltaGhsPesewas,
+              cedi: _cedi,
+            ),
+            selected: chosen.contains(o.id),
+            single: !multi,
+            colors: c,
+            onTap: () {
+              if (chosen.contains(o.id)) {
+                // A required single choice swaps, never empties.
+                if (g.required && !multi) return;
+                AzamanHaptics.selection();
+                setState(() => chosen.remove(o.id));
+              } else if (!multi) {
+                AzamanHaptics.selection();
+                setState(() {
+                  chosen
+                    ..clear()
+                    ..add(o.id);
+                });
+              } else if (chosen.length < g.maxSelection) {
+                AzamanHaptics.selection();
+                setState(() => chosen.add(o.id));
+              } else {
+                AzamanHaptics.warn();
+              }
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _actionBar(
+    AzamanColors c,
+    EatItemQuote quote,
+    bool canAdd,
+    bool complete,
+  ) {
+    final label = !quote.known
+        ? 'Price unavailable'
+        : !complete
+        ? 'Choose what is required'
+        : widget.atTable
+        ? 'Send to the kitchen · ${quote.total(_quantity)}'
+        : 'Add · ${quote.total(_quantity)}';
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AzSpace.lg,
+          AzSpace.sm,
+          AzSpace.lg,
+          AzSpace.md,
+        ),
+        child: Row(
+          children: [
+            _StepButton(
+              key: const Key('eat-qty-minus'),
+              icon: HugeIconsStroke.minusSign,
+              tooltip: 'One fewer',
+              colors: c,
+              onTap: _quantity > 1 ? () => _setQuantity(_quantity - 1) : null,
+            ),
+            SizedBox(
+              width: 40,
+              child: Semantics(
+                liveRegion: true,
+                label: 'Quantity $_quantity',
+                child: Text(
+                  '$_quantity',
+                  key: const Key('eat-qty'),
+                  textAlign: TextAlign.center,
+                  style: AzText.label.copyWith(
+                    color: c.textPrimary,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ),
+            _StepButton(
+              key: const Key('eat-qty-plus'),
+              icon: HugeIconsStroke.plusSign,
+              tooltip: 'One more',
+              colors: c,
+              onTap: _quantity < eatMaxQuantity
+                  ? () => _setQuantity(_quantity + 1)
+                  : null,
+            ),
+            const SizedBox(width: AzSpace.md),
+            Expanded(
+              child: FilledButton(
+                key: const Key('eat-dish-add'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  backgroundColor: c.textPrimary,
+                  foregroundColor: c.background,
+                  shape: ContinuousRectangleBorder(
+                    borderRadius: BorderRadius.circular(32),
+                  ),
+                ),
+                onPressed: canAdd
+                    ? () {
+                        widget.onAdd(_selections, _quantity);
+                        Navigator.of(context).pop();
+                      }
+                    : null,
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GroupFrame extends StatelessWidget {
+  const _GroupFrame({
+    required this.title,
+    required this.note,
+    required this.colors,
+    required this.children,
+    this.required = false,
+    this.done = true,
+  });
+
+  final String title;
+  final String note;
+  final bool required;
+  final bool done;
+  final AzamanColors colors;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    final pending = required && !done;
+    return Padding(
+      padding: const EdgeInsets.only(top: AzSpace.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: AzText.label.copyWith(
+                    color: c.textPrimary,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              Text(
+                note,
+                style: AzText.caption.copyWith(
+                  color: pending ? c.textPrimary : c.textTertiary,
+                  fontWeight: pending ? FontWeight.w800 : FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          ...children,
+        ],
+      ),
+    );
+  }
+}
+
+class _OptionRow extends StatelessWidget {
+  const _OptionRow({
+    super.key,
+    required this.label,
+    required this.delta,
+    required this.selected,
+    required this.single,
+    required this.colors,
+    required this.onTap,
+  });
+
+  final String label;
+  final String? delta;
+  final bool selected;
+  final bool single;
+  final AzamanColors colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    return Semantics(
+      inMutuallyExclusiveGroup: single,
+      checked: selected,
+      label: delta == null ? label : '$label, $delta',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            children: [
+              Icon(
+                selected
+                    ? (single
+                          ? HugeIconsSolid.checkmarkCircle02
+                          : HugeIconsSolid.checkmarkSquare02)
+                    : (single
+                          ? HugeIconsStroke.circle
+                          : HugeIconsStroke.square),
+                size: 22,
+                color: selected ? c.textPrimary : c.textTertiary,
+              ),
+              const SizedBox(width: AzSpace.md),
+              Expanded(
+                child: Text(
+                  label,
+                  style: AzText.body.copyWith(color: c.textPrimary),
+                ),
+              ),
+              if (delta != null)
+                Text(
+                  delta!,
+                  style: AzText.caption.copyWith(
+                    color: c.textSecondary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StepButton extends StatelessWidget {
+  const _StepButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.colors,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final AzamanColors colors;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: tooltip,
+      excludeSemantics: true,
+      child: Material(
+        color: colors.textPrimary.withValues(
+          alpha: onTap == null ? 0.04 : 0.08,
+        ),
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+        ),
+        child: InkWell(
+          customBorder: ContinuousRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
+          onTap: onTap,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Icon(
+              icon,
+              size: 20,
+              color: onTap == null ? colors.textTertiary : colors.textPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

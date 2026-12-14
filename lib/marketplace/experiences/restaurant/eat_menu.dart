@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/experiences/restaurant/eat_dish_photo.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_controller.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_ordering.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_section_icons.dart';
@@ -34,7 +35,6 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 
 // ── Model ───────────────────────────────────────────────────────────────────
@@ -887,31 +887,21 @@ class EatDishTile extends ConsumerWidget {
               children: [
                 Stack(
                   children: [
-                    _DishPhoto(
+                    EatDishPhoto(
                       product: product,
                       icon: section.icon,
                       colors: colors,
                       width: EatSectionBlock.tileWidth,
                       height: 100,
+                      unavailableLabel: reason == null
+                          ? null
+                          : (section.tileTag(item) ?? reason),
                     ),
                     if (count > 0)
                       Positioned(
                         top: 6,
                         right: 6,
                         child: _CountBadge(count: count, colors: colors),
-                      ),
-                    if (reason != null)
-                      Positioned(
-                        left: 6,
-                        right: 6,
-                        bottom: 6,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: _StateTag(
-                            text: section.tileTag(item) ?? reason,
-                            colors: colors,
-                          ),
-                        ),
                       ),
                   ],
                 ),
@@ -945,48 +935,6 @@ class EatDishTile extends ConsumerWidget {
   }
 }
 
-class _DishPhoto extends StatelessWidget {
-  const _DishPhoto({
-    required this.product,
-    required this.icon,
-    required this.colors,
-    required this.width,
-    required this.height,
-  });
-
-  final BusinessProduct product;
-  final IconData icon;
-  final AzamanColors colors;
-  final double width;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    final url = product.primaryImage;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AzRadius.lg),
-      child: SizedBox(
-        width: width,
-        height: height,
-        child: url != null && url.isNotEmpty
-            ? AzamanNetworkImage(imageUrl: url, fit: BoxFit.cover)
-            : ColoredBox(
-                // No photo: the section's glyph on a quiet tile, never a
-                // stock picture pretending to be the dish.
-                color: colors.textPrimary.withValues(alpha: 0.05),
-                child: Center(
-                  child: Icon(
-                    icon,
-                    size: height * 0.3,
-                    color: colors.textTertiary,
-                  ),
-                ),
-              ),
-      ),
-    );
-  }
-}
-
 class _CountBadge extends StatelessWidget {
   const _CountBadge({required this.count, required this.colors});
 
@@ -1014,36 +962,6 @@ class _CountBadge extends StatelessWidget {
     );
   }
 }
-
-class _StateTag extends StatelessWidget {
-  const _StateTag({required this.text, required this.colors});
-
-  final String text;
-  final AzamanColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.62),
-        borderRadius: BorderRadius.circular(AzRadius.pill),
-      ),
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: AzText.caption.copyWith(
-          color: Colors.white,
-          fontSize: 10.5,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-    );
-  }
-}
-
-// ── Sheets ──────────────────────────────────────────────────────────────────
 
 /// A section's full list: every dish as a compact row. Tap adds.
 void showEatSection(
@@ -1137,12 +1055,16 @@ class _DishRow extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(vertical: 10),
           child: Row(
             children: [
-              _DishPhoto(
+              EatDishPhoto(
                 product: product,
                 icon: section.icon,
                 colors: colors,
                 width: 56,
                 height: 56,
+                radius: AzRadius.md,
+                // The reason is printed beside it; here the picture only
+                // goes grey.
+                greyed: reason != null,
               ),
               const SizedBox(width: AzSpace.md),
               Expanded(
@@ -1198,7 +1120,7 @@ class _DishRow extends ConsumerWidget {
   }
 }
 
-/// A dish, close up: photo, what's in it, prep time, tags, and Add.
+/// A dish, close up: photo, what's in it, its choices, how many, and Add.
 void showEatDish(
   BuildContext context,
   MenuItemView item,
@@ -1206,115 +1128,11 @@ void showEatDish(
   EatPageConfig config,
   AzamanColors colors,
 ) {
-  final product = item.product;
-  final reason = section.unavailableReason(item);
-  final configurable = config.ordering.hasOptions(product);
-  final description = product.description?.trim();
-  final facts = [
-    if (product.preparationMins != null) 'About ${product.preparationMins} min',
-    ...product.tags.where((t) => t.trim().isNotEmpty).take(3),
-  ];
-  AzamanSheet.showPanel<void>(
+  config.ordering.chooseOptions(
     context,
-    builder: (sheetContext, scrollController) => ListView(
-      key: Key('eat-dish-sheet-${product.id}'),
-      controller: scrollController,
-      padding: const EdgeInsets.fromLTRB(
-        AzSpace.lg,
-        AzSpace.sm,
-        AzSpace.lg,
-        AzSpace.huge,
-      ),
-      children: [
-        AspectRatio(
-          aspectRatio: 16 / 10,
-          child: LayoutBuilder(
-            builder: (context, c) => _DishPhoto(
-              product: product,
-              icon: section.icon,
-              colors: colors,
-              width: c.maxWidth,
-              height: c.maxHeight,
-            ),
-          ),
-        ),
-        const SizedBox(height: AzSpace.md),
-        Text(
-          product.name,
-          style: AzText.titleL.copyWith(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          reason ?? StorePrice.of(product).label(from: configurable),
-          style: AzText.label.copyWith(
-            color: reason == null ? colors.textPrimary : colors.warning,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        if (description != null && description.isNotEmpty) ...[
-          const SizedBox(height: AzSpace.sm),
-          Text(
-            description,
-            style: AzText.body.copyWith(color: colors.textSecondary),
-          ),
-        ],
-        if (facts.isNotEmpty) ...[
-          const SizedBox(height: AzSpace.md),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final f in facts)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(AzRadius.pill),
-                    border: Border.all(color: colors.divider),
-                  ),
-                  child: Text(
-                    f,
-                    style: AzText.caption.copyWith(
-                      color: colors.textSecondary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-        if (reason == null) ...[
-          const SizedBox(height: AzSpace.lg),
-          FilledButton(
-            key: const Key('eat-dish-add'),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(46),
-              backgroundColor: colors.textPrimary,
-              foregroundColor: colors.background,
-            ),
-            onPressed: () {
-              Navigator.pop(sheetContext);
-              if (configurable) {
-                config.ordering.chooseOptions(context, product);
-              } else {
-                eatTap(config.ordering, context, product);
-              }
-            },
-            child: Text(
-              configurable
-                  ? 'Choose and add'
-                  : config.ordering.atTable
-                  ? 'Send to my table'
-                  : 'Add · ${StorePrice.of(product).label()}',
-            ),
-          ),
-        ],
-      ],
-    ),
+    item.product,
+    icon: section.icon,
+    unavailableReason: section.unavailableReason(item),
+    unavailableTag: section.tileTag(item),
   );
 }
