@@ -14,6 +14,9 @@ import 'package:azaman/providers/settings_provider.dart';
 import 'package:azaman/providers/platform_config_provider.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/config.dart';
+import 'package:azaman/labs/lab_flags.dart';
+import 'package:azaman/labs/labs_provider.dart';
+import 'package:azaman/onboarding_conversation/conversation_controller.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/router/auth_guard.dart';
@@ -259,7 +262,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
               if (!mounted) return;
               final needsOnboarding = results[3] == true;
               await _exitTo(
-                needsOnboarding ? AzRoutes.onboarding : AzRoutes.shell,
+                needsOnboarding ? await _onboardingRoute() : AzRoutes.shell,
               );
               return;
             case AuthStatus.profileNotFound:
@@ -298,6 +301,23 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     _brandingFloorTimer?.cancel();
     _revealFloorTimer?.cancel();
     super.dispose();
+  }
+
+  /// Where an account with unfinished set-up goes. With the conversational
+  /// onboarding on, a person who was part-way through it (the phone remembers
+  /// the position, never a secret) picks up there; everyone else keeps the
+  /// existing set-up screen.
+  Future<String> _onboardingRoute() async {
+    if (!ref.read(labEnabledProvider(LabIds.conversationOnboarding))) {
+      return AzRoutes.onboarding;
+    }
+    try {
+      final p = await ref.read(onboardingProgressStoreProvider).load();
+      if (p != null && p.accountCreated) return AzRoutes.welcome;
+    } catch (_) {
+      // An unreadable record means the existing screen, never a crash.
+    }
+    return AzRoutes.onboarding;
   }
 
   @override

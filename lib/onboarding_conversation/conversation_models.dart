@@ -20,8 +20,26 @@ enum ConvStep {
   referral,
   interests,
   city,
+  permNotifications,
+  permContacts,
   kyc,
   done;
+
+  /// A short snake_case id for analytics: never a handle or an answer.
+  String get id => switch (this) {
+    ConvStep.handle => 'handle',
+    ConvStep.signIn => 'sign_in',
+    ConvStep.celebration => 'celebration',
+    ConvStep.access => 'access',
+    ConvStep.source => 'source',
+    ConvStep.referral => 'referral',
+    ConvStep.interests => 'interests',
+    ConvStep.city => 'city',
+    ConvStep.permNotifications => 'perm_notifications',
+    ConvStep.permContacts => 'perm_contacts',
+    ConvStep.kyc => 'kyc',
+    ConvStep.done => 'done',
+  };
 
   /// The chapter (1 to 5 in the note, 0-based here) the step belongs to. Used
   /// to play the chapter transition once per change of chapter.
@@ -32,7 +50,7 @@ enum ConvStep {
     ConvStep.referral ||
     ConvStep.interests ||
     ConvStep.city => 2,
-    ConvStep.kyc => 3,
+    ConvStep.permNotifications || ConvStep.permContacts || ConvStep.kyc => 3,
     ConvStep.done => 4,
   };
 }
@@ -226,6 +244,23 @@ class ReferralResult {
 
   /// Shown only after the code is accepted; null shows as "—".
   final String? referrerHandle;
+}
+
+// ── What the server holds (resume) ──────────────────────────────────────────
+
+/// What `GET /users/onboarding` says the server kept. Null fields mean the
+/// server holds no answer ("—"), never a guess.
+@immutable
+class ServerOnboarding {
+  const ServerOnboarding({
+    required this.completed,
+    this.howHeard,
+    this.interests,
+  });
+
+  final bool completed;
+  final HeardAbout? howHeard;
+  final List<Vertical>? interests;
 }
 
 // ── KYC ─────────────────────────────────────────────────────────────────────

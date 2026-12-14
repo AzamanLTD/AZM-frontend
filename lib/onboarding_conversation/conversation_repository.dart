@@ -51,6 +51,10 @@ abstract class OnboardingRepository {
   /// No server field yet: answers [OnboardingUnavailable].
   Future<void> saveKycLater();
 
+  /// `GET /users/onboarding`: what the server kept, for resuming. Needs a
+  /// session; an expired one answers [OnboardingServerError] with 401.
+  Future<ServerOnboarding> fetchOnboarding();
+
   /// `GET /kyc/status`.
   Future<KycPhase> kycStatus();
 
@@ -325,6 +329,42 @@ class HttpOnboardingRepository implements OnboardingRepository {
       }
       rethrow;
     }
+  }
+
+  // ── resume ────────────────────────────────────────────────────────────────
+
+  @override
+  Future<ServerOnboarding> fetchOnboarding() async {
+    final d = await _run(
+      'reading your progress',
+      () => _api.get('/users/onboarding'),
+    );
+    final data = d['data'];
+    if (d['success'] == false || data is! Map) {
+      throw const OnboardingServerError(
+        'We could not read your progress. Try again.',
+      );
+    }
+    final answers = data['answers'];
+    final a = answers is Map ? answers : const {};
+    HeardAbout? howHeard;
+    for (final h in HeardAbout.values) {
+      if (h.wire == a['howHeard']) howHeard = h;
+    }
+    List<Vertical>? interests;
+    final raw = a['interests'];
+    if (raw is List) {
+      final list = [
+        for (final v in Vertical.values)
+          if (raw.map((e) => e.toString().toUpperCase()).contains(v.server)) v,
+      ];
+      interests = list.isEmpty ? null : list;
+    }
+    return ServerOnboarding(
+      completed: data['completed'] == true,
+      howHeard: howHeard,
+      interests: interests,
+    );
   }
 
   // ── KYC status and completion ─────────────────────────────────────────────
