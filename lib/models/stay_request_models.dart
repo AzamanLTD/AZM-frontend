@@ -82,6 +82,12 @@ class StayExtraOffer {
 
   /// Taken already (late checkout), or asked for (early check-in).
   final bool taken;
+
+  /// What the server recorded when it was taken: the cedi price kept, and
+  /// for early check-in where it stands (REQUESTED: waiting for the front
+  /// desk; POSTED: on the room bill). Null when the server did not say.
+  final StayPrice? takenPrice;
+  final String? takenStatus;
   final bool possible;
 
   /// Why it is not possible now, in the hotel's words, when it is not.
@@ -91,6 +97,8 @@ class StayExtraOffer {
     required this.price,
     required this.time,
     required this.taken,
+    this.takenPrice,
+    this.takenStatus,
     required this.possible,
     required this.reason,
   });
@@ -99,10 +107,13 @@ class StayExtraOffer {
     if (raw is! Map) return null;
     final time = raw[timeKey]?.toString();
     if (time == null || time.isEmpty) return null;
+    final taken = raw['taken'] is Map ? raw['taken'] as Map : null;
     return StayExtraOffer(
       price: StayPrice.of(ghs: raw['priceGhs']?.toString()),
       time: time,
-      taken: raw['taken'] is Map,
+      taken: taken != null,
+      takenPrice: StayPrice.of(ghs: taken?['priceGhs']?.toString()),
+      takenStatus: taken?['status']?.toString(),
       possible: raw['possible'] == true,
       reason: raw['reason']?.toString(),
     );
