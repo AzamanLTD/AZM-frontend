@@ -15,6 +15,7 @@
 // =============================================================================
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -63,6 +64,26 @@ abstract class StoreRewardsRepository {
   Future<DrawStatus> draw(String businessProfileId);
 
   Future<RewardPreferences> preferences();
+
+  /// What [grantId] would take off the caller's unpaid cedi order [orderId].
+  /// A quote only: nothing is reserved or written.
+  Future<VoucherQuote> quote(String grantId, String orderId);
+
+  /// Applies the voucher to the order. [idempotencyKey] must be new for every
+  /// user action: the server treats a key as single-use, even after a release.
+  /// Returns only when the server confirmed (`applied: true`).
+  Future<VoucherApplied> applyToOrder(
+    String grantId,
+    String orderId, {
+    required String idempotencyKey,
+  });
+
+  /// Lets the voucher go from its unpaid order. [idempotencyKey] is fresh for
+  /// every user action, as for [applyToOrder].
+  Future<VoucherReleased> releaseFromOrder(
+    String grantId, {
+    required String idempotencyKey,
+  });
 
   /// Saves "name me in draws". Returns what the server now holds.
   Future<RewardPreferences> setNameInDraw(bool value);
@@ -147,6 +168,67 @@ class HttpStoreRewardsRepository implements StoreRewardsRepository {
   }
 
   @override
+  Future<VoucherQuote> quote(String grantId, String orderId) async {
+    final body = await _json(
+      () => _client.get(
+        '$_base/grants/${Uri.encodeComponent(grantId)}/quote'
+        '?orderId=${Uri.encodeQueryComponent(orderId)}',
+      ),
+      missingRouteMeansNotAvailable: false,
+    );
+    final quote = VoucherQuote.fromJson(body['quote']);
+    if (quote == null) {
+      throw const RewardsRefused('Azaman did not send a quote. Try again.');
+    }
+    return quote;
+  }
+
+  @override
+  Future<VoucherApplied> applyToOrder(
+    String grantId,
+    String orderId, {
+    required String idempotencyKey,
+  }) async {
+    final body = await _json(
+      () => _client.post(
+        '$_base/grants/${Uri.encodeComponent(grantId)}/apply',
+        <String, dynamic>{'orderId': orderId},
+        idempotencyKey: idempotencyKey,
+      ),
+      missingRouteMeansNotAvailable: false,
+    );
+    final applied = VoucherApplied.fromJson(body['applied']);
+    // Nothing is shown as applied unless the server said so.
+    if (applied == null) {
+      throw const RewardsRefused(
+        'Azaman did not confirm the voucher. Nothing was changed.',
+      );
+    }
+    return applied;
+  }
+
+  @override
+  Future<VoucherReleased> releaseFromOrder(
+    String grantId, {
+    required String idempotencyKey,
+  }) async {
+    final body = await _json(
+      () => _client.delete(
+        '$_base/grants/${Uri.encodeComponent(grantId)}/apply',
+        headers: <String, String>{'Idempotency-Key': idempotencyKey},
+      ),
+      missingRouteMeansNotAvailable: false,
+    );
+    final released = VoucherReleased.fromJson(body['released']);
+    if (released == null) {
+      throw const RewardsRefused(
+        'Azaman did not confirm the voucher was removed. Try again.',
+      );
+    }
+    return released;
+  }
+
+  @override
   Future<DrawStatus> draw(String businessProfileId) async {
     final body = await _json(
       () => _client.get(
@@ -172,6 +254,20 @@ class HttpStoreRewardsRepository implements StoreRewardsRepository {
     );
     return RewardPreferences.fromJson(body['preferences']);
   }
+}
+
+/// A new Idempotency-Key for ONE user action (apply or remove). Never reuse
+/// one for a second tap: the server treats a key as single-use, even after the
+/// voucher it applied was released. Matches the server's 8-100 characters of
+/// letters, digits and `. _ : -`.
+String newVoucherActionKey([Random? random]) {
+  final r = random ?? Random.secure();
+  final stamp = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+  final salt = List<String>.generate(
+    12,
+    (_) => r.nextInt(36).toRadixString(36),
+  ).join();
+  return 'rw-$stamp-$salt';
 }
 
 final storeRewardsRepositoryProvider = Provider<StoreRewardsRepository>(

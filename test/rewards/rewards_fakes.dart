@@ -17,6 +17,12 @@ class FakeRewardsRepository implements StoreRewardsRepository {
     RewardPreferences? prefs,
     this.prefsError,
     this.drawError,
+    this.quoteJson,
+    this.appliedJson,
+    this.releasedJson,
+    this.quoteError,
+    this.applyError,
+    this.releaseError,
   }) : prefs =
            prefs ?? const RewardPreferences(nameInDraw: false, notify: true);
 
@@ -28,6 +34,17 @@ class FakeRewardsRepository implements StoreRewardsRepository {
   Object? codeError;
   Object? drawError;
   Object? prefsError;
+
+  /// The server's `quote`, `applied` and `released` objects (or errors).
+  Map<String, dynamic>? quoteJson;
+  Map<String, dynamic>? appliedJson;
+  Map<String, dynamic>? releasedJson;
+  Object? quoteError;
+  Object? applyError;
+  Object? releaseError;
+  final List<String> quoteCalls = [];
+  final List<({String grantId, String orderId, String key})> applyCalls = [];
+  final List<({String grantId, String key})> releaseCalls = [];
   VoucherCode? codeResult;
   RewardPreferences prefs;
 
@@ -64,6 +81,34 @@ class FakeRewardsRepository implements StoreRewardsRepository {
           code: 'ABCD2345',
           codeExpiresAt: DateTime.now().add(const Duration(minutes: 10)),
         );
+  }
+
+  @override
+  Future<VoucherQuote> quote(String grantId, String orderId) async {
+    quoteCalls.add('$grantId|$orderId');
+    if (quoteError != null) throw quoteError!;
+    return VoucherQuote.fromJson(quoteJson)!;
+  }
+
+  @override
+  Future<VoucherApplied> applyToOrder(
+    String grantId,
+    String orderId, {
+    required String idempotencyKey,
+  }) async {
+    applyCalls.add((grantId: grantId, orderId: orderId, key: idempotencyKey));
+    if (applyError != null) throw applyError!;
+    return VoucherApplied.fromJson(appliedJson)!;
+  }
+
+  @override
+  Future<VoucherReleased> releaseFromOrder(
+    String grantId, {
+    required String idempotencyKey,
+  }) async {
+    releaseCalls.add((grantId: grantId, key: idempotencyKey));
+    if (releaseError != null) throw releaseError!;
+    return VoucherReleased.fromJson(releasedJson)!;
   }
 
   @override
