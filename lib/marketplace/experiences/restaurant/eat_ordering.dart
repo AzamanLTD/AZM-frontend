@@ -17,6 +17,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/marketplace/experiences/restaurant/eat_item_sheet.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
 import 'package:azaman/models/business_models.dart';
@@ -27,8 +28,6 @@ import 'package:azaman/providers/saved_carts_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
-import 'package:azaman/widgets/marketplace/restaurant_native_menu_journey.dart'
-    show RestaurantBuildSheet, restaurantSelectionsFor;
 
 /// The cart preset the restaurant tray uses.
 const String eatTrayPreset = 'DINING_JOURNEY';
@@ -93,27 +92,32 @@ class EatOrdering {
     await add(context, product, const {}, 1);
   }
 
-  /// Opens the dish's options; adds it once they are chosen.
-  void chooseOptions(BuildContext context, BusinessProduct product) {
-    final dish = dishes[product.id];
-    if (dish == null) return;
+  /// Opens the dish's item sheet (choices and quantity); adds it once the
+  /// customer presses Add.
+  void chooseOptions(
+    BuildContext context,
+    BusinessProduct product, {
+    IconData icon = Icons.restaurant_rounded,
+    String? unavailableReason,
+    String? unavailableTag,
+  }) {
     AzamanHaptics.nav();
     AzamanSheet.showPanel<void>(
       context,
-      builder: (sheetContext, scrollController) => RestaurantBuildSheet(
-        dish: dish,
-        basePrice: product.priceUsdc,
-        basePriceGhs: product.priceGhs,
+      builder: (sheetContext, scrollController) => EatItemSheet(
+        product: product,
+        dish: dishes[product.id],
+        icon: icon,
         colors: colors,
         scrollController: scrollController,
-        initialSize: null,
-        initialOptions: const {},
-        onDone: (size, options) {
-          final selections = restaurantSelectionsFor(dish, size, options);
-          // The sheet closes itself after onDone; add on the next frame so
+        unavailableReason: unavailableReason,
+        unavailableTag: unavailableTag,
+        atTable: atTable,
+        onAdd: (selections, quantity) {
+          // The sheet closes itself after onAdd; add on the next frame so
           // the confirm (at a table) opens over the page, not the sheet.
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) add(context, product, selections, 1);
+            if (context.mounted) add(context, product, selections, quantity);
           });
         },
       ),
