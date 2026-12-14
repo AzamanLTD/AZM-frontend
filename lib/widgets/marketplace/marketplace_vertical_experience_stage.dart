@@ -18,6 +18,7 @@ import 'package:azaman/widgets/marketplace/marketplace_dossier_sheet.dart';
 import 'package:azaman/widgets/marketplace/marketplace_experience_scope.dart';
 import 'package:azaman/widgets/marketplace/retail_dossier_picker.dart';
 import 'package:azaman/widgets/marketplace/retail_tray_commit.dart';
+import 'package:azaman/marketplace/shop/shop_aisles_screen.dart';
 import 'package:azaman/marketplace/shop/shop_shelves.dart';
 import 'package:azaman/marketplace/shop/shop_shelf_wall_screen.dart';
 import 'package:azaman/widgets/marketplace/restaurant_menu_journey_adapter.dart';
@@ -394,6 +395,35 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
               key: const Key('shop-shelves'),
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // The whole shop, aisle by aisle, with the tote to pull
+                // products into.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, AzSpace.md),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.tonalIcon(
+                      key: const Key('shop-walk-aisles'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ShopAislesScreen(
+                            businessProfileId: business.id,
+                            businessName: business.businessName,
+                            retailOf: _retailOf,
+                          ),
+                        ),
+                      ),
+                      icon: const Icon(HugeIconsStroke.shoppingBag01, size: 18),
+                      label: Text(
+                        shelves.length == 1
+                            ? 'Walk the shelves'
+                            : 'Walk the ${shelves.length} aisles',
+                      ),
+                    ),
+                  ),
+                ),
                 for (final shelf in shelves)
                   Padding(
                     padding: const EdgeInsets.only(bottom: AzSpace.lg),
