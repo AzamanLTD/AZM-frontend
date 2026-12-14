@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -666,6 +667,14 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   // ── Action pills ─────────────────────────────────────────────────────────
 
   void _onAction(InboxAction a) {
+    // Launch edition: sending and requesting wait. Tickets and groups open.
+    if (ref.read(launchEditionProvider) &&
+        (a == InboxAction.send ||
+            a == InboxAction.request ||
+            a == InboxAction.scan)) {
+      context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
+      return;
+    }
     switch (a) {
       case InboxAction.send:
         _pickFriendThen(ChatStartAction.send);
@@ -770,7 +779,15 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       onMute: () => _toggleMute(e),
       onArchive: () => _toggleArchive(e),
       onSend: e.kind == InboxKind.friend
-          ? () => _openEntry(e, startAction: ChatStartAction.send)
+          ? () {
+              // Launch edition: the swipe shows Coming soon, not a composer.
+              if (ref.read(launchEditionProvider)) {
+                _openRow.value = null;
+                context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
+                return;
+              }
+              _openEntry(e, startAction: ChatStartAction.send);
+            }
           : null,
       child: InboxRow(entry: e, onTap: () => _openEntry(e), onLongPress: null),
     );

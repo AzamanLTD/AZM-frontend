@@ -16,6 +16,7 @@ import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:go_router/go_router.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/chat_trust_metrics_provider.dart';
@@ -550,6 +551,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
   /// state; the transfer message arrives exactly once through the
   /// backend-created TRANSFER_SENT record.
   Future<void> _openSendComposer() async {
+    // Launch edition: sending in a chat waits; show the calm state instead.
+    if (_sendWaits()) return;
     // The SAME money gate as the /send route: a chat entry must never land
     // on a live composer while money is locked (it pushed past
     // MoneyRouteGuard before, since it does not go through the router).
@@ -572,6 +575,14 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
     }
   }
 
+  /// True (after showing Coming soon) while the launch edition holds sending
+  /// and requesting back. The composer and the request sheet are not built.
+  bool _sendWaits() {
+    if (!ref.read(launchEditionProvider)) return false;
+    context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
+    return true;
+  }
+
   void _openTicketSheet() {
     showModalBottomSheet(
       context: context,
@@ -588,6 +599,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
   /// biometric/2FA safeguards, fulfill/decline flows. The modal now opens
   /// directly on Request; Send lives in the shared composer.
   void _openRequestModal() {
+    // Launch edition: requesting in a chat waits too.
+    if (_sendWaits()) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,

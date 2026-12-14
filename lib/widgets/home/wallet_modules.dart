@@ -30,6 +30,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/widgets/home/home_fit.dart';
@@ -72,6 +73,9 @@ class WalletModulesRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = homeColors(context, ref);
+    // Launch edition: the three pills stay, but they carry no figure (no
+    // numbers are read for a feature that waits) and open Coming soon.
+    final waiting = ref.watch(launchEditionProvider);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
       child: Column(
@@ -97,7 +101,9 @@ class WalletModulesRow extends ConsumerWidget {
                     key: const ValueKey('wallet-module-save'),
                     icon: HugeIconsSolid.piggyBank,
                     label: 'Save',
-                    figure: ref.watch(homeSaveFigureProvider),
+                    figure: waiting
+                        ? ModuleFigure.none
+                        : ref.watch(homeSaveFigureProvider),
                     onTap: () {
                       AzamanHaptics.nav();
                       if (!BubbleNavigation.allow(AzRoutes.savings)) return;
@@ -121,7 +127,9 @@ class WalletModulesRow extends ConsumerWidget {
                     icon: HugeIconsSolid.invoice01,
                     label: 'Bills',
                     // The member's own due-day reminder, if they set one.
-                    figure: ref.watch(homeBillsFigureProvider),
+                    figure: waiting
+                        ? ModuleFigure.none
+                        : ref.watch(homeBillsFigureProvider),
                     onTap: () {
                       AzamanHaptics.nav();
                       if (!BubbleNavigation.allow(AzRoutes.bills)) return;
@@ -162,8 +170,12 @@ class _SusuBubble extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final groups =
-        ref.watch(susuListProvider).valueOrNull ?? const <SusuSummary>[];
+    // Launch edition: no Susu list is read and no figure is shown; the pill
+    // opens the hub address, which lands on Coming soon.
+    final waiting = ref.watch(launchEditionProvider);
+    final groups = waiting
+        ? const <SusuSummary>[]
+        : ref.watch(susuListProvider).valueOrNull ?? const <SusuSummary>[];
     final active = chooseMostRelevantSusu(groups);
     final destination = active != null ? '/susu/${active.id}' : '/susu';
     return BubbleMorphSource(
@@ -172,7 +184,9 @@ class _SusuBubble extends ConsumerWidget {
         key: const ValueKey('wallet-module-susu'),
         icon: HugeIconsSolid.userGroup,
         label: 'Susu',
-        figure: ref.watch(homeSusuFigureProvider),
+        figure: waiting
+            ? ModuleFigure.none
+            : ref.watch(homeSusuFigureProvider),
         onTap: () {
           AzamanHaptics.nav();
           if (!BubbleNavigation.allow(destination)) return;

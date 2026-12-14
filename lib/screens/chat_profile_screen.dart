@@ -23,11 +23,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/send_money_screen.dart';
@@ -288,6 +291,11 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   /// Send to this friend: the shared money stage, behind the money lock.
   void _send(ChatProfileResponse profile) {
     AzamanHaptics.nav();
+    // Launch edition: sending waits; show the calm state instead.
+    if (ref.read(launchEditionProvider)) {
+      context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
+      return;
+    }
     final f = profile.friend;
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => MoneyRouteGuard(

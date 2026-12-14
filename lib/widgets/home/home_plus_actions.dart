@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/withdrawal_screen.dart';
 import 'package:azaman/screens/send_money_screen.dart';
@@ -39,7 +40,11 @@ List<PlusLauncherAction> buildHomePlusActions(BuildContext context) {
       icon: HugeIconsSolid.arrowDownLeft01,
       prominent: true,
       label: 'Receive',
-      onTap: () => showReceiveSheet(context),
+      // Launch edition: Receive is a sheet, not a route, so it checks the
+      // switch itself; every other action here is a route the router covers.
+      onTap: () => launchEditionOn(context)
+          ? context.push(AzRoutes.comingSoon(LaunchFeature.walletTools.id))
+          : showReceiveSheet(context),
     ),
     PlusLauncherAction(
       // PASS E — gold hierarchy: secondary actions carry the NEUTRAL

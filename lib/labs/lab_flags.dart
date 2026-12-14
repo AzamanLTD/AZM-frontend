@@ -16,6 +16,8 @@
 
 import 'package:flutter/foundation.dart';
 
+import 'package:azaman/config.dart';
+
 /// One switchable lab feature.
 @immutable
 class LabFlag {
@@ -23,6 +25,7 @@ class LabFlag {
     required this.id,
     required this.name,
     required this.description,
+    this.testerOnly = false,
   });
 
   /// Stable key, used for storage and for a future server override.
@@ -34,6 +37,10 @@ class LabFlag {
 
   /// One or two sentences saying what turning it on changes.
   final String description;
+
+  /// True for a flag that is only for testers: it is not offered, and not
+  /// honoured, in a production build.
+  final bool testerOnly;
 
   /// Every lab flag is off until the member (or the server) says otherwise.
   /// This is a constant on purpose: there is no way to ship a flag that is
@@ -48,6 +55,7 @@ abstract final class LabIds {
   static const redesignPreviews = 'redesign_previews';
   static const conversationOnboarding = 'conversation_onboarding';
   static const storeRewards = 'store_rewards';
+  static const fullEditionPreview = 'full_edition_preview';
 }
 
 /// Every flag the app knows about, in the order Settings shows them.
@@ -88,6 +96,21 @@ const List<LabFlag> kLabFlags = [
         'your vouchers and the weekly draw. Still being built; stores may not '
         'offer rewards yet.',
   ),
+  LabFlag(
+    id: LabIds.fullEditionPreview,
+    name: 'Full edition preview',
+    description:
+        'Shows the features that are held back in the launch edition, so '
+        'testers can see them. Only for test builds. The server still '
+        'decides what your account may do.',
+    testerOnly: true,
+  ),
+];
+
+/// The flags this build offers: testers-only flags are left out of production.
+List<LabFlag> get visibleLabFlags => [
+  for (final f in kLabFlags)
+    if (!f.testerOnly || !AppConfig.isProduction) f,
 ];
 
 /// The flag with [id], or null when the id is not registered.

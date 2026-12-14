@@ -58,7 +58,7 @@ class LabsState {
   /// How many registered flags are on, or null while unknown.
   int? get enabledCount {
     if (!loaded) return null;
-    return kLabFlags.where((f) => isEnabled(f.id)).length;
+    return visibleLabFlags.where((f) => isEnabled(f.id)).length;
   }
 
   LabsState copyWith({

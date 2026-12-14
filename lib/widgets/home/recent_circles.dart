@@ -32,6 +32,7 @@ import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/transaction_history_provider.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
@@ -482,6 +483,13 @@ class RecentCircleBubble extends ConsumerWidget {
   void _personSheet(BuildContext context, WidgetRef ref) {
     void go(ChatStartAction? action) {
       Navigator.of(context).pop();
+      // Launch edition: Send and Request wait; Chat opens as usual.
+      if (action != null &&
+          action != ChatStartAction.ticket &&
+          ref.read(launchEditionProvider)) {
+        context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
+        return;
+      }
       pushWithVerticalTransition(
         context,
         FriendChatScreen(

@@ -146,6 +146,9 @@ abstract final class AzRouteNames {
   static const walletPass = 'wallet-pass';
   static const orderTracking = 'order-tracking';
   static const vaultYield = 'vault-yield';
+
+  // Launch edition
+  static const comingSoon = 'coming-soon';
 }
 
 /// Canonical route locations and typed builders.
@@ -207,6 +210,11 @@ abstract final class AzRoutes {
   static const messages = '/messages';
   static const referral = '/referral';
   static const azmAuction = '/azm-auction';
+
+  // ── Launch edition ───────────────────────────────────────────────────────
+  /// Where a feature that waits at launch lands. [featureId] is a
+  /// `LaunchFeature.id`.
+  static String comingSoon(String featureId) => '/coming-soon/$featureId';
 
   // ── Marketplace + savings ────────────────────────────────────────────────
   /// The P2P crypto market — the FCM `OPEN_AD` target.

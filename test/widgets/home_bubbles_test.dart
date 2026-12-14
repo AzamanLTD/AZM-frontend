@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/home/home_module_figures.dart';
 import 'package:azaman/widgets/home/wallet_modules.dart';
@@ -342,6 +343,9 @@ void main() {
       _host(
         router: _router(<String>[]),
         overrides: [
+          // The pills carry figures in the full edition. The launch edition
+          // (the default) shows none; that is covered at the end of this file.
+          launchEditionServerProvider.overrideWith((ref) => false),
           homeSaveFigureProvider.overrideWithValue(
             const ModuleFigure(
               progress: 0.4,
@@ -382,6 +386,9 @@ void main() {
       _host(
         router: _router(<String>[]),
         overrides: [
+          // The pills carry figures in the full edition. The launch edition
+          // (the default) shows none; that is covered at the end of this file.
+          launchEditionServerProvider.overrideWith((ref) => false),
           homeSaveFigureProvider.overrideWithValue(
             const ModuleFigure(
               progress: 0.4,
@@ -407,5 +414,32 @@ void main() {
       contains('40 percent'),
     );
     handle.dispose();
+  });
+
+  testWidgets('launch edition ON: the pills stay but carry no figure', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host(
+        router: _router(<String>[]),
+        overrides: [
+          homeSaveFigureProvider.overrideWithValue(
+            const ModuleFigure(
+              progress: 0.4,
+              semantics: 'Rent 40 percent saved',
+            ),
+          ),
+          homeBillsFigureProvider.overrideWithValue(
+            const ModuleFigure(progress: 2 / 3, caution: true),
+          ),
+        ],
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('wallet-module-save')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wallet-module-susu')), findsOneWidget);
+    expect(find.byKey(const ValueKey('wallet-module-bills')), findsOneWidget);
+    expect(find.byKey(const ValueKey('module-arc-Save')), findsNothing);
+    expect(find.byKey(const ValueKey('module-arc-Bills')), findsNothing);
   });
 }
