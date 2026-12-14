@@ -116,10 +116,7 @@ void main() {
     );
     await tester.pump();
 
-    expect(
-      find.byKey(const ValueKey('settings-result-myQr')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('settings-result-myQr')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('settings-result-password')),
       findsNothing,

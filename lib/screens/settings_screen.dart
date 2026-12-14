@@ -32,12 +32,15 @@ import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/settings_provider.dart';
+import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/account_activity_screen.dart';
 import 'package:azaman/screens/account_deactivation_screen.dart';
 import 'package:azaman/screens/accounts_screen.dart';
+import 'package:azaman/screens/azaman_store_screen.dart';
 import 'package:azaman/screens/change_password_screen.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
 import 'package:azaman/screens/labs_screen.dart';
@@ -102,6 +105,31 @@ enum SettingsDestination {
     'devices sessions logins history log',
   ),
   help('Help & FAQ', 'Quick answers', 'support contact questions'),
+  workplace(
+    'Workplace',
+    'Shifts, team and pay',
+    'work job shift staff employee team payroll',
+  ),
+  moneyLock(
+    'Money lock',
+    'How balances are unlocked and protected',
+    'money lock hide balance unlock privacy',
+  ),
+  devices(
+    'Signed-in devices',
+    'See where you are signed in and sign out',
+    'sessions sign out remote logout phones',
+  ),
+  dataExport(
+    'Download your data',
+    'Get a copy of what Azaman holds on you',
+    'export download copy privacy',
+  ),
+  cardSkins(
+    'Card skins',
+    'Change how your card looks',
+    'store skin card design colour',
+  ),
   delete(
     'Delete Account',
     'Permanently deactivate your Azaman account',
@@ -126,6 +154,11 @@ enum SettingsDestination {
     password => HugeIconsStroke.lockKey,
     activity => HugeIconsStroke.clock01,
     help => HugeIconsStroke.helpCircle,
+    workplace => HugeIconsStroke.userAccount,
+    moneyLock => HugeIconsStroke.safe,
+    devices => HugeIconsStroke.smartPhone01,
+    dataExport => HugeIconsStroke.cloudDownload,
+    cardSkins => HugeIconsStroke.paintBrush01,
     delete => HugeIconsStroke.userRemove01,
   };
 
@@ -167,6 +200,15 @@ enum SettingsDestination {
         pushWithVerticalTransition(context, const AccountActivityScreen());
       case help:
         pushWithVerticalTransition(context, const SupportScreen());
+      case workplace:
+        context.push(AzRoutes.workerHub);
+      case moneyLock:
+      case devices:
+      case dataExport:
+        // These live inside the Security screen today.
+        pushWithVerticalTransition(context, const SecuritySettingsScreen());
+      case cardSkins:
+        pushWithVerticalTransition(context, const AzamanStoreScreen());
       case delete:
         pushWithVerticalTransition(context, const AccountDeactivationScreen());
     }
@@ -271,14 +313,17 @@ class _IdentityHeader extends StatelessWidget {
                   child: SizedBox(
                     width: _avatar,
                     height: _avatar,
-                    child: AzamanNetworkImage(
-                      imageUrl: user?.profilePictureUrl,
-                      width: _avatar,
-                      height: _avatar,
-                      fit: BoxFit.cover,
-                      placeholder: (_, __) => _Initials(colors, name),
-                      errorWidget: (_, __, ___) => _Initials(colors, name),
-                    ),
+                    child: (user?.profilePictureUrl?.isNotEmpty ?? false)
+                        ? AzamanNetworkImage(
+                            imageUrl: user!.profilePictureUrl,
+                            width: _avatar,
+                            height: _avatar,
+                            fit: BoxFit.cover,
+                            placeholder: (_, __) => _Initials(colors, name),
+                            errorWidget: (_, __, ___) =>
+                                _Initials(colors, name),
+                          )
+                        : _Initials(colors, name),
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -286,14 +331,19 @@ class _IdentityHeader extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        handle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
+                      // One unbroken word: shrink it before it would split
+                      // in the middle.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          handle,
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -548,8 +598,32 @@ class _LowerSection extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // ── ACCOUNT ────────────────────────────────────────────────────
-          _GroupTitle('Account', tone: tone),
+          // ── 1. WORK AND BUSINESS ───────────────────────────────────────
+          _GroupTitle('Work and business', tone: tone),
+          _Group(
+            tone: tone,
+            children: [
+              // Employees only (the same check the drawer uses): the row does
+              // not exist for anyone else, so there is no dead entry.
+              if (ref.watch(myEmployeeProvider).value != null)
+                _NavRow(
+                  tone: tone,
+                  dest: SettingsDestination.workplace,
+                  onTap: SettingsDestination.workplace.open,
+                ),
+              _ToggleRow(
+                tone: tone,
+                icon: HugeIconsStroke.store01,
+                title: 'Vendor tools',
+                subtitle: 'Show the vendor pull tab on Home',
+                value: settings.vendorTagEnabled,
+                onChanged: settings.setVendorTagEnabled,
+              ),
+            ],
+          ),
+
+          // ── 2. ACCOUNT AND AZAMAN ID ───────────────────────────────────
+          _GroupTitle('Account and Azaman ID', tone: tone),
           _Group(
             tone: tone,
             children: [
@@ -575,26 +649,64 @@ class _LowerSection extends ConsumerWidget {
               ),
               _NavRow(
                 tone: tone,
+                dest: SettingsDestination.accounts,
+                onTap: SettingsDestination.accounts.open,
+              ),
+              _NavRow(
+                tone: tone,
                 dest: SettingsDestination.refer,
                 onTap: SettingsDestination.refer.open,
               ),
             ],
           ),
 
-          // ── MONEY ──────────────────────────────────────────────────────
-          _GroupTitle('Money', tone: tone),
+          // ── 3. PRIVACY AND SECURITY ────────────────────────────────────
+          _GroupTitle('Privacy and security', tone: tone),
           _Group(
             tone: tone,
             children: [
+              FutureBuilder<bool>(
+                future: BiometricService().isEnabled,
+                builder: (context, snapshot) {
+                  // The chip reads the same store the Security screen's
+                  // toggle writes, and claims nothing about two-factor: the
+                  // app has no authoritative 2FA status to read.
+                  final bio = snapshot.data == true;
+                  return _NavRow(
+                    tone: tone,
+                    dest: SettingsDestination.security,
+                    trailingText: bio ? 'Biometrics on' : null,
+                    onTap: SettingsDestination.security.open,
+                  );
+                },
+              ),
               _NavRow(
                 tone: tone,
-                dest: SettingsDestination.accounts,
-                onTap: SettingsDestination.accounts.open,
+                dest: SettingsDestination.moneyLock,
+                // The live state of the lock, from the same controller the
+                // money surfaces read. While it is checking, no chip.
+                trailingText: _moneyLockLabel(ref.watch(moneyAccessProvider)),
+                onTap: SettingsDestination.moneyLock.open,
+              ),
+              _NavRow(
+                tone: tone,
+                dest: SettingsDestination.devices,
+                onTap: SettingsDestination.devices.open,
+              ),
+              _NavRow(
+                tone: tone,
+                dest: SettingsDestination.password,
+                onTap: SettingsDestination.password.open,
+              ),
+              _NavRow(
+                tone: tone,
+                dest: SettingsDestination.activity,
+                onTap: SettingsDestination.activity.open,
               ),
             ],
           ),
 
-          // ── NOTIFICATIONS ──────────────────────────────────────────────
+          // ── 4. NOTIFICATIONS ───────────────────────────────────────────
           _GroupTitle('Notifications', tone: tone),
           _Group(
             tone: tone,
@@ -620,19 +732,10 @@ class _LowerSection extends ConsumerWidget {
                 value: settings.chatNotifications,
                 onChanged: settings.setChatNotifications,
               ),
-              // Same provider, same behaviour as before. My Business will
-              // replace this switch (plan F.3); until it lands it stays.
-              _ToggleRow(
-                tone: tone,
-                icon: HugeIconsStroke.store01,
-                title: 'Vendor tools',
-                value: settings.vendorTagEnabled,
-                onChanged: settings.setVendorTagEnabled,
-              ),
             ],
           ),
 
-          // ── APPEARANCE ─────────────────────────────────────────────────
+          // ── 5. APPEARANCE ──────────────────────────────────────────────
           _GroupTitle('Appearance', tone: tone),
           _Group(
             tone: tone,
@@ -640,18 +743,14 @@ class _LowerSection extends ConsumerWidget {
               _NavRow(
                 tone: tone,
                 dest: SettingsDestination.theme,
-                trailingText: '$themeLabel · $cardLabel card',
+                trailingText: '$themeLabel \u00b7 $cardLabel card',
                 onTap: SettingsDestination.theme.open,
               ),
-            ],
-          ),
-          const SensoryPreferencesSection(title: 'Motion & feedback'),
-
-          // ── PREFERENCES ────────────────────────────────────────────────
-          _GroupTitle('Preferences', tone: tone),
-          _Group(
-            tone: tone,
-            children: [
+              _NavRow(
+                tone: tone,
+                dest: SettingsDestination.cardSkins,
+                onTap: SettingsDestination.cardSkins.open,
+              ),
               _InfoOrNavRow(
                 tone: tone,
                 icon: HugeIconsStroke.coins01,
@@ -686,98 +785,21 @@ class _LowerSection extends ConsumerWidget {
               ),
             ],
           ),
-
-          // ── LABS ───────────────────────────────────────────────────────
-          _GroupTitle('Labs', tone: tone),
+          _GroupTitle('Motion & feedback', tone: tone),
           _Group(
             tone: tone,
-            children: [
-              _NavRow(
-                tone: tone,
-                dest: SettingsDestination.labs,
-                // Unknown until the saved choices are read: "—", never 0.
-                trailingText: _labsLabel(labsEnabled),
-                onTap: SettingsDestination.labs.open,
-              ),
-            ],
+            children: const [SensoryPreferencesSection(embedded: true)],
           ),
 
-          // ── SECURITY ───────────────────────────────────────────────────
-          _GroupTitle('Security', tone: tone),
-          _Group(
-            tone: tone,
-            children: [
-              FutureBuilder<bool>(
-                future: BiometricService().isEnabled,
-                builder: (context, snapshot) {
-                  // The chip reads the same store the Security screen's
-                  // toggle writes, and claims nothing about two-factor: the
-                  // app has no authoritative 2FA status to read.
-                  final bio = snapshot.data == true;
-                  return _NavRow(
-                    tone: tone,
-                    dest: SettingsDestination.security,
-                    trailingText: bio ? 'Biometrics on' : null,
-                    onTap: SettingsDestination.security.open,
-                  );
-                },
-              ),
-              _NavRow(
-                tone: tone,
-                dest: SettingsDestination.password,
-                onTap: SettingsDestination.password.open,
-              ),
-              _NavRow(
-                tone: tone,
-                dest: SettingsDestination.activity,
-                onTap: SettingsDestination.activity.open,
-              ),
-            ],
-          ),
-
-          // ── SUPPORT ────────────────────────────────────────────────────
-          _GroupTitle('Support', tone: tone),
+          // ── 6. YOUR DATA ───────────────────────────────────────────────
+          _GroupTitle('Your data', tone: tone),
           _Group(
             tone: tone,
             children: [
               _NavRow(
                 tone: tone,
-                dest: SettingsDestination.help,
-                onTap: SettingsDestination.help.open,
-              ),
-            ],
-          ),
-
-          // ── ABOUT ──────────────────────────────────────────────────────
-          _GroupTitle('About', tone: tone),
-          _Group(
-            tone: tone,
-            children: [
-              _InfoOrNavRow(
-                tone: tone,
-                icon: HugeIconsStroke.informationCircle,
-                title: 'About Azaman',
-                subtitle: 'What you are using',
-                onTap: (context) => showAboutDialog(
-                  context: context,
-                  applicationName: 'Azaman Protocol',
-                  applicationVersion: version,
-                  applicationIcon: Image.asset(
-                    'assets/images/azaman_logo.png',
-                    width: 40,
-                    height: 40,
-                    fit: BoxFit.contain,
-                  ),
-                  children: const [
-                    Text('The premier P2P crypto remittance engine.'),
-                  ],
-                ),
-              ),
-              _InfoOrNavRow(
-                tone: tone,
-                icon: HugeIconsStroke.tag01,
-                title: 'Version',
-                trailingText: version,
+                dest: SettingsDestination.dataExport,
+                onTap: SettingsDestination.dataExport.open,
               ),
               _InfoOrNavRow(
                 tone: tone,
@@ -803,6 +825,58 @@ class _LowerSection extends ConsumerWidget {
                     ),
                   );
                 },
+              ),
+              _NavRow(
+                tone: tone,
+                dest: SettingsDestination.delete,
+                isDestructive: true,
+                onTap: SettingsDestination.delete.open,
+              ),
+            ],
+          ),
+
+          // ── 7. HELP ────────────────────────────────────────────────────
+          _GroupTitle('Help', tone: tone),
+          _Group(
+            tone: tone,
+            children: [
+              _NavRow(
+                tone: tone,
+                dest: SettingsDestination.help,
+                onTap: SettingsDestination.help.open,
+              ),
+              _NavRow(
+                tone: tone,
+                dest: SettingsDestination.labs,
+                // Unknown until the saved choices are read: "—", never 0.
+                trailingText: _labsLabel(labsEnabled),
+                onTap: SettingsDestination.labs.open,
+              ),
+              _InfoOrNavRow(
+                tone: tone,
+                icon: HugeIconsStroke.informationCircle,
+                title: 'About Azaman',
+                subtitle: 'What you are using',
+                onTap: (context) => showAboutDialog(
+                  context: context,
+                  applicationName: 'Azaman Protocol',
+                  applicationVersion: version,
+                  applicationIcon: Image.asset(
+                    'assets/images/azaman_logo.png',
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.contain,
+                  ),
+                  children: const [
+                    Text('The premier P2P crypto remittance engine.'),
+                  ],
+                ),
+              ),
+              _InfoOrNavRow(
+                tone: tone,
+                icon: HugeIconsStroke.tag01,
+                title: 'Version',
+                trailingText: version,
               ),
             ],
           ),
@@ -840,18 +914,6 @@ class _LowerSection extends ConsumerWidget {
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          _Group(
-            tone: tone,
-            children: [
-              _NavRow(
-                tone: tone,
-                dest: SettingsDestination.delete,
-                isDestructive: true,
-                onTap: SettingsDestination.delete.open,
-              ),
-            ],
           ),
         ],
       ),
@@ -913,7 +975,10 @@ class _LowerSection extends ConsumerWidget {
                   ),
                 ),
                 trailing: isSelected
-                    ? Icon(HugeIconsStroke.checkmarkCircle02, color: colors.accent)
+                    ? Icon(
+                        HugeIconsStroke.checkmarkCircle02,
+                        color: colors.accent,
+                      )
                     : null,
               );
             }),
@@ -953,6 +1018,9 @@ class _LowerSection extends ConsumerWidget {
     }
   }
 }
+
+String? _moneyLockLabel(MoneyAccessController c) =>
+    c.isLocked ? 'Locked' : (c.canViewMoney ? 'Unlocked' : null);
 
 String _labsLabel(int? enabled) =>
     enabled == null ? '—' : (enabled == 0 ? 'Off' : '$enabled on');
@@ -1064,6 +1132,8 @@ class _ValuePill extends StatelessWidget {
       ),
       child: Text(
         text,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           color: colors.textPrimary,
           fontSize: 12,
@@ -1103,6 +1173,15 @@ class _RowShell extends StatelessWidget {
     final tint = isDestructive ? colors.danger : colors.accent;
     final hasValue = trailingText != null && trailingText!.isNotEmpty;
     final stack = hasValue && _stackValue(context);
+    final inlineValue = hasValue && !stack && subtitle != null;
+    final titleText = Text(
+      title,
+      style: TextStyle(
+        color: titleColor,
+        fontSize: 15.5,
+        fontWeight: FontWeight.w600,
+      ),
+    );
 
     final body = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 60),
@@ -1117,14 +1196,21 @@ class _RowShell extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color: titleColor,
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  if (inlineValue)
+                    // The value sits after the title and drops to its own
+                    // line when it does not fit, so it never squeezes the
+                    // title or the subtitle.
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        titleText,
+                        _ValuePill(colors: colors, text: trailingText!),
+                      ],
+                    )
+                  else
+                    titleText,
                   if (subtitle != null) ...[
                     const SizedBox(height: 2),
                     Text(
@@ -1143,9 +1229,10 @@ class _RowShell extends StatelessWidget {
                 ],
               ),
             ),
-            if (hasValue && !stack) ...[
+            if (hasValue && !stack && !inlineValue) ...[
               const SizedBox(width: 8),
-              Flexible(
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 170),
                 child: _ValuePill(colors: colors, text: trailingText!),
               ),
             ],
@@ -1232,6 +1319,7 @@ class _ToggleRow extends StatelessWidget {
   final AzTwoTone tone;
   final IconData icon;
   final String title;
+  final String? subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
 
@@ -1239,6 +1327,7 @@ class _ToggleRow extends StatelessWidget {
     required this.tone,
     required this.icon,
     required this.title,
+    this.subtitle,
     required this.value,
     required this.onChanged,
   });
@@ -1255,13 +1344,29 @@ class _ToggleRow extends StatelessWidget {
             _IconChip(colors: colors, icon: icon, tint: colors.accent),
             const SizedBox(width: 14),
             Expanded(
-              child: Text(
-                title,
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w600,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      style: TextStyle(
+                        color: tone.lowerSecondaryInk,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
             AzToggle(
