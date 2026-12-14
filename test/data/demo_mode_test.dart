@@ -67,15 +67,6 @@ void main() {
       expect((susu['data'] as List).first['status'], 'ACTIVE');
     });
 
-    test('leaderboard returns 5 entries with demo user at rank 1', () {
-      final board = DemoSeedData.leaderboard();
-      expect(board['data']['entries'], isNotNull);
-      final entries = board['data']['entries'] as List;
-      expect(entries.length, 5);
-      expect(entries[0]['username'], 'Pyrax');
-      expect(entries[0]['rank'], 1);
-    });
-
     test('azmSummary has staking tier GOLD', () {
       final summary = DemoSeedData.azmSummary();
       expect(summary['data']['stakingTier'], 'GOLD');

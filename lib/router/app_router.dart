@@ -11,7 +11,7 @@
 //   * an FCM `actionPayload` can target it (`OPEN_TRADE`, `OPEN_DISPUTE`,
 //     `OPEN_FRIEND_REQUEST`, `OPEN_REFERRAL`, etc.)
 //   * a settings deep-link is desirable (`/settings`, `/profile/edit`)
-//   * a shareable URL would land users there (`/leaderboard`, `/referral`)
+//   * a shareable URL would land users there (`/referral`)
 //
 // Sibling-to-sibling navigation inside a feature (e.g. settings → child
 // picker, marketplace → ad detail) stays imperative.
@@ -80,7 +80,6 @@ import 'package:azaman/screens/payment_requests_screen.dart';
 import 'package:azaman/screens/payment_request_landing_screen.dart';
 import 'package:azaman/screens/receive_screen.dart';
 import 'package:azaman/screens/azm_auction/azm_auction_screen.dart';
-import 'package:azaman/screens/leaderboard_screen.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/profile_details_screen.dart';
 import 'package:azaman/screens/referral_screen.dart';
@@ -420,7 +419,7 @@ GoRouter _buildAppRouter() => GoRouter(
       ),
     ),
 
-    // ── Social: friends, messages, referral, leaderboard ────────────────────
+    // ── Social: friends, messages, referral ───────────────────────────
     GoRoute(
       path: '/friends',
       name: AzRouteNames.friends,
@@ -450,14 +449,10 @@ GoRouter _buildAppRouter() => GoRouter(
         child: const ReferralScreen(),
       ),
     ),
+    // Retired: an old `/leaderboard` link or push opens Home.
     GoRoute(
       path: '/leaderboard',
-      name: AzRouteNames.leaderboard,
-      pageBuilder: (context, state) => traversePage(
-        key: state.pageKey,
-        restorationId: state.name,
-        child: const LeaderboardScreen(),
-      ),
+      redirect: (context, state) => '/home',
     ),
     GoRoute(
       path: '/azm-auction',

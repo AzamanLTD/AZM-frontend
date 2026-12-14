@@ -9,7 +9,7 @@
 //
 // The demo user is "Pyrax Mensah" (AZM-000123456), a verified user with
 // 12,450 AZM balance, 3 friends, 2 group chats, 4 marketplace ads,
-// 2 savings goals, 1 active vault, 1 active susu, and a leaderboard rank.
+// 2 savings goals, 1 active vault, 1 active susu.
 // =============================================================================
 
 class DemoSeedData {
@@ -914,29 +914,6 @@ class DemoSeedData {
       'azmToGhs': 1.0,
       'azmToUsd': 0.0649,
       'lastUpdated': _minutesAgo(5),
-    },
-  };
-
-  // ── /azm/friends-leaderboard ─────────────────────────────────────────
-  static Map<String, dynamic> leaderboard() => {
-    'data': {
-      'entries': [
-        {
-          'userId': 1,
-          'username': demoUsername,
-          'azmBalance': 12450.00,
-          'rank': 1,
-        },
-        {'userId': 2, 'username': 'Bella', 'azmBalance': 8200.00, 'rank': 2},
-        {'userId': 5, 'username': 'Alfred', 'azmBalance': 5600.00, 'rank': 3},
-        {'userId': 3, 'username': 'Lamar', 'azmBalance': 4300.00, 'rank': 4},
-        {
-          'userId': 6,
-          'username': 'adwoa_boateng',
-          'azmBalance': 2100.00,
-          'rank': 5,
-        },
-      ],
     },
   };
 

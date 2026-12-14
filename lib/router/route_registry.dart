@@ -56,7 +56,6 @@ abstract final class AzRouteNames {
   static const friends = 'friends';
   static const messages = 'messages';
   static const referral = 'referral';
-  static const leaderboard = 'leaderboard';
   static const azmAuction = 'azm-auction';
 
   // Marketplace + savings
@@ -203,7 +202,6 @@ abstract final class AzRoutes {
   static const friends = '/friends';
   static const messages = '/messages';
   static const referral = '/referral';
-  static const leaderboard = '/leaderboard';
   static const azmAuction = '/azm-auction';
 
   // ── Marketplace + savings ────────────────────────────────────────────────

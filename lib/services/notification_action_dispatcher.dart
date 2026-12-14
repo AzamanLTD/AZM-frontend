@@ -285,7 +285,7 @@ abstract final class NotificationActionDispatcher {
     '/discover',
     '/dispute',
     '/friends',
-    '/leaderboard',
+    '/leaderboard', // retired: the router redirects it to Home
     '/loyalty-cards',
     '/marketplace',
     '/messages',
