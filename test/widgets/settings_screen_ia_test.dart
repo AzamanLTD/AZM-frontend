@@ -68,16 +68,17 @@ void main() {
     child: const MaterialApp(home: SettingsScreen()),
   );
 
-  // The redesign renders sentence-case headers (see _SectionHeader).
+  // Plan F.3 order. (Was: Account, Money, Notifications, Appearance,
+  // Preferences, Security, Support, About. Every row from those groups still
+  // exists, now under these seven headers.)
   const sections = <String>[
-    'Account',
-    'Money',
+    'Work and business',
+    'Account and Azaman ID',
+    'Privacy and security',
     'Notifications',
     'Appearance',
-    'Preferences',
-    'Security',
-    'Support',
-    'About',
+    'Your data',
+    'Help',
   ];
 
   /// Settings is a long list; the SliverList unmounts offscreen rows.
@@ -108,43 +109,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
   }
 
-  testWidgets('renders the regrouped sections in order', (tester) async {
+  testWidgets('renders the F.3 sections in order', (tester) async {
     final p = (await tester.runAsync(loadedProvider))!;
     await tester.pumpWidget(harness(p, user: testUser()));
     await tester.pump();
 
-    // From the top of the document, the scroll offset needed to first
-    // reveal each section must be non-decreasing — that IS the section
-    // order on screen. (SliverList unmounts offscreen rows, so each
-    // section is brought into view before asserting.)
-    final revealOffset = <String, double>{};
-    for (final s in sections) {
-      // Back to top.
-      tester
-          .state<ScrollableState>(find.byType(Scrollable).first)
-          .position
-          .jumpTo(0);
-      await tester.pump(const Duration(milliseconds: 50));
-      final f = find.text(s);
-      var steps = 0;
-      while (f.evaluate().isEmpty && steps++ < 30) {
-        await tester.drag(find.byType(Scrollable), const Offset(0, -400));
-        await tester.pump(const Duration(milliseconds: 200));
-      }
-      expect(f, findsOneWidget, reason: 'missing section $s');
-      final state = tester.state<ScrollableState>(
-        find.byType(Scrollable).first,
-      );
-      revealOffset[s] = state.position.pixels;
-    }
+    // The page is one scroll and builds every section, so the order on
+    // screen is the order of their vertical positions, strictly increasing.
     var prev = -1.0;
     for (final s in sections) {
-      expect(
-        revealOffset[s]!,
-        greaterThanOrEqualTo(prev),
-        reason: '$s appears out of order',
-      );
-      prev = revealOffset[s]!;
+      final f = find.text(s);
+      expect(f, findsOneWidget, reason: 'missing section $s');
+      final top = tester.getTopLeft(f).dy;
+      expect(top, greaterThan(prev), reason: '$s appears out of order');
+      prev = top;
     }
   });
 
@@ -157,41 +135,47 @@ void main() {
 
     // Document order, so the single-direction reveal walk stays monotonic.
     const destinations = <String>[
-      // Account header card + Account group.
+      // Account header card.
       '@kofi',
       'AZM-8273941',
+      // Work and business group.
+      'Vendor tools',
+      // Account and Azaman ID group.
       'Edit Profile',
+      'My QR code',
       'Identity Verification',
       'Verified',
-      'Refer & Earn',
-      // Money group — the ONE Accounts entry (mockup contract).
       'Accounts',
+      'Refer & Earn',
+      // Privacy and security group.
+      'Security & PIN',
+      'Money lock',
+      'Signed-in devices',
+      'Change Password',
+      'Account Activity',
       // Notifications group.
       'Push Notifications',
       'Trade Alerts',
       'Chat Messages',
-      'Vendor tools',
       // Appearance group.
       'Theme',
-      // SensoryPreferencesSection sits under the Theme row, retitled.
-      'Motion & feedback',
-      'Haptics',
-      // Preferences group.
+      'Card skins',
       'Display Currency',
       'Language',
-      // Security group.
-      'Security & PIN',
-      'Change Password',
-      'Account Activity',
-      // Support group.
+      // SensoryPreferencesSection sits under the Appearance rows.
+      'Motion & feedback',
+      'Haptics',
+      // Your data group.
+      'Download your data',
+      'Clear Cache',
+      'Delete Account',
+      // Help group.
       'Help & FAQ',
-      // About group.
+      'Labs',
       'About Azaman',
       'Version',
-      'Clear Cache',
-      // Danger zone.
+      // Sign out.
       'Sign Out',
-      'Delete Account',
     ];
     for (final d in destinations) {
       await reveal(tester, find.text(d));

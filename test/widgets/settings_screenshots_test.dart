@@ -256,7 +256,7 @@ void main() {
       // is pinned by the IA suite; here we assert the visible contract.
       expect(find.text('@kofi'), findsOneWidget);
       expect(find.text('AZM-8273941'), findsOneWidget);
-      expect(find.text('Account'), findsOneWidget);
+      expect(find.text('Account and Azaman ID'), findsOneWidget);
       expect(find.text('Verified'), findsOneWidget);
       expect(find.text('Accounts'), findsOneWidget);
 

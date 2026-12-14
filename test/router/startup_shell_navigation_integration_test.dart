@@ -302,6 +302,10 @@ void main() {
         240,
         scrollable: find.byType(Scrollable).first,
       );
+      // The two-tone page builds every row up front, so the row exists
+      // before it is on screen: bring it into view before tapping.
+      await tester.ensureVisible(find.text('Theme').last);
+      await tester.pump();
       await tester.tap(find.text('Theme').last, warnIfMissed: false);
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 300));

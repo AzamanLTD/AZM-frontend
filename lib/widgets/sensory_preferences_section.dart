@@ -15,6 +15,7 @@ import 'package:azaman/providers/reduce_effects_provider.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_toggle.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 
@@ -22,13 +23,80 @@ class SensoryPreferencesSection extends ConsumerWidget {
   /// Optional heading override (e.g. "Feel" inside the Settings drawer).
   final String title;
 
-  const SensoryPreferencesSection({super.key, this.title = 'Feel'});
+  /// True when a parent draws the heading and the surface (the two-tone
+  /// Settings page does): only the rows are returned.
+  final bool embedded;
+
+  const SensoryPreferencesSection({
+    super.key,
+    this.title = 'Feel',
+    this.embedded = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider.select((t) => t.colors));
+    // On a two-tone page the colours of the tone it sits on; elsewhere the
+    // theme's own.
+    final themeColors = ref.watch(themeProvider.select((t) => t.colors));
+    final colors = HomePanelScope.maybeOf(context) ?? themeColors;
     final p = ref.watch(sensoryProvider).prefs;
     final reduceEffects = ref.watch(reduceEffectsProvider);
+
+    final rows = <Widget>[
+      _SensoryRow(
+        colors: colors,
+        title: 'Haptics',
+        subtitle: 'A short tap when something responds',
+        value: p.hapticsEnabled,
+        onChanged: (v) {
+          ref.read(sensoryProvider).setHapticsEnabled(v);
+          // Fire the acknowledgement AFTER the gate is updated, so
+          // turning haptics on acknowledges itself and turning them off
+          // is silent (the gate is already closed).
+          if (v) AzamanHaptics.toggle();
+        },
+      ),
+      _divider(colors),
+      _SensoryRow(
+        colors: colors,
+        title: 'Sound effects',
+        subtitle: 'Success, money received, ticket events',
+        value: p.soundEnabled,
+        onChanged: (v) => ref.read(sensoryProvider).setSoundEnabled(v),
+      ),
+      _divider(colors),
+      _SensoryRow(
+        colors: colors,
+        title: 'Success sounds only',
+        subtitle: 'Silence the interface tick and the transition whoosh',
+        value: p.soundSuccessOnly,
+        enabled: p.soundEnabled,
+        onChanged: (v) => ref.read(sensoryProvider).setSoundSuccessOnly(v),
+      ),
+      _divider(colors),
+      _SensoryRow(
+        colors: colors,
+        title: 'Ambient motion',
+        subtitle: 'The slow sheen drift on your balance card when idle',
+        value: p.ambientMotionEnabled,
+        onChanged: (v) => ref.read(sensoryProvider).setAmbientMotionEnabled(v),
+      ),
+      _divider(colors),
+      _ReduceMotionRow(colors: colors, prefs: p, ref: ref),
+      _divider(colors),
+      // Phase 3 glass: the member's switch from see-through glass
+      // chrome to solid surfaces (lib/widgets/glass/az_glass_tier.dart
+      // holds the full rule; high contrast forces it too).
+      _SensoryRow(
+        key: const ValueKey('settings-reduce-effects'),
+        colors: colors,
+        title: 'Reduce effects',
+        subtitle: 'Solid bottom bar and + menu instead of see-through glass',
+        value: reduceEffects,
+        onChanged: (v) => ref.read(reduceEffectsProvider.notifier).set(v),
+      ),
+    ];
+    if (embedded) return Column(children: rows);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -52,69 +120,8 @@ class SensoryPreferencesSection extends ConsumerWidget {
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: colors.border, width: 0.5),
           ),
-          child: Column(
-            children: [
-              _SensoryRow(
-                colors: colors,
-                title: 'Haptics',
-                subtitle: 'A short tap when something responds',
-                value: p.hapticsEnabled,
-                onChanged: (v) {
-                  ref.read(sensoryProvider).setHapticsEnabled(v);
-                  // Fire the acknowledgement AFTER the gate is updated, so
-                  // turning haptics on acknowledges itself and turning them off
-                  // is silent (the gate is already closed).
-                  if (v) AzamanHaptics.toggle();
-                },
-              ),
-              _divider(colors),
-              _SensoryRow(
-                colors: colors,
-                title: 'Sound effects',
-                subtitle: 'Success, money received, ticket events',
-                value: p.soundEnabled,
-                onChanged: (v) => ref.read(sensoryProvider).setSoundEnabled(v),
-              ),
-              _divider(colors),
-              _SensoryRow(
-                colors: colors,
-                title: 'Success sounds only',
-                subtitle:
-                    'Silence the interface tick and the transition whoosh',
-                value: p.soundSuccessOnly,
-                enabled: p.soundEnabled,
-                onChanged: (v) =>
-                    ref.read(sensoryProvider).setSoundSuccessOnly(v),
-              ),
-              _divider(colors),
-              _SensoryRow(
-                colors: colors,
-                title: 'Ambient motion',
-                subtitle: 'The slow sheen drift on your balance card when idle',
-                value: p.ambientMotionEnabled,
-                onChanged: (v) =>
-                    ref.read(sensoryProvider).setAmbientMotionEnabled(v),
-              ),
-              _divider(colors),
-              _ReduceMotionRow(colors: colors, prefs: p, ref: ref),
-              _divider(colors),
-              // Phase 3 glass: the member's switch from see-through glass
-              // chrome to solid surfaces (lib/widgets/glass/az_glass_tier.dart
-              // holds the full rule; high contrast forces it too).
-              _SensoryRow(
-                key: const ValueKey('settings-reduce-effects'),
-                colors: colors,
-                title: 'Reduce effects',
-                subtitle:
-                    'Solid bottom bar and + menu instead of see-through glass',
-                value: reduceEffects,
-                onChanged: (v) =>
-                    ref.read(reduceEffectsProvider.notifier).set(v),
-              ),
-            ],
-          ),
+          child: Column(children: rows),
         ),
-        // one row, four discs, no labels, no generic colour picker.
       ],
     );
   }
