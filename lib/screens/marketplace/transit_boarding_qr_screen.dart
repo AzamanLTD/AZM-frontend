@@ -18,6 +18,7 @@ import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/checkin_qr_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
 
 class TransitBoardingQrScreen extends ConsumerWidget {
   const TransitBoardingQrScreen({super.key, required this.bookingId});
@@ -28,6 +29,13 @@ class TransitBoardingQrScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
     final code = ref.watch(transitBoardingCodeProvider(bookingId));
+    // Where the coach is, from the same booking list as Your trips. Absent
+    // until that list has loaded; the code works without it.
+    final booking = ref
+        .watch(myTransitBookingsProvider)
+        .valueOrNull
+        ?.where((b) => b.id == bookingId)
+        .firstOrNull;
     String time(DateTime d) => MaterialLocalizations.of(
       context,
     ).formatTimeOfDay(TimeOfDay.fromDateTime(d.toLocal()));
@@ -78,11 +86,20 @@ class TransitBoardingQrScreen extends ConsumerWidget {
               ],
             ),
           ),
-          data: (c) => Padding(
+          data: (c) => SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (booking != null) ...[
+                  RideTripStatusStrip(
+                    journey: booking.journey,
+                    colors: colors,
+                    keyPrefix: 'boarding-qr-status',
+                    showTrack: false,
+                  ),
+                  const SizedBox(height: 18),
+                ],
                 Text(
                   'Show this to the driver or mate',
                   style: TextStyle(

@@ -15,6 +15,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_transit_trips_screen.dart';
 import 'package:azaman/screens/marketplace/transit_boarding_qr_screen.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
+import 'package:azaman/widgets/marketplace/transit/ride_ticket_sheet.dart';
 
 bool _fontsLoaded = false;
 Future<void> _loadFonts() async {
@@ -34,30 +35,58 @@ Future<void> _loadFonts() async {
   _fontsLoaded = true;
 }
 
+final _trips = [
+  TransitBookingSummary(
+    id: 'a',
+    bookingRef: 'TRN-4F2A',
+    status: 'CONFIRMED',
+    origin: 'Circle',
+    destination: 'Madina',
+    amountUsdc: 0,
+    departureAt: DateTime(2026, 12, 1, 7, 30),
+    operatorName: 'Madina Line',
+    payment: 'HELD',
+    currency: 'GHS',
+    amountGhs: '12.00',
+    feeGhs: '0.60',
+    vehicleType: 'MPV',
+    vehicleMake: 'Toyota',
+    vehicleModel: 'Voxy',
+    licensePlate: 'GR 4821-24',
+    driverName: 'Kwame',
+    journey: RideJourney(
+      status: 'DELAYED',
+      departureAt: DateTime(2026, 12, 1, 7, 50),
+      delayMinutes: 20,
+      delayReason: 'Waiting for the last passengers',
+    ),
+  ),
+  TransitBookingSummary(
+    id: 'b',
+    bookingRef: 'TRN-91C0',
+    status: 'COMPLETED',
+    origin: 'Accra',
+    destination: 'Kumasi',
+    amountUsdc: 0,
+    departureAt: DateTime(2026, 11, 20, 6, 0),
+    operatorName: 'VIP Jeoun',
+    payment: 'PAID_OUT',
+    currency: 'GHS',
+    amountGhs: '180.00',
+    feeGhs: '9.00',
+    vehicleType: 'COACH',
+    vehicleMake: 'Yutong',
+    vehicleModel: 'Coach',
+    journey: RideJourney(
+      status: 'ARRIVED',
+      arrivedAt: DateTime(2026, 11, 20, 10, 40),
+    ),
+  ),
+];
+
 class _Fake extends MarketplaceBookingService {
   @override
-  Future<List<TransitBookingSummary>> myTransitBookings() async => [
-    TransitBookingSummary(
-      id: 'a',
-      bookingRef: 'TRN-4F2A',
-      status: 'CONFIRMED',
-      origin: 'Circle',
-      destination: 'Madina',
-      amountUsdc: 0.6,
-      departureAt: DateTime(2026, 12, 1, 7, 30),
-      operatorName: 'Madina Line',
-    ),
-    TransitBookingSummary(
-      id: 'b',
-      bookingRef: 'TRN-91C0',
-      status: 'COMPLETED',
-      origin: 'Accra',
-      destination: 'Kumasi',
-      amountUsdc: 9,
-      departureAt: DateTime(2026, 11, 20, 6, 0),
-      operatorName: 'VIP Jeoun',
-    ),
-  ];
+  Future<List<TransitBookingSummary>> myTransitBookings() async => _trips;
 
   @override
   Future<TransitBoardingCode> transitBoardingCode(
@@ -70,7 +99,7 @@ class _Fake extends MarketplaceBookingService {
 }
 
 void main() {
-  for (final screen in ['trips', 'pass']) {
+  for (final screen in ['trips', 'pass', 'ticket']) {
     for (final dark in [false, true]) {
       final name = '${screen}_${dark ? 'dark' : 'light'}';
       testWidgets('transit $name capture', (tester) async {
@@ -93,9 +122,21 @@ void main() {
                 dark ? AzamanTheme.dark : AzamanTheme.light,
               ),
               home: RepaintBoundary(
-                child: screen == 'trips'
-                    ? const MyTransitTripsScreen()
-                    : const TransitBoardingQrScreen(bookingId: 'a'),
+                child: switch (screen) {
+                  'trips' => const MyTransitTripsScreen(),
+                  'ticket' => Scaffold(
+                    backgroundColor: tp.colors.background,
+                    body: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: RideTicketSheet(
+                        trip: _trips.first,
+                        colors: tp.colors,
+                        onBoardingQr: () {},
+                      ),
+                    ),
+                  ),
+                  _ => const TransitBoardingQrScreen(bookingId: 'a'),
+                },
               ),
             ),
           ),

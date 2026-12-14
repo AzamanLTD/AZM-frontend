@@ -855,6 +855,23 @@ class TransitBookingSummary {
   /// crew's taps. Null from an older server.
   final RideJourney? journey;
 
+  /// The vehicle the operator put on the trip, as the server sent it (null
+  /// where it sent nothing). Lists show the type's picture; the opened ticket
+  /// shows the real make and model.
+  final String? vehicleType;
+  final String? vehicleMake;
+  final String? vehicleModel;
+  final String? licensePlate;
+  final String? driverName;
+
+  /// 'GHS' on a seat booked at a cedi fare; null on a booking from before
+  /// cedi fares. The cedi fare and fee are exactly as the server stored them
+  /// ("120.00"); null when the server has none yet (a fee exists only once
+  /// the fare is paid).
+  final String? currency;
+  final String? amountGhs;
+  final String? feeGhs;
+
   const TransitBookingSummary({
     required this.id,
     required this.bookingRef,
@@ -870,7 +887,26 @@ class TransitBookingSummary {
     this.boardingConfirmedAt,
     this.payment,
     this.journey,
+    this.vehicleType,
+    this.vehicleMake,
+    this.vehicleModel,
+    this.licensePlate,
+    this.driverName,
+    this.currency,
+    this.amountGhs,
+    this.feeGhs,
   });
+
+  /// Whether the booking carries a cedi fare.
+  bool get isCedi => currency == 'GHS' && amountGhs != null;
+
+  /// The passenger's trip is still ahead of them or under way (a status strip
+  /// is worth showing).
+  bool get isLive => const {
+    'PENDING',
+    'CONFIRMED',
+    'IN_PROGRESS',
+  }.contains(status.toUpperCase());
 
   /// Paid and waiting to board: the boarding QR applies.
   bool get canShowBoardingQr => status.toUpperCase() == 'CONFIRMED';
@@ -891,6 +927,14 @@ class TransitBookingSummary {
     final business = json['businessProfile'] as Map<String, dynamic>?;
     final metadata = json['metadata'];
     final boarding = metadata is Map ? metadata['boarding'] : null;
+    final vehicle = json['vehicle'] is Map
+        ? json['vehicle'] as Map
+        : const <dynamic, dynamic>{};
+    String? text(Object? v) {
+      final t = v?.toString().trim();
+      return t == null || t.isEmpty ? null : t;
+    }
+
     return TransitBookingSummary(
       id: json['id']?.toString() ?? '',
       bookingRef: json['bookingRef']?.toString() ?? '',
@@ -915,8 +959,27 @@ class TransitBookingSummary {
       journey: json['journey'] is Map
           ? RideJourney.fromJson(Map<String, dynamic>.from(json['journey']))
           : null,
+      vehicleType: text(vehicle['type']),
+      vehicleMake: text(vehicle['make']),
+      vehicleModel: text(vehicle['model']),
+      licensePlate: text(vehicle['licensePlate']),
+      driverName: text(vehicle['driverName']),
+      currency: text(json['currency'])?.toUpperCase(),
+      amountGhs: _ghsTwoDp(json['amountGhs']),
+      feeGhs: _ghsTwoDp(json['feeGhs']),
     );
   }
+}
+
+/// A stored cedi amount as exactly two decimals. The server's decimal columns
+/// reach the app as "120", "95.5" or "120.00"; all are the same amount, so
+/// they are padded (never rounded, never through a float). Null for anything
+/// that is not a cedi amount.
+String? _ghsTwoDp(Object? v) {
+  if (v == null) return null;
+  final m = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(v.toString().trim());
+  if (m == null) return null;
+  return '${m.group(1)}.${(m.group(2) ?? '').padRight(2, '0')}';
 }
 
 /// Where a coach is, from GET /transit/bookings (journey): what the crew
@@ -925,8 +988,10 @@ class RideJourney {
   final String status;
   final DateTime? departureAt;
   final DateTime? arrivalAt;
+  final DateTime? boardingAt;
   final DateTime? departedAt;
   final DateTime? arrivedAt;
+  final DateTime? expectedDepartureAt;
   final int? delayMinutes;
   final String? delayReason;
   final bool delayOnRoad;
@@ -936,8 +1001,10 @@ class RideJourney {
     required this.status,
     this.departureAt,
     this.arrivalAt,
+    this.boardingAt,
     this.departedAt,
     this.arrivedAt,
+    this.expectedDepartureAt,
     this.delayMinutes,
     this.delayReason,
     this.delayOnRoad = false,
@@ -952,8 +1019,10 @@ class RideJourney {
       status: '${j['status'] ?? ''}'.toUpperCase(),
       departureAt: d(j['departureAt']),
       arrivalAt: d(j['arrivalAt']),
+      boardingAt: d(j['boardingAt']),
       departedAt: d(j['departedAt']),
       arrivedAt: d(j['arrivedAt']),
+      expectedDepartureAt: d(delay?['expectedDepartureAt']),
       delayMinutes: delay?['minutes'] is num
           ? (delay!['minutes'] as num).toInt()
           : null,
@@ -962,6 +1031,35 @@ class RideJourney {
       expectedArrivalAt: d(delay?['expectedArrivalAt']),
     );
   }
+
+  /// Where on the track the coach is: 0 scheduled, 1 boarding, 2 on the road,
+  /// 3 arrived. Null for a status the app does not know and for a cancelled
+  /// trip (never guessed).
+  int? get step => switch (status) {
+    'SCHEDULED' || 'ACTIVE' || 'DELAYED' => 0,
+    'BOARDING' => 1,
+    'DEPARTED' => 2,
+    'ARRIVED' || 'COMPLETED' => 3,
+    _ => null,
+  };
+
+  bool get isCancelled => status == 'CANCELLED';
+
+  /// Running late, and not yet arrived (the server only sends a delay while it
+  /// still matters).
+  bool get isLate => delayMinutes != null && (step ?? 3) < 3;
+
+  /// The headline of the status strip: [line], else a plain word for the
+  /// status, else "Trip status —" (the server said nothing we know).
+  String get statusText =>
+      line ??
+      switch (status) {
+        'SCHEDULED' || 'ACTIVE' =>
+          'Scheduled${departureAt == null ? '' : ' · leaves ${_hm(departureAt!)}'}',
+        'COMPLETED' => 'Trip completed',
+        'CANCELLED' => 'Trip cancelled',
+        _ => 'Trip status —',
+      };
 
   static String _hm(DateTime t) =>
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
