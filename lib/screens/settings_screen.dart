@@ -1,253 +1,668 @@
 // =============================================================================
-// AZAMAN — SETTINGS SCREEN  (Phase F overhaul, the original user pain point)
+// AZAMAN — SETTINGS SCREEN
 //
-// Phase F merges the Phase 0 grid-based settings_screen with the design
-// language of the orphan `actual_settings_screen.dart` (deleted in Phase 0)
-// and ships:
+// Plan part F.3. The page wears Home's two tones through [AzTwoToneFrame]:
 //
-//   1. Apple / Binance-style row layout. Every entry is a single row tile
-//      with an icon, label, optional trailing summary value, and chevron.
-//      No more 11-tile grid jammed into the main settings ListView.
+//   * UPPER tone: the title, the member's identity (squircle avatar, handle,
+//     Azaman number, verified mark) and a search bar;
+//   * LOWER tone: the settings, grouped on soft cards in the card colour.
 //
-//   2. The theme picker is no longer inline. The "Theme" row renders the
-//      *currently selected theme's name* on the trailing edge and routes
-//      to the dedicated `ThemePickerScreen` — full-page picker with live
-//      preview at the top (FRONTEND_AUDIT.md §3, Phase F).
+// Every destination, toggle and sheet that existed before still exists and
+// still behaves the same; this file changes how they are laid out, not what
+// they do. Rules held here:
 //
-//   3. New Security & Privacy section wires four real backends:
-//        • Two-Factor & PIN  → existing /api/security/2fa/* + /pin/*
-//        • Change Password   → /api/security/change-password (added in this PR)
-//        • Account Activity  → /api/users/me/security-logs
-//        • Identity / KYC    → existing KycVerificationScreen
-//
-//   4. Sign Out preserved. Dropdowns (currency / language) preserved as
-//      iOS-style action sheets so they sit comfortably inside the row
-//      layout instead of breaking the grid.
-//
-// Theme system is read-only here — picker writes it. Settings provider
-// is the authority for non-theme prefs (push, trade alerts, etc.) and
-// persists to SharedPreferences as before.
+//   * unknown values read "—", never 0 and never a guess;
+//   * a row that does nothing is an information row (no chevron, no ripple);
+//   * nothing claims to be saved: toggles show the stored value and the
+//     provider that owns them does the saving;
+//   * no glow and no drop shadow; squircle shapes; Hugeicons;
+//   * no ambient animation of its own. The only motion on the page is the
+//     toggle (which snaps under reduced motion) and the sheets (which follow
+//     the app's motion tokens), so Full, Lite and Still look the same here;
+//   * rows grow with the text size: at large sizes the value moves under the
+//     title instead of squeezing it.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
+import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/user_model.dart';
-import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
-import 'package:azaman/screens/labs_screen.dart';
 import 'package:azaman/providers/settings_provider.dart';
-import 'package:azaman/widgets/sensory_preferences_section.dart';
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/services/socket_service.dart';
-
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/account_activity_screen.dart';
 import 'package:azaman/screens/account_deactivation_screen.dart';
 import 'package:azaman/screens/accounts_screen.dart';
 import 'package:azaman/screens/change_password_screen.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
+import 'package:azaman/screens/labs_screen.dart';
 import 'package:azaman/screens/profile_screen.dart';
-import 'package:azaman/screens/support_screen.dart';
-import 'package:azaman/services/biometric_service.dart';
-import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/screens/referral_screen.dart';
 import 'package:azaman/screens/security_settings.dart';
+import 'package:azaman/screens/share_profile_screen.dart';
+import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/screens/theme_picker_screen.dart';
-import 'package:azaman/theme/nav_band_clearance.dart';
+import 'package:azaman/services/biometric_service.dart';
+import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_toggle.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
-import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/widgets/sensory_preferences_section.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+
+/// Every place Settings can open. One list feeds the rows on the page and the
+/// search sheet, so a row and its search result can never point to different
+/// places.
+enum SettingsDestination {
+  editProfile(
+    'Edit Profile',
+    'Name, photo, personal details',
+    'profile name photo bio phone handle',
+  ),
+  myQr(
+    'My QR code',
+    'Your handle and Azaman number to scan',
+    'qr code share handle azaman number scan',
+  ),
+  identity(
+    'Identity Verification',
+    'Verify your identity with Dojah',
+    'kyc verify identity id verified',
+  ),
+  refer(
+    'Refer & Earn',
+    'Invite friends, earn rewards',
+    'invite referral friends rewards',
+  ),
+  accounts(
+    'Accounts',
+    'Deposits and payout destinations',
+    'bank momo payout deposit wallet',
+  ),
+  theme('Theme', null, 'appearance dark light card colour skin'),
+  labs('Labs', 'Early features, off by default', 'experiments beta early'),
+  security(
+    'Security & PIN',
+    'Sign-in protection',
+    'pin biometrics fingerprint face two-factor lock',
+  ),
+  password('Change Password', 'Update your credentials', 'credentials login'),
+  activity(
+    'Account Activity',
+    'Recent sign-ins and changes',
+    'devices sessions logins history log',
+  ),
+  help('Help & FAQ', 'Quick answers', 'support contact questions'),
+  delete(
+    'Delete Account',
+    'Permanently deactivate your Azaman account',
+    'deactivate remove close data',
+  );
+
+  const SettingsDestination(this.title, this.subtitle, this._keywords);
+
+  final String title;
+  final String? subtitle;
+  final String _keywords;
+
+  IconData get icon => switch (this) {
+    editProfile => HugeIconsStroke.user,
+    myQr => HugeIconsStroke.qrCode01,
+    identity => HugeIconsStroke.checkmarkBadge02,
+    refer => HugeIconsStroke.gift,
+    accounts => HugeIconsStroke.wallet01,
+    theme => HugeIconsStroke.paintBoard,
+    labs => HugeIconsStroke.labs,
+    security => HugeIconsStroke.shield01,
+    password => HugeIconsStroke.lockKey,
+    activity => HugeIconsStroke.clock01,
+    help => HugeIconsStroke.helpCircle,
+    delete => HugeIconsStroke.userRemove01,
+  };
+
+  bool matches(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    return title.toLowerCase().contains(q) ||
+        (subtitle?.toLowerCase().contains(q) ?? false) ||
+        _keywords.contains(q);
+  }
+
+  /// Opens the destination. The same transitions the rows used before.
+  void open(BuildContext context) {
+    switch (this) {
+      case editProfile:
+        // The GENUINE editor (photo, display name, bio, phone with save).
+        // ProfileDetailsScreen is the read-only identity view and is never
+        // labelled "Edit Profile".
+        pushWithVerticalTransition(context, const ProfileScreen());
+      case myQr:
+        pushWithVerticalTransition(context, const ShareProfileScreen());
+      case identity:
+        pushWithVerticalTransition(context, const KycVerificationScreen());
+      case refer:
+        pushWithVerticalTransition(context, const ReferralScreen());
+      case accounts:
+        pushWithVerticalTransition(context, const AccountsScreen());
+      case theme:
+        AzamanHaptics.nav();
+        pushWithVerticalTransition(context, const ThemePickerScreen());
+      case labs:
+        AzamanHaptics.nav();
+        pushWithVerticalTransition(context, const LabsScreen());
+      case security:
+        pushWithVerticalTransition(context, const SecuritySettingsScreen());
+      case password:
+        pushWithVerticalTransition(context, const ChangePasswordScreen());
+      case activity:
+        pushWithVerticalTransition(context, const AccountActivityScreen());
+      case help:
+        pushWithVerticalTransition(context, const SupportScreen());
+      case delete:
+        pushWithVerticalTransition(context, const AccountDeactivationScreen());
+    }
+  }
+}
+
+/// The app version, read once. Null until known (or if it cannot be read),
+/// and the row then shows "—" rather than a made-up number.
+final _appVersionProvider = FutureProvider<String?>((ref) async {
+  try {
+    final info = await PackageInfo.fromPlatform();
+    return info.version.isEmpty ? null : 'v${info.version}';
+  } catch (_) {
+    return null;
+  }
+});
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final themeNotifier = ref.watch(themeProvider);
-    final settings = ref.watch(settingsProvider);
-    final colors = themeNotifier.colors;
+    return AzTwoToneFrame(
+      title: 'Settings',
+      scrollKey: const ValueKey('settings-scroll'),
+      upper: (context, tone) => _UpperSection(tone: tone),
+      lower: (context, tone) => _LowerSection(tone: tone),
+    );
+  }
+}
 
-    // The label shown on the right of the Theme row. APPEARANCE + the applied
-    // card identity, which now owns the app's brand accent — the independent
-    // accent picker is gone (P2), so this row must never read `accent`.
-    final themeLabel = ThemeProvider.getColors(themeNotifier.currentTheme).name;
-    final cardLabel = themeNotifier.cardVariant.label;
+// =============================================================================
+// UPPER TONE — identity and search
+// =============================================================================
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: false,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary),
-          onPressed: () => Navigator.pop(context),
+class _UpperSection extends ConsumerWidget {
+  final AzTwoTone tone;
+  const _UpperSection({required this.tone});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(currentUserProvider).value;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _IdentityHeader(tone: tone, user: user),
+          const SizedBox(height: 14),
+          _SearchBar(tone: tone),
+        ],
+      ),
+    );
+  }
+}
+
+/// The identity moment: squircle avatar, handle, Azaman number, verified mark.
+/// One tap opens the genuine editor.
+class _IdentityHeader extends StatelessWidget {
+  final AzTwoTone tone;
+  final User? user;
+  const _IdentityHeader({required this.tone, required this.user});
+
+  static const double _avatar = 64;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = tone.upper;
+    final name = user?.username ?? '';
+    // Unknown while the account loads: a dash, not "Guest".
+    final handle = name.isEmpty ? '—' : '@$name';
+    final number = (user?.azamanId?.isNotEmpty ?? false)
+        ? user!.azamanId!
+        : '—';
+    final verified = user?.kycStatus == KycStatus.verified;
+
+    return Semantics(
+      button: true,
+      label: 'Edit profile, $handle',
+      excludeSemantics: true,
+      child: Material(
+        color: tone.chipFill,
+        shape: const ContinuousRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(40)),
         ),
-        title: Text(
-          'Settings',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.bold,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            AzamanHaptics.nav();
+            pushWithVerticalTransition(context, const ProfileScreen());
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                ClipPath(
+                  clipper: const ShapeBorderClipper(
+                    shape: ContinuousRectangleBorder(
+                      borderRadius: BorderRadius.all(Radius.circular(26)),
+                    ),
+                  ),
+                  child: SizedBox(
+                    width: _avatar,
+                    height: _avatar,
+                    child: AzamanNetworkImage(
+                      imageUrl: user?.profilePictureUrl,
+                      width: _avatar,
+                      height: _avatar,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => _Initials(colors, name),
+                      errorWidget: (_, __, ___) => _Initials(colors, name),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        handle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: ShapeDecoration(
+                              color: colors.textPrimary.withValues(alpha: 0.08),
+                              shape: const StadiumBorder(),
+                            ),
+                            child: Text(
+                              number,
+                              style: TextStyle(
+                                color: colors.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                          ),
+                          if (verified)
+                            Icon(
+                              HugeIconsSolid.checkmarkBadge02,
+                              color: colors.success,
+                              size: 18,
+                              semanticLabel: 'Verified',
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  HugeIconsStroke.arrowRight01,
+                  color: colors.textTertiary,
+                  size: 18,
+                ),
+              ],
+            ),
           ),
         ),
       ),
-      body: ListView(
-        physics: const BouncingScrollPhysics(),
+    );
+  }
+}
+
+class _Initials extends StatelessWidget {
+  final AzamanColors colors;
+  final String name;
+  const _Initials(this.colors, this.name);
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: colors.textPrimary.withValues(alpha: 0.10),
+      child: Center(
+        child: Text(
+          name.isEmpty ? '—' : name.substring(0, 1).toUpperCase(),
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A tappable bar (not a text field, so the page keeps one scroll view). It
+/// opens the search sheet.
+class _SearchBar extends StatelessWidget {
+  final AzTwoTone tone;
+  const _SearchBar({required this.tone});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = tone.upper;
+    return Semantics(
+      button: true,
+      label: 'Search settings',
+      excludeSemantics: true,
+      child: Material(
+        color: tone.chipFill,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('settings-search'),
+          onTap: () {
+            AzamanHaptics.nav();
+            _openSearch(context, tone);
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    HugeIconsStroke.search01,
+                    color: colors.textTertiary,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Search settings',
+                      style: TextStyle(
+                        color: colors.textTertiary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _openSearch(BuildContext context, AzTwoTone tone) {
+  return AzamanSheet.showPanel<void>(
+    context,
+    builder: (ctx, controller) =>
+        _SearchSheet(tone: tone, controller: controller, pageContext: context),
+  );
+}
+
+class _SearchSheet extends StatefulWidget {
+  final AzTwoTone tone;
+  final ScrollController controller;
+  final BuildContext pageContext;
+  const _SearchSheet({
+    required this.tone,
+    required this.controller,
+    required this.pageContext,
+  });
+
+  @override
+  State<_SearchSheet> createState() => _SearchSheetState();
+}
+
+class _SearchSheetState extends State<_SearchSheet> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.tone.upper;
+    final results = [
+      for (final d in SettingsDestination.values)
+        if (d.matches(_query)) d,
+    ];
+    return ListView(
+      controller: widget.controller,
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        TextField(
+          key: const ValueKey('settings-search-field'),
+          autofocus: true,
+          onChanged: (v) => setState(() => _query = v),
+          style: TextStyle(color: colors.textPrimary, fontSize: 16),
+          cursorColor: colors.textPrimary,
+          decoration: InputDecoration(
+            hintText: 'Search settings',
+            hintStyle: TextStyle(color: colors.textTertiary),
+            prefixIcon: Icon(
+              HugeIconsStroke.search01,
+              color: colors.textTertiary,
+              size: 20,
+            ),
+            filled: true,
+            fillColor: widget.tone.chipFill,
+            contentPadding: const EdgeInsets.symmetric(vertical: 14),
+            border: const OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(28)),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (results.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              'No settings match that.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colors.textSecondary, fontSize: 14),
+            ),
+          )
+        else
+          for (final d in results)
+            ListTile(
+              key: ValueKey('settings-result-${d.name}'),
+              minVerticalPadding: 12,
+              leading: Icon(d.icon, color: colors.textPrimary, size: 22),
+              title: Text(
+                d.title,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              subtitle: d.subtitle == null
+                  ? null
+                  : Text(
+                      d.subtitle!,
+                      style: TextStyle(color: colors.textSecondary),
+                    ),
+              onTap: () {
+                Navigator.of(context).pop();
+                d.open(widget.pageContext);
+              },
+            ),
+      ],
+    );
+  }
+}
+
+// =============================================================================
+// LOWER TONE — the settings
+// =============================================================================
+
+class _LowerSection extends ConsumerWidget {
+  final AzTwoTone tone;
+  const _LowerSection({required this.tone});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeNotifier = ref.watch(themeProvider);
+    final settings = ref.watch(settingsProvider);
+    final user = ref.watch(currentUserProvider).value;
+    final colors = tone.lower;
+    final themeLabel = ThemeProvider.getColors(themeNotifier.currentTheme).name;
+    final cardLabel = themeNotifier.cardVariant.label;
+    final version = ref.watch(_appVersionProvider).value ?? '—';
+    final labsEnabled = ref.watch(labsProvider).enabledCount;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // ── ACCOUNT HEADER ───────────────────────────────────────────
-          // Phantom-style: the page opens with WHO you are on Azaman,
-          // not a logo. Avatar, @username, public AZM ID, one chevron
-          // into the genuine edit flow.
-          _AccountHeaderCard(
-            colors: colors,
-            user: ref.watch(currentUserProvider).value,
-          ),
-          const SizedBox(height: 10),
-
-          // ── ACCOUNT ──────────────────────────────────────────────────
-          _SectionHeader('Account', colors: colors),
-          _Card(
-            colors: colors,
+          // ── ACCOUNT ────────────────────────────────────────────────────
+          _GroupTitle('Account', tone: tone),
+          _Group(
+            tone: tone,
             children: [
               _NavRow(
-                colors: colors,
-                icon: Icons.person_outline,
-                title: 'Edit Profile',
-                subtitle: 'Name, photo, personal details',
-                // The GENUINE editor (photo pick, display name, bio,
-                // phone with save). ProfileDetailsScreen is the read-only
-                // KYC identity view — never labelled "Edit Profile".
-                onTap: () =>
-                    pushWithVerticalTransition(context, const ProfileScreen()),
+                tone: tone,
+                dest: SettingsDestination.editProfile,
+                onTap: SettingsDestination.editProfile.open,
               ),
-              _Divider(colors),
               _NavRow(
-                colors: colors,
-                icon: Icons.verified_user_outlined,
-                title: 'Identity Verification',
-                subtitle: 'Verify your identity with Dojah',
-                trailingText: _kycChipLabel(
-                  ref.watch(currentUserProvider).value?.kycStatus,
-                ),
-                onTap: () => pushWithVerticalTransition(
-                  context,
-                  const KycVerificationScreen(),
-                ),
+                tone: tone,
+                dest: SettingsDestination.myQr,
+                onTap: SettingsDestination.myQr.open,
               ),
-              _Divider(colors),
               _NavRow(
-                colors: colors,
-                icon: Icons.card_giftcard_outlined,
-                title: 'Refer & Earn',
-                subtitle: 'Invite friends, earn rewards',
-                onTap: () =>
-                    pushWithVerticalTransition(context, const ReferralScreen()),
+                tone: tone,
+                dest: SettingsDestination.identity,
+                // Unknown until the account loads: "—". An unverified
+                // member sees no chip at all (no decoration).
+                trailingText: user == null
+                    ? '—'
+                    : _kycChipLabel(user.kycStatus),
+                onTap: SettingsDestination.identity.open,
+              ),
+              _NavRow(
+                tone: tone,
+                dest: SettingsDestination.refer,
+                onTap: SettingsDestination.refer.open,
               ),
             ],
           ),
 
-          // ── MONEY ────────────────────────────────────────────────────
-          _SectionHeader('Money', colors: colors),
-          _Card(
-            colors: colors,
+          // ── MONEY ──────────────────────────────────────────────────────
+          _GroupTitle('Money', tone: tone),
+          _Group(
+            tone: tone,
             children: [
               _NavRow(
-                colors: colors,
-                icon: Icons.account_balance_wallet_outlined,
-                title: 'Accounts',
-                subtitle: 'Deposits and payout destinations',
-                onTap: () =>
-                    pushWithVerticalTransition(context, const AccountsScreen()),
+                tone: tone,
+                dest: SettingsDestination.accounts,
+                onTap: SettingsDestination.accounts.open,
               ),
             ],
           ),
 
-          // ── NOTIFICATIONS ────────────────────────────────────────────
-          _SectionHeader('Notifications', colors: colors),
-          _Card(
-            colors: colors,
+          // ── NOTIFICATIONS ──────────────────────────────────────────────
+          _GroupTitle('Notifications', tone: tone),
+          _Group(
+            tone: tone,
             children: [
               _ToggleRow(
-                colors: colors,
-                icon: Icons.notifications_outlined,
+                tone: tone,
+                icon: HugeIconsStroke.notification01,
                 title: 'Push Notifications',
                 value: settings.pushNotifications,
-                onChanged: (v) => settings.setPushNotifications(v),
+                onChanged: settings.setPushNotifications,
               ),
-              _Divider(colors),
               _ToggleRow(
-                colors: colors,
-                icon: Icons.swap_horiz,
+                tone: tone,
+                icon: HugeIconsStroke.exchange01,
                 title: 'Trade Alerts',
                 value: settings.tradeAlerts,
-                onChanged: (v) => settings.setTradeAlerts(v),
+                onChanged: settings.setTradeAlerts,
               ),
-              _Divider(colors),
               _ToggleRow(
-                colors: colors,
-                icon: Icons.chat_bubble_outline,
+                tone: tone,
+                icon: HugeIconsStroke.bubbleChat,
                 title: 'Chat Messages',
                 value: settings.chatNotifications,
-                onChanged: (v) => settings.setChatNotifications(v),
+                onChanged: settings.setChatNotifications,
               ),
-              _Divider(colors),
-              // Master Sprint v2: vendor-tag visibility, renamed for
-              // humans — same provider, same behaviour.
+              // Same provider, same behaviour as before. My Business will
+              // replace this switch (plan F.3); until it lands it stays.
               _ToggleRow(
-                colors: colors,
-                icon: Icons.storefront_outlined,
+                tone: tone,
+                icon: HugeIconsStroke.store01,
                 title: 'Vendor tools',
                 value: settings.vendorTagEnabled,
-                onChanged: (v) => settings.setVendorTagEnabled(v),
+                onChanged: settings.setVendorTagEnabled,
               ),
             ],
           ),
 
-          // ── APPEARANCE ────────────────────────────────────────────────
-          _SectionHeader('Appearance', colors: colors),
-          _Card(
-            colors: colors,
+          // ── APPEARANCE ─────────────────────────────────────────────────
+          _GroupTitle('Appearance', tone: tone),
+          _Group(
+            tone: tone,
             children: [
               _NavRow(
-                colors: colors,
-                icon: Icons.palette_outlined,
-                title: 'Theme',
-                trailingText: '$themeLabel \u00b7 $cardLabel card',
-                onTap: () {
-                  AzamanHaptics.nav();
-                  pushWithVerticalTransition(
-                    context,
-                    const ThemePickerScreen(),
-                  );
-                },
+                tone: tone,
+                dest: SettingsDestination.theme,
+                trailingText: '$themeLabel · $cardLabel card',
+                onTap: SettingsDestination.theme.open,
               ),
             ],
           ),
           const SensoryPreferencesSection(title: 'Motion & feedback'),
 
-          // ── PREFERENCES ───────────────────────────────────────────────
-          _SectionHeader('Preferences', colors: colors),
-          _Card(
-            colors: colors,
+          // ── PREFERENCES ────────────────────────────────────────────────
+          _GroupTitle('Preferences', tone: tone),
+          _Group(
+            tone: tone,
             children: [
-              _NavRow(
-                colors: colors,
-                icon: Icons.attach_money,
+              _InfoOrNavRow(
+                tone: tone,
+                icon: HugeIconsStroke.coins01,
                 title: 'Display Currency',
                 trailingText: ref.watch(currencyProvider).name.toUpperCase(),
-                onTap: () => _pickFromList(
+                onTap: (context) => _pickFromList(
                   context,
                   colors,
                   title: 'Display Currency',
                   options: const ['USDC', 'GHS'],
-                  current: ref.watch(currencyProvider).name.toUpperCase(),
+                  current: ref.read(currencyProvider).name.toUpperCase(),
                   onPicked: (v) {
                     ref
                         .read(currencyProvider.notifier)
@@ -259,127 +674,94 @@ class SettingsScreen extends ConsumerWidget {
                   },
                 ),
               ),
-              _Divider(colors),
-              // HONEST scope: the app is English-only today — there is
-              // no localization layer, so a picker would persist a
-              // preference that never changes the locale. Full app
-              // localization (arb files, locale resolution, translations)
-              // is recorded as a SEPARATE follow-up task on PR #155.
-              _NavRow(
-                colors: colors,
-                icon: Icons.language,
+              // HONEST scope: the app is English-only today, so this is an
+              // information row. A picker would store a choice the app never
+              // follows.
+              _InfoOrNavRow(
+                tone: tone,
+                icon: HugeIconsStroke.translate,
                 title: 'Language',
                 subtitle: 'English — more languages are on the roadmap',
                 trailingText: 'English',
-                onTap: null,
               ),
             ],
           ),
 
-          // ── LABS ──────────────────────────────────────────────────────
-          _SectionHeader('Labs', colors: colors),
-          _Card(
-            colors: colors,
+          // ── LABS ───────────────────────────────────────────────────────
+          _GroupTitle('Labs', tone: tone),
+          _Group(
+            tone: tone,
             children: [
               _NavRow(
-                colors: colors,
-                icon: Icons.science_outlined,
-                title: 'Labs',
-                subtitle: 'Early features, off by default',
+                tone: tone,
+                dest: SettingsDestination.labs,
                 // Unknown until the saved choices are read: "—", never 0.
-                trailingText: _labsLabel(ref.watch(labsProvider).enabledCount),
-                onTap: () {
-                  AzamanHaptics.nav();
-                  pushWithVerticalTransition(context, const LabsScreen());
-                },
+                trailingText: _labsLabel(labsEnabled),
+                onTap: SettingsDestination.labs.open,
               ),
             ],
           ),
 
-          // ── SECURITY ──
-          _SectionHeader('Security', colors: colors),
-          _Card(
-            colors: colors,
+          // ── SECURITY ───────────────────────────────────────────────────
+          _GroupTitle('Security', tone: tone),
+          _Group(
+            tone: tone,
             children: [
               FutureBuilder<bool>(
                 future: BiometricService().isEnabled,
                 builder: (context, snapshot) {
-                  // Real state, not decoration: the chip reads the same
-                  // store the Security screen's toggle writes.
+                  // The chip reads the same store the Security screen's
+                  // toggle writes, and claims nothing about two-factor: the
+                  // app has no authoritative 2FA status to read.
                   final bio = snapshot.data == true;
-                  // A biometric PREFERENCE is not 2FA status: the app
-                  // has no authoritative user 2FA field to read (the
-                  // backend exposes setup/disable/verify, not a user
-                  // status), so the chip reports ONLY the local biometric
-                  // preference and claims nothing about two-factor.
                   return _NavRow(
-                    colors: colors,
-                    icon: Icons.security_outlined,
-                    title: 'Security & PIN',
-                    subtitle: 'Sign-in protection',
+                    tone: tone,
+                    dest: SettingsDestination.security,
                     trailingText: bio ? 'Biometrics on' : null,
-                    onTap: () => pushWithVerticalTransition(
-                      context,
-                      const SecuritySettingsScreen(),
-                    ),
+                    onTap: SettingsDestination.security.open,
                   );
                 },
               ),
-              _Divider(colors),
               _NavRow(
-                colors: colors,
-                icon: Icons.lock_outline,
-                title: 'Change Password',
-                subtitle: 'Update your credentials',
-                onTap: () => pushWithVerticalTransition(
-                  context,
-                  const ChangePasswordScreen(),
-                ),
+                tone: tone,
+                dest: SettingsDestination.password,
+                onTap: SettingsDestination.password.open,
               ),
-              _Divider(colors),
               _NavRow(
-                colors: colors,
-                icon: Icons.history,
-                title: 'Account Activity',
-                subtitle: 'Recent sign-ins and changes',
-                onTap: () => pushWithVerticalTransition(
-                  context,
-                  const AccountActivityScreen(),
-                ),
+                tone: tone,
+                dest: SettingsDestination.activity,
+                onTap: SettingsDestination.activity.open,
               ),
             ],
           ),
 
-          // ── SUPPORT ───────────────────────────────────────────────────
-          _SectionHeader('Support', colors: colors),
-          _Card(
-            colors: colors,
+          // ── SUPPORT ────────────────────────────────────────────────────
+          _GroupTitle('Support', tone: tone),
+          _Group(
+            tone: tone,
             children: [
               _NavRow(
-                colors: colors,
-                icon: Icons.help_outline,
-                title: 'Help & FAQ',
-                subtitle: 'Quick answers',
-                onTap: () =>
-                    pushWithVerticalTransition(context, const SupportScreen()),
+                tone: tone,
+                dest: SettingsDestination.help,
+                onTap: SettingsDestination.help.open,
               ),
             ],
           ),
 
-          // ── ABOUT ─────────────────────────────────────────────────────
-          _SectionHeader('About', colors: colors),
-          _Card(
-            colors: colors,
+          // ── ABOUT ──────────────────────────────────────────────────────
+          _GroupTitle('About', tone: tone),
+          _Group(
+            tone: tone,
             children: [
-              _NavRow(
-                colors: colors,
-                icon: Icons.info_outline,
+              _InfoOrNavRow(
+                tone: tone,
+                icon: HugeIconsStroke.informationCircle,
                 title: 'About Azaman',
                 subtitle: 'What you are using',
-                onTap: () => showAboutDialog(
+                onTap: (context) => showAboutDialog(
                   context: context,
                   applicationName: 'Azaman Protocol',
-                  applicationVersion: 'v3.1 (Phase F)',
+                  applicationVersion: version,
                   applicationIcon: Image.asset(
                     'assets/images/azaman_logo.png',
                     width: 40,
@@ -391,26 +773,21 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                 ),
               ),
-              _Divider(colors),
-              _NavRow(
-                colors: colors,
-                icon: Icons.tag_outlined,
+              _InfoOrNavRow(
+                tone: tone,
+                icon: HugeIconsStroke.tag01,
                 title: 'Version',
-                trailingText: 'v3.1',
-                onTap: null,
+                trailingText: version,
               ),
-              _Divider(colors),
-              _NavRow(
-                colors: colors,
-                icon: Icons.cleaning_services_outlined,
+              _InfoOrNavRow(
+                tone: tone,
+                icon: HugeIconsStroke.clean,
                 title: 'Clear Cache',
                 subtitle: 'Free up local storage',
-                onTap: () {
+                onTap: (context) {
                   AzamanHaptics.nav();
-                  // A REAL, safe operation: clear the in-memory image
-                  // cache and report the ACTUAL number of images freed.
-                  // No fabricated megabytes — an empty cache is reported
-                  // as such.
+                  // A REAL, safe operation: clear the in-memory image cache
+                  // and report the ACTUAL number of images freed.
                   final imageCache = PaintingBinding.instance.imageCache;
                   final cachedImages = imageCache.currentSize;
                   imageCache.clear();
@@ -432,66 +809,58 @@ class SettingsScreen extends ConsumerWidget {
 
           const SizedBox(height: 24),
 
-          // ── ACCOUNT MANAGEMENT (destructive) ──────────────────────────
-          // Directly under Sign Out so destructive actions read as a
-          // distinct zone.
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: SizedBox(
-              height: 52,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colors.card,
-                  foregroundColor: colors.danger,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    side: BorderSide(
-                      color: colors.danger.withValues(alpha: 0.25),
+          // ── DESTRUCTIVE ZONE ───────────────────────────────────────────
+          Material(
+            color: tone.lowerCard,
+            shape: ContinuousRectangleBorder(
+              borderRadius: const BorderRadius.all(Radius.circular(36)),
+              side: BorderSide(color: colors.danger.withValues(alpha: 0.30)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _confirmSignOut(context, ref, colors),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 56),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
+                    ),
+                    child: Text(
+                      'Sign Out',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: colors.danger,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                  elevation: 0,
-                ),
-                onPressed: () => _confirmSignOut(context, ref, colors),
-                child: const Text(
-                  'Sign Out',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                 ),
               ),
             ),
           ),
           const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: _Card(
-              colors: colors,
-              children: [
-                _NavRow(
-                  colors: colors,
-                  icon: Icons.no_accounts_outlined,
-                  title: 'Delete Account',
-                  subtitle: 'Permanently deactivate your Azaman account',
-                  isDestructive: true,
-                  onTap: () => pushWithVerticalTransition(
-                    context,
-                    const AccountDeactivationScreen(),
-                  ),
-                ),
-              ],
-            ),
+          _Group(
+            tone: tone,
+            children: [
+              _NavRow(
+                tone: tone,
+                dest: SettingsDestination.delete,
+                isDestructive: true,
+                onTap: SettingsDestination.delete.open,
+              ),
+            ],
           ),
-
-          // Floating bottom-nav clearance (Stage 2: the shared utility, not
-          // a guessed constant — pushed screens sit under the nav band).
-          SizedBox(height: navBandClearance(context) + kNavBandGap),
         ],
       ),
     );
   }
 
-  /// Real KYC state chip — the same KycStatus the backend returns.
-  /// Unverified renders no chip at all (no decoration).
-  String? _kycChipLabel(KycStatus? status) {
+  /// Real KYC state chip: the same status the backend returns. Unverified
+  /// renders no chip at all.
+  static String? _kycChipLabel(KycStatus? status) {
     switch (status) {
       case KycStatus.verified:
         return 'Verified';
@@ -504,10 +873,7 @@ class SettingsScreen extends ConsumerWidget {
     }
   }
 
-  // ── DROPDOWN HELPER (iOS-style action sheet) ──────────────────────────────
-  //
-  // Replaces the previous DropdownButton crammed inside a row tile. Renders
-  // a bottom sheet with one row per option, the current selection highlighted.
+  // A fixed option list is a Whisper surface: sized to content, no handle.
   Future<void> _pickFromList(
     BuildContext context,
     AzamanColors colors, {
@@ -517,10 +883,6 @@ class SettingsScreen extends ConsumerWidget {
     required ValueChanged<String> onPicked,
   }) async {
     AzamanHaptics.toggle();
-    // NEW-B: a fixed option list is the reference Whisper surface — sized to
-    // content, no handle, no scroll. The old body carried its own surface
-    // colour, 20px radius and drag handle; the weight supplies all three now,
-    // so they are deleted rather than ported (I.8.1).
     final selected = await AzamanSheet.showWhisper<String>(
       context,
       builder: (ctx) {
@@ -551,7 +913,7 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ),
                 trailing: isSelected
-                    ? Icon(Icons.check_circle_outline, color: colors.accent)
+                    ? Icon(HugeIconsStroke.checkmarkCircle02, color: colors.accent)
                     : null,
               );
             }),
@@ -566,15 +928,11 @@ class SettingsScreen extends ConsumerWidget {
     }
   }
 
-  // ── SIGN OUT ──────────────────────────────────────────────────────────────
-
   Future<void> _confirmSignOut(
     BuildContext context,
     WidgetRef ref,
     AzamanColors colors,
   ) async {
-    // Phase H — bottom-sheet confirm replaces the legacy AlertDialog. Same
-    // return contract (`bool?`), so the post-confirm path below is unchanged.
     final confirm = await AzamanConfirmSheet.show(
       context,
       title: 'Sign Out',
@@ -583,45 +941,132 @@ class SettingsScreen extends ConsumerWidget {
       confirmLabel: 'Sign Out',
       cancelLabel: 'Cancel',
       destructive: true,
-      icon: Icons.logout,
+      icon: HugeIconsStroke.logout01,
     );
 
     if (confirm == true && context.mounted) {
       SocketService.instance.disconnect();
       ref.read(authProvider).logout();
-      // ONE NAVIGATION AUTHORITY: go() replaces the whole declarative
-      // stack — logout leaves the shell, and back can never return to it.
+      // ONE NAVIGATION AUTHORITY: go() replaces the whole declarative stack,
+      // so back can never return to the signed-in shell.
       if (context.mounted) context.go(AzRoutes.login);
     }
   }
 }
 
-// =============================================================================
-// PRIVATE LAYOUT PRIMITIVES — Apple/Binance row tiles
-//
-// Each section is a `_Card` (rounded container with the theme card color)
-// containing one or more rows separated by `_Divider`. Rows render into
-// the same height (56–64) regardless of variant (nav, toggle), so the
-// list reads as a coherent stack.
-// =============================================================================
-
 String _labsLabel(int? enabled) =>
-    enabled == null ? '\u2014' : (enabled == 0 ? 'Off' : '$enabled on');
+    enabled == null ? '—' : (enabled == 0 ? 'Off' : '$enabled on');
 
-class _SectionHeader extends StatelessWidget {
+// =============================================================================
+// ROW PRIMITIVES (private)
+// =============================================================================
+
+class _GroupTitle extends StatelessWidget {
   final String title;
-  final AzamanColors colors;
-  const _SectionHeader(this.title, {required this.colors});
+  final AzTwoTone tone;
+  const _GroupTitle(this.title, {required this.tone});
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 22, 20, 8),
+    return Semantics(
+      header: true,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 22, 8, 8),
+        child: Text(
+          title,
+          style: TextStyle(
+            color: tone.lowerSecondaryInk,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.1,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Rows grouped on one soft squircle card in the card colour. No shadow.
+class _Group extends StatelessWidget {
+  final AzTwoTone tone;
+  final List<Widget> children;
+  const _Group({required this.tone, required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    final divider = tone.lower.divider;
+    return Material(
+      color: tone.lowerCard,
+      shape: const ContinuousRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(36)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0)
+              Padding(
+                padding: const EdgeInsets.only(left: 64, right: 18),
+                child: Divider(height: 1, thickness: 0.5, color: divider),
+              ),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// At large text sizes the value drops under the title instead of squeezing it.
+bool _stackValue(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(16) > 21;
+
+class _IconChip extends StatelessWidget {
+  final AzamanColors colors;
+  final IconData icon;
+  final Color tint;
+  const _IconChip({
+    required this.colors,
+    required this.icon,
+    required this.tint,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: ShapeDecoration(
+        color: tint.withValues(alpha: 0.10),
+        shape: const ContinuousRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(14)),
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Icon(icon, color: tint, size: 20),
+    );
+  }
+}
+
+class _ValuePill extends StatelessWidget {
+  final AzamanColors colors;
+  final String text;
+  const _ValuePill({required this.colors, required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: ShapeDecoration(
+        color: colors.textPrimary.withValues(alpha: 0.08),
+        shape: const StadiumBorder(),
+      ),
       child: Text(
-        title,
+        text,
         style: TextStyle(
-          color: colors.textTertiary,
-          fontSize: 13,
+          color: colors.textPrimary,
+          fontSize: 12,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.1,
         ),
@@ -630,64 +1075,10 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-class _Card extends StatelessWidget {
-  final AzamanColors colors;
-  final List<Widget> children;
-  const _Card({required this.colors, required this.children});
-
-  @override
-  Widget build(BuildContext context) {
-    // Mockup-faithful surface: soft and quiet. Light mode floats on a
-    // whisper shadow with NO border; dark mode keeps a faint edge so
-    // the card reads against the true-black background.
-    final isDark = colors.isDark;
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(18),
-        border: isDark
-            ? Border.all(color: colors.divider.withValues(alpha: 0.45))
-            : null,
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: const Color(0x0A000000).withValues(alpha: 0.04),
-                  blurRadius: 20,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
-    );
-  }
-}
-
-class _Divider extends StatelessWidget {
-  final AzamanColors colors;
-  const _Divider(this.colors);
-
-  @override
-  Widget build(BuildContext context) {
-    // Indented past the icon chip; hairline only, 45% strength so
-    // grouped rows stay quiet (mockup: no hard rules).
-    return Padding(
-      padding: const EdgeInsets.only(left: 52, right: 16),
-      child: Divider(
-        height: 1,
-        thickness: 0.5,
-        color: colors.divider.withValues(alpha: 0.45),
-      ),
-    );
-  }
-}
-
-class _NavRow extends StatelessWidget {
-  final AzamanColors colors;
+/// One row: icon chip, title, optional subtitle, optional value, and a
+/// chevron only when the row goes somewhere.
+class _RowShell extends StatelessWidget {
+  final AzTwoTone tone;
   final IconData icon;
   final String title;
   final String? subtitle;
@@ -695,8 +1086,8 @@ class _NavRow extends StatelessWidget {
   final bool isDestructive;
   final VoidCallback? onTap;
 
-  const _NavRow({
-    required this.colors,
+  const _RowShell({
+    required this.tone,
     required this.icon,
     required this.title,
     this.subtitle,
@@ -707,19 +1098,19 @@ class _NavRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = tone.lower;
     final titleColor = isDestructive ? colors.danger : colors.textPrimary;
-    // Single accent does all the work (mockup contract): every icon sits
-    // in a soft accent-tinted chip, never floating bare in the row.
     final tint = isDestructive ? colors.danger : colors.accent;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
+    final hasValue = trailingText != null && trailingText!.isNotEmpty;
+    final stack = hasValue && _stackValue(context);
+
+    final body = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child: Row(
           children: [
-            // Mockup contract: clean bare icons — never boxed in chips.
-            Icon(icon, color: tint, size: 22),
+            _IconChip(colors: colors, icon: icon, tint: tint),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
@@ -739,51 +1130,113 @@ class _NavRow extends StatelessWidget {
                     Text(
                       subtitle!,
                       style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 11.5,
+                        color: tone.lowerSecondaryInk,
+                        fontSize: 12,
                         fontWeight: FontWeight.w400,
                       ),
                     ),
                   ],
+                  if (stack) ...[
+                    const SizedBox(height: 6),
+                    _ValuePill(colors: colors, text: trailingText!),
+                  ],
                 ],
               ),
             ),
-            if (trailingText != null && trailingText!.isNotEmpty) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: colors.accent.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  trailingText!,
-                  style: TextStyle(
-                    color: colors.accent,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.1,
-                  ),
-                ),
-              ),
+            if (hasValue && !stack) ...[
               const SizedBox(width: 8),
+              Flexible(
+                child: _ValuePill(colors: colors, text: trailingText!),
+              ),
             ],
-            Icon(Icons.arrow_forward, color: colors.textTertiary, size: 13),
+            if (onTap != null) ...[
+              const SizedBox(width: 8),
+              Icon(
+                HugeIconsStroke.arrowRight01,
+                color: tone.lowerSecondaryInk,
+                size: 16,
+              ),
+            ],
           ],
         ),
       ),
+    );
+
+    if (onTap == null) return body;
+    return InkWell(onTap: onTap, child: body);
+  }
+}
+
+/// A row that opens a [SettingsDestination].
+class _NavRow extends StatelessWidget {
+  final AzTwoTone tone;
+  final SettingsDestination dest;
+  final String? trailingText;
+  final bool isDestructive;
+  final void Function(BuildContext context) onTap;
+
+  const _NavRow({
+    required this.tone,
+    required this.dest,
+    required this.onTap,
+    this.trailingText,
+    this.isDestructive = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _RowShell(
+      tone: tone,
+      icon: dest.icon,
+      title: dest.title,
+      subtitle: dest.subtitle,
+      trailingText: trailingText,
+      isDestructive: isDestructive,
+      onTap: () => onTap(context),
+    );
+  }
+}
+
+/// A row that either acts (when [onTap] is given) or only informs.
+class _InfoOrNavRow extends StatelessWidget {
+  final AzTwoTone tone;
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final String? trailingText;
+  final void Function(BuildContext context)? onTap;
+
+  const _InfoOrNavRow({
+    required this.tone,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.trailingText,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _RowShell(
+      tone: tone,
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      trailingText: trailingText,
+      onTap: onTap == null ? null : () => onTap!(context),
     );
   }
 }
 
 class _ToggleRow extends StatelessWidget {
-  final AzamanColors colors;
+  final AzTwoTone tone;
   final IconData icon;
   final String title;
   final bool value;
   final ValueChanged<bool> onChanged;
 
   const _ToggleRow({
-    required this.colors,
+    required this.tone,
     required this.icon,
     required this.title,
     required this.value,
@@ -792,177 +1245,32 @@ class _ToggleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 13, 12, 13),
-      child: Row(
-        children: [
-          Icon(icon, color: colors.accent, size: 22),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          AzToggle(
-            value: value,
-            colors: colors,
-            semanticLabel: title,
-            onChanged: onChanged,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ──────────────────────────────────────────────────────────────────────────
-// ACCOUNT HEADER — the identity moment at the top of Settings.
-// Avatar, @username, public AZM ID, one chevron into the genuine edit
-// flow (ProfileScreen; ProfileDetailsScreen is the read-only view and
-// stays one row below).
-class _AccountHeaderCard extends StatelessWidget {
-  final AzamanColors colors;
-  final User? user;
-
-  const _AccountHeaderCard({required this.colors, this.user});
-
-  @override
-  Widget build(BuildContext context) {
-    final username = (user?.username.isNotEmpty ?? false)
-        ? user!.username
-        : 'Guest';
-    final azm = (user?.azamanId != null && user!.azamanId!.isNotEmpty)
-        ? user!.azamanId!
-        : null;
-
-    final isDark = colors.isDark;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            colors.card,
-            Color.lerp(colors.card, colors.accent, isDark ? 0.06 : 0.035)!,
-          ],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: isDark
-            ? Border.all(color: colors.divider.withValues(alpha: 0.45))
-            : null,
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: const Color(0x0A000000).withValues(alpha: 0.04),
-                  blurRadius: 20,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () {
-          AzamanHaptics.nav();
-          pushWithVerticalTransition(context, const ProfileScreen());
-        },
+    final colors = tone.lower;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
         child: Row(
           children: [
-            Container(
-              width: 54,
-              height: 54,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: colors.divider),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: AzamanNetworkImage(
-                imageUrl: user?.profilePictureUrl,
-                width: 54,
-                height: 54,
-                fit: BoxFit.cover,
-                placeholder: (_, __) => _initials(colors, username),
-                errorWidget: (_, __, ___) => _initials(colors, username),
-              ),
-            ),
+            _IconChip(colors: colors, icon: icon, tint: colors.accent),
             const SizedBox(width: 14),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '@$username',
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (azm != null) ...[
-                    const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.accent.withValues(alpha: 0.10),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            azm,
-                            style: TextStyle(
-                              color: colors.accent,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.2,
-                            ),
-                          ),
-                        ),
-                        if (user?.kycStatus == KycStatus.verified) ...[
-                          const SizedBox(width: 6),
-                          Icon(Icons.verified, color: colors.success, size: 14),
-                        ],
-                      ],
-                    ),
-                  ],
-                ],
+              child: Text(
+                title,
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-            Icon(Icons.arrow_forward, color: colors.textTertiary, size: 16),
+            AzToggle(
+              value: value,
+              colors: colors,
+              semanticLabel: title,
+              onChanged: onChanged,
+            ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _initials(AzamanColors colors, String username) {
-    final initials = username.isEmpty
-        ? '?'
-        : username.substring(0, 1).toUpperCase();
-    return Container(
-      color: colors.accent.withValues(alpha: 0.12),
-      alignment: Alignment.center,
-      child: Text(
-        initials,
-        style: TextStyle(
-          color: colors.accent,
-          fontSize: 20,
-          fontWeight: FontWeight.w800,
         ),
       ),
     );

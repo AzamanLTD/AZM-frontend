@@ -15,6 +15,7 @@ import 'package:azaman/providers/reduce_effects_provider.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/az_toggle.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 
@@ -26,7 +27,10 @@ class SensoryPreferencesSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider.select((t) => t.colors));
+    // On a two-tone page the colours of the tone it sits on; elsewhere the
+    // theme's own.
+    final themeColors = ref.watch(themeProvider.select((t) => t.colors));
+    final colors = HomePanelScope.maybeOf(context) ?? themeColors;
     final p = ref.watch(sensoryProvider).prefs;
     final reduceEffects = ref.watch(reduceEffectsProvider);
 
