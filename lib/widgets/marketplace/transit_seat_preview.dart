@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/visual/az_vehicle_image.dart';
 import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
 
 /// Read-only preview of the next scheduled trip and its real seat map.
@@ -274,12 +275,15 @@ class _TripJourneySummary extends StatelessWidget {
           const SizedBox(height: 9),
           Row(
             children: [
-              Icon(
-                Icons.directions_bus_outlined,
-                size: 15,
-                color: colors.textTertiary,
+              // The opened vehicle: the real make and model, or a neutral
+              // placeholder when there is no picture for it yet.
+              AzVehicleImage.real(
+                make: trip.vehicleMake,
+                model: trip.vehicleModel,
+                width: 56,
+                height: 36,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   _vehicleLine(),
