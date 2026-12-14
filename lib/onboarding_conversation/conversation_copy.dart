@@ -64,6 +64,37 @@ abstract final class ConversationCopy {
     'So we can show places close to you.',
   ];
 
+  // Permissions: each one says why, in one line, and "Not now" is always there.
+  static const List<String> sayNotifications = [
+    'Want a nudge when your order is on its way?',
+  ];
+  static const String notificationsHint =
+      'Only about your orders and chats. You can change this in Settings.';
+  static const List<String> sayContacts = ['Find friends already on Azaman?'];
+  static const String contactsHint =
+      'We match phone numbers only. Names and emails are never read.';
+  static const String notNow = 'Not now';
+  static const String notificationsOn = 'Notifications on';
+  static const String contactsAllowed = 'Contacts allowed';
+  static const String permissionLater =
+      'No problem. You can turn it on later in Settings.';
+  static String friendsFound(int n) => n == 0
+      ? 'None of your contacts are on Azaman yet.'
+      : (n == 1
+            ? '1 of your contacts is already on Azaman.'
+            : '$n of your contacts are already on Azaman.');
+  static const String contactsUnknown =
+      'We could not count your friends just now.';
+  static const String lookupFailed = "We couldn't look just now.";
+
+  // Resume.
+  static const String welcomeBack = 'Welcome back.';
+  static const String resumeOffline =
+      "No connection. We can't check where you were yet.";
+  static const String signedOut =
+      'You were signed out. Start again to carry on.';
+  static const String codeAdded = 'Code added';
+
   static const List<String> sayKyc = [
     "Last thing, and it's your choice.",
     'Verifying lifts your limits and unlocks selling and payouts.',

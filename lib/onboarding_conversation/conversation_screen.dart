@@ -44,8 +44,8 @@ class ConversationOnboardingScreen extends ConsumerStatefulWidget {
     this.onExistingAccount,
   });
 
-  /// Called once the server confirmed the set-up. Defaults to the phone step,
-  /// the same place the current onboarding goes next.
+  /// Called once the server confirmed the set-up. Defaults to Home, where the
+  /// design note (step 11) sends the person after "Open Azaman".
   final VoidCallback? onFinished;
 
   /// Called when Google or Apple signed in to an account that already existed.
@@ -77,6 +77,7 @@ class _ConversationOnboardingScreenState
       final online = ref.read(connectivityProvider).value;
       if (online != null) _ctrl.setOnline(online);
       _focus.requestFocus();
+      _resume();
     });
   }
 
@@ -89,8 +90,23 @@ class _ConversationOnboardingScreenState
     super.dispose();
   }
 
+  /// Picks up where the person left off: the server is asked what it kept and
+  /// a name typed before sign-in is checked again.
+  Future<void> _resume() async {
+    await _ctrl.resume();
+    if (!mounted) return;
+    final s = ref.read(conversationControllerProvider);
+    if (s.step == ConvStep.handle && s.handleDraft.isNotEmpty) {
+      _text.value = TextEditingValue(
+        text: s.handleDraft,
+        selection: TextSelection.collapsed(offset: s.handleDraft.length),
+      );
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _ctrl.revalidateHold();
     final s = ref.read(conversationControllerProvider);
     if (state == AppLifecycleState.resumed &&
         s.step == ConvStep.kyc &&
@@ -131,7 +147,7 @@ class _ConversationOnboardingScreenState
       if (prev != null && prev.step != next.step) _announce(next);
     }
     if (next.completed && !(prev?.completed ?? false)) {
-      (widget.onFinished ?? () => context.go(AzRoutes.verifyPhone))();
+      (widget.onFinished ?? () => context.go(AzRoutes.shell))();
     }
     if (next.existingAccount && !(prev?.existingAccount ?? false)) {
       (widget.onExistingAccount ?? () => context.go(AzRoutes.shell))();
@@ -156,6 +172,7 @@ class _ConversationOnboardingScreenState
 
   Future<void> _sso(SsoProvider provider) async {
     final ctrl = _ctrl;
+    final method = provider == SsoProvider.google ? 'google' : 'apple';
     ctrl.setBusy(true);
     try {
       final svc = ref.read(ssoServiceProvider);
@@ -163,15 +180,19 @@ class _ConversationOnboardingScreenState
           ? await svc.signInWithGoogle(ref)
           : await svc.signInWithApple(ref);
       ctrl.setBusy(false);
-      ctrl.ssoSucceeded(username: res.user.username, isNewUser: res.isNewUser);
+      ctrl.ssoSucceeded(
+        username: res.user.username,
+        isNewUser: res.isNewUser,
+        method: method,
+      );
     } on SsoCancelledException {
       ctrl.setBusy(false);
     } on SsoNotConfiguredException catch (e) {
-      ctrl.ssoFailed(e.reason);
+      ctrl.ssoFailed(e.reason, method: method);
     } on SsoException catch (e) {
-      ctrl.ssoFailed(e.message);
+      ctrl.ssoFailed(e.message, method: method);
     } catch (_) {
-      ctrl.ssoFailed(ConversationCopy.serverTrouble);
+      ctrl.ssoFailed(ConversationCopy.serverTrouble, method: method);
     }
   }
 
@@ -183,6 +204,7 @@ class _ConversationOnboardingScreenState
     final colors = ref.watch(themeProvider).colors;
     final tier = azTierOf(context, ref);
     final anim = ref.watch(onboardingAnimationsProvider);
+    _ctrl.motionTier = tier.name;
 
     ref.listen<ConversationState>(
       conversationControllerProvider,
@@ -279,6 +301,7 @@ class _ConversationOnboardingScreenState
                             tier: tier,
                             skip: _skip,
                             choices: _choices(context, s, colors, tier),
+                            onEdit: _ctrl.editAnswer,
                           ),
                         ),
                       ),
@@ -399,6 +422,31 @@ class _ConversationOnboardingScreenState
           onTap: _ctrl.selectCity,
           idOf: (v) => v.toLowerCase().replaceAll(' ', '_'),
         );
+      case ConvStep.permNotifications:
+      case ConvStep.permContacts:
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: ExcludeSemantics(
+            child: Container(
+              key: const Key('conv-permission-icon'),
+              width: 64,
+              height: 64,
+              decoration: ShapeDecoration(
+                color: colors.accent.withValues(alpha: 0.14),
+                shape: ContinuousRectangleBorder(
+                  borderRadius: BorderRadius.circular(22),
+                ),
+              ),
+              child: Icon(
+                s.step == ConvStep.permNotifications
+                    ? HugeIconsStroke.notification01
+                    : HugeIconsStroke.contact01,
+                size: 30,
+                color: colors.accent,
+              ),
+            ),
+          ),
+        );
       case ConvStep.kyc:
         final seal = switch (s.kyc) {
           KycPhase.verified => AzSealState.confirmed,
@@ -498,6 +546,27 @@ class _ConversationOnboardingScreenState
     VoidCallback? onSend;
     var actions = <BarAction>[];
 
+    if (s.needsResume) {
+      return ConversationActionBar(
+        colors: colors,
+        tier: tier,
+        animations: anim,
+        notice: s.notice,
+        noticeIcon: noticeIcon,
+        sendState: SendState.disabled,
+        actions: [
+          BarAction(
+            id: 'retry',
+            label: 'Try again',
+            primary: true,
+            busy: s.busy,
+            onPressed: s.busy ? null : _ctrl.retryResume,
+          ),
+        ],
+      );
+    }
+
+    final editing = s.editing == s.step;
     switch (s.step) {
       case ConvStep.handle:
         input = _field(
@@ -594,20 +663,30 @@ class _ConversationOnboardingScreenState
           ),
         ];
       case ConvStep.source:
-        actions = [
-          BarAction(
-            id: 'continue',
-            label: 'Continue',
-            primary: true,
-            busy: s.busy,
-            onPressed: s.source == null ? null : () => _ctrl.submitSource(),
-          ),
-          BarAction(
-            id: 'skip',
-            label: "I'd rather not say",
-            onPressed: s.busy ? null : () => _ctrl.submitSource(skip: true),
-          ),
-        ];
+        actions = editing
+            ? _editActions(
+                s,
+                changed: s.source != null && s.source != s.savedSource,
+                onSave: () => _ctrl.submitSource(),
+              )
+            : [
+                BarAction(
+                  id: 'continue',
+                  label: 'Continue',
+                  primary: true,
+                  busy: s.busy,
+                  onPressed: s.source == null
+                      ? null
+                      : () => _ctrl.submitSource(),
+                ),
+                BarAction(
+                  id: 'skip',
+                  label: "I'd rather not say",
+                  onPressed: s.busy
+                      ? null
+                      : () => _ctrl.submitSource(skip: true),
+                ),
+              ];
       case ConvStep.referral:
         input = _field(
           colors,
@@ -632,35 +711,71 @@ class _ConversationOnboardingScreenState
           ),
         ];
       case ConvStep.interests:
-        actions = [
-          BarAction(
-            id: 'continue',
-            label: 'Continue',
-            primary: true,
-            busy: s.busy,
-            onPressed: s.interests.isEmpty
-                ? null
-                : () => _ctrl.submitInterests(),
-          ),
-          BarAction(
-            id: 'skip',
-            label: 'Not sure yet',
-            onPressed: s.busy ? null : () => _ctrl.submitInterests(skip: true),
-          ),
-        ];
+        actions = editing
+            ? _editActions(
+                s,
+                changed:
+                    s.interests.isNotEmpty &&
+                    !_sameInterests(s.interests, s.savedInterests),
+                onSave: () => _ctrl.submitInterests(),
+              )
+            : [
+                BarAction(
+                  id: 'continue',
+                  label: 'Continue',
+                  primary: true,
+                  busy: s.busy,
+                  onPressed: s.interests.isEmpty
+                      ? null
+                      : () => _ctrl.submitInterests(),
+                ),
+                BarAction(
+                  id: 'skip',
+                  label: 'Not sure yet',
+                  onPressed: s.busy
+                      ? null
+                      : () => _ctrl.submitInterests(skip: true),
+                ),
+              ];
       case ConvStep.city:
+        actions = editing
+            ? _editActions(
+                s,
+                changed: s.city != null && s.city != s.savedCity,
+                onSave: () => _ctrl.submitCity(),
+              )
+            : [
+                BarAction(
+                  id: 'continue',
+                  label: 'Continue',
+                  primary: true,
+                  busy: s.busy,
+                  onPressed: s.city == null ? null : () => _ctrl.submitCity(),
+                ),
+                BarAction(
+                  id: 'skip',
+                  label: 'Skip',
+                  onPressed: s.busy ? null : () => _ctrl.submitCity(skip: true),
+                ),
+              ];
+      case ConvStep.permNotifications:
+      case ConvStep.permContacts:
         actions = [
           BarAction(
-            id: 'continue',
-            label: 'Continue',
+            id: 'allow',
+            label: 'Allow',
             primary: true,
             busy: s.busy,
-            onPressed: s.city == null ? null : () => _ctrl.submitCity(),
+            onPressed: s.busy
+                ? null
+                : () => _ctrl.decidePermission(allow: true),
           ),
           BarAction(
-            id: 'skip',
-            label: 'Skip',
-            onPressed: s.busy ? null : () => _ctrl.submitCity(skip: true),
+            id: 'not-now',
+            label: 'Not now',
+            onPressed: s.busy
+                ? null
+                : () => _ctrl.decidePermission(allow: false),
           ),
         ];
       case ConvStep.kyc:
@@ -718,6 +833,28 @@ class _ConversationOnboardingScreenState
       actions: actions,
     );
   }
+
+  List<BarAction> _editActions(
+    ConversationState s, {
+    required bool changed,
+    required VoidCallback onSave,
+  }) => [
+    BarAction(
+      id: 'save',
+      label: 'Save change',
+      primary: true,
+      busy: s.busy,
+      onPressed: changed && !s.busy ? onSave : null,
+    ),
+    BarAction(
+      id: 'cancel',
+      label: 'Cancel',
+      onPressed: s.busy ? null : _ctrl.cancelEdit,
+    ),
+  ];
+
+  bool _sameInterests(Set<Vertical> now, List<Vertical>? saved) =>
+      now.length == (saved?.length ?? 0) && now.containsAll(saved ?? const []);
 
   /// Opens the identity screen (it uses `/kyc/status` and `/kyc/initialize`),
   /// then asks the server where the check stands.

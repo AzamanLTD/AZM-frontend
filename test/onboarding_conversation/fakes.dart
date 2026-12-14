@@ -1,6 +1,9 @@
 // Shared fakes for the conversational onboarding tests.
 
+import 'package:azaman/onboarding_conversation/conversation_analytics.dart';
 import 'package:azaman/onboarding_conversation/conversation_controller.dart';
+import 'package:azaman/onboarding_conversation/conversation_permissions.dart';
+import 'package:azaman/onboarding_conversation/conversation_progress.dart';
 import 'package:azaman/onboarding_conversation/conversation_models.dart';
 import 'package:azaman/onboarding_conversation/conversation_repository.dart';
 
@@ -23,6 +26,8 @@ class FakeRepo implements OnboardingRepository {
   Future<void> Function() onKycLater = () async {};
   Future<KycPhase> Function() onKycStatus = () async => KycPhase.pending;
   Future<void> Function(Map<String, dynamic>) onComplete = (_) async {};
+  Future<ServerOnboarding> Function() onFetch = () async =>
+      const ServerOnboarding(completed: false);
 
   Map<String, dynamic>? lastComplete;
 
@@ -80,6 +85,12 @@ class FakeRepo implements OnboardingRepository {
   }
 
   @override
+  Future<ServerOnboarding> fetchOnboarding() {
+    calls.add('fetchOnboarding');
+    return onFetch();
+  }
+
+  @override
   Future<KycPhase> kycStatus() {
     calls.add('kycStatus');
     return onKycStatus();
@@ -102,4 +113,58 @@ class FakeStarter implements OnboardingSessionStarter {
     started++;
     return ok;
   }
+}
+
+class FakeProgressStore implements OnboardingProgressStore {
+  OnboardingProgress? saved;
+  int clears = 0;
+
+  @override
+  Future<OnboardingProgress?> load() async => saved;
+
+  @override
+  Future<void> save(OnboardingProgress progress) async => saved = progress;
+
+  @override
+  Future<void> clear() async {
+    clears++;
+    saved = null;
+  }
+}
+
+class FakePermissions implements OnboardingPermissions {
+  Map<OnboardingPermission, PermissionAvailability> available = {
+    OnboardingPermission.notifications: PermissionAvailability.askable,
+    OnboardingPermission.contacts: PermissionAvailability.askable,
+  };
+  Map<OnboardingPermission, PermissionResult> results = {
+    OnboardingPermission.notifications: const PermissionResult(
+      PermissionOutcome.granted,
+    ),
+    OnboardingPermission.contacts: const PermissionResult(
+      PermissionOutcome.granted,
+      friendsFound: 2,
+    ),
+  };
+  final List<OnboardingPermission> requested = [];
+
+  @override
+  Future<PermissionAvailability> availability(OnboardingPermission p) async =>
+      available[p]!;
+
+  @override
+  Future<PermissionResult> request(OnboardingPermission p) async {
+    requested.add(p);
+    return results[p]!;
+  }
+}
+
+class RecordingAnalytics implements OnboardingAnalytics {
+  final List<OnboardingEvent> events = [];
+
+  @override
+  void track(OnboardingEvent event) => events.add(event);
+
+  List<OnboardingEvent> named(String name) =>
+      events.where((e) => e.name == name).toList();
 }

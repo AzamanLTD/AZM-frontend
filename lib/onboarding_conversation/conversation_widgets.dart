@@ -48,7 +48,7 @@ class ConvHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canBack = state.step == ConvStep.signIn && !state.accountCreated;
+    final canBack = state.canGoBack;
     final chapter = state.step.chapter;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
@@ -124,12 +124,16 @@ class ConvThread extends StatelessWidget {
     required this.tier,
     required this.skip,
     required this.choices,
+    this.onEdit,
   });
   final ConversationState state;
   final AzamanColors colors;
   final AzTier tier;
   final LyricSkip skip;
   final Widget choices;
+
+  /// Tapping an answer bubble that can be changed (note 6.2).
+  final ValueChanged<ThreadItem>? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -170,6 +174,9 @@ class ConvThread extends StatelessWidget {
             key: ValueKey('t-${item.id}'),
             item: item,
             colors: colors,
+            onEdit: onEdit != null && state.canEdit(item)
+                ? () => onEdit!(item)
+                : null,
           );
         }
         var arrival = 0;
@@ -185,6 +192,7 @@ class ConvThread extends StatelessWidget {
           skip: skip,
           arrivalIndex: arrival.clamp(0, 5),
           dimmed: item.step != state.step,
+          animate: !item.replayed,
           leading: item.vertical == null
               ? null
               : Icon(
@@ -199,12 +207,56 @@ class ConvThread extends StatelessWidget {
 }
 
 class ConvBubble extends StatelessWidget {
-  const ConvBubble({super.key, required this.item, required this.colors});
+  const ConvBubble({
+    super.key,
+    required this.item,
+    required this.colors,
+    this.onEdit,
+  });
   final ThreadItem item;
   final AzamanColors colors;
 
+  /// Set when the answer can be changed: the bubble becomes a 48 dp button.
+  final VoidCallback? onEdit;
+
   @override
   Widget build(BuildContext context) {
+    final bubble = Container(
+      key: Key('conv-answer-${item.id}'),
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * 0.8,
+        minHeight: onEdit == null ? 0 : 48,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: ShapeDecoration(color: colors.accent, shape: _squircle(22)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (item.locked) ...[
+            const Icon(HugeIconsStroke.lockKey, size: 18, color: Colors.white),
+            const SizedBox(width: 6),
+          ],
+          Flexible(
+            child: Text(
+              item.text,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+          ),
+          if (onEdit != null) ...[
+            const SizedBox(width: 8),
+            const Icon(
+              HugeIconsStroke.pencilEdit01,
+              size: 18,
+              color: Colors.white,
+            ),
+          ],
+        ],
+      ),
+    );
     return Align(
       alignment: Alignment.centerRight,
       child: Padding(
@@ -212,40 +264,20 @@ class ConvBubble extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Container(
-              key: Key('conv-answer-${item.id}'),
-              constraints: BoxConstraints(
-                maxWidth: MediaQuery.sizeOf(context).width * 0.8,
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: ShapeDecoration(
-                color: colors.accent,
-                shape: _squircle(22),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (item.locked) ...[
-                    const Icon(
-                      HugeIconsStroke.lockKey,
-                      size: 18,
-                      color: Colors.white,
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  Flexible(
-                    child: Text(
-                      item.text,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
+            onEdit == null
+                ? bubble
+                : Semantics(
+                    button: true,
+                    label: 'Change answer: ${item.text}',
+                    excludeSemantics: true,
+                    onTap: onEdit,
+                    child: GestureDetector(
+                      key: Key('conv-edit-${item.id}'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onEdit,
+                      child: bubble,
                     ),
                   ),
-                ],
-              ),
-            ),
             if (item.locked)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
