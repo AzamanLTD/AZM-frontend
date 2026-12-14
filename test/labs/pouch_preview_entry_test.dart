@@ -14,6 +14,11 @@ import 'package:azaman/widgets/pouch/az_pouch.dart';
 
 Future<void> _pump(WidgetTester t, Map<String, Object> prefs) async {
   SharedPreferences.setMockInitialValues(prefs);
+  // The flag list grows as flags are added; a tall surface keeps every row (and
+  // the entry under them) built in this lazily laid-out list.
+  t.view.physicalSize = const Size(800, 1600);
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
   await t.pumpWidget(
     ProviderScope(
       overrides: [azTiltSourceProvider.overrideWithValue(const NoTiltSource())],
