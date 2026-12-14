@@ -9,7 +9,7 @@ import 'package:azaman/widgets/az_state_illustration.dart';
 // Provides a consistent, premium empty-state experience across all screens.
 // Replaces the 6+ inconsistent private _buildEmptyState() methods scattered
 // throughout the app (vendor_dashboard, friend_chat,
-// marketplace, leaderboard, azm_rewards, etc.).
+// marketplace, azm_rewards, etc.).
 //
 // Usage:
 //   AzamanEmptyState(

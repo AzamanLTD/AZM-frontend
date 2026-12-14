@@ -30,11 +30,6 @@ class AzmRewardState {
   /// Most recent real-time reward (from socket) — used for toast/celebration
   final AzmRewardEntry? lastRealtimeReward;
 
-  /// Friends leaderboard (2026-07-06) — loaded alongside summary/rates on
-  /// refresh. Kept separate from `summary` since it's a distinct concept
-  /// (social ranking vs. personal totals) with its own loading semantics.
-  final AzmFriendsLeaderboard leaderboard;
-
   const AzmRewardState({
     this.rewards = const [],
     this.summary,
@@ -45,7 +40,6 @@ class AzmRewardState {
     this.loadingMore = false,
     this.error,
     this.lastRealtimeReward,
-    this.leaderboard = AzmFriendsLeaderboard.empty,
   });
 
   AzmRewardState copyWith({
@@ -58,7 +52,6 @@ class AzmRewardState {
     bool? loadingMore,
     String? error,
     AzmRewardEntry? lastRealtimeReward,
-    AzmFriendsLeaderboard? leaderboard,
   }) {
     return AzmRewardState(
       rewards: rewards ?? this.rewards,
@@ -70,7 +63,6 @@ class AzmRewardState {
       loadingMore: loadingMore ?? this.loadingMore,
       error: error,
       lastRealtimeReward: lastRealtimeReward ?? this.lastRealtimeReward,
-      leaderboard: leaderboard ?? this.leaderboard,
     );
   }
 }
@@ -98,7 +90,6 @@ class AzmRewardNotifier extends StateNotifier<AzmRewardState> {
         azmRewardService.getHistory(limit: 20),
         azmRewardService.getSummary(),
         azmRewardService.getRates(),
-        azmRewardService.getFriendsLeaderboard(limit: 10),
       ]);
 
       final historyResult =
@@ -110,7 +101,6 @@ class AzmRewardNotifier extends StateNotifier<AzmRewardState> {
               });
       final summary = results[1] as AzmSummary;
       final rates = results[2] as AzmRates;
-      final leaderboard = results[3] as AzmFriendsLeaderboard;
 
       state = AzmRewardState(
         rewards: historyResult.rewards,
@@ -119,7 +109,6 @@ class AzmRewardNotifier extends StateNotifier<AzmRewardState> {
         nextCursor: historyResult.nextCursor,
         hasMore: historyResult.hasMore,
         loading: false,
-        leaderboard: leaderboard,
       );
     } catch (e) {
       debugPrint('[AzmRewardNotifier] refresh error: $e');

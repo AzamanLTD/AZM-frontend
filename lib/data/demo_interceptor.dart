@@ -136,8 +136,6 @@ class DemoInterceptor {
         return DemoSeedData.cardSkins();
       case '/azm/spend/history':
         return DemoSeedData.spendHistory();
-      case '/azm/friends-leaderboard':
-        return DemoSeedData.leaderboard();
       case '/azm/history':
         return DemoSeedData.emptyData();
       case '/azm-stake/tier':
