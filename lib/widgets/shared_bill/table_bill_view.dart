@@ -42,13 +42,19 @@ class TableBillView extends StatelessWidget {
     this.onLineTap,
     this.onChangeSplit,
     this.kitchenByLine,
+    this.now,
   });
 
   final TableBill bill;
 
-  /// Where each line is in the kitchen, by line id, from the tab read. Null
-  /// when the caller has none. A line missing from it, or null in it, reads
-  /// "—". When no line has a known state (an older server) nothing shows.
+  /// The clock for "In kitchen for N min" (tests pass a fixed one).
+  final DateTime? now;
+
+  /// Where each line is in the kitchen, by line id, from the tab read. It is
+  /// only the fallback: a line's own `kitchenState` on the shared-bill read
+  /// wins when the server sent one. Null when the caller has none. A line
+  /// missing from it, or null in it, reads "—". When no line has a known
+  /// state (an older server) nothing shows.
   final Map<String, KitchenState?>? kitchenByLine;
 
   /// The lower tone's colour set (cards sit on it).
@@ -72,9 +78,12 @@ class TableBillView extends StatelessWidget {
   Widget build(BuildContext context) {
     final shared = bill.bill;
     final kitchen = kitchenByLine;
-    final kitchenStates = [
-      for (final l in bill.items) kitchen == null ? null : kitchen[l.id],
-    ];
+    // The server's per-line state first; the join by line id only when an
+    // older server sent none.
+    final resolved = <String, KitchenState?>{
+      for (final l in bill.items) l.id: l.kitchenState ?? kitchen?[l.id],
+    };
+    final kitchenStates = [for (final l in bill.items) resolved[l.id]];
     final showKitchen =
         kitchenStates.any((s) => s != null) && bill.items.isNotEmpty;
     return ListView(
@@ -115,7 +124,8 @@ class TableBillView extends StatelessWidget {
             colors: colors,
             nameOf: _nameOf,
             onLineTap: bill.linesOpen ? onLineTap : null,
-            kitchen: showKitchen ? kitchen : null,
+            kitchen: showKitchen ? resolved : null,
+            now: now,
             title: group.$1 == null
                 ? 'Added by the waiter'
                 : '${_nameOf(group.$1)} ordered',
@@ -665,7 +675,10 @@ class _LinesCard extends StatelessWidget {
     required this.nameOf,
     this.onLineTap,
     this.kitchen,
+    this.now,
   });
+
+  final DateTime? now;
 
   /// Kitchen state by line id; null hides the status (see TableBillView).
   final Map<String, KitchenState?>? kitchen;
@@ -685,6 +698,38 @@ class _LinesCard extends StatelessWidget {
     }
     return '${namesOf(l.paidForBy, nameOf)} ${l.paidForBy.length == 1 ? 'had' : 'shared'} this';
   }
+
+  /// "In kitchen for 12 min" for a dish being cooked, only from the server's
+  /// `kitchenStateSince`; "—" when the server sent none. Never 0.
+  String? _inKitchen(BillLine l) {
+    final state = kitchen?[l.id];
+    if (state != KitchenState.sent && state != KitchenState.preparing) {
+      return null;
+    }
+    final since = l.kitchenStateSince;
+    if (since == null) return 'In kitchen for —';
+    final mins = (now ?? DateTime.now()).difference(since).inMinutes;
+    return mins < 1 ? 'In kitchen for under 1 min' : 'In kitchen for $mins min';
+  }
+
+  /// "Ama's part: Paid by Kofi" for each paid part of a line, only from the
+  /// line's `paidBy`. A friend the server did not name reads "a friend".
+  List<String> _paidParts(BillLine l) => [
+    for (final p in l.paidBy)
+      () {
+        final who = p.paidByFriend
+            ? (p.payer == null ? 'a friend' : nameOf(p.payer))
+            : (p.payer == null ? null : nameOf(p.payer));
+        final name = p.person == null ? null : nameOf(p.person);
+        final owner = name == null
+            ? 'Part'
+            : name == 'You'
+            ? 'Your part'
+            : '$name\'s part';
+        final amount = p.amountGhs == null ? '' : ' · ${ghs(p.amountGhs)}';
+        return '$owner: ${who == null ? 'Paid' : 'Paid by $who'}$amount';
+      }(),
+  ];
 
   @override
   Widget build(BuildContext context) => _Card(
@@ -765,6 +810,31 @@ class _LinesCard extends StatelessWidget {
                                 colors: colors,
                               ),
                             ),
+                          if (_inKitchen(l) != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                _inKitchen(l)!,
+                                key: Key('bill-line-in-kitchen-${l.id}'),
+                                style: TextStyle(
+                                  color: colors.textTertiary,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ),
+                          for (final (i, text) in _paidParts(l).indexed)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                text,
+                                key: Key('bill-line-paid-by-${l.id}-$i'),
+                                style: TextStyle(
+                                  color: colors.success,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
                           if (_payingFor(l) != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 2),
@@ -840,15 +910,16 @@ class _TotalsCard extends StatelessWidget {
     padding: const EdgeInsets.symmetric(vertical: 2),
     child: Row(
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            color: strong ? colors.textPrimary : colors.textSecondary,
-            fontSize: strong ? 14 : 12.5,
-            fontWeight: strong ? FontWeight.w700 : FontWeight.w500,
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: strong ? colors.textPrimary : colors.textSecondary,
+              fontSize: strong ? 14 : 12.5,
+              fontWeight: strong ? FontWeight.w700 : FontWeight.w500,
+            ),
           ),
         ),
-        const Spacer(),
         Text(
           ghs(value),
           style: TextStyle(

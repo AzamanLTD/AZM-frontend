@@ -7,6 +7,8 @@
 // comes from the server.
 // =============================================================================
 
+import 'package:azaman/models/kitchen_state.dart';
+
 String _s(Object? v) => v?.toString() ?? '';
 String? _sn(Object? v) {
   final s = v?.toString();
@@ -100,6 +102,38 @@ class BillPerson {
   }
 }
 
+/// One person's part of a line that has been paid: whose part it is, who paid
+/// it (a friend may have), the cedi amount and when. Every field is the
+/// server's `paidBy` entry on the line; an unknown one stays null.
+class BillLinePart {
+  /// Whose part it is.
+  final BillPerson? person;
+
+  /// Who paid it; null when the server did not name them.
+  final BillPerson? payer;
+
+  /// Someone other than the owner of the part paid it.
+  final bool paidByFriend;
+  final String? amountGhs;
+  final DateTime? paidAt;
+
+  const BillLinePart({
+    this.person,
+    this.payer,
+    this.paidByFriend = false,
+    this.amountGhs,
+    this.paidAt,
+  });
+
+  factory BillLinePart.fromJson(Map<String, dynamic> j) => BillLinePart(
+    person: BillPerson.maybe(j['person']),
+    payer: BillPerson.maybe(j['payer']),
+    paidByFriend: j['paidByFriend'] == true,
+    amountGhs: _sn(j['amountGhs']),
+    paidAt: _date(j['paidAt']),
+  );
+}
+
 class BillLine {
   final String id;
   final String name;
@@ -123,6 +157,19 @@ class BillLine {
   final bool canUnclaim;
   final bool canShare;
 
+  /// Where the kitchen is with this line, as the shared-bill read says. Null
+  /// when the server sent none (an older server): the screen then falls back
+  /// to the tab read's per-line state.
+  final KitchenState? kitchenState;
+
+  /// Since when the line has been in [kitchenState]; null when not stored
+  /// (or an older server). Never guessed.
+  final DateTime? kitchenStateSince;
+
+  /// Who has paid their part of this line (empty when none yet, or an older
+  /// server). Shown only from here.
+  final List<BillLinePart> paidBy;
+
   const BillLine({
     required this.id,
     required this.name,
@@ -137,6 +184,9 @@ class BillLine {
     this.canClaim = false,
     this.canUnclaim = false,
     this.canShare = false,
+    this.kitchenState,
+    this.kitchenStateSince,
+    this.paidBy = const [],
   });
 
   bool get canChange => canClaim || canUnclaim || canShare;
@@ -148,16 +198,18 @@ class BillLine {
     lineTotalGhs: _sn(j['lineTotalGhs']),
     orderedBy: BillPerson.maybe(j['orderedBy']),
     addedByStaff: j['addedByStaff'] == true,
-    paidForBy: _list(j['paidForBy'])
-        .map(BillPerson.maybe)
-        .whereType<BillPerson>()
-        .toList(),
+    paidForBy: _list(
+      j['paidForBy'],
+    ).map(BillPerson.maybe).whereType<BillPerson>().toList(),
     sharedByTable: j['sharedByTable'] == true,
     locked: j['locked'] == true,
     mine: j['mine'] == true,
     canClaim: j['canClaim'] == true,
     canUnclaim: j['canUnclaim'] == true,
     canShare: j['canShare'] == true,
+    kitchenState: KitchenState.parse(j['kitchenState']),
+    kitchenStateSince: _date(j['kitchenStateSince']),
+    paidBy: _list(j['paidBy']).map(BillLinePart.fromJson).toList(),
   );
 }
 
@@ -434,10 +486,9 @@ class TableBill {
       tableLabel: table == null ? null : _sn(table['label']),
       viewerId: viewer == null ? null : _sn(viewer['id']),
       viewerRole: viewer == null ? null : _sn(viewer['role']),
-      people: _list(j['people'])
-          .map(BillPerson.maybe)
-          .whereType<BillPerson>()
-          .toList(),
+      people: _list(
+        j['people'],
+      ).map(BillPerson.maybe).whereType<BillPerson>().toList(),
       items: _list(j['items']).map(BillLine.fromJson).toList(),
       subtotalGhs: totals == null ? null : _sn(totals['subtotalGhs']),
       taxTotalGhs: totals == null ? null : _sn(totals['taxTotalGhs']),

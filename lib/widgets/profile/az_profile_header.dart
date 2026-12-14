@@ -50,8 +50,12 @@ class AzProfileAction {
     required this.onTap,
     this.primary = false,
     this.key,
+    this.semanticLabel,
   });
   final String label;
+
+  /// What a screen reader says for an icon-only action (empty [label]).
+  final String? semanticLabel;
   final IconData icon;
   final VoidCallback? onTap;
 
@@ -368,7 +372,7 @@ class AzProfileHeader extends ConsumerWidget {
     final ink = a.primary ? colors.background : colors.textPrimary;
     return Semantics(
       button: true,
-      label: a.label.isEmpty ? null : a.label,
+      label: a.label.isEmpty ? a.semanticLabel : a.label,
       child: Material(
         key: a.key,
         color: fill,

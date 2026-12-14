@@ -424,6 +424,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         AzProfileAction(
           key: const ValueKey('profile-azaman-id'),
           label: '',
+          semanticLabel: 'Azaman ID',
           icon: Icons.badge_outlined,
           onTap: () =>
               pushWithVerticalTransition(context, const AzamanIdScreen()),
@@ -431,6 +432,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         AzProfileAction(
           key: const ValueKey('profile-qr'),
           label: '',
+          semanticLabel: 'My QR code',
           icon: Icons.qr_code_2_rounded,
           onTap: _username.isEmpty ? null : () => showQrProfilePopup(context, _username),
         ),
