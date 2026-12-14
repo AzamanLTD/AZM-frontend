@@ -45,6 +45,13 @@ class CartItem {
     this.variants = const {},
   });
 
+  /// The exact cedi line total ("111.00"), or null when the line has no cedi
+  /// price. Never 0 for unknown.
+  String? get lineTotalGhs {
+    final p = cediPesewas(unitPriceGhs);
+    return p == null ? null : pesewasToGhsString(p * quantity);
+  }
+
   /// The USDC line total, or null for a cedi-only line.
   double? get lineTotal => unitPrice == null ? null : unitPrice! * quantity;
 
@@ -412,6 +419,33 @@ class CartNotifier extends StateNotifier<CartState> {
     final newItems = state.items.where((i) => i.lineKey != lineKey).toList();
     state = state.copyWith(items: newItems, clearBusiness: newItems.isEmpty);
     _persist();
+  }
+
+  /// Puts a line the customer just removed back where it was ("Undo"). Does
+  /// nothing when the cart has since moved to another store or already holds
+  /// the line. Local only: the cart is not sent anywhere until checkout.
+  bool restoreLine(
+    CartItem item,
+    int index, {
+    required String? businessProfileId,
+    required String? businessName,
+    required String? experiencePreset,
+  }) {
+    if (state.items.any((i) => i.lineKey == item.lineKey)) return false;
+    if (state.items.isNotEmpty &&
+        state.businessProfileId != businessProfileId) {
+      return false;
+    }
+    final items = List<CartItem>.from(state.items)
+      ..insert(index.clamp(0, state.items.length), item);
+    state = state.copyWith(
+      businessProfileId: businessProfileId,
+      businessName: businessName,
+      experiencePreset: experiencePreset ?? state.experiencePreset,
+      items: items,
+    );
+    _persist();
+    return true;
   }
 
   void removeItem(String productId) {

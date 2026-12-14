@@ -11,9 +11,11 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/models/kitchen_state.dart';
 import 'package:azaman/models/shared_bill_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/shared_bill/kitchen_state_pill.dart';
 
 /// Squircle avatar used throughout the shared bill.
 class BillAvatar extends StatelessWidget {
@@ -39,9 +41,15 @@ class TableBillView extends StatelessWidget {
     this.onOpenReceipt,
     this.onLineTap,
     this.onChangeSplit,
+    this.kitchenByLine,
   });
 
   final TableBill bill;
+
+  /// Where each line is in the kitchen, by line id, from the tab read. Null
+  /// when the caller has none. A line missing from it, or null in it, reads
+  /// "—". When no line has a known state (an older server) nothing shows.
+  final Map<String, KitchenState?>? kitchenByLine;
 
   /// The lower tone's colour set (cards sit on it).
   final AzamanColors colors;
@@ -63,6 +71,12 @@ class TableBillView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shared = bill.bill;
+    final kitchen = kitchenByLine;
+    final kitchenStates = [
+      for (final l in bill.items) kitchen == null ? null : kitchen[l.id],
+    ];
+    final showKitchen =
+        kitchenStates.any((s) => s != null) && bill.items.isNotEmpty;
     return ListView(
       key: const Key('table-bill-view'),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
@@ -74,6 +88,10 @@ class TableBillView extends StatelessWidget {
           onRemoveGuest: onRemoveGuest,
         ),
         const SizedBox(height: 12),
+        if (showKitchen) ...[
+          KitchenProgressCard(states: kitchenStates, colors: colors),
+          const SizedBox(height: 12),
+        ],
         if (shared != null) ...[
           _BillCard(
             bill: bill,
@@ -97,6 +115,7 @@ class TableBillView extends StatelessWidget {
             colors: colors,
             nameOf: _nameOf,
             onLineTap: bill.linesOpen ? onLineTap : null,
+            kitchen: showKitchen ? kitchen : null,
             title: group.$1 == null
                 ? 'Added by the waiter'
                 : '${_nameOf(group.$1)} ordered',
@@ -116,8 +135,7 @@ class TableBillView extends StatelessWidget {
             ),
           ),
         ],
-        if (bill.totalGhs != null)
-          _TotalsCard(bill: bill, colors: colors),
+        if (bill.totalGhs != null) _TotalsCard(bill: bill, colors: colors),
       ],
     );
   }
@@ -155,7 +173,8 @@ class _PeopleStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canRemove = bill.isHost &&
+    final canRemove =
+        bill.isHost &&
         onRemoveGuest != null &&
         !(bill.bill?.locked ?? false) &&
         (bill.status == 'OPEN' || bill.status == 'FINALIZED');
@@ -167,7 +186,11 @@ class _PeopleStrip extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(HugeIconsStroke.userGroup, size: 16, color: colors.textSecondary),
+              Icon(
+                HugeIconsStroke.userGroup,
+                size: 16,
+                color: colors.textSecondary,
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -374,7 +397,10 @@ class _BillCard extends StatelessWidget {
                   key: const Key('bill-change-split'),
                   onTap: onChangeSplit,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: colors.softSurface,
                       borderRadius: BorderRadius.circular(99),
@@ -382,7 +408,11 @@ class _BillCard extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(HugeIconsStroke.divideSign, size: 13, color: colors.textPrimary),
+                        Icon(
+                          HugeIconsStroke.divideSign,
+                          size: 13,
+                          color: colors.textPrimary,
+                        ),
                         const SizedBox(width: 4),
                         Text(
                           'Change split',
@@ -417,7 +447,9 @@ class _BillCard extends StatelessWidget {
                 ),
               ),
               _Pill(
-                text: shared.isPaid ? 'Paid' : '${ghs(shared.remainingGhs)} left',
+                text: shared.isPaid
+                    ? 'Paid'
+                    : '${ghs(shared.remainingGhs)} left',
                 fill: shared.isPaid
                     ? colors.success.withValues(alpha: 0.16)
                     : colors.softSurface,
@@ -442,67 +474,184 @@ class _BillCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           for (final s in shared.shares)
-            InkWell(
-              key: Key('bill-share-${s.id}'),
-              borderRadius: BorderRadius.circular(12),
-              onTap: s.isPaid && s.paymentId != null && onOpenReceipt != null
-                  ? () => onOpenReceipt!(s.paymentId!)
-                  : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    BillAvatar(person: s.person, size: 32),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            nameOf(s.person),
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          Text(
-                            _status(s),
-                            style: TextStyle(
-                              color: s.isPaid
-                                  ? colors.success
-                                  : colors.textTertiary,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Text(
-                      ghs(s.amountGhs),
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        decoration: s.isPaid ? TextDecoration.lineThrough : null,
-                        decorationColor: colors.textTertiary,
-                      ),
-                    ),
-                    if (s.isPaid) ...[
-                      const SizedBox(width: 6),
-                      Icon(
-                        HugeIconsStroke.checkmarkCircle02,
-                        size: 18,
-                        color: colors.success,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+            _ShareRow(
+              share: s,
+              colors: colors,
+              nameOf: nameOf,
+              status: _status(s),
+              onOpenReceipt: onOpenReceipt,
             ),
         ],
       ),
+    );
+  }
+}
+
+/// One person's part: who it is, what it comes to, whether the server says it
+/// is paid and by whom. A chevron opens what is in the part (the server's
+/// breakdown, by item). Paid shows only once the server reports the share
+/// paid; tapping a paid part opens its receipt.
+class _ShareRow extends StatefulWidget {
+  const _ShareRow({
+    required this.share,
+    required this.colors,
+    required this.nameOf,
+    required this.status,
+    this.onOpenReceipt,
+  });
+  final BillShare share;
+  final AzamanColors colors;
+  final String Function(BillPerson?) nameOf;
+  final String status;
+  final void Function(String paymentId)? onOpenReceipt;
+
+  @override
+  State<_ShareRow> createState() => _ShareRowState();
+}
+
+class _ShareRowState extends State<_ShareRow> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.share;
+    final colors = widget.colors;
+    final canOpenReceipt =
+        s.isPaid && s.paymentId != null && widget.onOpenReceipt != null;
+    final hasParts = s.breakdown.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                key: Key('bill-share-${s.id}'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: canOpenReceipt
+                    ? () => widget.onOpenReceipt!(s.paymentId!)
+                    : null,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      children: [
+                        BillAvatar(person: s.person, size: 32),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.nameOf(s.person),
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                widget.status,
+                                style: TextStyle(
+                                  color: s.isPaid
+                                      ? colors.success
+                                      : colors.textTertiary,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          ghs(s.amountGhs),
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            decoration: s.isPaid
+                                ? TextDecoration.lineThrough
+                                : null,
+                            decorationColor: colors.textTertiary,
+                          ),
+                        ),
+                        if (s.isPaid) ...[
+                          const SizedBox(width: 6),
+                          Icon(
+                            HugeIconsStroke.checkmarkCircle02,
+                            size: 18,
+                            color: colors.success,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (hasParts)
+              IconButton(
+                key: Key('bill-share-toggle-${s.id}'),
+                tooltip: _open
+                    ? 'Hide what is in this part'
+                    : 'What is in this part',
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                onPressed: () => setState(() => _open = !_open),
+                icon: Icon(
+                  _open
+                      ? HugeIconsStroke.arrowUp01
+                      : HugeIconsStroke.arrowDown01,
+                  size: 18,
+                  color: colors.textSecondary,
+                ),
+              ),
+          ],
+        ),
+        if (_open && hasParts)
+          Container(
+            key: Key('bill-share-parts-${s.id}'),
+            margin: const EdgeInsets.only(left: 42, bottom: 6),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            decoration: BoxDecoration(
+              color: colors.softSurface,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              children: [
+                for (final b in s.breakdown)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            (b.sharedWith ?? 1) > 1
+                                ? '${b.name} · split ${b.sharedWith} ways'
+                                : b.name,
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          ghs(b.amountGhs),
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -515,7 +664,11 @@ class _LinesCard extends StatelessWidget {
     required this.title,
     required this.nameOf,
     this.onLineTap,
+    this.kitchen,
   });
+
+  /// Kitchen state by line id; null hides the status (see TableBillView).
+  final Map<String, KitchenState?>? kitchen;
   final BillPerson? person;
   final List<BillLine> lines;
   final AzamanColors colors;
@@ -545,7 +698,11 @@ class _LinesCard extends StatelessWidget {
             if (person != null)
               BillAvatar(person: person, size: 22)
             else
-              Icon(HugeIconsStroke.restaurant01, size: 18, color: colors.textSecondary),
+              Icon(
+                HugeIconsStroke.restaurant01,
+                size: 18,
+                color: colors.textSecondary,
+              ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -566,72 +723,106 @@ class _LinesCard extends StatelessWidget {
           InkWell(
             key: Key('bill-line-${l.id}'),
             borderRadius: BorderRadius.circular(10),
-            onTap: onLineTap != null && l.canChange ? () => onLineTap!(l) : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 26,
-                    child: Text(
-                      '${l.quantity}×',
-                      style: TextStyle(color: colors.textTertiary, fontSize: 13),
-                    ),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l.name,
-                          style: TextStyle(color: colors.textPrimary, fontSize: 13.5),
+            onTap: onLineTap != null && l.canChange
+                ? () => onLineTap!(l)
+                : null,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: onLineTap != null && l.canChange ? 48 : 0,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 26,
+                      child: Text(
+                        '${l.quantity}×',
+                        style: TextStyle(
+                          color: colors.textTertiary,
+                          fontSize: 13,
                         ),
-                        if (_payingFor(l) != null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: Text(
-                              _payingFor(l)!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: l.mine ? colors.accent : colors.textTertiary,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                              ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l.name,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontSize: 13.5,
                             ),
                           ),
-                      ],
+                          if (kitchen != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: KitchenStatePill(
+                                key: ValueKey('kitchen-state-${l.id}'),
+                                state: kitchen![l.id],
+                                colors: colors,
+                              ),
+                            ),
+                          if (_payingFor(l) != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                _payingFor(l)!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: l.mine
+                                      ? colors.accent
+                                      : colors.textTertiary,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  Text(
-                    ghs(l.lineTotalGhs),
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
+                    Text(
+                      ghsOrDash(l.lineTotalGhs),
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  if (onLineTap != null) ...[
-                    const SizedBox(width: 4),
-                    SizedBox(
-                      width: 18,
-                      child: l.canChange
-                          ? Icon(
-                              HugeIconsStroke.moreVertical,
-                              size: 16,
-                              color: colors.textTertiary,
-                            )
-                          : l.locked
-                          ? Icon(
-                              HugeIconsStroke.lockPassword,
-                              size: 14,
-                              color: colors.textTertiary,
-                            )
-                          : null,
-                    ),
+                    if (l.locked) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        // Money was paid on this line. When several people
+                        // share it, only some parts may be paid.
+                        l.sharedByTable || l.paidForBy.length > 1
+                            ? 'Part paid'
+                            : 'Paid',
+                        key: Key('bill-line-paid-${l.id}'),
+                        style: TextStyle(
+                          color: colors.success,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                    if (onLineTap != null) ...[
+                      const SizedBox(width: 4),
+                      SizedBox(
+                        width: 18,
+                        child: l.canChange
+                            ? Icon(
+                                HugeIconsStroke.moreVertical,
+                                size: 16,
+                                color: colors.textTertiary,
+                              )
+                            : null,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),

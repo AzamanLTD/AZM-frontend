@@ -23,6 +23,10 @@ List<Map<String, dynamic>> _list(Object? v) => v is List
 DateTime? _date(Object? v) =>
     v == null ? null : DateTime.tryParse(v.toString())?.toLocal();
 
+/// Like [ghs], but an amount the server did not send reads "—", never 0.00.
+String ghsOrDash(String? amount) =>
+    (amount == null || amount.trim().isEmpty) ? '—' : ghs(amount);
+
 /// "GH₵ 1,234.50" from an exact cedi string.
 String ghs(String? amount) {
   final raw = (amount == null || amount.isEmpty) ? '0.00' : amount;
@@ -30,7 +34,9 @@ String ghs(String? amount) {
   final body = negative ? raw.substring(1) : raw;
   final parts = body.split('.');
   final whole = parts.first;
-  final cents = parts.length > 1 ? parts[1].padRight(2, '0').substring(0, 2) : '00';
+  final cents = parts.length > 1
+      ? parts[1].padRight(2, '0').substring(0, 2)
+      : '00';
   final grouped = StringBuffer();
   for (var i = 0; i < whole.length; i++) {
     if (i > 0 && (whole.length - i) % 3 == 0) grouped.write(',');
@@ -159,7 +165,11 @@ class BillShareLine {
   final String name;
   final String amountGhs;
   final int? sharedWith;
-  const BillShareLine({required this.name, required this.amountGhs, this.sharedWith});
+  const BillShareLine({
+    required this.name,
+    required this.amountGhs,
+    this.sharedWith,
+  });
 }
 
 class BillShare {
@@ -197,7 +207,8 @@ class BillShare {
     final pending = _map(j['pendingRequest']);
     return BillShare(
       id: _s(j['id']),
-      person: BillPerson.maybe(j['person']) ??
+      person:
+          BillPerson.maybe(j['person']) ??
           const BillPerson(id: '', name: 'Someone'),
       amountGhs: _sn(j['amountGhs']) ?? '0.00',
       status: _sn(j['status']) ?? 'UNPAID',
@@ -402,7 +413,9 @@ class TableBill {
   }
 
   static List<BillPreviewPart> _parts(Object? raw) => _list(raw)
-      .map((p) => BillPreviewPart(_s(p['userId']), _sn(p['amountGhs']) ?? '0.00'))
+      .map(
+        (p) => BillPreviewPart(_s(p['userId']), _sn(p['amountGhs']) ?? '0.00'),
+      )
       .toList();
 
   factory TableBill.fromJson(Map<String, dynamic> j) {

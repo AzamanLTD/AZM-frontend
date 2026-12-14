@@ -68,6 +68,32 @@ class CartScreen extends ConsumerStatefulWidget {
 }
 
 class _CartScreenState extends ConsumerState<CartScreen> {
+  /// Takes a line off the tray (local only: nothing was sent) and offers to
+  /// put it back.
+  void _removeWithUndo(CartState cart, CartItem item) {
+    AzamanHaptics.nav();
+    final index = cart.items.indexWhere((i) => i.lineKey == item.lineKey);
+    final notifier = ref.read(cartProvider.notifier);
+    notifier.removeLine(item.lineKey);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Removed ${item.name}'),
+        action: SnackBarAction(
+          label: 'Undo',
+          onPressed: () => notifier.restoreLine(
+            item,
+            index < 0 ? 0 : index,
+            businessProfileId: cart.businessProfileId,
+            businessName: cart.businessName,
+            experiencePreset: cart.experiencePreset,
+          ),
+        ),
+      ),
+    );
+  }
+
   // r42: one key per LOGICAL cart checkout. A timestamp minted per attempt
   // would let a retry after a lost response place the order TWICE — the
   // key is armed once per logical checkout, reused across retries, and
@@ -784,10 +810,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 AzamanHaptics.toggle();
                 ref.read(cartProvider.notifier).decrementLine(item.lineKey);
               },
-              onRemove: () {
-                AzamanHaptics.nav();
-                ref.read(cartProvider.notifier).removeLine(item.lineKey);
-              },
+              onRemove: () => _removeWithUndo(cart, item),
             ),
           ),
           const SizedBox(height: 16),
@@ -1075,8 +1098,7 @@ class _CartPresentation {
           notesHint: 'Kitchen notes, allergies, preferences…',
           checkoutLabel: 'Send order',
           emptyTitle: 'Your tray is waiting',
-          emptyBody:
-              'Pick a dish from the menu and it will land here before you send the order.',
+          emptyBody: 'Pick a dish from the menu and it will land here before you send the order.',
           successTitle: 'Order sent!',
           icon: Icons.restaurant_menu_outlined,
           checkoutIcon: Icons.restaurant_rounded,
@@ -1219,58 +1241,99 @@ class _CartTile extends StatelessWidget {
                       ),
                     ),
                   ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              decoration: BoxDecoration(
-                color: colors.background,
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: colors.divider, width: 0.5),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    onPressed: onDecrement,
-                    icon: Icon(
-                      HugeIconsStroke.minusSign,
-                      size: 18,
-                      color: colors.textSecondary,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(
-                      minWidth: 34,
-                      minHeight: 34,
-                    ),
-                  ),
-                  AnimatedSwitcher(
-                    duration: MotionTokens.microInteraction,
-                    transitionBuilder: (child, animation) =>
-                        ScaleTransition(scale: animation, child: child),
-                    child: Text(
-                      '${item.quantity}',
-                      key: ValueKey(item.quantity),
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: colors.textPrimary,
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Container(
+                        decoration: BoxDecoration(
+                          color: colors.background,
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: colors.divider, width: 0.5),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              key: Key('cart-dec-${item.lineKey}'),
+                              tooltip: item.quantity <= 1
+                                  ? 'Remove ${item.name}'
+                                  : 'One fewer ${item.name}',
+                              onPressed: onDecrement,
+                              icon: Icon(
+                                HugeIconsStroke.minusSign,
+                                size: 18,
+                                color: colors.textSecondary,
+                              ),
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                            ),
+                            AnimatedSwitcher(
+                              duration: MotionTokens.microInteraction,
+                              transitionBuilder: (child, animation) =>
+                                  ScaleTransition(
+                                    scale: animation,
+                                    child: child,
+                                  ),
+                              child: Text(
+                                '${item.quantity}',
+                                key: ValueKey(item.quantity),
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              key: Key('cart-inc-${item.lineKey}'),
+                              tooltip: 'One more ${item.name}',
+                              onPressed: onIncrement,
+                              icon: Icon(
+                                HugeIconsStroke.plusSign,
+                                size: 18,
+                                color: colors.accent,
+                              ),
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: onIncrement,
-                    icon: Icon(
-                      HugeIconsStroke.plusSign,
-                      size: 18,
-                      color: colors.accent,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(
-                      minWidth: 34,
-                      minHeight: 34,
-                    ),
+                      Text(
+                        key: Key('cart-line-total-${item.lineKey}'),
+                        item.lineTotalGhs != null
+                            ? AzMoney.ghsExact(item.lineTotalGhs)!
+                            : item.lineTotal != null
+                            ? '${AzMoney.amount(item.lineTotal!)} USDC'
+                            : '—',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      IconButton(
+                        key: Key('cart-remove-${item.lineKey}'),
+                        tooltip: 'Remove ${item.name}',
+                        onPressed: onRemove,
+                        icon: Icon(
+                          HugeIconsStroke.delete01,
+                          size: 20,
+                          color: colors.danger,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
