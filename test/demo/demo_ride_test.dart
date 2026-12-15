@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
+
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
@@ -120,5 +122,25 @@ void main() {
     final id = res['booking']['id'] as String;
     await DemoServer.delete('/marketplace/transit/bookings/$id');
     expect(await _balance(), closeTo(before - 1.2 / 15.42, 0.05));
+  });
+
+  test('each vehicle has the seats it really has, so 3D is drawn only where a body fits', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final cat = await Seat3dCatalogue.load();
+    Future<(int, String?)> pick(String trip, String make, String model) async {
+      final seats = SeatAvailability.fromJson(
+        await _json(DemoServer.get('/marketplace/transit/trips/$trip/seats')),
+      );
+      final n = seats.seats.where((s) => !s.isSpace).length;
+      final body = cat.bodyFor(make: make, model: model, passengerSeats: n);
+      return (n, body?.key);
+    }
+
+    // Sprinter and HiAce get their own body; the Urvan and the Yutong coach
+    // have none, so they show the top view alone (never another vehicle).
+    expect(await pick('trip-001', 'Mercedes-Benz', 'Sprinter 450'), (20, 'van_sprinter'));
+    expect(await pick('trip-002', 'Toyota', 'HiAce'), (12, 'van_hiace'));
+    expect(await pick('trip-003', 'Nissan', 'Urvan'), (24, null));
+    expect(await pick('trip-004', 'Yutong', 'ZK6122'), (40, null));
   });
 }
