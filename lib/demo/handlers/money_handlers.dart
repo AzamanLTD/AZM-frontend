@@ -67,6 +67,23 @@ DemoReply? moneyHandler(DemoCall call) {
       });
       return b == null ? null : DemoReply.ok(b);
     }
+    if (path == '/oracle/rates') {
+      // The demo's one made-up cedi rate, fresh and canonical, so a cedi
+      // transfer can be composed, reviewed and sent end to end.
+      return DemoReply.ok({
+        'liveRetailRate': DemoWallet.rate,
+        'liveUsdToGhs': DemoWallet.rate,
+        'pair': 'USDC/GHS',
+        'settlementCurrency': 'USDC',
+        'displayCurrency': 'GHS',
+        'rateSource': 'DEMO',
+        'isFresh': true,
+        'lastSync': DateTime.now().toUtc().toIso8601String(),
+        'lastExternalSync': DateTime.now().toUtc().toIso8601String(),
+        'externalRateAgeSeconds': 5,
+        'rateFreshnessMaxAgeSeconds': 600,
+      });
+    }
     if (path == '/users/dashboard') {
       return DemoReply.ok({
         'data': {

@@ -922,14 +922,19 @@ void main() {
         ),
       );
 
-      // The live equivalent line is present while typing (compose-only).
+      // The cedi is the money: under GHS entry the line under the amount
+      // states the fee and arrival, and no USDC pair is shown while
+      // composing (the reviewed wire amount appears on the review stage).
       await enterGhs(tester);
       expect(
-        find.textContaining(
-          '≈ 0.33\u00A0USDC — the reviewed transfer is in USDC',
-        ),
+        find.text('No fee  ·  Arrives instantly'),
         findsOneWidget,
-        reason: 'the GHS figure shows its USDC pair at the live rate',
+        reason: 'one honest line of truth under a cedi amount',
+      );
+      expect(
+        find.textContaining('USDC —'),
+        findsNothing,
+        reason: 'USDC never leads or appears beside a cedi composition',
       );
 
       await tester.tap(find.byKey(const ValueKey('send-cta-Review')));

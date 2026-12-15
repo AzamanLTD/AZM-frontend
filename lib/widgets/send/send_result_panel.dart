@@ -15,6 +15,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/at_handle.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/seal/az_seal.dart';
 
 class SendResultPanel extends StatelessWidget {
   const SendResultPanel({
@@ -25,10 +26,14 @@ class SendResultPanel extends StatelessWidget {
     required this.recipientUsername,
     required this.onDone,
     this.secondaryAmountText,
+    this.sealAccent,
     this.secondaryAmountLabel = 'Transferred as',
   });
 
   final AzamanColors colors;
+
+  /// The Seal's colour (the app's brand variant); the stage ink when null.
+  final Color? sealAccent;
 
   /// The PRIMARY amount in the denomination the user entered — GHS-first
   /// when the composition was in cedis (the Ghana-first default).
@@ -82,23 +87,15 @@ class SendResultPanel extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    // The check: an ink badge that springs in.
-                    TweenAnimationBuilder<double>(
+                    // The Seal: drawn only here, and this panel is rendered
+                    // only after the server confirmed the transfer.
+                    SizedBox(
                       key: const ValueKey('send-success-icon'),
-                      tween: Tween(begin: travel ? 0.0 : 1.0, end: 1.0),
-                      duration: const Duration(milliseconds: 450),
-                      curve: Curves.elasticOut,
-                      builder: (context, value, child) =>
-                          Transform.scale(scale: value, child: child),
-                      child: Container(
-                        width: 64,
-                        height: 64,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: colors.accent,
-                        ),
-                        child: Icon(Icons.check_rounded, size: 34, color: colors.onAccent),
+                      child: AzSeal(
+                        state: AzSealState.confirmed,
+                        accent: sealAccent ?? colors.accent,
+                        size: 120,
+                        animate: travel,
                       ),
                     ),
                     const SizedBox(height: 18),
