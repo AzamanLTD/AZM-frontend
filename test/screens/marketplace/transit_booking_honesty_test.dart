@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_picker.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
@@ -166,6 +167,8 @@ Future<_FakeService> _pump(
   final svc = _FakeService(quote ?? _quote());
   final container = ProviderContainer(
     overrides: [
+      // The full edition: the Add money action exists.
+      launchEditionServerProvider.overrideWith((ref) => false),
       unlockedMoneyAccess(),
       tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
       seatAvailabilityProvider(

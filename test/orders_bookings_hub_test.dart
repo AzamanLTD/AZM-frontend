@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/models/marketplace_extensions_models.dart';
@@ -281,6 +282,8 @@ Future<GoRouter> _pumpHub(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        // The full edition: the Bills tab exists (the launch edition hides it).
+        launchEditionServerProvider.overrideWith((ref) => false),
         themeProvider.overrideWith((ref) => tp),
         unlockedMoneyAccess(),
         storefrontServiceProvider.overrideWithValue(_Storefront(orders)),
