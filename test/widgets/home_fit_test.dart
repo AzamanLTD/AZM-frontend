@@ -356,4 +356,25 @@ void main() {
       expect(g.lines.center.dx, closeTo(centre, 0.5));
     });
   }
+
+  testWidgets('360x640: the floating Recent pill sits on a lower-tone strip '
+      'that stays out of the hit test', (tester) async {
+    await pumpHomeFit(tester, viewport: const Size(360, 640), dark: false);
+    final pill = find.byKey(const ValueKey('recent_floating_cue'));
+    final strip = find.byKey(const ValueKey('recent_floating_cue_strip'));
+    expect(pill, findsOneWidget);
+    expect(strip, findsOneWidget);
+    // The strip is wide as the screen and reaches above the pill, so the
+    // reminder card fades out beneath the pill instead of running through it.
+    final stripRect = tester.getRect(strip);
+    final pillRect = tester.getRect(pill);
+    expect(stripRect.width, closeTo(360, 0.5));
+    expect(stripRect.top, lessThan(pillRect.top));
+    expect(stripRect.bottom, greaterThanOrEqualTo(pillRect.bottom));
+    // The strip never swallows a touch meant for the page behind it.
+    expect(
+      find.ancestor(of: strip, matching: find.byType(IgnorePointer)),
+      findsWidgets,
+    );
+  });
 }

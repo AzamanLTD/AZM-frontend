@@ -60,6 +60,9 @@ import 'package:azaman/providers/marketplace_mix_provider.dart';
 import 'package:azaman/widgets/liquid/category_speed_dial.dart';
 import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
 import 'package:azaman/marketplace/portholes/porthole_row.dart';
+import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
+import 'package:azaman/marketplace/portholes/vertical_entrance_chips.dart';
+import 'package:azaman/marketplace/portholes/vertical_entrance_hero.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_dice.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_feed_surface.dart';
@@ -761,7 +764,19 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 _header(panelColors),
+                                // An entrance reached through a porthole
+                                // opens with that vertical's own hero in
+                                // place of the blank upper tone.
+                                // Fixed slots, so the search field keeps
+                                // its element (and focus) when the hero
+                                // folds away during a search.
+                                _showEntranceHero()
+                                    ? _entranceHero(panelColors)
+                                    : const SizedBox.shrink(),
                                 _topSearch(panelColors),
+                                _showEntranceHero()
+                                    ? _entranceChips(panelColors)
+                                    : const SizedBox.shrink(),
                                 // The five portholes: the marketplace's front
                                 // door. Hidden once the screen is itself a
                                 // vertical's entrance, while a search is
@@ -802,41 +817,43 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                           //    Stories stay in their normal position ABOVE the
                           //    selectors/feed while Mix is active — Mix is an
                           //    in-place mode of THIS page, not a separate page.
-                          ColoredBox(
-                            color: panelFill,
-                            child: SizedBox(
-                              // Testable seam: this box's height IS the rail's
-                              // collapsed extent — the child inside the
-                              // OverflowBox always lays out at full height and
-                              // is clipped away, so assertions must read HERE.
-                              key: const ValueKey(
-                                'marketplace_story_rail_extent',
-                              ),
-                              height:
-                                  StoryRailCollapse.extentPx * storyExpandRatio,
-                              width: double.infinity,
-                              child: ClipRect(
-                                child: OverflowBox(
-                                  alignment: Alignment.topCenter,
-                                  minHeight: StoryRailCollapse.extentPx,
-                                  maxHeight: StoryRailCollapse.extentPx,
-                                  child: Opacity(
-                                    opacity: storyExpandRatio.clamp(0.0, 1.0),
-                                    child: MarketplaceExpandedStories(
-                                      onOpenBusiness: (bizId) {
-                                        _openBusinessStories(context, bizId);
-                                      },
-                                      onBrowsePressed: () {
-                                        setState(
-                                          () => _selectedCategory = null,
-                                        );
-                                      },
+                          if (_entranceVertical == null)
+                            ColoredBox(
+                              color: panelFill,
+                              child: SizedBox(
+                                // Testable seam: this box's height IS the rail's
+                                // collapsed extent — the child inside the
+                                // OverflowBox always lays out at full height and
+                                // is clipped away, so assertions must read HERE.
+                                key: const ValueKey(
+                                  'marketplace_story_rail_extent',
+                                ),
+                                height:
+                                    StoryRailCollapse.extentPx *
+                                    storyExpandRatio,
+                                width: double.infinity,
+                                child: ClipRect(
+                                  child: OverflowBox(
+                                    alignment: Alignment.topCenter,
+                                    minHeight: StoryRailCollapse.extentPx,
+                                    maxHeight: StoryRailCollapse.extentPx,
+                                    child: Opacity(
+                                      opacity: storyExpandRatio.clamp(0.0, 1.0),
+                                      child: MarketplaceExpandedStories(
+                                        onOpenBusiness: (bizId) {
+                                          _openBusinessStories(context, bizId);
+                                        },
+                                        onBrowsePressed: () {
+                                          setState(
+                                            () => _selectedCategory = null,
+                                          );
+                                        },
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
                           // The two tones meet softly, like Home's blend: no
                           // hard edge, no corner radius.
                           Container(
@@ -1269,6 +1286,49 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   /// drives the AUTHORITATIVE marketplace search provider (live results
   /// while typing; the search key commits at once). A clear control shows
   /// only while there is text.
+  /// The vertical this screen is the entrance of, or null on the bare
+  /// marketplace. The hotel launcher's historical REAL_ESTATE wire is Stay.
+  PortholeVertical? get _entranceVertical {
+    final wire = widget.initialCategory?.trim().toUpperCase();
+    if (wire == null) return null;
+    if (wire == 'REAL_ESTATE') return PortholeVertical.stay;
+    for (final v in PortholeVertical.values) {
+      if (v.wire == wire) return v;
+    }
+    return null;
+  }
+
+  bool _showEntranceHero() =>
+      _entranceVertical != null && !_mixActive && _viewMode == _ViewMode.list;
+
+  Widget _entranceHero(AzamanColors colors) => VerticalEntranceHero(
+    vertical: _entranceVertical!,
+    isDark: colors.isDark,
+    tier: azTierOf(context, ref),
+    ink: colors.textPrimary,
+    mutedInk: colors.textSecondary,
+  );
+
+  static const List<_SortMode> _entranceSorts = [
+    _SortMode.newest,
+    _SortMode.topRated,
+    _SortMode.mostPopular,
+  ];
+
+  Widget _entranceChips(AzamanColors colors) {
+    final selected = _entranceSorts.indexOf(_sort);
+    return VerticalEntranceChips(
+      vertical: _entranceVertical!,
+      selected: selected < 0 ? 0 : selected,
+      isDark: colors.isDark,
+      ink: colors.textPrimary,
+      onSelected: (i) {
+        AzamanHaptics.selection();
+        setState(() => _sort = _entranceSorts[i]);
+      },
+    );
+  }
+
   Widget _portholes(AzamanColors colors) {
     // A constant height on purpose: the story rail's expansion pin
     // compensates the scroll by exactly the rail's growth, so nothing else

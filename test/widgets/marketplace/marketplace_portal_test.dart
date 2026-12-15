@@ -7,15 +7,17 @@ import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_row.dart';
+import 'package:azaman/marketplace/portholes/vertical_entrance_hero.dart';
 
 /// The category dial's own labels: the portholes above it carry the same
-/// words, so a bare `find.text` would match both.
+/// words, so a bare `find.text` would match both. An entrance's hero carries
+/// its vertical's name too.
 Finder _dialText(String label) => find.byElementPredicate((e) {
   final w = e.widget;
   if (w is! Text || w.data != label) return false;
   var inPortholes = false;
   e.visitAncestorElements((a) {
-    if (a.widget is PortholeRow) {
+    if (a.widget is PortholeRow || a.widget is VerticalEntranceHero) {
       inPortholes = true;
       return false;
     }

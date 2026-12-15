@@ -6,6 +6,10 @@
 //   [Notify me]  ->  Saving…  ->  You're on the list
 //                             ->  Could not save. Try again.
 //
+// Someone who is not signed in gives an email or a phone number in one plain
+// field above the button (a signed-in member's account is the contact, so the
+// field is not shown). The text is sent once and never kept or logged.
+//
 // "You're on the list" appears only after the server confirmed (see
 // early_access_signup.dart). Two tones: the mode's upper tone, the feature's
 // colour on the button, a squircle tile, no glow.
@@ -36,13 +40,45 @@ Future<void> showEarlyAccessSheet(BuildContext context, LaunchFeature feature) {
   );
 }
 
-class EarlyAccessSheet extends ConsumerWidget {
+class EarlyAccessSheet extends ConsumerStatefulWidget {
   const EarlyAccessSheet({super.key, required this.feature});
 
   final LaunchFeature feature;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<EarlyAccessSheet> createState() => _EarlyAccessSheetState();
+}
+
+class _EarlyAccessSheetState extends ConsumerState<EarlyAccessSheet> {
+  final TextEditingController _contact = TextEditingController();
+
+  LaunchFeature get feature => widget.feature;
+
+  @override
+  void initState() {
+    super.initState();
+    // A signed-in member who joined on another phone is on the list already.
+    Future.microtask(
+      () => ref.read(earlyAccessSignupProvider.notifier).refreshMine(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _contact.dispose();
+    super.dispose();
+  }
+
+  void _join() {
+    HapticFeedback.selectionClick();
+    ref
+        .read(earlyAccessSignupProvider.notifier)
+        .join(feature, contactText: _contact.text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final signedIn = ref.watch(earlyAccessSignedInProvider);
     final tone = AzTwoTone.of(ref.watch(themeProvider));
     final style = GlassFeatureStyle.of(feature);
     final phase = ref.watch(earlyAccessSignupProvider).phaseOf(feature);
@@ -116,14 +152,33 @@ class EarlyAccessSheet extends ConsumerWidget {
               if (phase == SignupPhase.joined)
                 _OnTheList(feature: feature, ink: ink, second: second)
               else ...[
+                if (!signedIn || phase == SignupPhase.badContact) ...[
+                  _ContactField(
+                    controller: _contact,
+                    ink: ink,
+                    second: second,
+                    enabled: phase != SignupPhase.saving,
+                    onSubmit: _join,
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 _NotifyButton(
                   accent: style.accent,
                   busy: phase == SignupPhase.saving,
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    ref.read(earlyAccessSignupProvider.notifier).join(feature);
-                  },
+                  onTap: _join,
                 ),
+                if (phase == SignupPhase.badContact) ...[
+                  const SizedBox(height: 10),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      EarlyAccessCopy.badContact,
+                      key: const ValueKey('early-access-bad-contact'),
+                      textAlign: TextAlign.center,
+                      style: AzText.body.copyWith(color: ink),
+                    ),
+                  ),
+                ],
                 if (phase == SignupPhase.failed) ...[
                   const SizedBox(height: 10),
                   Semantics(
@@ -168,6 +223,59 @@ class EarlyAccessSheet extends ConsumerWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ContactField extends StatelessWidget {
+  const _ContactField({
+    required this.controller,
+    required this.ink,
+    required this.second,
+    required this.enabled,
+    required this.onSubmit,
+  });
+
+  final TextEditingController controller;
+  final Color ink;
+  final Color second;
+  final bool enabled;
+  final VoidCallback onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: ShapeDecoration(
+        color: ink.withValues(alpha: 0.08),
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(32),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: TextField(
+        key: const ValueKey('early-access-contact'),
+        controller: controller,
+        enabled: enabled,
+        keyboardType: TextInputType.emailAddress,
+        textInputAction: TextInputAction.done,
+        autocorrect: false,
+        enableSuggestions: false,
+        autofillHints: const [
+          AutofillHints.email,
+          AutofillHints.telephoneNumber,
+        ],
+        onSubmitted: (_) => onSubmit(),
+        style: AzText.body.copyWith(color: ink),
+        cursorColor: ink,
+        decoration: InputDecoration(
+          border: InputBorder.none,
+          labelText: EarlyAccessCopy.contactLabel,
+          labelStyle: AzText.body.copyWith(color: second),
+          hintText: EarlyAccessCopy.contactHint,
+          hintStyle: AzText.body.copyWith(color: second.withValues(alpha: 0.7)),
+          contentPadding: const EdgeInsets.symmetric(vertical: 14),
         ),
       ),
     );

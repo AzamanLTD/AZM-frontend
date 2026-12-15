@@ -123,7 +123,7 @@ class _CloseFriendsScreenState extends ConsumerState<CloseFriendsScreen> {
           style: TextStyle(color: colors.textPrimary),
         ),
         leading: IconButton(
-          icon: Icon(HugeIconsSolid.arrowLeft01, color: colors.textPrimary),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
       ),

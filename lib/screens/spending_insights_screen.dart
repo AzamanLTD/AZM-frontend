@@ -255,7 +255,7 @@ class _SpendingInsightsScreenState
               expandedHeight: 56,
               leading: IconButton(
                 icon: Icon(
-                  HugeIconsSolid.arrowLeft01,
+                  HugeIconsStroke.arrowLeft01,
                   size: 20,
                   color: colors.textPrimary,
                 ),

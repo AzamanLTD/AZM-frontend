@@ -75,7 +75,8 @@ class WalletModulesRow extends ConsumerWidget {
     final colors = homeColors(context, ref);
     // Launch edition: the three pills stay, but they carry no figure (no
     // numbers are read for a feature that waits) and open the glass.
-    final waiting = ref.watch(launchEditionProvider);
+    final saveWaiting = ref.watch(featureLockedProvider(LaunchFeature.save));
+    final billsWaiting = ref.watch(featureLockedProvider(LaunchFeature.bills));
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
       child: Column(
@@ -101,7 +102,7 @@ class WalletModulesRow extends ConsumerWidget {
                     key: const ValueKey('wallet-module-save'),
                     icon: HugeIconsSolid.piggyBank,
                     label: 'Save',
-                    figure: waiting
+                    figure: saveWaiting
                         ? ModuleFigure.none
                         : ref.watch(homeSaveFigureProvider),
                     onTap: () {
@@ -127,7 +128,7 @@ class WalletModulesRow extends ConsumerWidget {
                     icon: HugeIconsSolid.invoice01,
                     label: 'Bills',
                     // The member's own due-day reminder, if they set one.
-                    figure: waiting
+                    figure: billsWaiting
                         ? ModuleFigure.none
                         : ref.watch(homeBillsFigureProvider),
                     onTap: () {
@@ -172,7 +173,7 @@ class _SusuBubble extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Launch edition: no Susu list is read and no figure is shown; the pill
     // opens the hub address, which lands on the glass.
-    final waiting = ref.watch(launchEditionProvider);
+    final waiting = ref.watch(featureLockedProvider(LaunchFeature.susu));
     final groups = waiting
         ? const <SusuSummary>[]
         : ref.watch(susuListProvider).valueOrNull ?? const <SusuSummary>[];
@@ -184,9 +185,7 @@ class _SusuBubble extends ConsumerWidget {
         key: const ValueKey('wallet-module-susu'),
         icon: HugeIconsSolid.userGroup,
         label: 'Susu',
-        figure: waiting
-            ? ModuleFigure.none
-            : ref.watch(homeSusuFigureProvider),
+        figure: waiting ? ModuleFigure.none : ref.watch(homeSusuFigureProvider),
         onTap: () {
           AzamanHaptics.nav();
           if (!BubbleNavigation.allow(destination)) return;

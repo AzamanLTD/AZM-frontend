@@ -6,10 +6,11 @@
 // whether the app is in that edition, and which screens it covers.
 //
 // Resolution order, first match wins:
-//   1. a server value, when the backend serves one. It does not today (the
-//      launch-edition setting is still to be built, see
-//      AZM-Planning/design-notes/2026-12-14_waitlist-backend-needs.md), so
-//      [launchEditionServerProvider] is null and the hook is ready for it;
+//   1. the server value, from GET /api/config/launch-edition (see
+//      launch_edition_sync.dart): the last good answer is kept on the phone, so
+//      it still applies offline. It says whether the edition is on and WHICH
+//      features are locked; [featureLockedProvider] answers per feature. With
+//      no answer yet and nothing cached the value is null and 2 and 3 decide;
 //   2. the tester override in Labs ("Full edition preview"), honoured only in
 //      builds that are NOT production, so a customer can never switch it off;
 //   3. the build default, [LaunchEdition.buildDefault]: true unless the app
@@ -45,6 +46,18 @@ enum LaunchFeature {
 
   /// The plain name shown on the locked screen and in the early-access sheet.
   final String title;
+
+  /// The name the server uses (`wallet_tools`, with an underscore).
+  String get wire => id.replaceAll('-', '_');
+
+  static LaunchFeature? byWire(String? wire) {
+    if (wire == null) return null;
+    final key = wire.trim().toLowerCase().replaceAll('-', '_');
+    for (final f in values) {
+      if (f.wire == key) return f;
+    }
+    return null;
+  }
 
   static LaunchFeature? byId(String? id) {
     for (final f in values) {
@@ -100,11 +113,26 @@ abstract final class LaunchEdition {
   /// Mirror of [launchEditionProvider] for the router. Starts at the build
   /// default so a link opened during start-up is already covered.
   static bool active = buildDefault;
+
+  /// Mirror of [lockedFeaturesServerProvider] for the router: null when the
+  /// server has said nothing (every waiting feature is covered).
+  static Set<LaunchFeature>? serverLocked;
+
+  /// Whether [feature] is covered right now, for code outside Riverpod.
+  static bool isLocked(LaunchFeature feature) =>
+      active && (serverLocked == null || serverLocked!.contains(feature));
 }
 
-/// The server's launch-edition setting: true, false, or null while the server
-/// does not serve one. Nothing writes it yet.
+/// The server's launch-edition setting: true, false, or null while there is no
+/// answer and nothing cached. Written by the sync in launch_edition_sync.dart.
+/// True means at least one feature is locked.
 final launchEditionServerProvider = StateProvider<bool?>((ref) => null);
+
+/// Which features the server locks, or null while it has said nothing (then
+/// every waiting feature is covered when the edition is on).
+final lockedFeaturesServerProvider = StateProvider<Set<LaunchFeature>?>(
+  (ref) => null,
+);
 
 /// True while the app is in the launch edition: the waiting features show
 /// the breakable glass instead of opening.
@@ -118,6 +146,17 @@ final launchEditionProvider = Provider<bool>((ref) {
   return LaunchEdition.buildDefault;
 });
 
+/// True when [feature] specifically is behind the glass: the edition is on and
+/// the server (when it has spoken) lists the feature as locked.
+final featureLockedProvider = Provider.family<bool, LaunchFeature>((
+  ref,
+  feature,
+) {
+  if (!ref.watch(launchEditionProvider)) return false;
+  final locked = ref.watch(lockedFeaturesServerProvider);
+  return locked == null || locked.contains(feature);
+});
+
 /// Reads the switch from a widget that has no `ref` (a launcher callback, a
 /// plain function). Falls back to the build default outside a provider scope.
 bool launchEditionOn(BuildContext context) {
@@ -126,6 +165,19 @@ bool launchEditionOn(BuildContext context) {
       context,
       listen: false,
     ).read(launchEditionProvider);
+  } catch (_) {
+    return LaunchEdition.buildDefault;
+  }
+}
+
+/// Per-feature twin of [launchEditionOn]: whether [feature] is behind the
+/// glass, for code that has no `ref`.
+bool launchFeatureLockedOn(BuildContext context, LaunchFeature feature) {
+  try {
+    return ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(featureLockedProvider(feature));
   } catch (_) {
     return LaunchEdition.buildDefault;
   }

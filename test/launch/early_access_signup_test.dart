@@ -12,20 +12,36 @@ import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/services/api_client.dart';
 
 class _FakeRepo implements EarlyAccessRepository {
-  _FakeRepo(this.onJoin);
+  _FakeRepo(this.onJoin, {this.onMine});
   final Future<void> Function(LaunchFeature) onJoin;
+  final Future<Set<LaunchFeature>> Function()? onMine;
   final List<LaunchFeature> sent = [];
+  final List<EarlyAccessContact?> contacts = [];
 
   @override
-  Future<void> join(LaunchFeature feature) {
+  Future<void> join(LaunchFeature feature, {EarlyAccessContact? contact}) {
     sent.add(feature);
+    contacts.add(contact);
     return onJoin(feature);
   }
+
+  @override
+  Future<Set<LaunchFeature>> mine() =>
+      onMine?.call() ?? Future.value(<LaunchFeature>{});
 }
 
 class _FakeApi extends ApiClient {
-  _FakeApi(this.answer);
+  _FakeApi(this.answer, {this.onGet});
   final Future<http.Response> Function(String, Map<String, dynamic>) answer;
+  final Future<http.Response> Function(String)? onGet;
+
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) => onGet!(endpoint);
+
   String? lastEndpoint;
   Map<String, dynamic>? lastBody;
 
@@ -48,9 +64,15 @@ void main() {
 
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
-  ProviderContainer containerWith(EarlyAccessRepository repo) {
+  ProviderContainer containerWith(
+    EarlyAccessRepository repo, {
+    bool signedIn = true,
+  }) {
     final c = ProviderContainer(
-      overrides: [earlyAccessRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        earlyAccessRepositoryProvider.overrideWithValue(repo),
+        earlyAccessSignedInProvider.overrideWithValue(signedIn),
+      ],
     );
     addTearDown(c.dispose);
     return c;
@@ -129,12 +151,171 @@ void main() {
     expect(phase(c, LaunchFeature.save), SignupPhase.idle);
   });
 
+  test('signed out: a missing or unusable contact sends nothing', () async {
+    final repo = _FakeRepo((_) async {});
+    final c = containerWith(repo, signedIn: false);
+    final n = c.read(earlyAccessSignupProvider.notifier);
+    await n.join(LaunchFeature.save);
+    expect(phase(c, LaunchFeature.save), SignupPhase.badContact);
+    await n.join(LaunchFeature.save, contactText: 'not a contact');
+    expect(phase(c, LaunchFeature.save), SignupPhase.badContact);
+    expect(repo.sent, isEmpty);
+    await n.join(LaunchFeature.save, contactText: ' +233 24 123 4567 ');
+    expect(phase(c, LaunchFeature.save), SignupPhase.joined);
+    expect(repo.contacts.single?.phone, '+233241234567');
+    // The contact is never kept on the phone.
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getKeys().join(), isNot(contains('233')));
+    expect(prefs.getString(kEarlyAccessConfirmedKey), '["save"]');
+  });
+
+  test('a server that rejects the contact says check it, not saved', () async {
+    final repo = _FakeRepo(
+      (_) async => throw const EarlyAccessContactRejected(),
+    );
+    final c = containerWith(repo);
+    await c.read(earlyAccessSignupProvider.notifier).join(LaunchFeature.save);
+    expect(phase(c, LaunchFeature.save), SignupPhase.badContact);
+  });
+
+  test('signed in: the member\'s own lists come from the server', () async {
+    final c = containerWith(
+      _FakeRepo(
+        (_) async {},
+        onMine: () async => {LaunchFeature.susu, LaunchFeature.walletTools},
+      ),
+    );
+    c.read(earlyAccessSignupProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(phase(c, LaunchFeature.susu), SignupPhase.joined);
+    expect(phase(c, LaunchFeature.walletTools), SignupPhase.joined);
+    expect(phase(c, LaunchFeature.save), SignupPhase.idle);
+  });
+
+  test('signed in but offline: the phone keeps what it knew', () async {
+    SharedPreferences.setMockInitialValues({
+      kEarlyAccessConfirmedKey: '["bills"]',
+    });
+    final c = containerWith(
+      _FakeRepo((_) async {}, onMine: () async => throw StateError('offline')),
+    );
+    c.read(earlyAccessSignupProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(phase(c, LaunchFeature.bills), SignupPhase.joined);
+  });
+
+  test('signed out: /mine is never asked', () async {
+    var asked = false;
+    final c = containerWith(
+      _FakeRepo(
+        (_) async {},
+        onMine: () async {
+          asked = true;
+          return <LaunchFeature>{};
+        },
+      ),
+      signedIn: false,
+    );
+    c.read(earlyAccessSignupProvider);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(asked, isFalse);
+  });
+
+  group('contact parsing', () {
+    test('email and phone, nothing else', () {
+      expect(EarlyAccessContact.parse(' A@B.co ')?.email, 'a@b.co');
+      expect(EarlyAccessContact.parse('024 123 4567')?.phone, '0241234567');
+      expect(
+        EarlyAccessContact.parse('+233(24)1234567')?.phone,
+        '+233241234567',
+      );
+      expect(EarlyAccessContact.parse(''), isNull);
+      expect(EarlyAccessContact.parse('a@b'), isNull);
+      expect(EarlyAccessContact.parse('12345'), isNull);
+      expect(EarlyAccessContact.parse('abc'), isNull);
+    });
+  });
+
   group('the API repository', () {
-    test('posts the feature id and completes on a 2xx', () async {
-      final api = _FakeApi((_, __) async => http.Response('{}', 201));
-      await ApiEarlyAccessRepository(api).join(LaunchFeature.walletTools);
-      expect(api.lastEndpoint, '/early-access');
-      expect(api.lastBody, {'feature': 'wallet-tools'});
+    const ok201 =
+        '{"success":true,"feature":"save","joinedAt":"2026-12-15T00:00:00.000Z","alreadyJoined":false}';
+    const ok200 =
+        '{"success":true,"feature":"save","joinedAt":"2026-12-15T00:00:00.000Z","alreadyJoined":true}';
+
+    test(
+      'posts to /early-access with the server name; 201 is joined',
+      () async {
+        final api = _FakeApi((_, __) async => http.Response(ok201, 201));
+        await ApiEarlyAccessRepository(api).join(LaunchFeature.walletTools);
+        expect(api.lastEndpoint, '/early-access');
+        expect(api.lastBody, {'feature': 'wallet_tools'});
+      },
+    );
+
+    test('alreadyJoined (200) is a success too', () async {
+      final api = _FakeApi((_, __) async => http.Response(ok200, 200));
+      final c = containerWith(ApiEarlyAccessRepository(api));
+      await c.read(earlyAccessSignupProvider.notifier).join(LaunchFeature.save);
+      expect(phase(c, LaunchFeature.save), SignupPhase.joined);
+    });
+
+    test('sends the email or phone when given', () async {
+      final api = _FakeApi((_, __) async => http.Response(ok201, 201));
+      await ApiEarlyAccessRepository(
+        api,
+      ).join(LaunchFeature.save, contact: EarlyAccessContact.parse('a@b.co'));
+      expect(api.lastBody, {'feature': 'save', 'email': 'a@b.co'});
+    });
+
+    test(
+      'a 2xx that is not the server\'s success body is not a join',
+      () async {
+        for (final body in ['', '<html>', '{}', '{"success":false}']) {
+          final api = _FakeApi((_, __) async => http.Response(body, 200));
+          expect(
+            ApiEarlyAccessRepository(api).join(LaunchFeature.save),
+            throwsA(isA<StateError>()),
+            reason: body,
+          );
+        }
+      },
+    );
+
+    test(
+      '400 CONTACT_REQUIRED / INVALID_* mean the contact was rejected',
+      () async {
+        for (final code in [
+          'CONTACT_REQUIRED',
+          'INVALID_EMAIL',
+          'INVALID_PHONE',
+        ]) {
+          final api = _FakeApi(
+            (_, __) async =>
+                throw ApiException(message: 'x', statusCode: 400, code: code),
+          );
+          expect(
+            ApiEarlyAccessRepository(api).join(LaunchFeature.save),
+            throwsA(isA<EarlyAccessContactRejected>()),
+            reason: code,
+          );
+        }
+      },
+    );
+
+    test('UNKNOWN_FEATURE, 429, 503 and 500 are failures', () async {
+      for (final e in [
+        ApiException(message: 'x', statusCode: 400, code: 'UNKNOWN_FEATURE'),
+        ApiException(message: 'x', statusCode: 429),
+        ApiException(message: 'x', statusCode: 503, code: 'NOT_INSTALLED'),
+        ApiException(message: 'x', statusCode: 500),
+      ]) {
+        final api = _FakeApi((_, __) async => throw e);
+        final c = containerWith(ApiEarlyAccessRepository(api));
+        await c
+            .read(earlyAccessSignupProvider.notifier)
+            .join(LaunchFeature.save);
+        expect(phase(c, LaunchFeature.save), SignupPhase.failed);
+      }
     });
 
     test('a missing route (404) is a failure, never a success', () async {
@@ -143,19 +324,32 @@ void main() {
         ApiEarlyAccessRepository(api).join(LaunchFeature.save),
         throwsA(isA<StateError>()),
       );
-      final c = containerWith(ApiEarlyAccessRepository(api));
-      await c.read(earlyAccessSignupProvider.notifier).join(LaunchFeature.save);
-      expect(phase(c, LaunchFeature.save), SignupPhase.failed);
     });
 
-    test('an exception from the client is a failure', () async {
+    test('mine reads GET /early-access/mine and maps server names', () async {
       final api = _FakeApi(
-        (_, __) async =>
-            throw ApiException(message: 'route not found', statusCode: 404),
+        (_, __) async => http.Response('', 200),
+        onGet: (path) async {
+          expect(path, '/early-access/mine');
+          return http.Response(
+            '{"success":true,"features":["save","wallet_tools","bogus"],'
+            '"joined":[{"feature":"save","joinedAt":"2026-12-15T00:00:00.000Z"}]}',
+            200,
+          );
+        },
       );
-      final c = containerWith(ApiEarlyAccessRepository(api));
-      await c.read(earlyAccessSignupProvider.notifier).join(LaunchFeature.send);
-      expect(phase(c, LaunchFeature.send), SignupPhase.failed);
+      expect(await ApiEarlyAccessRepository(api).mine(), {
+        LaunchFeature.save,
+        LaunchFeature.walletTools,
+      });
+    });
+
+    test('mine with a bad body or an error throws', () async {
+      final bad = _FakeApi(
+        (_, __) async => http.Response('', 200),
+        onGet: (_) async => http.Response('{"success":true}', 200),
+      );
+      expect(ApiEarlyAccessRepository(bad).mine(), throwsA(isA<StateError>()));
     });
   });
 }
