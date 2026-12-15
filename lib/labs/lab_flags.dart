@@ -53,7 +53,6 @@ abstract final class LabIds {
   static const liveActivities = 'live_activities';
   static const newVisualEffects = 'new_visual_effects';
   static const redesignPreviews = 'redesign_previews';
-  static const conversationOnboarding = 'conversation_onboarding';
   static const storeRewards = 'store_rewards';
   static const fullEditionPreview = 'full_edition_preview';
 }
@@ -80,13 +79,6 @@ const List<LabFlag> kLabFlags = [
     description:
         'Shows the new layout of screens that are being redesigned. Turn it '
         'off to go back to the current layout.',
-  ),
-  LabFlag(
-    id: LabIds.conversationOnboarding,
-    name: 'Conversation sign-up',
-    description:
-        'Creating an account becomes a short conversation, one question at a '
-        'time. Still being built; some steps are not connected yet.',
   ),
   LabFlag(
     id: LabIds.storeRewards,

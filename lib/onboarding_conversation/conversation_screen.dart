@@ -1,9 +1,9 @@
 // =============================================================================
 // AZAMAN — CONVERSATIONAL ONBOARDING: THE SCREEN
 //
-// One question at a time, in a thread of lines that flow like lyrics. Behind
-// the Labs flag `conversation_onboarding` (off by default); the existing
-// sign-up and set-up screens stay the default until the owner flips it.
+// One question at a time, in a thread of lines that flow like lyrics. It is
+// the one sign-up: the tour hands off to it, and every step turns like a page
+// of the tour (lib/widgets/liquid_turn).
 //
 // Layout (two-tone): the upper tone carries the header, the progress ticks and
 // the greeter (or the celebration); the lower tone carries the thread and the
@@ -35,7 +35,10 @@ import 'package:azaman/services/connectivity_service.dart';
 import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/google_logo.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/liquid_turn/az_liquid_turn.dart';
 import 'package:azaman/widgets/seal/az_seal.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class ConversationOnboardingScreen extends ConsumerStatefulWidget {
   const ConversationOnboardingScreen({
@@ -64,6 +67,10 @@ class _ConversationOnboardingScreenState
   final LyricSkip _skip = LyricSkip();
   String _email = '';
   bool _hidePassword = true;
+
+  /// True while the person is moving on; false after Back. Sets which side
+  /// the page turn comes from.
+  bool _forward = true;
 
   ConversationController get _ctrl =>
       ref.read(conversationControllerProvider.notifier);
@@ -129,6 +136,12 @@ class _ConversationOnboardingScreenState
         prev.step != next.step ||
         prev.signInStage != next.signInStage;
     if (moved) {
+      if (prev != null) {
+        _forward =
+            next.step.index > prev.step.index ||
+            (next.step == prev.step &&
+                next.signInStage.index >= prev.signInStage.index);
+      }
       if (next.step == ConvStep.handle) {
         _text.value = TextEditingValue(
           text: next.handleDraft,
@@ -201,7 +214,12 @@ class _ConversationOnboardingScreenState
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(conversationControllerProvider);
-    final colors = ref.watch(themeProvider).colors;
+    final theme = ref.watch(themeProvider);
+    // Two tones, like Home and the tour: the mode's panel colour above, the
+    // member's card colour below, each with its own ink.
+    final tone = AzTwoTone.of(theme);
+    final upperColors = tone.upper;
+    final colors = tone.lower;
     final tier = azTierOf(context, ref);
     final anim = ref.watch(onboardingAnimationsProvider);
     _ctrl.motionTier = tier.name;
@@ -220,7 +238,13 @@ class _ConversationOnboardingScreenState
     final availableH = mq.size.height - mq.viewInsets.bottom;
     final short = availableH < 520;
     final showGreeter = scale < 1.3 && !short;
-    final upperInk = colors.isDark ? Colors.white : Colors.black;
+    final upperInk = upperColors.textPrimary;
+    // On a tall phone the greeter takes the room the thread would leave
+    // empty while it is still short (the name and sign-in questions); later
+    // the thread needs the room. Decided from the full height, not the
+    // keyboard's, so the mark never jumps when the keyboard opens.
+    final tall =
+        mq.size.height > 720 && s.step.index <= ConvStep.signIn.index;
 
     final mood = switch (s.handlePhase) {
       HandleCheckPhase.free => 1,
@@ -230,102 +254,118 @@ class _ConversationOnboardingScreenState
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      backgroundColor: colors.background,
-      body: Stack(
-        children: [
-          Column(
-            children: [
-              // ── upper tone ──
-              SafeArea(
-                bottom: false,
+      backgroundColor: tone.upperFill,
+      body: AzLiquidTurnHost(
+        // Every step turns like a page of the tour: the old page is turned
+        // away to the left (or back to the right) with the band running
+        // ahead of it.
+        turnKey: (s.step, s.signInStage),
+        forward: _forward,
+        tier: tier,
+        bandColor: azLiquidBandColor(theme),
+        child: Column(
+          children: [
+            // ── upper tone ──
+            Stack(
+              children: [
+                Positioned.fill(
+                  child: AzDoodleWallpaper(
+                    page: DoodlePage.home,
+                    ink: upperInk,
+                    fadeBottom: AzTwoToneFrame.doodleFade,
+                  ),
+                ),
+                SafeArea(
+                  bottom: false,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Column(
+                      children: [
+                        ConvHeader(
+                          state: s,
+                          colors: upperColors,
+                          onBack: _ctrl.back,
+                          onSignIn: s.step == ConvStep.handle
+                              ? () => context.go(AzRoutes.login)
+                              : null,
+                        ),
+                        if (s.step == ConvStep.celebration && scale < 1.6)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 16),
+                            child: anim.build(
+                              context,
+                              SlotRequest(
+                                slot: OnboardingSlot.celebrate,
+                                tier: tier,
+                                accent: colors.accent,
+                                ink: upperInk,
+                                size: short ? 72 : 120,
+                                handle: s.accountHandle,
+                              ),
+                            ),
+                          )
+                        else if (showGreeter)
+                          Padding(
+                            padding: EdgeInsets.only(
+                              top: tall ? 16 : 0,
+                              bottom: tall ? 24 : 12,
+                            ),
+                            child: anim.build(
+                              context,
+                              SlotRequest(
+                                slot: OnboardingSlot.greeter,
+                                tier: tier,
+                                accent: colors.accent,
+                                ink: upperInk,
+                                size: tall ? 96 : 56,
+                                listening: _focus.hasFocus,
+                                mood: mood,
+                                offline: !s.online,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            // ── lower tone ──
+            Expanded(
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: tone.lowerFill,
+                  shape: const ContinuousRectangleBorder(
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(40),
+                    ),
+                  ),
+                ),
                 child: Column(
                   children: [
-                    ConvHeader(state: s, colors: colors, onBack: _ctrl.back),
-                    if (s.step == ConvStep.celebration && scale < 1.6)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: anim.build(
-                          context,
-                          SlotRequest(
-                            slot: OnboardingSlot.celebrate,
-                            tier: tier,
-                            accent: colors.accent,
-                            ink: upperInk,
-                            size: short ? 72 : 104,
-                            handle: s.accountHandle,
-                          ),
-                        ),
-                      )
-                    else if (showGreeter)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: anim.build(
-                          context,
-                          SlotRequest(
-                            slot: OnboardingSlot.greeter,
-                            tier: tier,
-                            accent: colors.accent,
-                            ink: upperInk,
-                            size: 56,
-                            listening: _focus.hasFocus,
-                            mood: mood,
-                            offline: !s.online,
-                          ),
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        // Finishes the lines still arriving. Never touches
+                        // focus, so the keyboard stays where it is.
+                        onTap: _skip.finishAll,
+                        child: ConvThread(
+                          state: s,
+                          colors: colors,
+                          tier: tier,
+                          skip: _skip,
+                          choices: _choices(context, s, colors, tier),
+                          onEdit: _ctrl.editAnswer,
                         ),
                       ),
+                    ),
+                    _bar(context, s, colors, tier, anim),
                   ],
                 ),
               ),
-              // ── lower tone ──
-              Expanded(
-                child: DecoratedBox(
-                  decoration: ShapeDecoration(
-                    color: colors.surface,
-                    shape: const ContinuousRectangleBorder(
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(40),
-                      ),
-                    ),
-                  ),
-                  child: Column(
-                    children: [
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          // Finishes the lines still arriving. Never touches
-                          // focus, so the keyboard stays where it is.
-                          onTap: _skip.finishAll,
-                          child: ConvThread(
-                            state: s,
-                            colors: colors,
-                            tier: tier,
-                            skip: _skip,
-                            choices: _choices(context, s, colors, tier),
-                            onEdit: _ctrl.editAnswer,
-                          ),
-                        ),
-                      ),
-                      _bar(context, s, colors, tier, anim),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          // Chapter transition.
-          Positioned.fill(
-            child: anim.build(
-              context,
-              SlotRequest(
-                slot: OnboardingSlot.chapterWipe,
-                tier: tier,
-                accent: colors.accent,
-                ink: upperInk,
-                chapter: s.step.chapter,
-              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
