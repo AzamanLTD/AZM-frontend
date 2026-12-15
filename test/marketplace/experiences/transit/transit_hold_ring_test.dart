@@ -25,7 +25,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_picker.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway.dart';
 import 'package:azaman/marketplace/experiences/transit/transit_boarding.dart';
 import 'package:azaman/models/marketplace_booking_models.dart' as booking;
@@ -114,10 +115,14 @@ Future<void> _pumpScreen(
   final notifier = bookingNotifier ?? _ScriptedBookingNotifier();
   final container = ProviderContainer(
     overrides: [
+      // These tests are about booking, holds and money: the classic top view
+      // (no vehicle body) keeps them on the seat grid.
+      seat3dCatalogueProvider.overrideWith(
+        (ref) async => Seat3dCatalogue.empty,
+      ),
       tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-      seatAvailabilityProvider(
-        'trip-1',
-      ).overrideWith((ref) async => _availability()),
+      seatAvailabilityProvider('trip-1')
+          .overrideWith((ref) async => _availability()),
       bookingActionProvider.overrideWith((ref) => notifier),
     ],
   );
@@ -127,7 +132,6 @@ Future<void> _pumpScreen(
       child: MaterialApp(
         home: TransitSeatSelectionScreen(
           tripId: 'trip-1',
-          initialSeatView: RideSeatView.top,
           holdGateway: gateway,
           holdClock: clock,
         ),

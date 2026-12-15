@@ -37,7 +37,7 @@ import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/marketplace/booking_success_sheet.dart';
 import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
 import 'package:azaman/visual/az_tier.dart';
-import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_picker.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_flow.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 
@@ -61,14 +61,9 @@ class TransitSeatSelectionScreen extends ConsumerStatefulWidget {
   })?
   secondFactorPrompt;
 
-  /// Which view of the seat map opens first. null opens the 3D view when the
-  /// vehicle has a body, and the top view otherwise.
-  final RideSeatView? initialSeatView;
-
   const TransitSeatSelectionScreen({
     super.key,
     required this.tripId,
-    this.initialSeatView,
     this.holdGateway,
     this.holdClock,
     this.secondFactorPrompt,
@@ -85,6 +80,11 @@ class _TransitSeatSelectionScreenState
   final _passengerNames = <String, TextEditingController>{};
   late final TransitHoldGateway _holdGateway;
   TransitHoldSuccess? _activeHold;
+
+  /// The vehicle has moved on from picking to the 3D confirmation, so the
+  /// booking dock (summary and Pay) comes up. A vehicle with no body has no
+  /// such step: its dock shows as soon as a seat is chosen.
+  bool _flowConfirmed = false;
 
   /// Selection generation token (corrigendum §7): a hold result from an
   /// older selection must never replace the hold of a newer selection.
@@ -337,7 +337,9 @@ class _TransitSeatSelectionScreenState
 
   /// One seat's price as the trip states it; "—" when the server sent none.
   String _seatPriceLabel(SeatAvailability availability, String seatId) {
-    final seat = availability.seats.where((s) => s.seatId == seatId).firstOrNull;
+    final seat = availability.seats
+        .where((s) => s.seatId == seatId)
+        .firstOrNull;
     if (availability.isCedi) {
       return AzMoney.ghsExact(seat?.fareGhs ?? availability.fareGhs) ?? '—';
     }
@@ -627,6 +629,13 @@ class _TransitSeatSelectionScreenState
             vehicleModel: trip?.vehicleModel,
           );
 
+          final seatBody = seat3dCatalogue.bodyFor(
+            make: trip?.vehicleMake,
+            model: trip?.vehicleModel,
+            passengerSeats: layout.totalSeats,
+          );
+          final hasBody = seatBody != null;
+
           return Column(
             children: [
               // Journey thread (Overhaul 03 §5.1): derived from the trip and
@@ -649,16 +658,17 @@ class _TransitSeatSelectionScreenState
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-                  child: RideSeatPicker(
-                    body: seat3dCatalogue.bodyFor(
-                      make: trip?.vehicleMake,
-                      model: trip?.vehicleModel,
-                      passengerSeats: layout.totalSeats,
-                    ),
+                  child: RideSeatFlow(
+                    body: seatBody,
                     layout: layout,
                     controller: _seatController,
                     tier: azTierOf(context, ref),
-                    initialView: widget.initialSeatView,
+                    onSelectionChanged: _syncSelection,
+                    onConfirmedChanged: (v) {
+                      if (mounted && v != _flowConfirmed) {
+                        setState(() => _flowConfirmed = v);
+                      }
+                    },
                     colors: RideSeatPickerColors(
                       accent: colors.accent,
                       onAccent: colors.accent.computeLuminance() > 0.5
@@ -697,7 +707,7 @@ class _TransitSeatSelectionScreenState
                   ),
                 ),
               ),
-              if (selected.isNotEmpty)
+              if (selected.isNotEmpty && (!hasBody || _flowConfirmed))
                 _BookingDock(
                   selected: selected,
                   fare: _totalFare(availability, selected),
