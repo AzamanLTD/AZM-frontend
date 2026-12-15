@@ -5,6 +5,7 @@ import 'package:azaman/demo/handlers/launch_handlers.dart';
 import 'package:azaman/demo/handlers/money_handlers.dart';
 import 'package:azaman/demo/handlers/orders_handlers.dart';
 import 'package:azaman/demo/handlers/rewards_handlers.dart';
+import 'package:azaman/demo/handlers/ride_handlers.dart';
 import 'package:azaman/demo/handlers/stay_handlers.dart';
 
 final List<DemoHandler> demoHandlers = <DemoHandler>[
@@ -13,5 +14,6 @@ final List<DemoHandler> demoHandlers = <DemoHandler>[
   identityHandler,
   ordersHandler,
   stayHandler,
+  rideHandler,
   rewardsHandler,
 ];

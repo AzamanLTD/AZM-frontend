@@ -1,0 +1,124 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:azaman/demo/demo_server.dart';
+import 'package:azaman/demo/demo_state.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
+import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/services/api_client.dart';
+
+Future<Map<String, dynamic>> _json(Future<dynamic> f) async =>
+    jsonDecode((await f).body) as Map<String, dynamic>;
+
+Future<double> _balance() async {
+  final b = await _json(DemoServer.get('/auth/me/1'));
+  return (b['user']['availableBalance'] as num).toDouble();
+}
+
+void main() {
+  setUp(() => DemoState.instance.reset());
+
+  test('the board lists departures in cedis and the date strip fills', () async {
+    final day = DateTime.now().add(const Duration(days: 3));
+    final key = day.toIso8601String().substring(0, 10);
+    final board = await _json(
+      DemoServer.get(
+        '/marketplace/transit/search?from=Accra&to=Kumasi&date=$key',
+      ),
+    );
+    final deps = (board['departures'] as List)
+        .map((d) => RideDeparture.fromJson(d as Map<String, dynamic>))
+        .toList();
+    expect(deps, isNotEmpty);
+    expect(deps.first.fromGhs, '120.00');
+    expect(deps.first.bookable, isTrue);
+
+    final days = await _json(
+      DemoServer.get(
+        '/marketplace/transit/search/days?from=Accra&to=Kumasi&start=$key&days=5',
+      ),
+    );
+    expect((days['days'] as List), hasLength(5));
+    final places = await _json(DemoServer.get('/marketplace/transit/places'));
+    expect((places['places'] as List).length, 5);
+  });
+
+  test(
+    'hold, book, pay: seat taken and wallet charged after the answer',
+    () async {
+      final before = await _balance();
+      final seats = SeatAvailability.fromJson(
+        await _json(
+          DemoServer.get('/marketplace/transit/trips/trip-001/seats'),
+        ),
+      );
+      expect(seats.currency, 'GHS');
+      final free = seats.seats.firstWhere(
+        (s) => s.status == SeatStatus.available,
+      );
+
+      final hold = await _json(
+        DemoServer.post('/marketplace/transit/trips/trip-001/holds', {
+          'seatIds': [free.seatId],
+        }),
+      );
+      expect(hold['hold']['minutes'], 8);
+
+      final q = TransitPaymentQuote.fromJson(
+        await _json(
+          DemoServer.get(
+            '/marketplace/transit/trips/trip-001/quote?seats=${free.seatId}',
+          ),
+        ),
+      );
+      expect(q.canPay, isTrue);
+      expect(await _balance(), before);
+
+      final res = BookSeatResult.fromJson(
+        await _json(
+          DemoServer.post('/marketplace/transit/trips/trip-001/book', {
+            'seatIds': [free.seatId],
+            'payWith': 'WALLET',
+            'expectedTotalGhs': q.totalGhs,
+          }),
+        ),
+      );
+      expect(res.paid, isTrue);
+      expect(await _balance(), lessThan(before));
+
+      final mine = await _json(DemoServer.get('/transit/bookings'));
+      final b = TransitBookingSummary.fromJson(
+        (mine['bookings'] as List).first as Map<String, dynamic>,
+      );
+      expect(b.origin, 'Accra');
+      expect(b.isCedi, isTrue);
+
+      await expectLater(
+        DemoServer.post('/marketplace/transit/trips/trip-001/holds', {
+          'seatIds': [free.seatId],
+        }),
+        throwsA(isA<ApiException>()),
+      );
+    },
+  );
+
+  test('cancelling a paid ticket returns the fare', () async {
+    final before = await _balance();
+    final q = TransitPaymentQuote.fromJson(
+      await _json(
+        DemoServer.get('/marketplace/transit/trips/trip-001-d4/quote?seats=9B'),
+      ),
+    );
+    final res = await _json(
+      DemoServer.post('/marketplace/transit/trips/trip-001-d4/book', {
+        'seatIds': ['9B'],
+        'payWith': 'WALLET',
+        'expectedTotalGhs': q.totalGhs,
+      }),
+    );
+    final id = res['booking']['id'] as String;
+    await DemoServer.delete('/marketplace/transit/bookings/$id');
+    expect(await _balance(), closeTo(before - 1.2 / 15.42, 0.05));
+  });
+}
