@@ -1,0 +1,192 @@
+// =============================================================================
+// STAY HOTEL PAGE — the hotel as a guest decides on it.
+//
+//   • the sticky bar carries the lowest confirmed cedi rate (else the lowest
+//     USDC rate, else "Price unavailable") and opens the booking flow;
+//   • the rating breakdown is counted from real reviews, never invented;
+//   • unknown facts show "—" or are left out ("since 1970" is not a fact);
+//   • a room-type card opens booking on that type.
+// =============================================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/marketplace/experiences/hotel/stay_hotel_page.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/hotel_models.dart';
+import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
+
+HotelRoom _room(
+  String id,
+  String type, {
+  String? ghs,
+  double usdc = 0,
+  String status = 'AVAILABLE',
+}) => HotelRoom(
+  id: id,
+  businessProfileId: 'biz-1',
+  roomNumber: id,
+  roomType: type,
+  floor: 1,
+  capacity: 2,
+  status: status,
+  basePriceUsdc: usdc,
+  priceGhs: ghs,
+  amenities: const ['Wi-Fi'],
+  imageUrls: const [],
+);
+
+BusinessReview _review(String id, int rating) => BusinessReview(
+  id: id,
+  businessProfileId: 'biz-1',
+  reviewerId: 1,
+  rating: rating,
+  sourceType: 'ORDER',
+  createdAt: DateTime(2026, 12, 1),
+  reviewerUsername: 'ama_k',
+  comment: 'Lovely stay',
+);
+
+BusinessProfile _business() => BusinessProfile.fromJson({
+  'id': 'biz-1',
+  'bizId': 'BIZ-STAY01',
+  'businessName': 'The Gallery',
+  'category': 'HOSPITALITY',
+  'isVerified': true,
+  'isSuspended': false,
+  'kybStatus': 'VERIFIED',
+  'averageRating': 4.8,
+  'reviewCount': 3,
+  'address': 'East Legon',
+  'amenities': ['Pool', 'Gym', 'WiFi'],
+  'createdAt': '1970-01-01T00:00:00.000Z',
+});
+
+void main() {
+  group('helpers', () {
+    test('amenity icons follow the words', () {
+      expect(stayAmenityIcon('Free WiFi'), stayAmenityIcon('wi-fi'));
+      expect(stayAmenityIcon('Pool'), isNot(stayAmenityIcon('Gym')));
+    });
+
+    test('rating counts only real stars', () {
+      final c = stayRatingCounts([
+        _review('a', 5),
+        _review('b', 5),
+        _review('c', 3),
+      ]);
+      expect(c, [0, 0, 1, 0, 2]);
+      expect(stayRatingCounts(const []), [0, 0, 0, 0, 0]);
+    });
+
+    test('from price: cedi first, then USDC, never 0', () {
+      expect(stayFromPriceLabel(const []), isNull);
+      expect(
+        stayFromPriceLabel([
+          _room('1', 'Std', ghs: '450.00'),
+          _room('2', 'Dlx', ghs: '900.00'),
+        ]),
+        contains('450.00'),
+      );
+      expect(
+        stayFromPriceLabel([_room('1', 'Std', usdc: 60)]),
+        contains('USDC'),
+      );
+      expect(stayFromPriceLabel([_room('1', 'Std')]), isNull);
+    });
+  });
+
+  Future<void> pump(
+    WidgetTester tester, {
+    required List<HotelRoom> rooms,
+    VoidCallback? onBook,
+    void Function(HotelRoomTypeSummary)? onType,
+  }) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          storefrontHotelRoomsProvider(
+            'BIZ-STAY01',
+          ).overrideWith((ref) async => rooms),
+        ],
+        child: MaterialApp(
+          home: StayHotelPage(
+            business: _business(),
+            photos: const [],
+            locations: const [],
+            isBookmarked: false,
+            onBack: () {},
+            onShare: () {},
+            onToggleBookmark: () {},
+            onBook: onBook ?? () {},
+            onBookRoomType: onType ?? (_) {},
+            onOpenReviews: () {},
+            onLaunch: (_) {},
+            loadReviews: () async => [
+              _review('a', 5),
+              _review('b', 5),
+              _review('c', 3),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+
+  testWidgets('the sticky bar shows the lowest cedi rate and opens booking', (
+    tester,
+  ) async {
+    var booked = 0;
+    await pump(
+      tester,
+      rooms: [
+        _room('1', 'Standard', ghs: '450.00'),
+        _room('2', 'Suite', ghs: '900.00'),
+      ],
+      onBook: () => booked++,
+    );
+    expect(find.byKey(const Key('stay-sticky-bar')), findsOneWidget);
+    expect(find.textContaining('450.00'), findsWidgets);
+    await tester.tap(find.byKey(const Key('stay-choose-dates')));
+    expect(booked, 1);
+  });
+
+  testWidgets('no known price says so and does not invent one', (tester) async {
+    await pump(tester, rooms: [_room('1', 'Standard')]);
+    expect(find.text('Price unavailable'), findsWidgets);
+  });
+
+  testWidgets('an epoch creation date is not shown as "since 1970"', (
+    tester,
+  ) async {
+    await pump(tester, rooms: [_room('1', 'Standard', ghs: '450.00')]);
+    expect(find.textContaining('1970'), findsNothing);
+    expect(find.textContaining('Hosted by The Gallery'), findsOneWidget);
+  });
+
+  testWidgets('a room-type card opens booking on that type', (tester) async {
+    HotelRoomTypeSummary? opened;
+    await pump(
+      tester,
+      rooms: [_room('1', 'Standard', ghs: '450.00')],
+      onType: (t) => opened = t,
+    );
+    final card = find.byKey(const Key('stay-room-Standard'));
+    await tester.scrollUntilVisible(
+      card,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    tester.widget<GestureDetector>(card).onTap!();
+    await tester.pump();
+    expect(opened?.type, 'Standard');
+  });
+}
