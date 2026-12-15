@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/labs/lab_flags.dart';
+import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/onboarding_conversation/conversation_action_bar.dart';
 import 'package:azaman/onboarding_conversation/conversation_animation.dart';
 import 'package:azaman/onboarding_conversation/conversation_controller.dart';
@@ -80,15 +81,28 @@ Future<void> _type(WidgetTester tester, String text) async {
 }
 
 void main() {
-  group('the one sign-up', () {
-    test('the conversation is no longer behind a Labs flag', () {
-      // It is the only sign-up now; a toggle that chose between it and the
-      // old form would be a lie.
+  group('the flag', () {
+    test('sign-up is the previous form until the flag is on', () {
+      // The conversation calls onboarding endpoints that are not deployed
+      // everywhere yet, so a real build only uses it once the flag is on.
+      final off = ProviderContainer();
+      addTearDown(off.dispose);
+      expect(off.read(conversationSignUpProvider), isFalse);
+    });
+
+    test('conversation sign-up is registered and off by default', () {
+      final f = labFlagById(LabIds.conversationOnboarding);
+      expect(f, isNotNull);
+      expect(f!.defaultEnabled, isFalse);
+    });
+
+    test('unknown or unloaded counts as off for feature code', () {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
       expect(
-        kLabFlags.map((f) => f.id),
-        isNot(contains('conversation_onboarding')),
+        c.read(labEnabledProvider(LabIds.conversationOnboarding)),
+        isFalse,
       );
-      expect(labFlagById('conversation_onboarding'), isNull);
     });
   });
 
