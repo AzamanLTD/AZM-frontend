@@ -16,3 +16,4 @@ lib/experience/launch/azaman_intro.dart | 1 | launch intro paint-layer focus pul
 lib/photo_studio/studio_renderer.dart | 3 | photo studio image processing (shadow, defocus); part of the exported photo, not chrome
 lib/widgets/liquid/liquid_engine.dart | 1 | liquid goo filter (blur then alpha threshold), a shape effect, not a frosted pane
 lib/widgets/restaurant_menu_flip_book.dart | 1 | ImageFiltered blur of the menu's own photo backdrop, not a backdrop pane
+lib/widgets/chat/chat_message_menu.dart | 1 | message menu scrim focus pull behind the lifted bubble, Full tier only, a dim layer not a frosted pane
