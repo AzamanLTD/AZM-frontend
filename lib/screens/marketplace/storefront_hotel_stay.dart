@@ -36,6 +36,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/hotel_building_picker.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
@@ -359,24 +360,9 @@ class StorefrontHotelStay extends ConsumerWidget {
                     if (image != null)
                       AzamanNetworkImage(imageUrl: image, fit: BoxFit.cover)
                     else
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              colors.accent.withValues(alpha: 0.85),
-                              colors.accent.withValues(alpha: 0.45),
-                            ],
-                          ),
-                        ),
-                        child: const Center(
-                          child: Icon(
-                            Icons.king_bed_rounded,
-                            size: 40,
-                            color: Colors.white,
-                          ),
-                        ),
+                      StayRoomThumb(
+                        roomType: t.roomType ?? t.type,
+                        accent: colors.accent,
                       ),
                     Positioned(
                       left: 10,
