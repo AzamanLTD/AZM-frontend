@@ -1,0 +1,140 @@
+// =============================================================================
+// AZAMAN — DEMO SESSION STATE
+//
+// Everything the demo "server" remembers while the app is open: which network
+// conditions to pretend, whether the launch edition is on, who joined an
+// early-access list, and a short log of the requests it answered.
+//
+// This is in memory only. Nothing here is written to the phone, so demo data
+// can never be read back by the real product, and "Reset demo data" returns
+// the session to its first state. Only ever read behind [DemoGuard.enabled].
+// =============================================================================
+
+import 'package:flutter/foundation.dart';
+
+/// The network conditions the demo server pretends to be in.
+enum DemoNetwork {
+  /// A good connection: answers in a few hundred milliseconds.
+  normal('Normal', 'A few hundred milliseconds per request'),
+
+  /// A poor connection: answers take two to four seconds.
+  slow('Slow', 'Two to four seconds per request'),
+
+  /// Every third change fails with a server error, reads still work.
+  flaky('Flaky', 'Every third change fails, then works on retry'),
+
+  /// No connection: every request fails at once.
+  offline('Offline', 'Every request fails: no connection');
+
+  const DemoNetwork(this.label, this.hint);
+
+  final String label;
+  final String hint;
+}
+
+/// One answered request, kept for the menu's "Recent requests" list.
+class DemoRequestLog {
+  const DemoRequestLog({
+    required this.method,
+    required this.path,
+    required this.status,
+    required this.millis,
+    required this.at,
+  });
+
+  final String method;
+  final String path;
+
+  /// The status the app saw. 0 means no answer (offline).
+  final int status;
+  final int millis;
+  final DateTime at;
+}
+
+class DemoState extends ChangeNotifier {
+  DemoState._();
+
+  /// The one session. Tests may call [reset] between cases.
+  static final DemoState instance = DemoState._();
+
+  /// True once the demo overlay is on screen, which is when delays are
+  /// applied. Unit tests that talk to the fake server directly never set it,
+  /// so they are not slowed down.
+  bool liveSession = false;
+
+  DemoNetwork _network = DemoNetwork.normal;
+  DemoNetwork get network => _network;
+  set network(DemoNetwork value) {
+    if (_network == value) return;
+    _network = value;
+    notifyListeners();
+  }
+
+  /// When true the very next change (anything but a read) fails once.
+  bool _failNext = false;
+  bool get failNext => _failNext;
+  set failNext(bool value) {
+    if (_failNext == value) return;
+    _failNext = value;
+    notifyListeners();
+  }
+
+  /// Launch edition ON: the waiting features sit behind the breakable glass.
+  /// OFF: the full edition, every feature open. Starts on, like the real
+  /// launch build.
+  bool _launchEdition = true;
+  bool get launchEdition => _launchEdition;
+  set launchEdition(bool value) {
+    if (_launchEdition == value) return;
+    _launchEdition = value;
+    notifyListeners();
+  }
+
+  /// Early-access features the member joined this session (wire names).
+  final Set<String> earlyAccessJoined = <String>{};
+
+  /// Counts changes so "flaky" can fail every third one.
+  int _changeCount = 0;
+
+  /// Named stores other demo slices keep their session data in. A slice asks
+  /// for its own map with [bucket] and everything in it is dropped on reset.
+  final Map<String, Map<String, Object?>> _buckets = {};
+
+  Map<String, Object?> bucket(String name) =>
+      _buckets.putIfAbsent(name, () => <String, Object?>{});
+
+  final List<DemoRequestLog> _log = <DemoRequestLog>[];
+  List<DemoRequestLog> get log => List.unmodifiable(_log);
+
+  void record(DemoRequestLog entry) {
+    _log.insert(0, entry);
+    if (_log.length > 40) _log.removeRange(40, _log.length);
+    notifyListeners();
+  }
+
+  /// Whether this change (a non-read) should fail under the current
+  /// conditions. Consumes a one-shot [failNext].
+  bool shouldFailChange() {
+    if (_failNext) {
+      _failNext = false;
+      notifyListeners();
+      return true;
+    }
+    if (_network != DemoNetwork.flaky) return false;
+    _changeCount += 1;
+    return _changeCount % 3 == 0;
+  }
+
+  /// Back to the first state: data, conditions and the log. The launch
+  /// edition returns to on.
+  void reset() {
+    _network = DemoNetwork.normal;
+    _failNext = false;
+    _launchEdition = true;
+    _changeCount = 0;
+    earlyAccessJoined.clear();
+    _buckets.clear();
+    _log.clear();
+    notifyListeners();
+  }
+}

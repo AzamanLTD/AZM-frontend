@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:azaman/config.dart';
-import 'package:azaman/data/demo_interceptor.dart';
+import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/services/api_client.dart';
@@ -212,7 +212,7 @@ class HotelMarketplaceService {
     // never flows through the durable instance. An endpoint the demo
     // interceptor does not handle falls through to the durable path.
     if (AppConfig.demoMode) {
-      final m = DemoInterceptor.tryPost(endpoint, body);
+      final m = await DemoServer.post(endpoint, body);
       if (m != null) {
         return _parseReservation(m.body, statusCode: m.statusCode);
       }
