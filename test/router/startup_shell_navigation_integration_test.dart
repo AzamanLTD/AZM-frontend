@@ -44,6 +44,7 @@ import 'package:azaman/experience/launch/azaman_intro.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/config.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/main.dart' show MainWrapper;
 import 'package:go_router/go_router.dart';
 import 'package:azaman/router/app_router.dart' show createAppRouter;
@@ -209,6 +210,12 @@ Future<void> _openAndAssertStays(
 void main() {
   // Every boot plays the real entrance, not the once-per-process replay.
   setUp(resetLaunchPlayGuard);
+
+  // These journeys prove the router's navigation mechanics through the real
+  // Send and Convert screens, so they run in the full edition. The launch
+  // edition's redirect of those addresses is covered in test/launch.
+  setUp(() => LaunchEdition.active = false);
+  tearDown(() => LaunchEdition.active = LaunchEdition.buildDefault);
 
   testWidgets('demo boot: the shell is reached exactly once', (tester) async {
     await _bootDemoShell(tester);

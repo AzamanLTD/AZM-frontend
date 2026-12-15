@@ -57,6 +57,8 @@ import 'package:azaman/screens/splash_screen.dart';
 import 'package:azaman/screens/auth/login_screen.dart';
 import 'package:azaman/onboarding_conversation/conversation_screen.dart';
 import 'package:azaman/screens/intro/app_intro_screen.dart';
+import 'package:azaman/launch/launch_coming_soon_screen.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/screens/bills/bills_add_account_screen.dart';
 import 'package:azaman/screens/bills/bills_home_screen.dart';
 import 'package:azaman/screens/bills/bills_pay_screen.dart';
@@ -191,6 +193,13 @@ GoRouter _buildAppRouter() => GoRouter(
       return azamanDeepLinkToLocation(state.uri);
     }
     final path = state.uri.path;
+    // Launch edition (plan C.3): a link to a feature that waits lands on the
+    // calm Coming soon page, before any other check (the Susu invite link is a
+    // public route and is covered too). The screen behind it is never built.
+    if (LaunchEdition.active) {
+      final waiting = launchFeatureForPath(path);
+      if (waiting != null) return AzRoutes.comingSoon(waiting.id);
+    }
     // A referral link has no page: hold its code for sign-up, then go to
     // the start (splash / sign-in).
     if (path.startsWith('/invite/')) {
@@ -251,6 +260,21 @@ GoRouter _buildAppRouter() => GoRouter(
       path: AzRoutes.shell,
       name: AzRouteNames.shell,
       builder: (context, state) => const MainWrapper(),
+    ),
+
+    // ── Launch edition: the calm state for a feature that waits ────────────
+    GoRoute(
+      path: '/coming-soon/:feature',
+      name: AzRouteNames.comingSoon,
+      pageBuilder: (context, state) => risePage(
+        key: state.pageKey,
+        restorationId: state.name,
+        child: LaunchComingSoonScreen(
+          feature:
+              LaunchFeature.byId(state.pathParameters['feature']) ??
+              LaunchFeature.walletTools,
+        ),
+      ),
     ),
 
     // ── Boot-flow destinations (the splash exits via go()) ─────────────────

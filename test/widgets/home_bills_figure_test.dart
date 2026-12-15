@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/bills/bills_gateway.dart';
@@ -186,6 +187,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          // The full edition: the Bills pill carries its reminder bar. The
+          // launch edition shows no figure (see home_bubbles_test.dart).
+          launchEditionServerProvider.overrideWith((ref) => false),
           moneyAccessProvider.overrideWith((ref) => _unlocked()),
           savedBillAccountsProvider.overrideWith(
             (ref) async => [_bill('a', day: dueDay, alias: 'Electricity')],

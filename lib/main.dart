@@ -6,6 +6,7 @@
 // =============================================================================
 
 import 'dart:async';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/pending_deep_link.dart';
 import 'dart:convert';
 import 'dart:isolate';
@@ -287,6 +288,11 @@ class AzamanApp extends ConsumerWidget {
     // opens Settings. Provider is single-instantiated by the root ProviderScope;
     // no second provider or sink is created here.
     final sensory = ref.watch(sensoryProvider);
+
+    // Launch edition: keep the router's plain flag in step with the provider.
+    // Written during build on purpose, so it is already right for the first
+    // link the router sees after this frame.
+    LaunchEdition.active = ref.watch(launchEditionProvider);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(

@@ -26,6 +26,7 @@ class LabsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
     final labs = ref.watch(labsProvider);
+    final flags = visibleLabFlags;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -76,7 +77,7 @@ class LabsScreen extends ConsumerWidget {
             ),
             child: Column(
               children: [
-                for (var i = 0; i < kLabFlags.length; i++) ...[
+                for (var i = 0; i < flags.length; i++) ...[
                   if (i > 0)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -87,12 +88,12 @@ class LabsScreen extends ConsumerWidget {
                       ),
                     ),
                   _LabRow(
-                    flag: kLabFlags[i],
+                    flag: flags[i],
                     colors: colors,
                     labs: labs,
                     onChanged: (v) => ref
                         .read(labsProvider.notifier)
-                        .setEnabled(kLabFlags[i].id, v),
+                        .setEnabled(flags[i].id, v),
                   ),
                 ],
               ],
