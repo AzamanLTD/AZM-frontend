@@ -50,6 +50,7 @@ const List<(List<String>, EatDishKind)> _dishRules = [
     EatDishKind.breakfast,
   ),
   (['rice', 'jollof', 'waakye', 'fried rice'], EatDishKind.rice),
+  (['bofrot', 'puff puff', 'doughnut', 'donut'], EatDishKind.dessert),
   (
     [
       'grill',
@@ -81,11 +82,14 @@ const List<(List<String>, EatDishKind)> _dishRules = [
       'cocktail',
       'coffee',
       'tea',
+      'wine',
+      'asana',
+      'beer',
     ],
     EatDishKind.drink,
   ),
   (
-    ['dessert', 'sweet', 'cake', 'ice cream', 'bakery', 'pastry'],
+    ['dessert', 'sweet', 'cake', 'ice cream', 'bakery', 'pastry', 'sundae'],
     EatDishKind.dessert,
   ),
   (
@@ -99,6 +103,11 @@ const List<(List<String>, EatDishKind)> _dishRules = [
       'indomie',
       'fish',
       'seafood',
+      'kelewele',
+      'plantain',
+      'beans',
+      'red red',
+      'tilapia',
     ],
     EatDishKind.bowl,
   ),

@@ -507,11 +507,11 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     (_) => MediaViewerScreen(
       items: const [
         MediaViewerItem(
-          url: DemoMedia.rCover,
+          url: DemoMedia.photoRestaurantA,
           type: 'IMAGE',
           caption: 'Jollof at Chef Abby\'s',
         ),
-        MediaViewerItem(url: DemoMedia.rAlt, type: 'IMAGE'),
+        MediaViewerItem(url: DemoMedia.photoRestaurantB, type: 'IMAGE'),
       ],
       heroTag: 'demo-media',
     ),

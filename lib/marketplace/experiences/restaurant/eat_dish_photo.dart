@@ -18,6 +18,9 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_renders.dart'
+    show eatDishKindFor;
+import 'package:azaman/visual/az_vertical_art.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
 /// The picture a dish leads with and whether it is a Photo Studio cut-out.
@@ -78,7 +81,12 @@ class EatDishPhoto extends StatelessWidget {
     final well = colors.textPrimary.withValues(alpha: 0.05);
     final r = radius ?? AzRadius.lg;
     Widget picture;
-    if (url == null) {
+    final kind = url == null ? eatDishKindFor(product.name) : null;
+    if (kind != null) {
+      // No photo: an illustration of this KIND of dish on a tile (never a
+      // stock picture pretending to be the dish), each tile toned by name.
+      picture = AzDishArt(kind: kind, seed: artSeedOf(product.name) % 9);
+    } else if (url == null) {
       picture = ColoredBox(
         color: well,
         child: Center(
