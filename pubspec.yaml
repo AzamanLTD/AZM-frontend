@@ -210,6 +210,8 @@ flutter:
   # Fragment shaders (lib/visual). Compiled at build time.
   shaders:
     - shaders/az_lit.frag
+    - shaders/porthole.frag
+    - shaders/porthole_lens.frag
 
   # Binance-style assets
   assets:
