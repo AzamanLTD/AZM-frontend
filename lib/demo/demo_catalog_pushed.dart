@@ -10,6 +10,32 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:azaman/data/demo_seed_data.dart';
+import 'package:azaman/data/demo_seed_marketplace.dart';
+import 'package:azaman/demo/demo_extras.dart';
+import 'package:azaman/demo/demo_fixtures.dart';
+import 'package:azaman/marketplace/shop/shop_aisles_screen.dart';
+import 'package:azaman/marketplace/shop/shop_order_screen.dart';
+import 'package:azaman/marketplace/shop/shop_shelf_wall_screen.dart';
+import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
+import 'package:azaman/models/story_model.dart';
+import 'package:azaman/photo_studio/photo_studio_screen.dart';
+import 'package:azaman/photo_studio/product_photos_screen.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/rewards/voucher_code_screen.dart';
+import 'package:azaman/screens/chat/media_viewer_screen.dart';
+import 'package:azaman/screens/marketplace/catalog_storefront_screen.dart';
+import 'package:azaman/screens/marketplace/dinein_restaurant_ordering_screen.dart';
+import 'package:azaman/screens/marketplace/receipt_screen.dart';
+import 'package:azaman/screens/qr_scanner_screen.dart';
+import 'package:azaman/screens/susu/susu_warning_screen.dart';
+import 'package:azaman/screens/susu/vouch_form_screen.dart';
+import 'package:azaman/screens/trade_summary_screen.dart';
+import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
 
 import 'package:azaman/azaman_id/azaman_id_screen.dart';
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
@@ -473,28 +499,181 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     'vendor_settings_screen.dart',
     (_) => const VendorSettingsScreen(),
   ),
+  _p(
+    'media-viewer',
+    'Photo viewer',
+    DemoGroups.chat,
+    'media_viewer_screen.dart',
+    (_) => MediaViewerScreen(
+      items: const [
+        MediaViewerItem(
+          url: DemoMedia.rCover,
+          type: 'IMAGE',
+          caption: 'Jollof at Chef Abby\'s',
+        ),
+        MediaViewerItem(url: DemoMedia.rAlt, type: 'IMAGE'),
+      ],
+      heroTag: 'demo-media',
+    ),
+  ),
+  _p(
+    'qr-scanner',
+    'Scan a code',
+    DemoGroups.money,
+    'qr_scanner_screen.dart',
+    (_) => const QrScannerScreen(),
+    hint: 'Needs the camera.',
+  ),
+  _p(
+    'receipt',
+    'Receipt',
+    DemoGroups.orders,
+    'receipt_screen.dart',
+    (_) => ReceiptScreen(
+      invoice: DemoFixtures.invoice(),
+      businessName: "Chef Abby's",
+    ),
+  ),
+  _p(
+    'dinein-ordering',
+    'Order at your table',
+    DemoGroups.eat,
+    'dinein_restaurant_ordering_screen.dart',
+    (_) => DineInRestaurantOrderingScreen(tab: DemoFixtures.dineInTab()),
+  ),
+  _p(
+    'shop-aisles',
+    'Walk the aisles',
+    DemoGroups.shop,
+    'shop_aisles_screen.dart',
+    (_) => ShopAislesScreen(
+      businessProfileId: 'retail-001',
+      businessName: 'Mr. Price',
+      retailOf: DemoFixtures.retailOf,
+    ),
+  ),
+  _p(
+    'shop-shelf',
+    'A shelf',
+    DemoGroups.shop,
+    'shop_shelf_wall_screen.dart',
+    (_) => ShopShelfWallScreen(
+      businessProfileId: 'retail-001',
+      businessName: 'Mr. Price',
+      shelfKey: 'more',
+      title: 'More from Mr. Price',
+      retailOf: DemoFixtures.retailOf,
+    ),
+  ),
+  _p(
+    'shop-order',
+    'A shop order',
+    DemoGroups.orders,
+    'shop_order_screen.dart',
+    (_) => const ShopOrderScreen(orderId: 'ord-demo-h2'),
+  ),
+  _p(
+    'shop-staff-orders',
+    'Shop work: orders',
+    DemoGroups.worker,
+    'shop_staff_orders_screen.dart',
+    (_) => const ShopStaffOrdersScreen(canWork: true, storeName: 'Mr. Price'),
+  ),
+  _p(
+    'catalog-storefront',
+    'Catalogue store page',
+    DemoGroups.market,
+    'catalog_storefront_screen.dart',
+    (_) => Consumer(
+      builder: (context, ref, _) => CatalogStorefrontScreen(
+        business: DemoFixtures.business(DemoMarketplaceSeed.retail2BizId),
+        sections: const [],
+        uncategorisedProducts: DemoFixtures.products('retail-002'),
+        colors: ref.watch(themeProvider).colors,
+        catalogLabel: 'Products',
+        productRowBuilder: (p) =>
+            ListTile(title: Text(p.name), subtitle: Text(p.description ?? '')),
+      ),
+    ),
+  ),
+  _p(
+    'story-viewer',
+    'Story viewer',
+    DemoGroups.stories,
+    'story_viewer_screen.dart',
+    (_) => StoryViewerScreen(
+      groups: [
+        for (final g in (DemoSeedData.storiesFeed()['groups'] as List))
+          StoryGroup.fromJson(Map<String, dynamic>.from(g as Map)),
+      ],
+    ),
+  ),
+  _p(
+    'susu-warning',
+    'Susu warning',
+    DemoGroups.savings,
+    'susu_warning_screen.dart',
+    (_) => const SusuWarningScreen(
+      susuGroupId: 'susu-1',
+      contributionUsdc: 20,
+      frequency: 'WEEKLY',
+      totalCycles: 10,
+    ),
+  ),
+  _p(
+    'vouch-form',
+    'Vouch for a friend',
+    DemoGroups.savings,
+    'vouch_form_screen.dart',
+    (_) => VouchFormScreen(vouch: DemoFixtures.vouch()),
+  ),
+  _p(
+    'voucher-code',
+    'Voucher code',
+    DemoGroups.rewards,
+    'voucher_code_screen.dart',
+    (_) => VoucherCodeScreen(voucher: DemoFixtures.voucher()),
+    depth: DemoDepth.live,
+  ),
+  _p(
+    'trade-summary',
+    'Trade summary',
+    DemoGroups.money,
+    'trade_summary_screen.dart',
+    (_) => TradeSummaryScreen(tradeData: DemoFixtures.trade()),
+  ),
+  _p(
+    'photo-studio',
+    'Photo Studio',
+    DemoGroups.business,
+    'photo_studio_screen.dart',
+    (_) => const _DemoPhotoStudio(),
+  ),
+  _p(
+    'product-photos',
+    'Product photos',
+    DemoGroups.business,
+    'product_photos_screen.dart',
+    (_) => const ProductPhotosScreen(),
+  ),
 ];
 
 /// Screens with no builder above, each with how a member reaches it. They need
 /// a model object that only the screen that opens them can build; they are
 /// shown through that screen in demo.
-const Map<String, String> demoPushedNotListed = {
-  'catalog_storefront_screen.dart':
-      'Opened by the store page of a catalogue business.',
-  'dinein_restaurant_ordering_screen.dart':
-      'Opened by joining a table by code.',
-  'media_viewer_screen.dart': 'Opened by tapping a photo or video in a chat.',
-  'photo_studio_screen.dart': 'Opened by Add photo on a product.',
-  'product_photos_screen.dart': 'Opened by Photos on a product.',
-  'qr_scanner_screen.dart': 'Opened by Scan on Home and Pay (camera).',
-  'receipt_screen.dart': 'Opened by Receipt on a paid invoice.',
-  'shop_aisles_screen.dart': 'Opened by Aisles on a store page.',
-  'shop_order_screen.dart': 'Opened by an order in My orders.',
-  'shop_shelf_wall_screen.dart': 'Opened by a shelf on a store page.',
-  'shop_staff_orders_screen.dart': 'Opened by Orders in Shop work mode.',
-  'story_viewer_screen.dart': 'Opened by a story ring.',
-  'susu_warning_screen.dart': 'Opened by the Susu set-up before it starts.',
-  'trade_summary_screen.dart': 'Opened by a finished trade.',
-  'vouch_form_screen.dart': 'Opened by a vouch request.',
-  'voucher_code_screen.dart': 'Opened by a voucher in Rewards.',
-};
+const Map<String, String> demoPushedNotListed = <String, String>{};
+
+/// The studio needs a photo on disk; the story editor's demo photo serves.
+class _DemoPhotoStudio extends StatelessWidget {
+  const _DemoPhotoStudio();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Object?>(
+    future: storyEditorExtra(),
+    builder: (context, snap) {
+      final data = snap.data;
+      if (data is! Map) return const Scaffold(body: SizedBox.shrink());
+      return PhotoStudioScreen(photoPath: (data['mediaFile'] as File).path);
+    },
+  );
+}
