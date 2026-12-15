@@ -969,7 +969,7 @@ class _RequestBubble extends StatelessWidget {
     // Active = the sky's ink (the stage's one solid accent), never a
     // fixed green that clashes with the blush Request sky.
     final activeSurface = colors.accent;
-    final idleInk = colors.textTertiary;
+    final idleInk = colors.textPrimary;
     final activeInk = colors.onAccent;
 
     return Semantics(

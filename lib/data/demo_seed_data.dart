@@ -651,6 +651,15 @@ class DemoSeedData {
       'liveCorporateRate': 15.45,
       'rateSource': 'YELLOWCARD',
       'lastSync': _minutesAgo(3),
+      // The freshness contract the app requires before it will use a rate,
+      // so a cedi transfer can be composed and reviewed in the demo.
+      'pair': 'USDC/GHS',
+      'settlementCurrency': 'USDC',
+      'displayCurrency': 'GHS',
+      'isFresh': true,
+      'lastExternalSync': DateTime.now().toUtc().toIso8601String(),
+      'externalRateAgeSeconds': 5,
+      'rateFreshnessMaxAgeSeconds': 900,
     },
   };
 

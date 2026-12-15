@@ -1257,10 +1257,10 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                       const SizedBox(height: 10),
                       Row(
                         children: [
-                          _Avatar(
-                            colors: colors,
-                            url: recipient.avatarUrl,
+                          AzSquircleAvatar(
                             name: recipient.name,
+                            url: recipient.avatarUrl,
+                            size: 48,
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -1302,7 +1302,15 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                               ],
                             ),
                           ),
-                          _FriendChip(colors: colors),
+                          Text(
+                            'Friend',
+                            key: const ValueKey('send-friend-chip'),
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
                         ],
                       ),
                       const Divider(height: 28),
@@ -1594,62 +1602,6 @@ class _BalanceChip extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
       ),
     );
-  }
-}
-
-class _FriendChip extends StatelessWidget {
-  const _FriendChip({required this.colors});
-  final AzamanColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const ValueKey('send-friend-chip'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: colors.accentSurface,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        'Friend',
-        style: TextStyle(
-          color: colors.accent,
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-}
-
-class _Avatar extends StatelessWidget {
-  const _Avatar({required this.colors, this.url, required this.name});
-  final AzamanColors colors;
-  final String? url;
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
-    final skin = AzStageSkin.maybeOf(context);
-    final circle = CircleAvatar(
-      radius: 18,
-      backgroundColor: skin?.ink.withValues(alpha: skin.isDark ? 0.16 : 0.10) ?? colors.accentSurface,
-      backgroundImage: url != null ? NetworkImage(url!) : null,
-      child: url == null
-          ? Text(
-              initial,
-              style: TextStyle(
-                color: skin?.ink ?? colors.accent,
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-              ),
-            )
-          : null,
-    );
-    // The avatar INITIAL is presentation-only — it is never a recipient
-    // identity (see SendRecipient's placeholder guard).
-    return Semantics(label: name, image: url != null, child: circle);
   }
 }
 
