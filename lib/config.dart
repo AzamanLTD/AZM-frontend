@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 
 // =============================================================================
 // AZAMAN V4 — ENVIRONMENT CONFIGURATION
@@ -80,13 +80,25 @@ class AppConfig {
   );
   static bool? _demoModeOverride;
   static bool get demoMode => _demoModeOverride ?? _demoModeCompileTime;
-  static void enableDemoMode() => _demoModeOverride = true;
+  static void enableDemoMode() {
+    _demoModeOverride = true;
+    demoModeListenable.value = true;
+  }
+
+  /// Tells the demo overlay when demo mode starts after launch (the login
+  /// screen's "Try Demo" button). Seeded from the compile-time flag.
+  static final ValueNotifier<bool> demoModeListenable = ValueNotifier<bool>(
+    _demoModeCompileTime,
+  );
 
   /// Test-only: clears the runtime demo override so the compile-time
   /// flag governs again — needed to exercise the router's real auth
   /// redirect (demo mode deliberately bypasses auth gating).
   @visibleForTesting
-  static void clearDemoModeOverrideForTest() => _demoModeOverride = null;
+  static void clearDemoModeOverrideForTest() {
+    _demoModeOverride = null;
+    demoModeListenable.value = _demoModeCompileTime;
+  }
 
   static String get apiUrl => '$baseUrl/api';
 

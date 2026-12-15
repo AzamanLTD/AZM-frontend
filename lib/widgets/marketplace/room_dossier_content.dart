@@ -22,6 +22,7 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
@@ -85,6 +86,12 @@ class RoomDossierContent extends StatelessWidget {
           quote: quote,
           nights: nights,
           pricing: pricing,
+        ),
+        const SizedBox(height: AzSpace.md),
+        StayRoomPreview(
+          roomType: room.roomType == 'ROOM' ? null : room.roomType,
+          bed: room.bedConfig,
+          mutedColor: colors.textTertiary,
         ),
         const SizedBox(height: AzSpace.md),
         _PlanHero(room: room, floorMates: floorMates, colors: colors),

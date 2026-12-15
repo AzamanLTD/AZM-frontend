@@ -7,6 +7,7 @@
 
 import 'dart:async';
 
+import 'package:azaman/demo/demo_overlay.dart';
 import 'package:azaman/launch/early_access_signup.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/launch/launch_edition_sync.dart';
@@ -245,7 +246,7 @@ Future<void> _bootstrap() async {
 
   runZonedGuarded<Future<void>>(
     () async {
-      runApp(const ProviderScope(child: AzamanApp()));
+      runApp(const DemoSessionHost(child: AzamanApp()));
     },
     (Object error, StackTrace stack) {
       debugPrint('[AZM-ZONE] Uncaught async error: $error\n$stack');
@@ -324,31 +325,33 @@ class AzamanApp extends ConsumerWidget {
         // router's page stack and any widget that opts in via
         // restorationId / RestorationMixin (scroll offsets, page state).
         restorationScopeId: 'root',
-        builder: (context, child) => RouteDepthTrackerHost(
-          tracker: routeDepthTracker,
-          child: AzMotionScope(
-            notifier: sensory,
-            child: ThemedAppBackdrop(
-              child: AzamanConnectivityBanner(
-                // NEW-C: the depth-aware contextual nav band mounts ABOVE
-                // the navigator so it can own the bottom edge while a
-                // pushed route owns the screen (the shell's own pill is
-                // covered by any router push). The band hides itself at
-                // depth 0, when no shell is engaged, and whenever an
-                // imperative route covers the top router page.
-                child: Stack(
-                  children: [
-                    child ?? const SizedBox.shrink(),
-                    const Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: ContextualNavBand(),
-                    ),
-                    // App-wide money privacy gate: relocks when the app
-                    // leaves the foreground. Paints nothing itself.
-                    const MoneyLockLifecycleGuard(child: SizedBox.shrink()),
-                  ],
+        builder: (context, child) => DemoOverlay(
+          child: RouteDepthTrackerHost(
+            tracker: routeDepthTracker,
+            child: AzMotionScope(
+              notifier: sensory,
+              child: ThemedAppBackdrop(
+                child: AzamanConnectivityBanner(
+                  // NEW-C: the depth-aware contextual nav band mounts ABOVE
+                  // the navigator so it can own the bottom edge while a
+                  // pushed route owns the screen (the shell's own pill is
+                  // covered by any router push). The band hides itself at
+                  // depth 0, when no shell is engaged, and whenever an
+                  // imperative route covers the top router page.
+                  child: Stack(
+                    children: [
+                      child ?? const SizedBox.shrink(),
+                      const Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: ContextualNavBand(),
+                      ),
+                      // App-wide money privacy gate: relocks when the app
+                      // leaves the foreground. Paints nothing itself.
+                      const MoneyLockLifecycleGuard(child: SizedBox.shrink()),
+                    ],
+                  ),
                 ),
               ),
             ),

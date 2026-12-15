@@ -229,6 +229,7 @@ flutter:
     - assets/visual/pouch/
     - assets/visual/vehicles/
     - assets/render/eat/
+    - assets/render/stay/
 
   # Bundled Inter variable font (replaces runtime GoogleFonts.inter() fetch
   # from fonts.gstatic.com — that network round-trip was adding load-time

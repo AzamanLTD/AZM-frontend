@@ -37,6 +37,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/building_cross_section.dart';
 import 'package:azaman/widgets/marketplace/hotel_arrival_sheet.dart';
@@ -839,13 +840,7 @@ class _ShowcaseSliderState extends State<_ShowcaseSlider> {
   @override
   Widget build(BuildContext context) {
     if (widget.images.isEmpty) {
-      return Container(
-        height: 220,
-        color: widget.colors.accent.withValues(alpha: 0.1),
-        child: Center(
-          child: Icon(Icons.hotel, size: 52, color: widget.colors.accent),
-        ),
-      );
+      return const StayFacadeHero(height: 220);
     }
     return Stack(
       children: [
