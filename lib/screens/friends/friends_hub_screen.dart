@@ -14,6 +14,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/screens/contacts_screen.dart';
 import 'package:azaman/screens/story_viewer_screen.dart';
+import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:azaman/widgets/chat_unread_badge.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:azaman/widgets/premium_glass_container.dart';
@@ -1168,9 +1169,13 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       return ColoredBox(
         color: tone.lowerFill,
         child: Center(
-          child: CircularProgressIndicator(
-            color: tone.unreadInk,
-            strokeWidth: 2,
+          // The Rive loader; the original spinner stays as its fallback.
+          child: AzRiveLoader(
+            accent: tone.unreadInk,
+            fallback: CircularProgressIndicator(
+              color: tone.unreadInk,
+              strokeWidth: 2,
+            ),
           ),
         ),
       );
