@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:azaman/launch/launch_edition.dart'
+    show launchEditionServerProvider;
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_profile_service.dart';
@@ -32,7 +34,10 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [unlockedMoneyAccess()],
+        overrides: [
+          unlockedMoneyAccess(),
+          launchEditionServerProvider.overrideWith((ref) => false),
+        ],
         child: MaterialApp(
           theme: ThemeProvider.getThemeData(AzamanTheme.light),
           home: Scaffold(
@@ -51,7 +56,10 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [unlockedMoneyAccess()],
+        overrides: [
+          unlockedMoneyAccess(),
+          launchEditionServerProvider.overrideWith((ref) => false),
+        ],
         child: MaterialApp(
           theme: ThemeProvider.getThemeData(AzamanTheme.light),
           home: Scaffold(

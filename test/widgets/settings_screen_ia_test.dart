@@ -20,6 +20,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart'
+    show launchEditionServerProvider;
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -59,6 +61,7 @@ void main() {
   Widget harness(ThemeProvider tp, {User? user}) => UncontrolledProviderScope(
     container: ProviderContainer(
       overrides: [
+        launchEditionServerProvider.overrideWith((ref) => false),
         themeProvider.overrideWith((ref) => tp),
         // The redesign reads identity (AZM ID + KYC chip) from the
         // auth stream — stub it so no network work runs under test.

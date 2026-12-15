@@ -14,6 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart'
+    show launchEditionServerProvider;
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
@@ -347,7 +349,10 @@ void main() {
     );
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [hotelMarketplaceServiceProvider.overrideWithValue(svc)],
+        overrides: [
+          hotelMarketplaceServiceProvider.overrideWithValue(svc),
+          launchEditionServerProvider.overrideWith((ref) => false),
+        ],
         child: MaterialApp.router(routerConfig: router),
       ),
     );
@@ -439,7 +444,10 @@ void main() {
       );
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [hotelMarketplaceServiceProvider.overrideWithValue(svc)],
+          overrides: [
+            hotelMarketplaceServiceProvider.overrideWithValue(svc),
+            launchEditionServerProvider.overrideWith((ref) => false),
+          ],
           child: MaterialApp.router(routerConfig: router),
         ),
       );
