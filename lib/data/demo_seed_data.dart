@@ -124,6 +124,48 @@ class DemoSeedData {
       case '101':
         return {
           'messages': [
+            // Earlier in the thread: a photo, a voice note, a file and a link,
+            // so the thread Recap has something real to count.
+            {
+              'id': 'm101-0a',
+              'senderId': 2,
+              'senderUsername': 'Bella',
+              'content': '',
+              'messageType': 'IMAGE',
+              'mediaUrl':
+                  'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/15f5c05c3_generated_image.png',
+              'createdAt': _hoursAgo(30),
+              'status': 'READ',
+            },
+            {
+              'id': 'm101-0b',
+              'senderId': 1,
+              'senderUsername': demoUsername,
+              'content': '',
+              'messageType': 'AUDIO',
+              'mediaUrl': 'https://example.invalid/demo/voice-note.m4a',
+              'createdAt': _hoursAgo(29),
+              'status': 'READ',
+            },
+            {
+              'id': 'm101-0c',
+              'senderId': 2,
+              'senderUsername': 'Bella',
+              'content': 'Republic Bar menu.pdf',
+              'messageType': 'DOCUMENT',
+              'mediaUrl': 'https://example.invalid/demo/menu.pdf',
+              'createdAt': _hoursAgo(28),
+              'status': 'READ',
+            },
+            {
+              'id': 'm101-0d',
+              'senderId': 2,
+              'senderUsername': 'Bella',
+              'content': 'https://azaman.app/demo-event',
+              'messageType': 'LINK',
+              'createdAt': _hoursAgo(27),
+              'status': 'READ',
+            },
             {
               'id': 'm101-1',
               'senderId': 2,
