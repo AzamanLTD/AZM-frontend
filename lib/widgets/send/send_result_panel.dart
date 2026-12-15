@@ -28,7 +28,23 @@ class SendResultPanel extends StatelessWidget {
     this.secondaryAmountText,
     this.sealAccent,
     this.secondaryAmountLabel = 'Transferred as',
+    this.title = 'Sent',
+    this.detailText,
+    this.footnoteText,
+    this.isRequest = false,
   });
+
+  /// "Sent" for a transfer; "Requested" for Request, Split and Pay for me.
+  final String title;
+
+  /// Replaces the "to Name (@handle)" line (e.g. "from 3 friends").
+  final String? detailText;
+
+  /// Replaces the chat note. A request shows only the text it is given.
+  final String? footnoteText;
+
+  /// A request moved no money: the wire line and the chat note are hidden.
+  final bool isRequest;
 
   final AzamanColors colors;
 
@@ -100,7 +116,7 @@ class SendResultPanel extends StatelessWidget {
                     ),
                     const SizedBox(height: 18),
                     Text(
-                      'Sent',
+                      title,
                       key: const ValueKey('send-success-title'),
                       textAlign: TextAlign.center,
                       style: TextStyle(
@@ -125,9 +141,10 @@ class SendResultPanel extends StatelessWidget {
                     const SizedBox(height: 10),
                     rise(
                       Text(
-                        handle.isEmpty
-                            ? 'to $recipientName'
-                            : 'to $recipientName ($handle)',
+                        detailText ??
+                            (handle.isEmpty
+                                ? 'to $recipientName'
+                                : 'to $recipientName ($handle)'),
                         key: const ValueKey('send-success-detail'),
                         textAlign: TextAlign.center,
                         style: TextStyle(color: colors.textPrimary, fontSize: 15, fontWeight: FontWeight.w600),
@@ -137,20 +154,23 @@ class SendResultPanel extends StatelessWidget {
                     if (secondaryAmountText != null) ...[
                       const SizedBox(height: 6),
                       Text(
-                        '$secondaryAmountLabel $secondaryAmountText',
+                        '$secondaryAmountLabel $secondaryAmountText'.trim(),
                         key: const ValueKey('send-success-wire-amount'),
                         textAlign: TextAlign.center,
                         style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
                       ),
                     ],
-                    const SizedBox(height: 6),
-                    Text(
-                      'The transfer appears in your conversation with '
-                      '${handle.isEmpty ? recipientName : handle}.',
-                      key: const ValueKey('send-success-chat-note'),
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: colors.textTertiary, fontSize: 12.5),
-                    ),
+                    if (footnoteText != null || !isRequest) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        footnoteText ??
+                            'The transfer appears in your conversation with '
+                                '${handle.isEmpty ? recipientName : handle}.',
+                        key: const ValueKey('send-success-chat-note'),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: colors.textTertiary, fontSize: 12.5),
+                      ),
+                    ],
                   ],
                 ),
               ),

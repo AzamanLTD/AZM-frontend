@@ -91,7 +91,18 @@ class SendParty extends StatelessWidget {
     required this.onClear,
     required this.dangerColor,
     this.compact = false,
+    this.starred = false,
+    this.onToggleStar,
+    this.emptyLabel = 'Who?',
+    this.emptyCaption = 'Name, @username or AZM ID',
   });
+
+  /// Whether the chosen person is a favourite, and the toggle. Null toggle
+  /// hides the star (e.g. a person with no canonical handle).
+  final bool starred;
+  final VoidCallback? onToggleStar;
+  final String emptyLabel;
+  final String emptyCaption;
 
   /// The theme's danger colour, for "Not connected" only.
   final Color dangerColor;
@@ -141,12 +152,12 @@ class SendParty extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  lookingUp ? 'Finding recipient…' : 'Who?',
+                  lookingUp ? 'Finding recipient…' : emptyLabel,
                   style: AzStageType.pillTitle(ink).copyWith(fontSize: 16),
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Name, @username, AZM ID or phone',
+                  emptyCaption,
                   style: AzStageType.line(muted).copyWith(fontSize: 12),
                 ),
               ],
@@ -174,6 +185,50 @@ class SendParty extends StatelessWidget {
                 clipBehavior: Clip.none,
                 children: [
                   AzSquircleAvatar(name: r.name, url: r.avatarUrl, size: size),
+                  if (onToggleStar != null)
+                    Positioned(
+                      left: -10,
+                      top: -10,
+                      child: GestureDetector(
+                        key: const ValueKey('send-recipient-star'),
+                        onTap: onToggleStar,
+                        behavior: HitTestBehavior.opaque,
+                        child: SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Align(
+                            alignment: Alignment.center,
+                            child: Semantics(
+                              button: true,
+                              toggled: starred,
+                              label: starred
+                                  ? 'Remove from favourites'
+                                  : 'Add to favourites',
+                              excludeSemantics: true,
+                              child: Container(
+                                width: 22,
+                                height: 22,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: starred ? skin?.primaryFill : skin?.glass,
+                                  border: Border.all(
+                                    color: skin?.hairline ?? Colors.transparent,
+                                    width: 0.6,
+                                  ),
+                                ),
+                                child: Icon(
+                                  starred
+                                      ? HugeIconsSolid.starCircle
+                                      : HugeIconsStroke.star,
+                                  size: 12,
+                                  color: starred ? skin?.onPrimary : ink,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   Positioned(
                     right: -10,
                     top: -10,
@@ -254,6 +309,93 @@ class SendParty extends StatelessWidget {
   }
 }
 
+/// The Party for a split: up to four overlapping faces, a count, and the
+/// share each person is asked for. Tap to change who is in.
+class SplitParty extends StatelessWidget {
+  const SplitParty({
+    super.key,
+    required this.people,
+    required this.onChoose,
+    required this.shareText,
+    this.compact = false,
+  });
+
+  final List<SendRecipient> people;
+  final VoidCallback onChoose;
+
+  /// "GH₵ 12.00 each" once an amount exists, else null (never a zero).
+  final String? shareText;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = AzStageSkin.maybeOf(context);
+    final ink = skin?.ink ?? Theme.of(context).colorScheme.onSurface;
+    final muted = skin?.inkMuted ?? ink.withValues(alpha: 0.6);
+    final size = compact ? 48.0 : 60.0;
+    if (people.isEmpty) {
+      return SendParty(
+        recipient: null,
+        lookingUp: false,
+        onChoose: onChoose,
+        onClear: () {},
+        dangerColor: ink,
+        compact: compact,
+        emptyLabel: 'Who is in?',
+        emptyCaption: 'Pick the friends splitting this with you',
+      );
+    }
+    final shown = people.take(4).toList();
+    final overlap = size * 0.28;
+    return ScaleTap(
+      key: const ValueKey('split-party'),
+      onTap: onChoose,
+      child: Semantics(
+        button: true,
+        label: 'Splitting with ${people.length} '
+            '${people.length == 1 ? 'person' : 'people'}. Change.',
+        excludeSemantics: true,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                height: size,
+                width: size + (shown.length - 1) * (size - overlap),
+                child: Stack(
+                  children: [
+                    for (var i = 0; i < shown.length; i++)
+                      Positioned(
+                        left: i * (size - overlap),
+                        child: AzSquircleAvatar(
+                          name: shown[i].name,
+                          url: shown[i].avatarUrl,
+                          size: size,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'You and ${people.length} ${people.length == 1 ? 'friend' : 'friends'}',
+                style: AzStageType.pillTitle(ink).copyWith(fontSize: 18),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                shareText ?? 'Equal shares',
+                key: const ValueKey('split-share-line'),
+                style: AzStageType.line(muted).copyWith(fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// People as faces: one tap picks them. The first tile opens the full
 /// recipient sheet (search by name, @username, AZM ID or phone).
 class RecentPeopleRail extends StatelessWidget {
@@ -262,11 +404,15 @@ class RecentPeopleRail extends StatelessWidget {
     required this.people,
     required this.onPick,
     required this.onSearch,
+    this.starred = const <String>{},
   });
 
   final List<SendRecipient> people;
   final ValueChanged<SendRecipient> onPick;
   final VoidCallback onSearch;
+
+  /// Lower-cased usernames of favourites: they wear a small star.
+  final Set<String> starred;
 
   @override
   Widget build(BuildContext context) {
@@ -308,7 +454,30 @@ class RecentPeopleRail extends StatelessWidget {
             label: first,
             onTap: () => onPick(p),
             semantics: 'Send to ${p.name}',
-            face: AzSquircleAvatar(name: p.name, url: p.avatarUrl, size: 56),
+            face: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                AzSquircleAvatar(name: p.name, url: p.avatarUrl, size: 56),
+                if (starred.contains((p.username ?? '').toLowerCase()))
+                  Positioned(
+                    right: -3,
+                    bottom: -3,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: skin?.primaryFill,
+                      ),
+                      child: Icon(
+                        HugeIconsSolid.starCircle,
+                        size: 11,
+                        color: skin?.onPrimary,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
             muted: muted,
           );
         },

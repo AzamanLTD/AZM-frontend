@@ -1,0 +1,23 @@
+name: tmp regen goldens
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/pay-unified]
+    paths: [.github/workflows/tmp-regen-goldens.yml]
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test test/send/send_visual_captures_test.dart test/widgets/convert_captures_test.dart test/widgets/money_stage --update-goldens
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pay-goldens
+          path: test/goldens/

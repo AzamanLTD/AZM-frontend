@@ -34,6 +34,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/favourite_recipients_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
@@ -65,13 +66,39 @@ Future<SendRecipient?> showRecipientSelectorSheet(
   );
 }
 
+/// Opens the same sheet in choose-several mode (Split). Only people who can
+/// be asked (accepted friends) are selectable. Returns the chosen people, or
+/// null when dismissed without confirming.
+Future<List<SendRecipient>?> showMultiRecipientSheet(
+  BuildContext context, {
+  List<SendRecipient> initial = const [],
+  RecipientDiscoveryService? discovery,
+}) {
+  return showModalBottomSheet<List<SendRecipient>>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    isDismissible: true,
+    enableDrag: true,
+    builder: (_) => _RecipientSelectorSheet(
+      discovery: discovery,
+      multi: true,
+      initialSelection: initial,
+    ),
+  );
+}
+
 class _RecipientSelectorSheet extends ConsumerStatefulWidget {
   const _RecipientSelectorSheet({
     this.currentRecipient,
     this.discovery,
     this.openScannerOnShow = false,
+    this.multi = false,
+    this.initialSelection = const [],
   });
 
+  final bool multi;
+  final List<SendRecipient> initialSelection;
   final SendRecipient? currentRecipient;
   final RecipientDiscoveryService? discovery;
   final bool openScannerOnShow;
@@ -95,6 +122,12 @@ class _RecipientSelectorSheetState
   List<SendRecipient> _friends = const [];
   List<SendRecipient> _directory = const [];
   SendRecipient? _azmHit;
+
+  // Choose-several mode: the people ticked so far, keyed by username.
+  late final Map<String, SendRecipient> _picked = {
+    for (final r in widget.initialSelection)
+      if (r.username != null) r.username!.toLowerCase(): r,
+  };
 
   late final RecipientDiscoveryService _discovery =
       widget.discovery ?? RecipientDiscoveryService();
@@ -214,6 +247,14 @@ class _RecipientSelectorSheetState
 
   void _select(SendRecipient r) {
     AzamanHaptics.toggle();
+    if (widget.multi) {
+      final key = (r.username ?? '').toLowerCase();
+      if (key.isEmpty || !r.canReceive) return;
+      setState(() {
+        if (_picked.remove(key) == null) _picked[key] = r;
+      });
+      return;
+    }
     Navigator.of(context).pop(r);
   }
 
@@ -221,9 +262,10 @@ class _RecipientSelectorSheetState
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final bottomInset = MediaQuery.of(context).padding.bottom;
+    final favourites = ref.watch(favouriteRecipientsProvider);
     final query = _searchController.text.trim();
     final friends = query.isEmpty || _isAzmIdPattern(query)
-        ? _friends
+        ? List<SendRecipient>.of(_friends)
         : _friends
               .where(
                 (f) =>
@@ -236,6 +278,24 @@ class _RecipientSelectorSheetState
                         false),
               )
               .toList();
+
+    // Favourites first everywhere: the rail, and the head of Everyone.
+    final favouriteFriends = [
+      for (final f in _friends)
+        if (f.canReceive && favourites.contains((f.username ?? '').toLowerCase()))
+          f,
+    ];
+    final recentFriends = [
+      for (final f in _friends)
+        if (f.canReceive &&
+            !favourites.contains((f.username ?? '').toLowerCase()))
+          f,
+    ].take(10).toList();
+    friends.sort((a, b) {
+      final fa = favourites.contains((a.username ?? '').toLowerCase()) ? 0 : 1;
+      final fb = favourites.contains((b.username ?? '').toLowerCase()) ? 0 : 1;
+      return fa != fb ? fa - fb : 0;
+    });
 
     return DraggableScrollableSheet(
       initialChildSize: 0.82,
@@ -327,12 +387,50 @@ class _RecipientSelectorSheetState
                   controller: scrollController,
                   padding: EdgeInsets.fromLTRB(20, 4, 20, 12 + bottomInset),
                   children: [
+                    if (query.isEmpty && favouriteFriends.isNotEmpty) ...[
+                      _SectionHeader(colors: colors, label: 'Favourites'),
+                      _FaceRail(
+                        colors: colors,
+                        keyPrefix: 'send-selector-fav-',
+                        people: favouriteFriends,
+                        picked: _picked.keys.toSet(),
+                        multi: widget.multi,
+                        onPick: _select,
+                      ),
+                    ],
+                    if (query.isEmpty && recentFriends.isNotEmpty) ...[
+                      _SectionHeader(colors: colors, label: 'Recent'),
+                      _FaceRail(
+                        colors: colors,
+                        keyPrefix: 'send-selector-recent-',
+                        people: recentFriends,
+                        picked: _picked.keys.toSet(),
+                        multi: widget.multi,
+                        onPick: _select,
+                      ),
+                    ],
                     if (friends.isNotEmpty) ...[
-                      _SectionHeader(colors: colors, label: 'Your friends'),
+                      _SectionHeader(
+                        colors: colors,
+                        label: query.isEmpty ? 'Everyone' : 'Friends',
+                      ),
                       for (final f in friends)
                         _RecipientRow(
                           colors: colors,
                           recipient: f,
+                          starred: favourites.contains(
+                            (f.username ?? '').toLowerCase(),
+                          ),
+                          selected: widget.multi
+                              ? _picked.containsKey(
+                                  (f.username ?? '').toLowerCase(),
+                                )
+                              : null,
+                          onToggleStar: f.canReceive
+                              ? () => ref
+                                    .read(favouriteRecipientsProvider.notifier)
+                                    .toggle(f.username)
+                              : null,
                           onTap: () => _select(f),
                         ),
                     ],
@@ -433,10 +531,136 @@ class _RecipientSelectorSheetState
                   ],
                 ),
               ),
+              if (widget.multi)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(20, 8, 20, 12 + bottomInset),
+                  child: ScaleTap(
+                    key: const ValueKey('send-selector-done'),
+                    onTap: _picked.isEmpty
+                        ? null
+                        : () => Navigator.of(
+                            context,
+                          ).pop(_picked.values.toList()),
+                    child: Container(
+                      height: 52,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: _picked.isEmpty
+                            ? colors.softSurface
+                            : colors.textPrimary,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        _picked.isEmpty
+                            ? 'Pick at least one friend'
+                            : 'Done · ${_picked.length}',
+                        style: AzText.body.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: _picked.isEmpty
+                              ? colors.textTertiary
+                              : colors.surface,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+class _FaceRail extends StatelessWidget {
+  const _FaceRail({
+    required this.colors,
+    required this.keyPrefix,
+    required this.people,
+    required this.onPick,
+    required this.picked,
+    required this.multi,
+  });
+
+  final AzamanColors colors;
+  final String keyPrefix;
+  final List<SendRecipient> people;
+  final ValueChanged<SendRecipient> onPick;
+  final Set<String> picked;
+  final bool multi;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 96,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: people.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        itemBuilder: (context, i) {
+          final p = people[i];
+          final isPicked = picked.contains((p.username ?? '').toLowerCase());
+          return ScaleTap(
+            key: ValueKey('$keyPrefix${p.username}'),
+            onTap: () => onPick(p),
+            child: Semantics(
+              button: true,
+              selected: multi ? isPicked : null,
+              label: 'Select ${p.name}',
+              excludeSemantics: true,
+              child: SizedBox(
+                width: 68,
+                child: Column(
+                  children: [
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        AzSquircleAvatar(
+                          name: p.name,
+                          url: p.avatarUrl,
+                          size: 64,
+                        ),
+                        if (multi && isPicked)
+                          Positioned(
+                            right: -4,
+                            bottom: -4,
+                            child: Container(
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: colors.textPrimary,
+                                border: Border.all(
+                                  color: colors.surface,
+                                  width: 2,
+                                ),
+                              ),
+                              child: Icon(
+                                HugeIconsStroke.tick02,
+                                size: 12,
+                                color: colors.surface,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      p.name.split(' ').first,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AzText.bodyS.copyWith(
+                        color: colors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -468,11 +692,19 @@ class _RecipientRow extends StatelessWidget {
     required this.colors,
     required this.recipient,
     required this.onTap,
+    this.starred = false,
+    this.selected,
+    this.onToggleStar,
   });
 
   final AzamanColors colors;
   final SendRecipient recipient;
   final VoidCallback onTap;
+  final bool starred;
+
+  /// Non-null in choose-several mode: whether this row is ticked.
+  final bool? selected;
+  final VoidCallback? onToggleStar;
 
   @override
   Widget build(BuildContext context) {
@@ -518,13 +750,46 @@ class _RecipientRow extends StatelessWidget {
               ),
               // One plain word, no tinted chip: a friend can be paid now,
               // anyone else says why they cannot.
-              Text(
-                r.canReceive ? 'Friend' : 'Not connected',
-                style: AzText.bodyS.copyWith(
-                  color: r.canReceive ? colors.textTertiary : colors.danger,
-                  fontWeight: r.canReceive ? FontWeight.w500 : FontWeight.w700,
+              if (!r.canReceive)
+                Text(
+                  'Not connected',
+                  style: AzText.bodyS.copyWith(
+                    color: colors.danger,
+                    fontWeight: FontWeight.w700,
+                  ),
+                )
+              else if (selected == null)
+                Text(
+                  'Friend',
+                  style: AzText.bodyS.copyWith(
+                    color: colors.textTertiary,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
+              if (selected != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: Icon(
+                    selected! ? HugeIconsSolid.checkmarkCircle02 : HugeIconsStroke.circle,
+                    size: 24,
+                    color: selected! ? colors.textPrimary : colors.textTertiary,
+                  ),
+                )
+              else if (onToggleStar != null)
+                GestureDetector(
+                  key: ValueKey('send-selector-star-${r.username}'),
+                  onTap: onToggleStar,
+                  behavior: HitTestBehavior.opaque,
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Icon(
+                      starred ? HugeIconsSolid.star : HugeIconsStroke.star,
+                      size: 20,
+                      color: starred ? colors.textPrimary : colors.textTertiary,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
