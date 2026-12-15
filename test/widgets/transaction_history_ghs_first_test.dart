@@ -102,24 +102,23 @@ void main() {
   }
 
   testWidgets('GHS preference (default): the recorded GH₵ amount is the '
-      'primary row figure, the recorded USDC rides the secondary line', (
-    tester,
-  ) async {
+      'only row figure; the dollar value stays on the receipt', (tester) async {
     await pumpHistory(tester);
 
     expect(
-      find.text('+ GH₵150.00'),
-      findsOneWidget,
+      // The row, and the day's net above it (one record: the same figure).
+      find.text('+GH₵ 150.00'),
+      findsWidgets,
       reason:
           'Ghana-first: the primary figure is the recorded cedi '
           'amount when GHS is the preferred display currency',
     );
     expect(
-      find.textContaining('10.00 USDC'),
-      findsOneWidget,
+      find.textContaining('USDC'),
+      findsNothing,
       reason:
-          'the recorded USDC value stays visible as the secondary '
-          'line — both recorded truths remain on the row',
+          'the cedi is authoritative: a dollar figure only joins the row '
+          'when the member chose to see dollars',
     );
   });
 
@@ -146,11 +145,9 @@ void main() {
       'never a today-rate equivalent', (tester) async {
     await pumpHistory(tester);
 
-    // The row must carry the recorded pair exactly (150.00 GHS / 10.00
-    // USDC / rate 15.0). A today-rate conversion would produce different
-    // digits — its absence is the point.
+    // The row must carry the recorded cedi figure exactly (150.00). A
+    // today-rate conversion of the 10.00 USDC would give different digits.
     expect(find.textContaining('GH₵'), findsWidgets);
     expect(find.textContaining('150.00'), findsWidgets);
-    expect(find.textContaining('10.00 USDC'), findsOneWidget);
   });
 }
