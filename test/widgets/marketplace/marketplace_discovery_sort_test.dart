@@ -61,6 +61,12 @@ Future<void> _pumpHome(
   WidgetTester tester,
   List<BusinessProfile> results,
 ) async {
+  // The harness declares a 480 x 900 phone; give the view the same size so
+  // the lists below the portholes are laid out in it.
+  tester.view
+    ..physicalSize = const Size(480, 900)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [

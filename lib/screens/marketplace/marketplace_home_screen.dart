@@ -58,6 +58,9 @@ import 'package:azaman/widgets/marketplace/follow_onboarding_spotlight.dart';
 import 'package:azaman/marketplace/mix/mix_models.dart';
 import 'package:azaman/providers/marketplace_mix_provider.dart';
 import 'package:azaman/widgets/liquid/category_speed_dial.dart';
+import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
+import 'package:azaman/marketplace/portholes/porthole_row.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_dice.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_feed_surface.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_local_first_rails.dart';
@@ -758,6 +761,16 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                               children: [
                                 _header(panelColors),
                                 _topSearch(panelColors),
+                                // The five portholes: the marketplace's front
+                                // door. Hidden once the screen is itself a
+                                // vertical's entrance, while a search is
+                                // committed, and in Mix and the map (those
+                                // already own the whole screen).
+                                if (widget.initialCategory == null &&
+                                    !searchActive &&
+                                    !_mixActive &&
+                                    _viewMode == _ViewMode.list)
+                                  _portholes(panelColors),
                               ],
                             ),
                           ),
@@ -1165,6 +1178,17 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          // An entrance reached through a porthole leaves the way it came.
+          if (widget.initialCategory != null && Navigator.canPop(context))
+            Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: _iconAction(
+                icon: HugeIconsStroke.arrowLeft01,
+                semanticLabel: 'Back to the marketplace',
+                onTap: () => Navigator.of(context).maybePop(),
+                colors: colors,
+              ),
+            ),
           Expanded(
             child: showCollapsedStories
                 ? MarketplaceCollapsedAvatars(
@@ -1244,6 +1268,26 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   /// drives the AUTHORITATIVE marketplace search provider (live results
   /// while typing; the search key commits at once). A clear control shows
   /// only while there is text.
+  Widget _portholes(AzamanColors colors) {
+    // A constant height on purpose: the story rail's expansion pin
+    // compensates the scroll by exactly the rail's growth, so nothing else
+    // above the feed may change height with scrolling.
+    return PortholeRow(
+      key: const ValueKey('marketplace-portholes'),
+      ink: colors.textPrimary,
+      mutedInk: colors.textSecondary,
+      accent: colors.accent,
+      isDark: colors.isDark,
+      onOpen: (vertical, origin) => openPortholeVertical(
+        context,
+        vertical: vertical,
+        origin: origin,
+        tier: azTierOf(context, ref),
+        isDark: colors.isDark,
+      ),
+    );
+  }
+
   Widget _topSearch(AzamanColors colors) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),

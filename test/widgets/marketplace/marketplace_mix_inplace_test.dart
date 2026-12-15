@@ -25,6 +25,23 @@ import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/screens/marketplace/marketplace_mix_screen.dart';
 import 'package:azaman/widgets/marketplace/marketplace_status_rail.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/marketplace/portholes/porthole_row.dart';
+
+/// The category dial's own labels: the portholes above it carry the same
+/// words, so a bare `find.text` would match both.
+Finder _dialText(String label) => find.byElementPredicate((e) {
+  final w = e.widget;
+  if (w is! Text || w.data != label) return false;
+  var inPortholes = false;
+  e.visitAncestorElements((a) {
+    if (a.widget is PortholeRow) {
+      inPortholes = true;
+      return false;
+    }
+    return true;
+  });
+  return !inPortholes;
+}, description: 'the dial label "$label"');
 
 class _FakeGateway implements MarketplaceMixGateway {
   Future<MixDiscoveryPage> Function(
@@ -186,7 +203,7 @@ void main() {
     // Open the dial fan and pick Stay.
     await tester.tap(find.byKey(const ValueKey('marketplace-category-dial')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Stay'));
+    await tester.tap(_dialText('Stay'));
     await tester.pumpAndSettle();
 
     // ALL load + the Stay selection: the discovery wire is HOSPITALITY —
@@ -221,7 +238,7 @@ void main() {
     // Select Eat: the five food chips (+ Services) appear.
     await tester.tap(find.byKey(const ValueKey('marketplace-category-dial')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Eat'));
+    await tester.tap(_dialText('Eat'));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('mix_taxonomy_bubble_rail')),
@@ -247,7 +264,7 @@ void main() {
     // Select Retail in the NORMAL marketplace first.
     await tester.tap(find.byKey(const ValueKey('marketplace-category-dial')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Shop'));
+    await tester.tap(_dialText('Shop'));
     await tester.pumpAndSettle();
 
     // Enter Mix, pick a different category inside it, then leave.
@@ -255,7 +272,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('marketplace-category-dial')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Stay'));
+    await tester.tap(_dialText('Stay'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('marketplace-mix-entry')));
