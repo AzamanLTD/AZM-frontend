@@ -801,6 +801,8 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     AzRoutes.susuHub,
     AzRoutes.susuHub,
     files: ['susu_hub_screen.dart'],
+    depth: DemoDepth.live,
+    hint: 'Start a group; it turns active only once everyone has answered.',
   ),
   _r(
     'susu-detail',
@@ -809,6 +811,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     '/susu/:id',
     '/susu/susu-1',
     files: ['susu_dashboard_screen.dart'],
+    depth: DemoDepth.live,
   ),
   _r(
     'susu-contract',
@@ -817,6 +820,8 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     '/susu/:id/contract',
     '/susu/susu-1/contract',
     files: ['liability_acceptance_screen.dart'],
+    depth: DemoDepth.live,
+    hint: 'Agree to the contract; the group can then start.',
   ),
   _r(
     'susu-invite',
@@ -825,6 +830,8 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     '/susu/invite/:token',
     '/susu/invite/demo-invite-1',
     files: ['invite_landing_screen.dart'],
+    depth: DemoDepth.live,
+    hint: 'Join from the link; then agree to the contract.',
   ),
   _r(
     'susu-positions',
