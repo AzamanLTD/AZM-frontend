@@ -20,6 +20,7 @@ import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/demo_wallet.dart';
 import 'package:azaman/demo/handlers/rewards_handlers.dart';
+import 'package:azaman/demo/handlers/shop_handlers.dart';
 
 /// The seeded profile ids the cart may carry, mapped to the business ids.
 const Map<String, String> _profileAliases = {
@@ -111,6 +112,32 @@ class DemoOrder {
   DateTime? paidAt;
   bool satisfied = false;
 
+  /// Shop fulfilment: null for an order that has none (a restaurant's).
+  String? fulfilment;
+  String? addressId;
+  String? pickupCode;
+  int codeSeq = 0;
+  int wrongCodes = 0;
+  int staffIdx = 0;
+  bool handedOver = false;
+
+  bool get isDelivery => fulfilment == 'DELIVERY';
+
+  /// Where a shop order is in its steps: 0 placed, 1 accepted, 2 packed,
+  /// 3 ready or out for delivery, 4 handed over. It moves with the store's
+  /// clock, or sooner when the store moves it. A delivery arrives on its own.
+  int get shopStageIndex {
+    if (status == 'COMPLETED') return 4;
+    final paid = paidAt;
+    if (paid == null) return 0;
+    if (handedOver) return 4;
+    final age = DateTime.now().difference(paid).inMilliseconds;
+    final unit = step.inMilliseconds == 0 ? 1 : step.inMilliseconds;
+    if (isDelivery && age >= unit * 5) return 4;
+    final byClock = (age ~/ unit).clamp(0, 3);
+    return byClock > staffIdx ? byClock : staffIdx;
+  }
+
   /// Test and demo seam: how long the store takes per step.
   static Duration step = const Duration(seconds: 15);
 
@@ -122,6 +149,14 @@ class DemoOrder {
     if (status != 'PAID') return status;
     final paid = paidAt;
     if (paid == null) return status;
+    if (fulfilment != null) {
+      final idx = shopStageIndex;
+      return idx >= 4
+          ? 'DELIVERED'
+          : idx == 3
+          ? 'FULFILLED'
+          : 'PAID';
+    }
     final age = DateTime.now().difference(paid);
     if (age >= step * 2) return 'DELIVERED';
     if (age >= step) return 'FULFILLED';
@@ -144,7 +179,10 @@ class DemoOrder {
       'businessProfile': {'id': profileId, 'businessName': businessName},
       'createdAt': createdAt.toUtc().toIso8601String(),
       if (s == 'DELIVERED')
-        'deliveredAt': paidAt!.add(step * 2).toUtc().toIso8601String(),
+        'deliveredAt': paidAt!
+            .add(step * (fulfilment != null ? 5 : 2))
+            .toUtc()
+            .toIso8601String(),
       'escrow': {
         'id': escrowId,
         'status': escrowStatus,
@@ -264,6 +302,41 @@ DemoReply? ordersHandler(DemoCall call) {
     if (raw is! List || raw.isEmpty) {
       return DemoReply.error(400, 'Your basket is empty.', code: 'EMPTY_CART');
     }
+    final fulfilment = call.body['fulfilment']?.toString();
+    String? addressId;
+    if (fulfilment != null) {
+      if (fulfilment != 'PICKUP' && fulfilment != 'DELIVERY') {
+        return DemoReply.error(
+          400,
+          'Choose pickup or delivery.',
+          code: 'INVALID_FULFILMENT',
+        );
+      }
+      final offered = demoFulfilmentOptions(profileId);
+      if (fulfilment == 'DELIVERY') {
+        if (!offered.delivery) {
+          return DemoReply.error(
+            400,
+            'This store does not deliver. Choose pickup.',
+            code: 'DELIVERY_NOT_OFFERED',
+          );
+        }
+        addressId = call.body['addressId']?.toString();
+        if (DemoShopState.current.address(addressId) == null) {
+          return DemoReply.error(
+            400,
+            'Choose where to deliver this order.',
+            code: 'ADDRESS_REQUIRED',
+          );
+        }
+      } else if (!offered.pickup) {
+        return DemoReply.error(
+          400,
+          'This store does not offer pickup. Choose delivery.',
+          code: 'PICKUP_NOT_OFFERED',
+        );
+      }
+    }
     final index = _index ??= _products();
     final lines = <Map<String, dynamic>>[];
     var subtotal = 0.0;
@@ -289,6 +362,9 @@ DemoReply? ordersHandler(DemoCall call) {
       subtotal: double.parse(subtotal.toStringAsFixed(2)),
       customerNotes: call.body['customerNotes']?.toString(),
     );
+    o
+      ..fulfilment = fulfilment
+      ..addressId = addressId;
     orders.byId[o.id] = o;
     return DemoReply.created({
       'success': true,
