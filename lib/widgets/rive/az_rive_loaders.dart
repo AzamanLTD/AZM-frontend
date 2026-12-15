@@ -34,6 +34,7 @@ import 'package:rive/rive.dart' as rive;
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/az_drift_mark.dart';
 import 'package:azaman/widgets/seal/az_seal_painter.dart';
 
 /// What one artboard needs to be opened.
@@ -412,18 +413,15 @@ class AzRiveLoader extends StatelessWidget {
     size: size,
     label: semanticLabel,
     accent: accent,
-    builder: (tier, reduced, color) => _AzRiveView(
-      spec: kAzLoaderRive,
-      size: size,
-      inputs: azLoaderInputs(
-        tier: tier,
-        reducedMotion: reduced,
-        accent: color,
-        busy: busy,
-        progress: progress,
-      ),
-      fallback: fallback ?? AzMarkStill(size: size * 0.6, color: color),
-    ),
+    // The loader is the drifting mark (az_drift_mark.dart): the tiers float
+    // past one another. A caller's own fallback still replaces it.
+    builder: (tier, reduced, color) =>
+        fallback ??
+        AzDriftMark(
+          size: size * 0.7,
+          color: color,
+          tier: reduced || !busy ? AzTier.still : tier,
+        ),
   );
 }
 
@@ -520,17 +518,12 @@ class AzRivePullRefresh extends StatelessWidget {
     size: size,
     label: null,
     accent: accent,
-    builder: (tier, reduced, color) => _AzRiveView(
-      spec: kAzPullRefreshRive,
-      size: size,
-      inputs: azPullRefreshInputs(
-        tier: tier,
-        reducedMotion: reduced,
-        accent: color,
-        pull: pull,
-        busy: busy,
-      ),
-      fallback: fallback ?? AzMarkStill(size: size * 0.6, color: color),
-    ),
+    builder: (tier, reduced, color) =>
+        fallback ??
+        AzDriftMark(
+          size: size * 0.8,
+          color: color,
+          tier: reduced || !busy ? AzTier.still : tier,
+        ),
   );
 }
