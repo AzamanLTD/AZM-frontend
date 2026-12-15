@@ -15,6 +15,7 @@ import 'package:azaman/router/pending_deep_link.dart';
 
 import 'dart:convert';
 import 'dart:isolate';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -195,7 +196,7 @@ Future<void> _bootstrap() async {
     chainedOnError: FlutterError.onError,
   );
 
-  Isolate.current.addErrorListener(
+  if (!kIsWeb) Isolate.current.addErrorListener(
     RawReceivePort((dynamic data) {
       final list = data as List;
       debugPrint('[AZM-ISOLATE] ${list[0]}: ${list[1]}');
