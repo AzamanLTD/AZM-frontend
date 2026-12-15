@@ -4,18 +4,18 @@
 //   * unknown values read "—", never 0;
 //   * "Paid" appears only for a status the server confirmed;
 //   * progress is counted only from per-person states the server sent;
-//   * while Send and request is behind the glass there is no pay control and
-//     the card opens the early-access sheet instead;
+//   * the card is a document with its own shape, the issuer's mark on its
+//     band and no pay control at all (nothing to lock);
 //   * the amount is masked while money is locked.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/data/demo_seed_data.dart';
-import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/chat/chat_document_card.dart';
 import 'package:azaman/widgets/chat/chat_finance_moment.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 
@@ -38,15 +38,10 @@ ChatMessage _finance(
 
 Widget _host(
   Widget child, {
-  bool launch = false,
   bool unlocked = true,
   AzTier tier = AzTier.still,
 }) => ProviderScope(
-  overrides: [
-    fixedTier(tier),
-    launchEditionProvider.overrideWithValue(launch),
-    if (unlocked) unlockedMoneyAccess(),
-  ],
+  overrides: [fixedTier(tier), if (unlocked) unlockedMoneyAccess()],
   child: MaterialApp(
     theme: ThemeProvider.getThemeData(AzamanTheme.light),
     home: Scaffold(body: Center(child: child)),
@@ -161,7 +156,7 @@ void main() {
       expect(find.text('Waiting'), findsOneWidget);
       expect(find.text('GH₵ 150.00'), findsOneWidget);
       expect(find.text('Paid'), findsNothing);
-      expect(find.textContaining('Sent'), findsNothing);
+      expect(find.text('Sent'), findsNothing);
     });
 
     testWidgets('a receipt is Paid only when the server said so', (
@@ -193,61 +188,138 @@ void main() {
         _host(_bubble(_finance(_split)), unlocked: false),
       );
       expect(find.textContaining('480'), findsNothing);
-      expect(find.text('••••'), findsOneWidget);
+      expect(find.text('GH₵ ••••'), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-doc-reveal')), findsOneWidget);
       expect(find.text('Friday dinner'), findsOneWidget);
     });
   });
 
-  group('launch edition', () {
-    testWidgets(
-      'a request and a split carry an Opening soon pill and nothing that pays',
-      (tester) async {
-        await tester.pumpWidget(_host(_bubble(_finance(_split)), launch: true));
-        expect(
-          find.byKey(const ValueKey('chat-finance-opening-soon')),
-          findsOneWidget,
-        );
-        expect(find.text('Pay'), findsNothing);
-        expect(find.byType(ElevatedButton), findsNothing);
-      },
-    );
-
-    testWidgets(
-      'a receipt (a payment already confirmed) is untouched by the glass',
-      (tester) async {
-        await tester.pumpWidget(
-          _host(
-            _bubble(
-              _finance({
-                'financeMoment': 'receipt',
-                'amountGhs': '64.50',
-                'status': 'PAID',
-              }),
-            ),
-            launch: true,
-          ),
-        );
-        expect(
-          find.byKey(const ValueKey('chat-finance-opening-soon')),
-          findsNothing,
-        );
-      },
-    );
-
-    testWidgets('with the edition off there is no pill', (tester) async {
+  group('document', () {
+    testWidgets('a request and a split carry no pay control and no pill', (
+      tester,
+    ) async {
       await tester.pumpWidget(_host(_bubble(_finance(_split))));
-      expect(
-        find.byKey(const ValueKey('chat-finance-opening-soon')),
-        findsNothing,
-      );
+      expect(find.text('Pay'), findsNothing);
+      expect(find.byType(ElevatedButton), findsNothing);
+      expect(find.text('Opening soon'), findsNothing);
     });
 
-    testWidgets('the pill opens the early-access sheet', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 844));
-      await tester.pumpWidget(_host(_bubble(_finance(_split)), launch: true));
-      await tester.tap(find.byKey(const ValueKey('chat-finance-opening-soon')));
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(find.textContaining('Send and request'), findsWidgets);
+    testWidgets('it is its own shape, not a bubble on a side', (tester) async {
+      await tester.pumpWidget(_host(_bubble(_finance(_split))));
+      expect(find.byKey(const ValueKey('chat-doc-card')), findsOneWidget);
+      final card = tester.getRect(find.byKey(const ValueKey('chat-doc-card')));
+      final screen = tester.getSize(find.byType(Scaffold));
+      // Centred in the thread.
+      expect((card.center.dx - screen.width / 2).abs(), lessThan(1));
+    });
+
+    testWidgets('a bill carries the business mark and itemised lines', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          _bubble(
+            _finance({
+              'financeMoment': 'bill',
+              'businessName': "Chef Abby's",
+              'amountGhs': '312.00',
+              'items': [
+                {'name': 'Jollof', 'qty': 2, 'amountGhs': '160.00'},
+              ],
+            }),
+          ),
+        ),
+      );
+      expect(find.text("Chef Abby's"), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('chat-doc-mark-business')),
+        findsOneWidget,
+      );
+      expect(find.text('Jollof  x2'), findsOneWidget);
+      expect(find.text('GH₵ 160.00'), findsOneWidget);
+      expect(find.text('GH₵ 312.00'), findsOneWidget);
+      expect(find.text('Waiting'), findsOneWidget);
+      expect(find.text('Paid'), findsNothing);
+    });
+
+    testWidgets('a request from a friend carries the friend, not Azaman', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          _bubble(_finance({'financeMoment': 'request', 'amountGhs': '150'})),
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('chat-doc-mark-person')),
+        findsOneWidget,
+      );
+      expect(find.text('Bella'), findsWidgets);
+    });
+
+    testWidgets('a receipt with no business is issued by Azaman', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          _bubble(
+            _finance({
+              'financeMoment': 'receipt',
+              'amountGhs': '64.50',
+              'status': 'PAID',
+            }),
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('chat-doc-mark-azaman')),
+        findsOneWidget,
+      );
+      expect(find.text('Issued by Azaman'), findsOneWidget);
+    });
+
+    testWidgets('the seal appears only for a server-confirmed receipt', (
+      tester,
+    ) async {
+      Future<void> pump(Map<String, dynamic> meta) =>
+          tester.pumpWidget(_host(_bubble(_finance(meta))));
+      await pump({
+        'financeMoment': 'receipt',
+        'amountGhs': '64.50',
+        'status': 'PAID',
+      });
+      expect(find.byKey(const ValueKey('chat-doc-seal')), findsOneWidget);
+      await pump({'financeMoment': 'receipt', 'amountGhs': '64.50'});
+      expect(find.byKey(const ValueKey('chat-doc-seal')), findsNothing);
+      await pump({
+        'financeMoment': 'request',
+        'amountGhs': '64.50',
+        'status': 'PAID',
+      });
+      expect(find.byKey(const ValueKey('chat-doc-seal')), findsNothing);
+    });
+
+    testWidgets('the delivery slides in once, never twice', (tester) async {
+      ChatDocumentDelivery.instance.resetForTest();
+      final request = _finance({'financeMoment': 'request', 'amountGhs': '9'});
+      await tester.pumpWidget(_host(_bubble(request), tier: AzTier.full));
+      expect(tester.hasRunningAnimations, isTrue);
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.hasRunningAnimations, isFalse);
+      // The same document again (a scroll back): no replay.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_host(_bubble(request), tier: AzTier.full));
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('Still never moves the card', (tester) async {
+      ChatDocumentDelivery.instance.resetForTest();
+      await tester.pumpWidget(
+        _host(
+          _bubble(_finance({'financeMoment': 'request', 'amountGhs': '9'})),
+        ),
+      );
+      expect(tester.hasRunningAnimations, isFalse);
     });
   });
 
