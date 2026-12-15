@@ -6,13 +6,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/marketplace/portholes/porthole_glass.dart';
 import 'package:azaman/marketplace/portholes/porthole_row.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
+import 'package:azaman/visual/az_light.dart';
 import 'package:azaman/visual/az_tier.dart';
 
 import '../golden_harness.dart';
 
 Widget _row(AzTier tier, bool dark) => ProviderScope(
+  // No sensor and a fixed clock: Full shows the sun-placed glint, and the sun
+  // is placed by the time of day, so without a fixed time the picture would
+  // change with the hour the suite runs.
+  overrides: [
+    azTiltSourceProvider.overrideWithValue(const NoTiltSource()),
+    azClockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 15, 12)),
+  ],
   child: ColoredBox(
     color: dark ? const Color(0xFF0B0D12) : Colors.white,
     child: PortholeRow(
@@ -28,6 +37,7 @@ Widget _row(AzTier tier, bool dark) => ProviderScope(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  tearDown(PortholeShaders.reset);
 
   for (final tier in AzTier.values) {
     for (final dark in [false, true]) {
@@ -45,6 +55,14 @@ void main() {
             ),
           ),
         );
+        if (tier == AzTier.full) {
+          // The glass shader loads outside the fake clock: wait for it.
+          await tester.runAsync(() async {
+            await PortholeShaders.glass();
+            await Future<void>.delayed(Duration.zero);
+          });
+          await tester.pump();
+        }
         // Full and Lite are captured mid-burst, which is deterministic.
         await tester.pump(const Duration(milliseconds: 800));
         await expectLater(

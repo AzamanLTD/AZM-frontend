@@ -5,20 +5,24 @@
 // cross-fades into the vertical's entrance, and the rim fades before landing.
 // Going back plays the same thing in reverse.
 //
-//   Full  - 520 ms, circular reveal, scene cross-fade, a lens hint (the
-//           entrance scales by up to 3 percent at the mid-point), a rim.
+//   Full  - 520 ms, circular reveal, scene cross-fade, a rim and a lens: the
+//           refraction shader (`shaders/porthole_lens.frag`) bends the page at
+//           the growing glass edge and peaks half-way, so you pass through the
+//           glass. If the shader is not loaded, or the engine cannot filter
+//           with shaders, the old hint is used instead (the entrance scales by
+//           up to 3 percent at the mid-point).
 //   Lite  - 380 ms, circular reveal only.
 //   Still - 160 ms cross-fade. Reduced motion always gives Still.
 //
-// No custom shader is used yet: the lens hint is a transform, which costs
-// nothing on a low-end phone. A refracting porthole.frag can replace it later
-// behind the same tier switch.
+// The shader filter exists only while the dive runs, and not at all at the
+// very start and end, where its strength is zero.
 // =============================================================================
 
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'package:azaman/marketplace/portholes/porthole_glass.dart';
 import 'package:azaman/marketplace/portholes/porthole_row.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -79,9 +83,26 @@ Widget _dive(
       final p = Curves.easeInOutCubic.transform(anim.value.clamp(0.0, 1.0));
       final r = origin.width / 2 + (maxR - origin.width / 2) * p;
       Widget page = child;
-      if (tier == AzTier.full) {
-        final lens = 1 + .03 * math.sin(math.pi * p);
-        page = Transform.scale(scale: lens, origin: centre, child: page);
+      final program = PortholeShaders.lensIfReady;
+      switch (portholeLensMode(
+        tier: tier,
+        programReady: program != null,
+        filterSupported: portholeFilterSupported(),
+      )) {
+        case PortholeLensMode.shader:
+          page = PortholeLens(
+            program: program!,
+            centre: centre,
+            radius: r,
+            strength: portholeLensStrength(p),
+            size: size,
+            child: page,
+          );
+        case PortholeLensMode.scale:
+          final lens = 1 + .03 * math.sin(math.pi * p);
+          page = Transform.scale(scale: lens, origin: centre, child: page);
+        case PortholeLensMode.none:
+          break;
       }
       final scene = tier == AzTier.full
           ? _sceneOverlay(centre, r, p, vertical, isDark)

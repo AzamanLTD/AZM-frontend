@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_dive_route.dart';
+import 'package:azaman/marketplace/portholes/porthole_glass.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -21,6 +22,8 @@ Future<void> openPortholeVertical(
   required AzTier tier,
   required bool isDark,
 }) {
+  // Normally already loaded by the row; this only covers a cold start.
+  if (tier == AzTier.full) PortholeShaders.warmUp();
   return Navigator.of(context).push<void>(
     PortholeDiveRoute<void>(
       vertical: vertical,
