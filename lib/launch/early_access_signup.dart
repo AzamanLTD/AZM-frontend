@@ -34,6 +34,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/demo/demo_guard_lite.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -201,11 +202,14 @@ class EarlyAccessSignup extends Notifier<EarlyAccessSignupState> {
 
   Future<void> _load() async {
     var confirmed = <String>{};
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      confirmed = _decode(prefs.getString(kEarlyAccessConfirmedKey));
-    } catch (_) {
-      // Unreadable storage: nobody is shown as joined.
+    // Demo sign-ups live only in the demo session, never on the phone.
+    if (!demoSessionActive) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        confirmed = _decode(prefs.getString(kEarlyAccessConfirmedKey));
+      } catch (_) {
+        // Unreadable storage: nobody is shown as joined.
+      }
     }
     if (_disposed) return;
     _markJoined(confirmed);
@@ -301,6 +305,7 @@ class EarlyAccessSignup extends Notifier<EarlyAccessSignupState> {
   Future<void> _remember(LaunchFeature feature) => _rememberAll([feature.id]);
 
   Future<void> _rememberAll(Iterable<String> more) async {
+    if (demoSessionActive) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       final ids = _decode(prefs.getString(kEarlyAccessConfirmedKey))

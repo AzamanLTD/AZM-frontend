@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:azaman/config.dart';
-import 'package:azaman/data/demo_interceptor.dart';
+import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/utils/durable_operation_registry.dart';
@@ -45,7 +45,7 @@ class ApiClient {
     bool requireAuth = true,
   }) async {
     if (AppConfig.demoMode) {
-      final m = DemoInterceptor.tryGet(endpoint);
+      final m = await DemoServer.get(endpoint);
       if (m != null) return m;
     }
     final requestHeaders = <String, String>{
@@ -86,7 +86,7 @@ class ApiClient {
     String? idempotencyKey,
   }) async {
     if (AppConfig.demoMode) {
-      final m = DemoInterceptor.tryPost(endpoint, body);
+      final m = await DemoServer.post(endpoint, body);
       if (m != null) return m;
     }
     if (idempotencyKey != null && idempotencyKey.trim().isEmpty) {
@@ -245,7 +245,7 @@ class ApiClient {
     }
     // Demo mode short-circuits before economics: no durable entry needed.
     if (AppConfig.demoMode) {
-      final m = DemoInterceptor.tryPost(endpoint, body);
+      final m = await DemoServer.post(endpoint, body);
       if (m != null) return m;
     }
     // Fail closed when the account namespace cannot be established for an
@@ -520,7 +520,7 @@ class ApiClient {
     bool requireAuth = true,
   }) async {
     if (AppConfig.demoMode) {
-      final m = DemoInterceptor.tryPut(endpoint, body);
+      final m = await DemoServer.put(endpoint, body);
       if (m != null) return m;
     }
     return SecondFactorGate.send(
@@ -575,7 +575,7 @@ class ApiClient {
     bool requireAuth = true,
   }) async {
     if (AppConfig.demoMode) {
-      final m = DemoInterceptor.tryPatch(endpoint);
+      final m = await DemoServer.patch(endpoint, body);
       if (m != null) return m;
     }
     final requestHeaders = <String, String>{
@@ -605,7 +605,7 @@ class ApiClient {
     bool requireAuth = true,
   }) async {
     if (AppConfig.demoMode) {
-      final m = DemoInterceptor.tryDelete(endpoint);
+      final m = await DemoServer.delete(endpoint);
       if (m != null) return m;
     }
     final requestHeaders = <String, String>{

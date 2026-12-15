@@ -24,6 +24,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/demo/demo_guard_lite.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/services/api_client.dart';
 
@@ -119,6 +120,8 @@ class LaunchEditionSync extends Notifier<LaunchEditionConfig?> {
   }
 
   Future<void> _applyCache() async {
+    // Demo answers are never read back from, or written to, the phone.
+    if (demoSessionActive) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(kLaunchEditionCacheKey);
@@ -147,6 +150,7 @@ class LaunchEditionSync extends Notifier<LaunchEditionConfig?> {
     }
     if (_disposed) return;
     _apply(config);
+    if (demoSessionActive) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(

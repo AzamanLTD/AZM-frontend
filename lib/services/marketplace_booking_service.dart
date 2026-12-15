@@ -18,7 +18,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/utils/durable_operation_registry.dart';
-import 'package:azaman/data/demo_interceptor.dart';
+import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/models/business_models.dart';
 
@@ -457,7 +457,7 @@ class MarketplaceBookingService {
     // keeps today's legacy parse exactly. An endpoint the demo interceptor
     // does not handle falls through to the real durable path below.
     if (AppConfig.demoMode) {
-      final m = DemoInterceptor.tryPost(endpoint, body);
+      final m = await DemoServer.post(endpoint, body);
       if (m != null) {
         final parsed = jsonDecode(m.body) as Map<String, dynamic>;
         if (parsed['success'] != true) {
