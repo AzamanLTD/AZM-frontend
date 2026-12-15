@@ -21,6 +21,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_dish_photo.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_ordering.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_renders.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_section_icons.dart';
 import 'package:azaman/marketplace/menu/menu_document.dart';
 import 'package:azaman/marketplace/store_price.dart';
@@ -591,6 +592,8 @@ class _SectionPage extends StatelessWidget {
             height: 150,
             child: AzamanNetworkImage(imageUrl: photo, fit: BoxFit.cover),
           ),
+        if (photo == null && page.first && eatDishKindFor(s.title) != null)
+          EatDishHero(kind: eatDishKindFor(s.title)!, height: 120),
         Padding(
           padding: const EdgeInsets.fromLTRB(22, 18, 22, 6),
           child: Column(
