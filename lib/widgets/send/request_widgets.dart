@@ -406,9 +406,10 @@ class _RequestLinkSheetState extends ConsumerState<_RequestLinkSheet> {
                     key: ValueKey('request-reason-$r'),
                     onTap: () => setState(() => _reason = _reason == r ? null : r),
                     child: Container(
-                      constraints: const BoxConstraints(minHeight: 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 13,
+                      ),
                       decoration: ShapeDecoration(
                         color: _reason == r
                             ? colors.textPrimary
