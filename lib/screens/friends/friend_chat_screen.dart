@@ -846,6 +846,12 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                                 strokeWidth: 2,
                               ),
                             )
+                          : chatState.messages.isEmpty
+                          ? ChatEmptyHint(
+                              ink: tone.groundInk,
+                              name: widget.friendUsername,
+                              failed: chatState.errorMessage != null,
+                            )
                           : ListView.builder(
                               controller: _scrollController,
                               reverse: true,
@@ -1233,4 +1239,38 @@ class _ChatHeaderTitle extends ConsumerWidget {
       children: children,
     );
   }
+}
+
+/// What an empty conversation says, instead of a blank ground: a failed
+/// first load is named as a failure, not shown as "no messages".
+class ChatEmptyHint extends StatelessWidget {
+  const ChatEmptyHint({
+    super.key,
+    required this.ink,
+    required this.name,
+    required this.failed,
+  });
+
+  final Color ink;
+  final String name;
+  final bool failed;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 40),
+      child: Text(
+        failed
+            ? "Couldn't load this chat. Check your connection and reopen it."
+            : 'No messages yet. Say hello to $name.',
+        key: const ValueKey('chat-empty-hint'),
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: ink.withValues(alpha: 0.75),
+          fontSize: 15,
+          height: 1.35,
+        ),
+      ),
+    ),
+  );
 }
