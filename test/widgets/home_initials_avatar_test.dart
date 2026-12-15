@@ -148,7 +148,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Pyrax'), findsWidgets);
+    expect(find.text('pyraxxz'), findsWidgets);
     expect(find.byKey(const ValueKey('home-azaman-id')), findsOneWidget);
   });
 

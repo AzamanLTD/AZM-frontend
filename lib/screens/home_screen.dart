@@ -50,10 +50,10 @@ import 'package:azaman/widgets/home/home_reminder_deck.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/home/home_fit.dart';
-import 'package:azaman/launch/launch_edition.dart';
-import 'package:azaman/widgets/home/az_typewriter_heading.dart';
-import 'package:azaman/widgets/home/wallet_deck_host.dart';
-import 'package:azaman/widgets/home/wallet_modules.dart';
+import 'package:azaman/widgets/home/balance_card_pair.dart'
+    show BalanceCardGeometry;
+import 'package:azaman/widgets/home/home_action_pills.dart';
+import 'package:azaman/widgets/home/home_balance_card.dart';
 import 'package:azaman/widgets/home/home_chat_bubbles.dart';
 import 'package:azaman/widgets/home/home_greeting.dart';
 import 'package:azaman/widgets/home/home_recently_viewed.dart';
@@ -716,9 +716,6 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     final lowerColors = homeLowerColors(theme);
     Widget lower(Widget child) =>
         HomePanelScope(colors: lowerColors, child: child);
-    // Full edition only: the wallet (balance card, Visa deck, modules) is
-    // mounted when the launch edition is off. At launch Home has none of it.
-    final fullEdition = !ref.watch(launchEditionProvider);
     final reduceMotion = _reduceMotion;
     final t = _handoff.value;
     final walletGone = t > 0.999;
@@ -840,10 +837,8 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                             scrollOffset: _scrollOffset,
                                             reduceMotion: reduceMotion,
                                             bottomPad: fit(
-                                              fullEdition
-                                                  ? AzSpace.xxs
-                                                  : AzSpace.sm,
-                                              AzSpace.lg,
+                                              AzSpace.md,
+                                              AzSpace.xl,
                                             ),
                                             children: [
                                               // The header is a PINNED band above
@@ -854,102 +849,67 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                                     HomePersistentHeader.bandHeightFor(
                                                       squeeze,
                                                     ) +
-                                                    fit(
-                                                      0,
-                                                      fullEdition
-                                                          ? AzSpace.md
-                                                          : AzSpace.sm,
-                                                    ),
+                                                    fit(0, AzSpace.sm),
                                               ),
 
                                               // Block 1 — the greeting.
                                               _stage(
                                                 1,
-                                                fullEdition
-                                                    ? const AzTypewriterHeading()
-                                                    : const HomeGreeting(),
+                                                const HomeGreeting(),
                                                 reduceMotion,
                                               ),
                                               SizedBox(
-                                                height: fullEdition
-                                                    ? fit(0, AzSpace.md)
-                                                    : fit(
-                                                        AzSpace.md,
-                                                        AzSpace.xl,
-                                                      ),
+                                                height: fit(
+                                                  AzSpace.md,
+                                                  AzSpace.lg,
+                                                ),
                                               ),
-                                              if (fullEdition) ...[
-                                                _stage(
-                                                  2,
-                                                  const Padding(
-                                                    padding:
-                                                        EdgeInsets.symmetric(
-                                                          horizontal:
-                                                              AzSpace.lg,
-                                                        ),
-                                                    child: WalletDeckHost(),
-                                                  ),
-                                                  reduceMotion,
-                                                ),
-                                              ],
 
-                                              // Block 2 — the chats row (launch
-                                              // edition; the full edition keeps
-                                              // its wallet composition).
-                                              if (!fullEdition)
-                                                _stage(
-                                                  2,
-                                                  const HomeChatBubbles(),
-                                                  reduceMotion,
+                                              // Block 2 — the card: the hero. The
+                                              // wallet's real figure when money is
+                                              // shown, the honest masked or unknown
+                                              // state otherwise. No pouch, no Visa.
+                                              _stage(
+                                                2,
+                                                const Padding(
+                                                  padding: EdgeInsets.symmetric(
+                                                    horizontal: AzSpace.lg,
+                                                  ),
+                                                  child: SizedBox(
+                                                    height: BalanceCardGeometry
+                                                        .height,
+                                                    child: HomeBalanceCard(),
+                                                  ),
                                                 ),
+                                                reduceMotion,
+                                              ),
+                                              SizedBox(
+                                                height: fit(
+                                                  AzSpace.md,
+                                                  AzSpace.lg,
+                                                ),
+                                              ),
+
+                                              // The four verbs under the card.
+                                              _stage(
+                                                2,
+                                                const HomeActionPills(),
+                                                reduceMotion,
+                                              ),
                                             ],
                                           ),
 
                                           // The lower tone begins.
                                           SizedBox(
-                                            height: fullEdition
-                                                ? fit(0, AzSpace.md)
-                                                : fit(AzSpace.xs, AzSpace.md),
+                                            height: fit(AzSpace.xs, AzSpace.md),
                                           ),
 
-                                          // Full edition: Save / P2P / Susu modules.
-                                          if (fullEdition) ...[
-                                            _stage(
-                                              3,
-                                              lower(const WalletModulesRow()),
-                                              reduceMotion,
-                                            ),
-                                          ],
-
-                                          // Block 3 — Explore: the five worlds.
-                                          if (!fullEdition)
-                                            _stage(
-                                              3,
-                                              lower(
-                                                const HomeVerticalEntrances(),
-                                              ),
-                                              reduceMotion,
-                                            ),
-
-                                          // The reminder deck: real trips, stays,
-                                          // orders, susu and marketplace signals or
-                                          // the honest placeholder, in the measured
-                                          // §4 FILL, same inset as the tiles.
-                                          SizedBox(
-                                            height:
-                                                (fullEdition
-                                                    ? fit(
-                                                        AzSpace.sm,
-                                                        AzSpace.xxl,
-                                                      )
-                                                    : fit(
-                                                        AzSpace.md,
-                                                        AzSpace.xl,
-                                                      )) -
-                                                AzSpace.xs * squeeze,
-                                          ),
+                                          // Block 3 — NOW: the reminder deck. Real
+                                          // trips, stays, orders, susu and
+                                          // marketplace signals, or the honest
+                                          // placeholder, in the measured §4 FILL.
                                           _stage(
-                                            4,
+                                            3,
                                             Padding(
                                               padding:
                                                   const EdgeInsets.symmetric(
@@ -969,28 +929,44 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                             ),
                                             reduceMotion,
                                           ),
+                                          SizedBox(
+                                            height: fit(AzSpace.md, AzSpace.xl),
+                                          ),
 
-                                          if (!fullEdition)
-                                            SizedBox(
-                                              height:
-                                                  fit(AzSpace.sm, AzSpace.lg) -
-                                                  AzSpace.xs * squeeze,
-                                            ),
+                                          // Block 4 — Chats.
+                                          _stage(
+                                            4,
+                                            lower(const HomeChatBubbles()),
+                                            reduceMotion,
+                                          ),
+                                          SizedBox(
+                                            height: fit(AzSpace.md, AzSpace.lg),
+                                          ),
 
-                                          // Block 5 — Recently viewed.
-                                          if (!fullEdition)
-                                            _stage(
-                                              5,
-                                              lower(const HomeRecentlyViewed()),
-                                              reduceMotion,
+                                          // Block 5 — Explore: the five worlds.
+                                          _stage(
+                                            5,
+                                            lower(
+                                              const HomeVerticalEntrances(),
                                             ),
+                                            reduceMotion,
+                                          ),
+                                          SizedBox(
+                                            height: fit(AzSpace.lg, AzSpace.xl),
+                                          ),
+
+                                          // Block 6 — Recently viewed.
+                                          _stage(
+                                            6,
+                                            lower(const HomeRecentlyViewed()),
+                                            reduceMotion,
+                                          ),
 
                                           // UX-CORRECTION §6 + PASS B5: the
-                                          // ADAPTIVE measured spacer. The deck is a
-                                          // fixed strip; this gap is what keeps
-                                          // the doorway at the bottom of the first
-                                          // viewport (never mid-content, never a
-                                          // hard-coded giant SizedBox).
+                                          // ADAPTIVE measured spacer: the doorway
+                                          // sits at the bottom of the first
+                                          // viewport when content is short, and
+                                          // at its floor when content is long.
                                           SizedBox(height: _doorwayGap),
 
                                           // Block 4 — the Recent Activity doorway
@@ -1010,7 +986,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           _LayoutMarker(
                                             key: _doorwayKey,
                                             child: _stage(
-                                              6,
+                                              7,
                                               lower(
                                                 // Hidden while it is parked
                                                 // above the nav (see

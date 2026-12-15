@@ -1,15 +1,20 @@
-// Home in the launch edition (15 Dec 2026): a social-first Home with no
-// wallet. The balance card, the Visa deck, the Save / Susu / Bills modules
-// and anything locked or behind glass are not on it; the member's identity,
-// the chats row, the five worlds and Recently viewed are.
-//
-// (The wallet-pinned Home tests run with the launch edition OFF, where the
-// wallet still mounts exactly as before.)
+// Home, both editions (15 Dec 2026): identity, greeting, the card hero with
+// its four verbs, the Now deck, chats, the five worlds and Recently viewed.
+// The pouch, the Visa deck, the Save / Susu / Bills modules and anything
+// frosted or locked are not on it.
+import '../support/money_access_test_support.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/hologram_provider.dart';
+import 'package:azaman/providers/home_summary_provider.dart';
+import 'package:azaman/providers/marketplace_relevance_provider.dart';
+import 'package:azaman/providers/marketplace_resume_provider.dart';
+import 'package:azaman/services/home_summary_service.dart';
+import 'package:azaman/providers/currency_provider.dart' show oracleRateProvider;
+import 'package:azaman/providers/transaction_history_provider.dart';
 import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/providers/recent_views_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -42,6 +47,7 @@ Future<void> _loadFonts() async {
 
 Future<void> _pump(
   WidgetTester tester, {
+  bool launch = true,
   List<InboxEntry> chats = const [],
   List<RecentView> views = const [],
 }) async {
@@ -51,8 +57,19 @@ Future<void> _pump(
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final container = ProviderContainer(
     overrides: [
-      launchEditionServerProvider.overrideWith((ref) => true),
+      launchEditionServerProvider.overrideWith((ref) => launch),
       authProvider.overrideWith((ref) => AuthProvider()),
+      unlockedMoneyAccess(),
+      transactionHistoryProvider.overrideWith((ref) => _NoopHistoryNotifier()),
+      balanceDataProvider.overrideWith(
+        (ref) => const BalanceData(availableBalance: 100),
+      ),
+      oracleRateProvider.overrideWith((ref) => 1.0),
+      homeSummaryProvider.overrideWith(
+        (ref) => _NoopHomeSummaryNotifier(ref, HomeSummaryService()),
+      ),
+      marketplaceResumeProvider.overrideWithValue(null),
+      marketplaceRelevanceProvider.overrideWithValue(null),
       unreadCountProvider.overrideWith((ref) => 0),
       homeChatEntriesProvider.overrideWith((ref) => chats),
       recentViewsProvider.overrideWith((ref) => _FixedViews(views)),
@@ -74,6 +91,12 @@ Future<void> _pump(
   await tester.pump(const Duration(milliseconds: 600));
 }
 
+/// Takes the page down and lets the card's and the entrance's timers finish.
+Future<void> _settle(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump(const Duration(seconds: 10));
+}
+
 class _FixedViews extends RecentViewsNotifier {
   _FixedViews(List<RecentView> v) {
     state = v;
@@ -81,16 +104,22 @@ class _FixedViews extends RecentViewsNotifier {
 }
 
 void main() {
-  testWidgets('launch edition: no wallet, no lock, no glass on Home', (
-    tester,
-  ) async {
-    await _pump(tester);
-    expect(find.byType(HomeBalanceCard), findsNothing);
-    expect(find.byType(WalletCardDeck), findsNothing);
-    expect(find.byType(WalletModulesRow), findsNothing);
-    expect(find.textContaining('Opening soon'), findsNothing);
-    expect(find.text('Balance'), findsNothing);
-    expect(find.text('Visa'), findsNothing);
+  testWidgets('Home has the card hero and four verbs, and no pouch, Visa '
+      'deck, Save/Susu/Bills buttons or lock', (tester) async {
+    for (final edition in [true, false]) {
+      await _pump(tester, launch: edition);
+      // The redesigned hero: the card, then Send, Request, Add and Scan.
+      expect(find.byType(HomeBalanceCard), findsOneWidget);
+      for (final v in ['send', 'request', 'add', 'scan']) {
+        expect(find.byKey(ValueKey('home-verb-$v')), findsOneWidget);
+      }
+      // Gone from Home in both editions.
+      expect(find.byType(WalletCardDeck), findsNothing);
+      expect(find.byType(WalletModulesRow), findsNothing);
+      expect(find.text('Visa'), findsNothing);
+      expect(find.textContaining('Opening soon'), findsNothing);
+      await _settle(tester);
+    }
   });
 
   testWidgets('identity: name and Azaman ID, an unknown ID shows a dash', (
@@ -149,6 +178,7 @@ void main() {
       find.byKey(const ValueKey('home-recent-views-empty')),
       findsOneWidget,
     );
+    await _settle(tester);
     await _pump(
       tester,
       views: [
@@ -163,6 +193,7 @@ void main() {
     expect(find.byKey(const ValueKey('home-view-BIZ-1')), findsOneWidget);
     expect(find.text('Chef Abby'), findsOneWidget);
     expect(find.text('Eat'), findsWidgets);
+    await _settle(tester);
   });
 
   test('greeting copy: unknown is never "0 waiting"', () {
@@ -204,4 +235,13 @@ void main() {
       expect(n.state, isEmpty);
     });
   });
+}
+
+class _NoopHistoryNotifier extends TransactionHistoryNotifier {
+  @override
+  Future<void> loadMore() async {}
+}
+
+class _NoopHomeSummaryNotifier extends HomeSummaryNotifier {
+  _NoopHomeSummaryNotifier(super.ref, super.service);
 }
