@@ -1,0 +1,26 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:azaman/data/demo_seed_marketplace.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_renders.dart';
+
+void main() {
+  test(
+    'a demo menu section without photos shows the illustration of its kind of food',
+    () {
+      final sections =
+          (DemoMarketplaceSeed.getMenu(
+                    DemoMarketplaceSeed.restaurant2BizId,
+                  )['sections']
+                  as List)
+              .cast<Map<String, dynamic>>();
+      final bare = sections.where((s) {
+        final products = (s['products'] as List).cast<Map<String, dynamic>>();
+        return products.every((p) => (p['imageUrls'] as List).isEmpty);
+      }).toList();
+      expect(bare, hasLength(1));
+      expect(eatDishKindFor(bare.first['name'] as String), EatDishKind.grill);
+      // Every other section keeps its photo, so photos still win.
+      expect(sections.length - bare.length, greaterThanOrEqualTo(3));
+    },
+  );
+}

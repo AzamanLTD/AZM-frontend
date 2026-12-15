@@ -1084,6 +1084,24 @@ class DemoMarketplaceSeed {
             ],
           },
           {
+            // A section whose dishes have no photo yet: the menu shows the
+            // illustration of a KIND of food (grilled chicken) in its place.
+            'id': 'sec-2-wings',
+            'name': 'Chicken Wings',
+            'description': 'New on the menu, photos coming',
+            'products': [
+              _dish(
+                'dish2-wings',
+                'Honey Pepper Wings',
+                'Six wings in honey and scotch bonnet glaze',
+                8.00,
+                ['spicy'],
+                '',
+                restaurant2BizId,
+              ),
+            ],
+          },
+          {
             'id': 'sec-2-drinks',
             'name': 'Beverages',
             'description': 'Cold and fresh',
@@ -2573,7 +2591,7 @@ class DemoMarketplaceSeed {
     'description': description,
     'priceUsdc': price,
     'totalRevenue': 0,
-    'imageUrls': [image],
+    'imageUrls': image.isEmpty ? <String>[] : [image],
     'isActive': true,
     'totalOrders': 0,
     'tags': tags,
