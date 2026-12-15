@@ -169,3 +169,16 @@ bool launchEditionOn(BuildContext context) {
     return LaunchEdition.buildDefault;
   }
 }
+
+/// Per-feature twin of [launchEditionOn]: whether [feature] is behind the
+/// glass, for code that has no `ref`.
+bool launchFeatureLockedOn(BuildContext context, LaunchFeature feature) {
+  try {
+    return ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(featureLockedProvider(feature));
+  } catch (_) {
+    return LaunchEdition.buildDefault;
+  }
+}

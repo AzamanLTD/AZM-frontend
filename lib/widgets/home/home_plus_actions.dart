@@ -42,7 +42,7 @@ List<PlusLauncherAction> buildHomePlusActions(BuildContext context) {
       label: 'Receive',
       // Launch edition: Receive is a sheet, not a route, so it checks the
       // switch itself; every other action here is a route the router covers.
-      onTap: () => launchEditionOn(context)
+      onTap: () => launchFeatureLockedOn(context, LaunchFeature.walletTools)
           ? context.push(AzRoutes.comingSoon(LaunchFeature.walletTools.id))
           : showReceiveSheet(context),
     ),

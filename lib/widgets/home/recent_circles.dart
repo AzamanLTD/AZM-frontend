@@ -486,7 +486,7 @@ class RecentCircleBubble extends ConsumerWidget {
       // Launch edition: Send and Request wait; Chat opens as usual.
       if (action != null &&
           action != ChatStartAction.ticket &&
-          ref.read(launchEditionProvider)) {
+          ref.read(featureLockedProvider(LaunchFeature.send))) {
         context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
         return;
       }
