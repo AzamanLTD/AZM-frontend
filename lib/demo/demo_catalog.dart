@@ -335,6 +335,8 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     AzRoutes.paymentRequests,
     AzRoutes.paymentRequests,
     files: ['payment_requests_screen.dart'],
+    depth: DemoDepth.live,
+    hint: 'Decline or cancel a request; the list changes after the answer.',
   ),
   _r(
     'payment-request-link',
@@ -343,6 +345,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     '/request/:token',
     '/request/demo-request-1',
     files: ['payment_request_landing_screen.dart'],
+    depth: DemoDepth.live,
   ),
   _r(
     'bills',
