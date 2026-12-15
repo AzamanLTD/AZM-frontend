@@ -33,7 +33,6 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
-import 'package:azaman/widgets/scale_tap.dart';
 
 enum ChatFinanceKind { request, split, receipt }
 

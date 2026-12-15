@@ -5,10 +5,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/route_registry.dart';
-import 'package:azaman/screens/withdrawal_screen.dart';
-import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/widgets/home/plus_action_launcher.dart';
-import 'package:azaman/widgets/nav_transitions.dart' as nav_transitions_pkg;
 
 /// The Home + launcher action list (Workstream G: extracted from the
 /// shell so the information architecture is pinned by tests).

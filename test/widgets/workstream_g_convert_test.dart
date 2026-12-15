@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -76,6 +77,8 @@ Future<void> _pumpDrawer(WidgetTester tester) async {
 
   final container = ProviderContainer(
     overrides: [
+      // The full edition: Accounts is a drawer row (the launch edition hides it).
+      launchEditionServerProvider.overrideWith((ref) => false),
       currentUserProvider.overrideWith((ref) => Stream.value(_verifiedUser())),
       myEmployeeProvider.overrideWith((ref) => Future.value(null)),
       myBusinessProvider.overrideWith((ref) => _IdleBusinessNotifier()),
