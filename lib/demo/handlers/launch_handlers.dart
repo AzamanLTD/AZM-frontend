@@ -46,6 +46,21 @@ DemoReply? launchHandler(DemoCall call) {
         code: 'INVALID_FEATURE',
       );
     }
+    // A member who is not signed in gives one email or phone number; the
+    // server turns down one it cannot use before anything is saved.
+    final email = call.body['email']?.toString();
+    final phone = call.body['phone']?.toString();
+    if (email != null &&
+        !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(email)) {
+      return DemoReply.error(400, 'Check your email.', code: 'INVALID_EMAIL');
+    }
+    if (phone != null && !RegExp(r'^\+?\d{7,15}$').hasMatch(phone)) {
+      return DemoReply.error(
+        400,
+        'Check your phone number.',
+        code: 'INVALID_PHONE',
+      );
+    }
     final already = !state.earlyAccessJoined.add(feature.wire);
     return already
         ? const DemoReply.ok({'success': true, 'alreadyJoined': true})
