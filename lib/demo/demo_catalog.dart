@@ -494,7 +494,7 @@ final List<DemoScreen> demoCatalog = <DemoScreen>[
     'A storefront',
     DemoGroups.market,
     '/storefront/:businessProfileId',
-    "/storefront/biz-1?name=Chef%20Abby's",
+    "/storefront/biz-1?name=Chef%20Abby%27s",
     files: ['storefront_screen.dart'],
   ),
   _r(
@@ -705,7 +705,7 @@ final List<DemoScreen> demoCatalog = <DemoScreen>[
     'Wallet pass',
     DemoGroups.rewards,
     '/wallet-pass/:passType/:itemId',
-    '/wallet-pass/loyalty/card-1?title=Chale%20Wote%20Grill',
+    '/wallet-pass/loyalty/card-1?title=Chef%20Abby%27s',
     files: ['wallet_pass_screen.dart'],
   ),
 
@@ -756,7 +756,7 @@ final List<DemoScreen> demoCatalog = <DemoScreen>[
     'Story analytics',
     DemoGroups.stories,
     '/story-analytics/:businessId',
-    '/story-analytics/BIZ-REST-001?name=Chale%20Wote%20Grill',
+    '/story-analytics/BIZ-REST-001?name=Chef%20Abby%27s',
     files: ['story_analytics_screen.dart'],
   ),
 

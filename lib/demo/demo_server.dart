@@ -25,6 +25,7 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 
 import 'package:azaman/data/demo_interceptor.dart';
+import 'package:azaman/demo/demo_pricing.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/handlers/demo_handlers.dart';
 import 'package:azaman/services/api_client.dart';
@@ -159,7 +160,7 @@ class DemoServer {
     }
     switch (call.method) {
       case 'GET':
-        return DemoInterceptor.tryGet(call.endpoint);
+        return _withCedi(DemoInterceptor.tryGet(call.endpoint));
       case 'POST':
         return DemoInterceptor.tryPost(call.endpoint, call.body);
       case 'PUT':
@@ -170,6 +171,21 @@ class DemoServer {
         return DemoInterceptor.tryDelete(call.endpoint);
     }
     return null;
+  }
+
+  /// Gives seeded dollar prices a cedi price (see demo_pricing.dart).
+  static http.Response? _withCedi(http.Response? res) {
+    if (res == null || !res.body.contains('priceUsdc')) return res;
+    try {
+      final tree = addDemoCediPrices(jsonDecode(res.body));
+      return http.Response(
+        jsonEncode(tree),
+        res.statusCode,
+        headers: res.headers,
+      );
+    } catch (_) {
+      return res;
+    }
   }
 
   static http.Response _json(DemoReply reply) => http.Response(
