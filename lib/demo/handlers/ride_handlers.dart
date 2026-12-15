@@ -621,6 +621,9 @@ DemoReply? rideHandler(DemoCall call) {
     }
 
     if (m == 'POST' && what == 'book') {
+      // A booking not paid from the wallet keeps the original stateless demo
+      // answer (the booking-identity tests rely on it).
+      if (call.body['payWith'] != 'WALLET') return null;
       final seats = seatsFrom(call.body['seatIds']);
       if (seats.isEmpty) {
         return DemoReply.error(400, 'Pick a seat first.', code: 'NO_SEATS');
