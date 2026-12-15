@@ -40,6 +40,7 @@ import 'package:azaman/launch/glass/glass_geometry.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/visual/az_haptics.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/glass/az_glass.dart';
 
 /// The mark's aspect (575.2 x 556.2 of `assets/brand/azaman_mark.svg`).
 const double _kMarkAspect = 575.2 / 556.2;
@@ -342,10 +343,9 @@ class _Frost extends StatelessWidget {
   final bool dark;
   final bool blur;
 
-  @override
-  Widget build(BuildContext context) {
-    // Without a live blur the tint must carry the hiding on its own.
-    final lift = blur ? 0.0 : 0.22;
+  /// The tinted pane. [lift] is the extra opacity that has to do the hiding
+  /// when there is no live blur behind it.
+  Widget _pane(double lift) {
     final top = dark
         ? Color.alphaBlend(
             tint.withValues(alpha: 0.30),
@@ -364,7 +364,7 @@ class _Frost extends StatelessWidget {
             tint.withValues(alpha: 0.24),
             Colors.white.withValues(alpha: 0.44 + lift),
           );
-    final pane = DecoratedBox(
+    return DecoratedBox(
       key: const ValueKey('glass-pane'),
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -375,17 +375,24 @@ class _Frost extends StatelessWidget {
       ),
       child: const SizedBox.expand(),
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Positioned.fill(
       child: Stack(
         fit: StackFit.expand,
         children: [
           if (blur)
-            BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-              child: pane,
+            // The one live blur, from the shared glass layer, so Reduce
+            // effects and high contrast switch it off like every other glass.
+            AzGlassBackdrop.builder(
+              sigma: AzGlass.fullBlur,
+              builder: (context, tier) =>
+                  _pane(tier == AzGlassTier.solid ? 0.22 : 0),
             )
           else
-            pane,
+            _pane(0.22),
           const IgnorePointer(
             child: CustomPaint(painter: _GrainPainter(), size: Size.infinite),
           ),
