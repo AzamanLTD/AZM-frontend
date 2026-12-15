@@ -109,26 +109,41 @@ class DemoServer {
   static Future<http.Response?> delete(String endpoint) =>
       _serve(DemoCall(method: 'DELETE', endpoint: endpoint));
 
-  static Future<http.Response?> _serve(DemoCall call) async {
+  /// The network conditions for something that does not go through [get] or
+  /// [post], such as the bills gateway: wait like a network, then refuse the
+  /// way a failing network does (offline, flaky, "fail the next change").
+  /// Call it before a change takes effect, so a refusal changes nothing.
+  static Future<void> gate(
+    String label, {
+    required bool change,
+    String method = 'POST',
+  }) async {
+    final call = DemoCall(method: change ? method : 'GET', endpoint: label);
+    await _conditions(call, DateTime.now());
+  }
+
+  static Future<void> _conditions(DemoCall call, DateTime started) async {
     final state = DemoState.instance;
+    await _wait(state);
+    if (state.network == DemoNetwork.offline) {
+      _note(call, 0, started);
+      throw http.ClientException('Demo network is off: no connection.');
+    }
+    if (!call.isRead && state.shouldFailChange()) {
+      _note(call, 503, started);
+      throw ApiException(
+        message: 'Something went wrong on our side. Please try again.',
+        statusCode: 503,
+        code: 'DEMO_UNAVAILABLE',
+      );
+    }
+  }
+
+  static Future<http.Response?> _serve(DemoCall call) async {
     final started = DateTime.now();
     final alwaysUp = _alwaysUp.contains(call.path);
 
-    if (!alwaysUp) {
-      await _wait(state);
-      if (state.network == DemoNetwork.offline) {
-        _note(call, 0, started);
-        throw http.ClientException('Demo network is off: no connection.');
-      }
-      if (!call.isRead && state.shouldFailChange()) {
-        _note(call, 503, started);
-        throw ApiException(
-          message: 'Something went wrong on our side. Please try again.',
-          statusCode: 503,
-          code: 'DEMO_UNAVAILABLE',
-        );
-      }
-    }
+    if (!alwaysUp) await _conditions(call, started);
 
     final http.Response? response = await _answer(call);
     final status = response?.statusCode ?? 0;

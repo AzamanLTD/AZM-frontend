@@ -520,7 +520,7 @@ class UnavailableBillsGateway implements BillsGateway {
 /// demo gateway, which can never appear in production.
 final billsGatewayProvider = Provider<BillsGateway>((ref) {
   if (AppConfig.demoMode && !AppConfig.isProduction) {
-    return DemoBillsGateway();
+    return DemoBillsGateway.session();
   }
   if (AppConfig.billsApiEnabled) {
     return HttpBillsGateway(ref.watch(apiClientProvider));
