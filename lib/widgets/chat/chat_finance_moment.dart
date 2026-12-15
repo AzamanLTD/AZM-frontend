@@ -490,7 +490,11 @@ class _ShareRow extends StatelessWidget {
                         ? 'Waiting'
                         : '—',
                     style: TextStyle(
-                      color: paid ? const Color(0xFF047857) : tone.incomingMeta,
+                      color: paid
+                          ? (tone.isDark
+                                ? const Color(0xFF34D399)
+                                : const Color(0xFF047857))
+                          : tone.incomingMeta,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),

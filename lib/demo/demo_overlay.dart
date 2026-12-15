@@ -93,8 +93,9 @@ class _DemoOverlayState extends ConsumerState<DemoOverlay> {
     DemoState.instance.liveSession = true;
     final media = MediaQuery.of(context);
     final size = media.size;
-    // Top edge, above the header icons (it used to sit on the search button).
-    final start = Offset(size.width - 72, 2);
+    // Top edge, centred: clear of the header icons on both sides (it used to
+    // sit on the search button).
+    final start = Offset((size.width - 60) / 2, 1);
     final at = _clamp(_pillAt ?? start, size, media.padding);
     return Stack(
       fit: StackFit.expand,
