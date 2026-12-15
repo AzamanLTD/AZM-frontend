@@ -6,6 +6,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
+import 'package:azaman/marketplace/portholes/porthole_row.dart';
+
+/// The category dial's own labels: the portholes above it carry the same
+/// words, so a bare `find.text` would match both.
+Finder _dialText(String label) => find.byElementPredicate((e) {
+  final w = e.widget;
+  if (w is! Text || w.data != label) return false;
+  var inPortholes = false;
+  e.visitAncestorElements((a) {
+    if (a.widget is PortholeRow) {
+      inPortholes = true;
+      return false;
+    }
+    return true;
+  });
+  return !inPortholes;
+}, description: 'the dial label "$label"');
 
 /// Marketplace ONE-SCREEN guards (experience pass §11 + §12):
 ///   1. The bare marketplace tab is the ONE result screen — the category
@@ -117,7 +134,7 @@ void main() {
     // Open the radial fan, then pick the Eat satellite.
     await tester.tap(_dialAnchor());
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Eat'));
+    await tester.tap(_dialText('Eat'));
     await tester.pumpAndSettle();
 
     // The category fires a real search through the existing plumbing —
@@ -155,7 +172,7 @@ void main() {
     // normalised wire — unchanged by the one-screen correction.
     expect(notifier.searchedCategories.first, 'RETAIL');
     // The dial anchor renders Shop (RETAIL) as the active category.
-    expect(find.text('Shop'), findsOneWidget);
+    expect(_dialText('Shop'), findsOneWidget);
   });
 
   testWidgets('results render on the one screen — no second marketplace '
@@ -175,6 +192,12 @@ void main() {
 
   group('UX-CORRECTION §1 — compact category dial geometry', () {
     Future<void> openFan(WidgetTester tester) async {
+      // The fan needs room below the dial; the portholes above it take some
+      // of the default 800 x 600 view, so give it the taller phone-like view.
+      tester.view
+        ..physicalSize = const Size(800, 900)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await _pumpHome(tester);
       await tester.tap(_dialAnchor());
       await tester.pumpAndSettle();
@@ -189,7 +212,7 @@ void main() {
       expect(find.text('All'), findsWidgets);
       for (final label in ['Eat', 'Shop', 'Ride', 'Stay']) {
         expect(
-          find.text(label),
+          _dialText(label),
           findsOneWidget,
           reason: 'category set is exactly All/Shop/Ride/Stay/Eat',
         );
@@ -210,7 +233,7 @@ void main() {
           .getRect(
             find
                 .ancestor(
-                  of: find.text(label),
+                  of: _dialText(label),
                   matching: find.byType(GestureDetector),
                 )
                 .first,
@@ -262,7 +285,7 @@ void main() {
       }
       // Every pill stays comfortably inside the viewport.
       for (final label in ['Eat', 'Shop', 'Ride', 'Stay']) {
-        final r = tester.getRect(find.text(label));
+        final r = tester.getRect(_dialText(label));
         expect(r.left, greaterThan(0));
         expect(r.right, lessThan(size.width));
         expect(r.top, greaterThan(0));
@@ -270,9 +293,9 @@ void main() {
       }
       // NOT a tall semicircle: the whole fan fits inside a compact band.
       final topMost = tester
-          .getRect(find.text('Eat'))
+          .getRect(_dialText('Eat'))
           .top; // eat and shop share the line — same band
-      final bottomMost = tester.getRect(find.text('Stay')).bottom;
+      final bottomMost = tester.getRect(_dialText('Stay')).bottom;
       expect(bottomMost - topMost, lessThan(220));
     });
 
@@ -281,7 +304,7 @@ void main() {
       await openFan(tester);
       final rects = [
         for (final label in ['Eat', 'Shop', 'Ride', 'Stay'])
-          tester.getRect(find.text(label)).inflate(4),
+          tester.getRect(_dialText(label)).inflate(4),
       ];
       for (var i = 0; i < rects.length; i++) {
         for (var j = i + 1; j < rects.length; j++) {
@@ -313,7 +336,7 @@ void main() {
           text: TextSpan(text: label, style: satStyle),
           textDirection: TextDirection.ltr,
         )..layout();
-        final rendered = tester.renderObject<RenderParagraph>(find.text(label));
+        final rendered = tester.renderObject<RenderParagraph>(_dialText(label));
         // The pill has no width constraint on its label: the paragraph is
         // exactly the full intrinsic text size. Any clip/fade workaround
         // would shrink it below the painter's full width.

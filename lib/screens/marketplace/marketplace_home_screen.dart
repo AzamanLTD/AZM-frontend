@@ -763,11 +763,14 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                 _topSearch(panelColors),
                                 // The five portholes: the marketplace's front
                                 // door. Hidden once the screen is itself a
-                                // vertical's entrance, and while a search is
-                                // committed (the results own the screen).
+                                // vertical's entrance, while a search is
+                                // committed, and in Mix and the map (those
+                                // already own the whole screen).
                                 if (widget.initialCategory == null &&
-                                    !searchActive)
-                                  _portholes(panelColors),
+                                    !searchActive &&
+                                    !_mixActive &&
+                                    _viewMode == _ViewMode.list)
+                                  _portholes(panelColors, storyExpandRatio),
                               ],
                             ),
                           ),
@@ -1265,19 +1268,34 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   /// drives the AUTHORITATIVE marketplace search provider (live results
   /// while typing; the search key commits at once). A clear control shows
   /// only while there is text.
-  Widget _portholes(AzamanColors colors) {
-    return PortholeRow(
-      key: const ValueKey('marketplace-portholes'),
-      ink: colors.textPrimary,
-      mutedInk: colors.textSecondary,
-      accent: colors.accent,
-      isDark: colors.isDark,
-      onOpen: (vertical, origin) => openPortholeVertical(
-        context,
-        vertical: vertical,
-        origin: origin,
-        tier: azTierOf(context, ref),
-        isDark: colors.isDark,
+  Widget _portholes(AzamanColors colors, double ratio) {
+    // Collapses with the story rail as the feed scrolls, so the lists get the
+    // whole screen once the user is browsing.
+    final r = ratio.clamp(0.0, 1.0);
+    return ClipRect(
+      child: Align(
+        alignment: Alignment.topCenter,
+        heightFactor: r,
+        child: Opacity(
+          opacity: r,
+          child: IgnorePointer(
+            ignoring: r < 0.5,
+            child: PortholeRow(
+              key: const ValueKey('marketplace-portholes'),
+              ink: colors.textPrimary,
+              mutedInk: colors.textSecondary,
+              accent: colors.accent,
+              isDark: colors.isDark,
+              onOpen: (vertical, origin) => openPortholeVertical(
+                context,
+                vertical: vertical,
+                origin: origin,
+                tier: azTierOf(context, ref),
+                isDark: colors.isDark,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

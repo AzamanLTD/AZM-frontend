@@ -120,7 +120,6 @@ class PortholeRow extends ConsumerStatefulWidget {
     required this.mutedInk,
     required this.accent,
     required this.isDark,
-    this.title = 'What kind of place?',
     this.tierOverride,
   });
 
@@ -129,7 +128,6 @@ class PortholeRow extends ConsumerStatefulWidget {
   final Color mutedInk;
   final Color accent;
   final bool isDark;
-  final String title;
 
   /// Tests pin a tier here; the app leaves it null and uses [azTierOf].
   final AzTier? tierOverride;
@@ -318,7 +316,8 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
     final stored = ref.watch(portholeOrderProvider);
     final order = _working ?? stored;
     final scale = MediaQuery.textScalerOf(context);
-    final labelHeight = scale.scale(11.5 * 1.25) * 2;
+    final labelHeight =
+        scale.scale(11.5 * 1.25) * (scale.scale(10) > 13 ? 2 : 1);
     final animatedScenes = tier != AzTier.still;
 
     return LayoutBuilder(
@@ -339,71 +338,19 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              height: 44,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: margin + 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _reordering
-                            ? 'Drag to reorder'
-                            : widget.title.toUpperCase(),
-                        key: const ValueKey('porthole-row-title'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: widget.mutedInk,
-                          fontSize: 12,
-                          letterSpacing: .6,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    if (_reordering)
-                      Semantics(
-                        button: true,
-                        label: 'Done reordering',
-                        child: GestureDetector(
-                          key: const ValueKey('porthole-reorder-done'),
-                          behavior: HitTestBehavior.opaque,
-                          onTap: _finishReorder,
-                          child: Container(
-                            constraints: const BoxConstraints(
-                              minHeight: 48,
-                              minWidth: 48,
-                            ),
-                            alignment: Alignment.center,
-                            child: Container(
-                              height: 32,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: widget.accent,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              child: const Text(
-                                'Done',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+            // The title line is only needed while reordering: the instruction
+            // and "Done". Outside it, the row is just the portholes, which
+            // keeps the marketplace's upper tone short on small phones.
+            AnimatedSize(
+              duration: const Duration(milliseconds: 160),
+              alignment: Alignment.topCenter,
+              child: _reordering
+                  ? _reorderBar(margin)
+                  : const SizedBox(width: double.infinity),
             ),
             SizedBox(
               key: const ValueKey('porthole-row'),
-              height: itemHeight + 8,
+              height: itemHeight + 6,
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
@@ -426,6 +373,66 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
           ],
         );
       },
+    );
+  }
+
+  Widget _reorderBar(double margin) {
+    return SizedBox(
+      height: 48,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: margin + 4),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Drag to reorder',
+                key: const ValueKey('porthole-row-title'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: widget.mutedInk,
+                  fontSize: 12,
+                  letterSpacing: .6,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Semantics(
+              button: true,
+              label: 'Done reordering',
+              child: GestureDetector(
+                key: const ValueKey('porthole-reorder-done'),
+                behavior: HitTestBehavior.opaque,
+                onTap: _finishReorder,
+                child: Container(
+                  constraints: const BoxConstraints(
+                    minHeight: 48,
+                    minWidth: 48,
+                  ),
+                  alignment: Alignment.center,
+                  child: Container(
+                    height: 32,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: widget.accent,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: const Text(
+                      'Done',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -611,7 +618,9 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
       final pitch = kPortholeSize + gap;
       final used = kPortholeSize * list.length + gap * (list.length - 1);
       final left0 = math.max(margin, (w - used) / 2);
-      final origin = ctx.localToGlobal(Offset(left0 + slot * pitch, 44));
+      final origin = ctx.localToGlobal(
+        Offset(left0 + slot * pitch, _reordering ? 48 : 0),
+      );
       return Rect.fromLTWH(origin.dx, origin.dy, kPortholeSize, kPortholeSize);
     }
     return Rect.zero;
