@@ -27,7 +27,9 @@ void main() {
     test('friendMessages returns messages for known friendshipId', () {
       final msgs = DemoSeedData.friendMessages('101');
       expect(msgs['messages'], isNotNull);
-      expect((msgs['messages'] as List).length, 6);
+      // Ten: the six finance and text messages plus a photo, a voice note, a
+      // file and a link added so the thread Recap has something to count.
+      expect((msgs['messages'] as List).length, 10);
       final transfer = (msgs['messages'] as List).firstWhere(
         (m) => m['messageType'] == 'PEER_TRANSFER',
       );
@@ -120,7 +122,9 @@ void main() {
       expect(resp, isNotNull);
       final body = jsonDecode(resp!.body);
       expect(body['messages'], isNotNull);
-      expect((body['messages'] as List).length, 6);
+      // Ten: six text and finance messages plus a photo, voice note, file and
+      // link added so the thread Recap has something to count.
+      expect((body['messages'] as List).length, 10);
     });
 
     // ── Susu routes: one susu, served consistently everywhere ──────────
