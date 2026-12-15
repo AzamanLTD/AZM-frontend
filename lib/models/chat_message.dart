@@ -27,6 +27,10 @@ enum MessageKind {
   // "Pay for me": a friend's restaurant bill (or their part of it) sent to
   // be paid from your wallet in their name (BILL_PAY_REQUEST).
   billPayRequest,
+  // A payment request, a split bill or a receipt shown as one card in the
+  // thread (metadata.financeMoment says which). A summary, never a way to
+  // move money.
+  financeMoment,
 }
 
 class ChatReaction {
@@ -253,6 +257,8 @@ class ChatMessage {
         return MessageKind.transferRequest;
       case 'BILL_PAY_REQUEST':
         return MessageKind.billPayRequest;
+      case 'FINANCE_MOMENT':
+        return MessageKind.financeMoment;
       case 'TICKET_LINK':
         return MessageKind.ticketLink;
       case 'SUSU_EVENT':

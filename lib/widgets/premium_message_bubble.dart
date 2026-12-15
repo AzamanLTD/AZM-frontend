@@ -14,6 +14,7 @@ import 'package:azaman/widgets/inline_link_preview.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
+import 'package:azaman/widgets/chat/chat_finance_moment.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/models/shared_bill_models.dart';
 import 'package:azaman/widgets/shared_bill/bill_pay_request_card.dart';
@@ -408,6 +409,30 @@ class _State extends ConsumerState<PremiumMessageBubble>
               const SizedBox(width: 6),
             ],
             BillPayRequestCard(message: msg, isMe: _isMe),
+          ],
+        ),
+      );
+    }
+
+    // A payment request, split or receipt shown as one calm card.
+    final finance = ChatFinanceData.fromMessage(msg);
+    if (finance != null) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        child: Row(
+          mainAxisAlignment: _isMe
+              ? MainAxisAlignment.end
+              : MainAxisAlignment.start,
+          children: [
+            if (!_isMe && widget.showAvatar) ...[
+              _AvatarChip(
+                username: msg.senderUsername ?? '?',
+                avatarUrl: msg.senderAvatar,
+                colors: c,
+              ),
+              const SizedBox(width: 6),
+            ],
+            ChatFinanceMomentCard(data: finance, isMe: _isMe, tone: tone),
           ],
         ),
       );
