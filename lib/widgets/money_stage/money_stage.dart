@@ -25,10 +25,12 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/money_stage/az_ambient_backdrop.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 export 'package:azaman/widgets/money_stage/az_ambient_backdrop.dart'
     show AzMoneyMood, AzSkyPalette, AzAmbientBackdrop;
@@ -59,7 +61,7 @@ class AzStageSkin extends InheritedWidget {
   /// Surface for a card that must hold rows of facts (review, receipts).
   Color get card => isDark
       ? Colors.white.withValues(alpha: 0.07)
-      : Colors.white.withValues(alpha: 0.52);
+      : const Color(0xFF15181C).withValues(alpha: 0.05);
 
   /// The solid primary pill: ink on light skies, paper on night skies.
   Color get primaryFill => isDark ? const Color(0xFFF7F4FA) : const Color(0xFF15121A);
@@ -75,8 +77,12 @@ class AzStageSkin extends InheritedWidget {
     final dark = base.isDark;
     final ink = p.ink;
     return base.copyWith(
-      card: dark ? Colors.white.withValues(alpha: 0.07) : Colors.white.withValues(alpha: 0.52),
-      softSurface: p.glass,
+      card: dark
+          ? Colors.white.withValues(alpha: 0.07)
+          : const Color(0xFF15181C).withValues(alpha: 0.05),
+      softSurface: base.isDark
+          ? Colors.white.withValues(alpha: 0.10)
+          : const Color(0xFF15181C).withValues(alpha: 0.06),
       divider: ink.withValues(alpha: dark ? 0.14 : 0.10),
       border: ink.withValues(alpha: dark ? 0.14 : 0.10),
       accent: ink,
@@ -96,9 +102,15 @@ class AzStageSkin extends InheritedWidget {
       old.palette != palette || old.mood != mood || old.brightness != brightness;
 }
 
-/// Sky + skin. Wrap the stage's whole body in this; give the [Scaffold] a
-/// transparent background.
-class AzMoneyStage extends StatelessWidget {
+/// The stage: the app's two tones, not a sky. The upper tone (white in light
+/// mode, near-black in dark mode) holds the chrome, the recipient and the
+/// amount; the lower tone ([AzStageLower], the member's card colour) holds
+/// the keypad and the action. Every stage (Send, Receive, Add money,
+/// Withdraw, Convert) wears the same two tones as Home, so the money screens
+/// no longer look like a different app. The [mood] only names the stage; it
+/// no longer tints it. Wrap the stage's whole body in this; give the
+/// [Scaffold] a transparent background.
+class AzMoneyStage extends ConsumerWidget {
   const AzMoneyStage({
     super.key,
     required this.mood,
@@ -111,29 +123,102 @@ class AzMoneyStage extends StatelessWidget {
   final Widget child;
   final Brightness? brightness;
 
-  /// Pinned by captures; live stages start at 0 and drift.
+  /// Kept for old callers and captures; the stage no longer drifts.
   final double skyPhase;
 
   @override
-  Widget build(BuildContext context) {
-    final b = brightness ?? Theme.of(context).brightness;
-    final palette = AzSkyPalette.of(mood, b);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = ref.watch(themeProvider);
+    final tone = AzTwoTone.of(theme);
+    final b = brightness ?? (tone.upper.isDark ? Brightness.dark : Brightness.light);
+    final ink = tone.upper.textPrimary;
+    final palette = AzSkyPalette(
+      top: tone.upperFill,
+      bottom: tone.upperFill,
+      lights: const [],
+      ink: ink,
+      inkMuted: ink.withValues(alpha: 0.62),
+      glass: tone.chipFill,
+    );
     return AzStageSkin(
       mood: mood,
       palette: palette,
       brightness: b,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          AzAmbientBackdrop(mood: mood, brightness: b, phase: skyPhase),
-          DefaultTextStyle.merge(
-            style: TextStyle(color: palette.ink),
+      child: AzTwoToneScope(
+        tone: tone,
+        child: ColoredBox(
+          color: tone.upperFill,
+          child: DefaultTextStyle.merge(
+            style: TextStyle(color: ink),
             child: IconTheme.merge(
-              data: IconThemeData(color: palette.ink),
+              data: IconThemeData(color: ink),
               child: child,
             ),
           ),
-        ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The lower tone of a stage: the member's card colour, meeting the upper
+/// tone in the same soft blend as the two-tone frame. Put the keypad and the
+/// action in here; everything inside reads the lower ink.
+class AzStageLower extends StatelessWidget {
+  const AzStageLower({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = AzTwoToneScope.maybeOf(context);
+    final skin = AzStageSkin.maybeOf(context);
+    if (tone == null || skin == null) return child;
+    final ink = tone.lower.textPrimary;
+    final palette = AzSkyPalette(
+      top: tone.lowerFill,
+      bottom: tone.lowerFill,
+      lights: const [],
+      ink: ink,
+      inkMuted: ink.withValues(alpha: 0.66),
+      glass: tone.lowerCard,
+    );
+    return AzStageSkin(
+      mood: skin.mood,
+      palette: palette,
+      brightness: skin.brightness,
+      child: DecoratedBox(
+        key: const ValueKey('stage-lower-tone'),
+        decoration: BoxDecoration(color: tone.lowerFill),
+        child: Stack(
+          children: [
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: AzTwoToneFrame.blendHeight,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [tone.upperFill, tone.lowerFill],
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: AzTwoToneFrame.blendHeight / 2),
+              child: DefaultTextStyle.merge(
+                style: TextStyle(color: ink),
+                child: IconTheme.merge(
+                  data: IconThemeData(color: ink),
+                  child: child,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
@@ -33,6 +34,7 @@ import 'package:azaman/widgets/money_stage/money_stage.dart';
 import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:azaman/widgets/odometer_number.dart';
 import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
+import 'package:azaman/widgets/send/send_party.dart' show AzSquircleAvatar;
 import 'package:azaman/widgets/home/activity_doorway.dart'
     show ActivityHandoffPhysics;
 import 'package:azaman/screens/deposit_screen.dart' show CryptoReceivePanel;
@@ -609,114 +611,105 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen>
 
   Widget _buildReceiveDetails(AzamanColors colors, String azamanId) {
     final idAvailable = azamanId.isNotEmpty;
+    final user = ref.watch(authProvider).user;
+    final handle = user?.username.trim() ?? '';
+    // The one card a member shows: who they are, the code, the number.
+    // Squircle, two tones only: the white tile is the QR's own paper.
     return SingleChildScrollView(
-      // Bottom content must scroll fully clear of the home-indicator inset
-      // (the surface optS out of SafeArea at the bottom).
       padding: EdgeInsets.only(
-        top: AzSpace.lg,
+        top: AzSpace.md,
         bottom: AzSpace.md + MediaQuery.of(context).padding.bottom,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // The stage title above already names the surface; one line
-          // says what to do.
+          AzSquircleAvatar(
+            name: handle.isEmpty ? 'You' : handle,
+            url: user?.profilePictureUrl,
+            size: 72,
+          ),
+          const SizedBox(height: 10),
           Text(
-            'Share your dedicated Azaman ID to receive money.',
-            style: AzText.body.copyWith(color: colors.textSecondary),
-            textAlign: TextAlign.center,
+            handle.isEmpty ? 'Your Azaman ID' : '@$handle',
+            key: const ValueKey('receive-handle'),
+            style: AzText.title.copyWith(color: colors.textPrimary),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Show this code to get paid',
+            style: AzText.bodyS.copyWith(color: colors.textSecondary),
           ),
           const SizedBox(height: AzSpace.lg),
-          if (idAvailable)
-            Container(
-              padding: const EdgeInsets.all(AzSpace.md),
-              decoration: BoxDecoration(
-                color: colors.card,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: colors.border),
-              ),
-              child: QrImageView(
-                data: azamanId,
-                version: QrVersions.auto,
-                size: 184,
-                eyeStyle: QrEyeStyle(
-                  eyeShape: QrEyeShape.square,
-                  color: colors.textPrimary,
-                ),
-                dataModuleStyle: QrDataModuleStyle(
-                  dataModuleShape: QrDataModuleShape.square,
-                  color: colors.textPrimary,
-                ),
-              ),
-            )
-          else
-            Container(
-              width: 184,
-              height: 184,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: colors.card,
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: colors.border),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(AzSpace.md),
-                child: Text(
-                  'Your Azaman ID is not available yet.',
-                  style: AzText.body.copyWith(color: colors.textSecondary),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ),
-          const SizedBox(height: AzSpace.lg),
           Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(
-              horizontal: AzSpace.lg,
-              vertical: AzSpace.md,
+            key: const ValueKey('receive-qr-tile'),
+            width: 220,
+            height: 220,
+            alignment: Alignment.center,
+            decoration: ShapeDecoration(
+              color: Colors.white,
+              shape: ContinuousRectangleBorder(
+                borderRadius: BorderRadius.circular(56),
+                side: BorderSide(color: colors.divider, width: 0.6),
+              ),
             ),
-            decoration: BoxDecoration(
-              color: colors.card,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: colors.border),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Your Azaman ID',
-                        style: AzText.bodyS.copyWith(
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      SelectableText(
-                        idAvailable ? azamanId : 'Unavailable',
-                        style: AzText.title.copyWith(color: colors.textPrimary),
-                      ),
-                    ],
+            child: idAvailable
+                ? QrImageView(
+                    data: azamanId,
+                    version: QrVersions.auto,
+                    size: 176,
+                    padding: EdgeInsets.zero,
+                    eyeStyle: const QrEyeStyle(
+                      eyeShape: QrEyeShape.square,
+                      color: Colors.black,
+                    ),
+                    dataModuleStyle: const QrDataModuleStyle(
+                      dataModuleShape: QrDataModuleShape.square,
+                      color: Colors.black,
+                    ),
+                  )
+                : Padding(
+                    padding: const EdgeInsets.all(AzSpace.lg),
+                    child: Text(
+                      'Your Azaman ID is not available yet.',
+                      style: AzText.body.copyWith(color: Colors.black54),
+                      textAlign: TextAlign.center,
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Copy Azaman ID',
-                  onPressed: idAvailable ? () => _copyAzamanId(azamanId) : null,
-                  icon: Icon(
-                    Icons.copy_rounded,
-                    color: idAvailable
-                        ? colors.textPrimary
-                        : colors.textTertiary,
-                  ),
-                ),
-              ],
+          ),
+          const SizedBox(height: AzSpace.md),
+          SelectableText(
+            idAvailable ? azamanId : '—',
+            style: AzText.title.copyWith(
+              color: colors.textPrimary,
+              fontFeatures: AzText.tabular,
             ),
           ),
           const SizedBox(height: AzSpace.md),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _ReceiveAction(
+                key: const ValueKey('receive-copy'),
+                icon: HugeIconsStroke.copy01,
+                label: 'Copy ID',
+                colors: colors,
+                onTap: idAvailable ? () => _copyAzamanId(azamanId) : null,
+              ),
+              const SizedBox(width: AzSpace.md),
+              _ReceiveAction(
+                key: const ValueKey('receive-share'),
+                icon: HugeIconsStroke.share01,
+                label: 'Share',
+                colors: colors,
+                onTap: idAvailable
+                    ? () => Share.share('Pay me on Azaman: $azamanId')
+                    : null,
+              ),
+            ],
+          ),
+          const SizedBox(height: AzSpace.md),
           Text(
-            'The Request button opens a separate request composer. Creating a '
-            'request does not automatically send anything in chat.',
+            'For a set amount, use Request below.',
             style: AzText.bodyS.copyWith(color: colors.textTertiary),
             textAlign: TextAlign.center,
           ),
@@ -892,7 +885,7 @@ class _ReceiveHeader extends StatelessWidget {
       child: Row(
         children: [
           AzStageRoundButton(
-            icon: Icons.close,
+            icon: HugeIconsStroke.cancel01,
             onTap: onClose,
             semanticsLabel: 'Close Receive',
           ),
@@ -902,7 +895,7 @@ class _ReceiveHeader extends StatelessWidget {
           Tooltip(
             message: 'Payment requests',
             child: AzStageRoundButton(
-              icon: Icons.receipt_long_rounded,
+              icon: HugeIconsStroke.invoice01,
               onTap: onOpenRequests,
               semanticsLabel: 'Payment requests',
             ),
@@ -976,7 +969,7 @@ class _RequestBubble extends StatelessWidget {
     // Active = the sky's ink (the stage's one solid accent), never a
     // fixed green that clashes with the blush Request sky.
     final activeSurface = colors.accent;
-    final idleInk = colors.textTertiary;
+    final idleInk = colors.textPrimary;
     final activeInk = colors.onAccent;
 
     return Semantics(
@@ -999,15 +992,6 @@ class _RequestBubble extends StatelessWidget {
           border: Border.all(
             color: Color.lerp(colors.border, activeSurface, active)!,
           ),
-          boxShadow: active > 0.5
-              ? [
-                  BoxShadow(
-                    color: activeSurface.withValues(alpha: 0.16 * active),
-                    blurRadius: 14 * active,
-                    spreadRadius: 0.5 * active,
-                  ),
-                ]
-              : null,
         ),
         child: Text(
           'Request',
@@ -1050,11 +1034,11 @@ class _RequestActionButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         child: AnimatedContainer(
           duration: MotionTokens.control,
-          height: 48,
+          height: 52,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
             color: enabled ? bg : colors.softSurface,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(999),
             border: Border.all(
               color: primary ? Colors.transparent : colors.border,
             ),
@@ -1108,9 +1092,9 @@ class _ContactSelectorRow extends StatelessWidget {
           : 'Choose a contact to request money from',
       child: Material(
         color: colors.card,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(28),
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(28),
           onTap: enabled ? onChoose : null,
           child: Padding(
             padding: const EdgeInsets.symmetric(
@@ -1119,17 +1103,23 @@ class _ContactSelectorRow extends StatelessWidget {
             ),
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 17,
-                  backgroundColor: colors.softSurface,
-                  child: Icon(
-                    selected
-                        ? Icons.person_rounded
-                        : Icons.person_search_rounded,
-                    size: 18,
-                    color: selected ? colors.textPrimary : colors.textTertiary,
-                  ),
-                ),
+                selected
+                    ? AzSquircleAvatar(name: name, size: 36)
+                    : Container(
+                        width: 36,
+                        height: 36,
+                        decoration: ShapeDecoration(
+                          color: colors.softSurface,
+                          shape: ContinuousRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                        ),
+                        child: Icon(
+                          HugeIconsStroke.userAdd01,
+                          size: 18,
+                          color: colors.textTertiary,
+                        ),
+                      ),
                 const SizedBox(width: AzSpace.md),
                 Expanded(
                   child: Column(
@@ -1170,7 +1160,7 @@ class _ContactSelectorRow extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.all(6),
                         child: Icon(
-                          Icons.cancel_rounded,
+                          HugeIconsStroke.cancelCircle,
                           size: 20,
                           color: colors.textTertiary,
                         ),
@@ -1179,7 +1169,7 @@ class _ContactSelectorRow extends StatelessWidget {
                   )
                 else
                   Icon(
-                    Icons.keyboard_arrow_right_rounded,
+                    HugeIconsStroke.arrowRight01,
                     color: enabled ? colors.textTertiary : colors.border,
                   ),
               ],
@@ -1434,6 +1424,65 @@ class _ContactPickerSheetState extends ConsumerState<_ContactPickerSheet> {
             style: AzText.bodyS.copyWith(color: colors.textTertiary),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A quiet two-part action under the code: an icon in a squircle and a word.
+class _ReceiveAction extends StatelessWidget {
+  const _ReceiveAction({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.colors,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final AzamanColors colors;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          height: 48,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          decoration: ShapeDecoration(
+            color: colors.softSurface,
+            shape: ContinuousRectangleBorder(
+              borderRadius: BorderRadius.circular(28),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: enabled ? colors.textPrimary : colors.textTertiary,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: AzText.body.copyWith(
+                  color: enabled ? colors.textPrimary : colors.textTertiary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

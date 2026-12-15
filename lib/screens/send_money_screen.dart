@@ -52,6 +52,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/services/launcher_drafts.dart';
 import 'package:azaman/widgets/launcher_exit_prompt.dart';
@@ -86,6 +87,8 @@ import 'package:azaman/widgets/odometer_number.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
 import 'package:azaman/widgets/send/recipient_selector_sheet.dart';
+import 'package:azaman/widgets/send/send_party.dart';
+import 'package:azaman/widgets/seal/az_seal.dart' show azSealAppAccent;
 import 'package:azaman/widgets/send/send_result_panel.dart';
 import 'package:azaman/services/az_sound.dart';
 
@@ -453,6 +456,18 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
         _error = null;
       });
     }
+  }
+
+  /// One tap on a face in the Recent rail: the same explicit selection as
+  /// the sheet (the friend row carries the live friendshipId).
+  void _pickRecent(SendRecipient picked) {
+    if (_stage == _SendStage.sending) return;
+    AzamanHaptics.toggle();
+    setState(() {
+      _recipient = picked;
+      _recipientChosenByUser = true;
+      _error = null;
+    });
   }
 
   Future<void> _scanRecipient() async {
@@ -1013,6 +1028,9 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
     final pref = ref.watch(currencyProvider);
     final chipRate = _liveRate();
     final osKeyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final recentPeople = RecipientDiscoveryService.fromFriendRows(
+      ref.watch(friendProvider).friends,
+    ).where((r) => r.canReceive).take(8).toList();
 
     final skin = AzStageSkin.maybeOf(context);
     final ink = skin?.ink ?? colors.textPrimary;
@@ -1029,12 +1047,26 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Text(
-                    'Send',
-                    key: const ValueKey('send-stage-title'),
-                    style: AzStageType.stageTitle(inkMuted),
+                  // The Party: who this is going to, drawn once. No one
+                  // chosen yet: a dashed squircle ("Who?") and a rail of
+                  // faces, one tap to pick.
+                  SendParty(
+                    dangerColor: colors.danger,
+                    recipient: _recipient,
+                    lookingUp: _seedLookingUp,
+                    onChoose: _chooseRecipient,
+                    onClear: _clearRecipient,
+                    compact: compact,
                   ),
-                  const SizedBox(height: 14),
+                  if (_recipient == null && recentPeople.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    RecentPeopleRail(
+                      people: recentPeople,
+                      onPick: _pickRecent,
+                      onSearch: _chooseRecipient,
+                    ),
+                  ],
+                  SizedBox(height: compact ? 8 : 18),
                   // The amount, centred: the inline wheel chooses what the
                   // digits mean (GHANA-FIRST, LOCAL to this transaction) and
                   // a switch CONVERTS the amount. The wheel keeps its 44dp
@@ -1069,33 +1101,32 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                   ),
                   const SizedBox(height: 10),
 
-                  // Live paired equivalent — updates while typing, at the
-                  // current valid rate. Compose-only: Review freezes.
+                  // One line of truth under the amount (Wise-style): what
+                  // this costs and when it arrives. The backend rail charges
+                  // no fee, so "No fee" is stated, not invented.
                   Builder(
                     builder: (_) {
                       final amount = _amountValue;
-                      if (amount == null) return const SizedBox.shrink();
                       final rate = _liveRate();
                       final other = _entryUnit == CurrencyCatalog.ghs
                           ? CurrencyCatalog.usdc
                           : CurrencyCatalog.ghs;
-                      final converted = CurrencyMath.convert(
-                        amount: amount,
-                        from: _entryUnit,
-                        to: other,
-                        ghsPerUsdc: rate ?? 0,
-                      );
-                      if (converted == null) {
-                        return Text(
-                          '${other.code} equivalent unavailable — rate not loaded yet',
-                          key: const ValueKey('send-amount-equivalent'),
-                          textAlign: TextAlign.center,
-                          style: AzStageType.line(inkMuted),
+                      String line = 'No fee  ·  Arrives instantly';
+                      // The cedi is the money; the equivalent is shown only
+                      // when the member typed in USDC (their own opt-in).
+                      if (amount != null && other == CurrencyCatalog.ghs) {
+                        final converted = CurrencyMath.convert(
+                          amount: amount,
+                          from: _entryUnit,
+                          to: other,
+                          ghsPerUsdc: rate ?? 0,
                         );
+                        line = converted == null
+                            ? 'GH₵ equivalent unavailable — rate not loaded yet'
+                            : '≈ ${AzMoney.ghs(converted)}  ·  No fee';
                       }
                       return Text(
-                        '≈ ${other == CurrencyCatalog.ghs ? AzMoney.ghs(converted) : AzMoney.usdc(converted)}'
-                        '${other == CurrencyCatalog.ghs ? '' : ' — the reviewed transfer is in USDC'}',
+                        line,
                         key: const ValueKey('send-amount-equivalent'),
                         textAlign: TextAlign.center,
                         style: AzStageType.line(inkMuted),
@@ -1133,26 +1164,35 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
         // on both) and returns the instant the keyboard closes. The amount
         // stays editable the moment the OS keyboard is dismissed; the CTA
         // and scrollable compose column always remain reachable.
-        if (!osKeyboardUp)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28),
-            child: AmountKeypad(
-              onKey: _onKeypadKey,
-              enabled: _stage != _SendStage.sending,
-              rowHeight: compact ? 46 : 54,
-            ),
-          ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + bottomInset),
-          child: AzStagePrimaryButton(
-            key: const ValueKey('send-cta-Review'),
-            label: 'Review',
-            enabled: _canProgress,
-            onTap: _openReview,
-            // The unit the user typed, not always USDC.
-            semanticsLabel: _canProgress
-                ? 'Review transfer of $_amountDisplay ${_entryUnit.code}'
-                : 'Enter an amount and choose a recipient to continue',
+        // The lower tone: the keypad and the one action, on the member's
+        // card colour, meeting the upper tone in the shared soft blend.
+        AzStageLower(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!osKeyboardUp)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 4, 28, 0),
+                  child: AmountKeypad(
+                    onKey: _onKeypadKey,
+                    enabled: _stage != _SendStage.sending,
+                    rowHeight: compact ? 46 : 54,
+                  ),
+                ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + bottomInset),
+                child: AzStagePrimaryButton(
+                  key: const ValueKey('send-cta-Review'),
+                  label: 'Review',
+                  enabled: _canProgress,
+                  onTap: _openReview,
+                  // The unit the user typed, not always USDC.
+                  semanticsLabel: _canProgress
+                      ? 'Review transfer of $_amountDisplay ${_entryUnit.code}'
+                      : 'Enter an amount and choose a recipient to continue',
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -1181,6 +1221,8 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
         ? 'Retry transfer'
         : unknown
         ? 'Retry transfer'
+        : entryUnit == CurrencyCatalog.ghs
+        ? 'Send ${AzMoney.ghs(entryAmount)}'
         : 'Send ${amount.toStringAsFixed(2)} USDC';
 
     return Column(
@@ -1215,10 +1257,10 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                       const SizedBox(height: 10),
                       Row(
                         children: [
-                          _Avatar(
-                            colors: colors,
-                            url: recipient.avatarUrl,
+                          AzSquircleAvatar(
                             name: recipient.name,
+                            url: recipient.avatarUrl,
+                            size: 48,
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -1260,7 +1302,15 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                               ],
                             ),
                           ),
-                          _FriendChip(colors: colors),
+                          Text(
+                            'Friend',
+                            key: const ValueKey('send-friend-chip'),
+                            style: TextStyle(
+                              color: colors.textSecondary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
                         ],
                       ),
                       const Divider(height: 28),
@@ -1421,8 +1471,12 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
             ),
           ),
         ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(20, 8, 20, 12 + bottomInset),
+        AzStageLower(
+          child: Builder(
+            builder: (context) {
+              final skin = AzStageSkin.maybeOf(context)!;
+              return Padding(
+          padding: EdgeInsets.fromLTRB(20, 16, 20, 12 + bottomInset),
           child: SlideToConfirm(
             key: _slideKey,
             // PR #165 review finding 1: the money action requires the
@@ -1434,11 +1488,14 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
             // gesture can never re-enter _commit. The unknown state
             // re-arms the SAME durable operation identity on retry.
             text: ctaLabel,
-            backgroundColor: colors.card,
-            thumbColor: colors.accent,
+            backgroundColor: skin.glass,
+            thumbColor: skin.primaryFill,
             onConfirmed: _confirmSlide,
             isLoading: sending,
             enabled: !sending,
+          ),
+              );
+            },
           ),
         ),
       ],
@@ -1454,6 +1511,7 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
     final wasGhs = _entryUnit == CurrencyCatalog.ghs;
     return SendResultPanel(
       colors: colors,
+      sealAccent: azSealAppAccent(ref.watch(themeProvider).cardVariant),
       // GHANA-FIRST SUCCESS: the amount the user entered leads; the USDC
       // actually transferred on the wire is identified separately and
       // labelled as the transfer — an equivalent is never presented as
@@ -1519,19 +1577,12 @@ class _BalanceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Ghana-first: with the GHS preference the cedi equivalent leads and
-    // the actual USDC ledger balance follows. Reversed when the user has
-    // deliberately selected USDC. No rate → ledger value only, no fake.
+    // The cedi is authoritative: the available line is in cedis, or an em
+    // dash when no valid rate is loaded. The USDC ledger figure never leads
+    // here (and never appears at all unless the member typed in USDC).
     final hasRate = rate != null && CurrencyMath.isUsableRate(rate!);
-    final ghsText = hasRate ? AzMoney.ghs(balance * rate!) : null;
-    final ledgerText = '${balance.toStringAsFixed(2)} USDC';
-    final primary = ghsFirst ? (ghsText ?? ledgerText) : ledgerText;
-    // One quiet line under the amount: what can be sent, with the ledger
-    // truth beside its equivalent. The AZM ID no longer rides here: it is
-    // the user's own identity, not a fact about this transfer.
-    final secondary = primary != ledgerText
-        ? ledgerText
-        : (ghsText ?? '');
+    final primary = hasRate ? AzMoney.ghs(balance * rate!) : '—';
+    const secondary = '';
     final skin = AzStageSkin.maybeOf(context);
     final muted = skin?.inkMuted ?? colors.textTertiary;
     final ink = skin?.ink ?? colors.textPrimary;
@@ -1551,149 +1602,6 @@ class _BalanceChip extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
       ),
     );
-  }
-}
-
-class _RecipientField extends StatelessWidget {
-  const _RecipientField({
-    required this.colors,
-    required this.recipient,
-    required this.lookingUp,
-    required this.onChoose,
-    required this.onClear,
-    required this.compact,
-  });
-
-  final AzamanColors colors;
-  final SendRecipient? recipient;
-  final bool lookingUp;
-  final VoidCallback onChoose;
-  final VoidCallback onClear;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    final r = recipient;
-    if (compact) {
-      final title =
-          r?.name ?? (lookingUp ? 'Finding recipient…' : 'Choose recipient');
-      return ScaleTap(
-        key: ValueKey(
-          r == null ? 'send-recipient-field' : 'send-recipient-confirmed',
-        ),
-        onTap: onChoose,
-        child: Semantics(
-          button: true,
-          label: r == null
-              ? 'Choose recipient'
-              : 'Recipient: ${r.identityLine}. Change recipient.',
-          excludeSemantics: true,
-          child: AzStagePill(
-            leading: r != null
-                ? _Avatar(colors: colors, url: r.avatarUrl, name: r.name)
-                : null,
-            // The recipient's REAL identity line (handle, or AZM ID when
-            // there is no handle): never a fabricated @handle (PR #165).
-            caption: r?.identityLine,
-            captionUppercase: false,
-            // Connection status rides the caption line, so the name keeps
-            // the pill's width.
-            captionTrailing: r == null
-                ? null
-                : Text(
-                    r.canReceive ? 'FRIEND' : 'NOT CONNECTED',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    key: ValueKey(
-                      r.canReceive ? 'send-friend-chip' : 'send-not-connected-chip',
-                    ),
-                    style: AzStageType.caption(
-                      r.canReceive
-                          ? (AzStageSkin.maybeOf(context)?.ink ?? colors.textPrimary)
-                          : colors.danger,
-                    ),
-                  ),
-            title: title,
-            trailing: r != null
-                ? GestureDetector(
-                    key: const ValueKey('send-recipient-clear'),
-                    onTap: onClear,
-                    behavior: HitTestBehavior.opaque,
-                    child: Padding(
-                      padding: const EdgeInsets.all(6),
-                      child: Icon(
-                        Icons.close_rounded,
-                        size: 16,
-                        color: AzStageSkin.maybeOf(context)?.inkMuted ?? colors.textTertiary,
-                      ),
-                    ),
-                  )
-                : Icon(
-                    Icons.expand_more_rounded,
-                    size: 18,
-                    color: AzStageSkin.maybeOf(context)?.inkMuted ?? colors.textTertiary,
-                  ),
-          ),
-        ),
-      );
-    }
-    return const SizedBox.shrink();
-  }
-}
-
-class _FriendChip extends StatelessWidget {
-  const _FriendChip({required this.colors});
-  final AzamanColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const ValueKey('send-friend-chip'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: colors.accentSurface,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        'Friend',
-        style: TextStyle(
-          color: colors.accent,
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
-}
-
-class _Avatar extends StatelessWidget {
-  const _Avatar({required this.colors, this.url, required this.name});
-  final AzamanColors colors;
-  final String? url;
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
-    final skin = AzStageSkin.maybeOf(context);
-    final circle = CircleAvatar(
-      radius: 18,
-      backgroundColor: skin?.ink.withValues(alpha: skin.isDark ? 0.16 : 0.10) ?? colors.accentSurface,
-      backgroundImage: url != null ? NetworkImage(url!) : null,
-      child: url == null
-          ? Text(
-              initial,
-              style: TextStyle(
-                color: skin?.ink ?? colors.accent,
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-              ),
-            )
-          : null,
-    );
-    // The avatar INITIAL is presentation-only — it is never a recipient
-    // identity (see SendRecipient's placeholder guard).
-    return Semantics(label: name, image: url != null, child: circle);
   }
 }
 
@@ -1873,60 +1781,46 @@ class _SendHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final frozen = stage == _SendStage.sending || stage == _SendStage.unknown;
+    final ink = AzStageSkin.maybeOf(context)?.ink ?? colors.textPrimary;
+    // The bar carries only chrome: close, the page's name, scan. The other
+    // person lives in the Party below it; nothing about the wallet is up here.
+    final title = _showsBackToEdit
+        ? 'Review transfer'
+        : stage == _SendStage.done
+        ? ''
+        : 'Send';
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
       child: Row(
         children: [
           // The key stays on the IgnorePointer so the frozen contract
-          // stays testable from outside (the old app-bar IconButton's
-          // null-onPressed read, expressed for the new header grammar).
+          // stays testable from outside.
           IgnorePointer(
             key: const ValueKey('send-edit-back'),
             ignoring: frozen,
-            // AzStageRoundButton is its OWN semantics container, so the
-            // review stage's scrollable semantics never merges this label
-            // into the whole-surface node.
             child: AzStageRoundButton(
-              icon: _showsBackToEdit ? Icons.arrow_back_rounded : Icons.close_rounded,
+              icon: _showsBackToEdit
+                  ? HugeIconsStroke.arrowLeft01
+                  : HugeIconsStroke.cancel01,
               onTap: _showsBackToEdit ? onBackToEdit : onClose,
               semanticsLabel: _showsBackToEdit ? 'Back to edit' : 'Close Send',
             ),
           ),
-          const SizedBox(width: 10),
-          if (stage == _SendStage.done)
-            // The result speaks for itself: no recipient pill, no scanner.
-            const Spacer()
-          else if (_showsBackToEdit)
-            Expanded(
-              child: Center(
-                child: Text(
-                  'Review transfer',
-                  style: AzStageType.pillTitle(
-                    AzStageSkin.maybeOf(context)?.ink ?? colors.textPrimary,
-                  ).copyWith(fontSize: 17),
-                ),
-              ),
-            )
-          else
-            Expanded(
-              child: Center(
-                child: _RecipientField(
-                  colors: colors,
-                  recipient: recipient,
-                  lookingUp: lookingUp,
-                  onChoose: onChooseRecipient,
-                  onClear: onClearRecipient,
-                  compact: true,
-                ),
+          Expanded(
+            child: Center(
+              child: Text(
+                title,
+                key: const ValueKey('send-stage-title'),
+                style: AzStageType.pillTitle(ink).copyWith(fontSize: 17),
               ),
             ),
-          const SizedBox(width: 10),
+          ),
           if (_showsBackToEdit || stage == _SendStage.done)
             const SizedBox(width: 44)
           else
             AzStageRoundButton(
               key: const ValueKey('send-top-qr'),
-              icon: Icons.qr_code_scanner_rounded,
+              icon: HugeIconsStroke.qrCodeScan,
               onTap: onScanRecipient,
               semanticsLabel: 'Scan recipient QR code',
             ),

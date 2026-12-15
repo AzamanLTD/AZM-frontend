@@ -31,6 +31,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
@@ -38,8 +39,9 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/services/recipient_discovery_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/send/send_party.dart' show AzSquircleAvatar;
 
 /// Opens the recipient selector. Returns the explicitly selected
 /// recipient (never a placeholder) or null when dismissed.
@@ -267,11 +269,7 @@ class _RecipientSelectorSheetState
                       child: Text(
                         'Choose recipient',
                         key: const ValueKey('send-selector-title'),
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                        ),
+                        style: AzText.title.copyWith(color: colors.textPrimary),
                       ),
                     ),
                     ScaleTap(
@@ -281,15 +279,18 @@ class _RecipientSelectorSheetState
                         button: true,
                         label: 'Scan a personal AZAM QR code',
                         child: Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: colors.card,
-                            borderRadius: BorderRadius.circular(12),
+                          width: 44,
+                          height: 44,
+                          decoration: ShapeDecoration(
+                            color: colors.softSurface,
+                            shape: ContinuousRectangleBorder(
+                              borderRadius: BorderRadius.circular(22),
+                            ),
                           ),
                           child: Icon(
-                            Icons.qr_code_scanner,
+                            HugeIconsStroke.qrCodeScan,
                             size: 20,
-                            color: colors.accent,
+                            color: colors.textPrimary,
                           ),
                         ),
                       ),
@@ -305,17 +306,17 @@ class _RecipientSelectorSheetState
                   focusNode: _searchFocus,
                   style: TextStyle(color: colors.textPrimary, fontSize: 14),
                   decoration: InputDecoration(
-                    hintText: 'Name, username or AZM ID',
+                    hintText: 'Name, @username or AZM ID',
                     hintStyle: TextStyle(color: colors.textTertiary),
                     prefixIcon: Icon(
-                      Icons.search,
+                      HugeIconsStroke.search01,
                       color: colors.textTertiary,
                       size: 20,
                     ),
                     filled: true,
-                    fillColor: colors.card,
+                    fillColor: colors.softSurface,
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(999),
                       borderSide: BorderSide.none,
                     ),
                   ),
@@ -484,36 +485,12 @@ class _RecipientRow extends StatelessWidget {
         onTap: onTap,
         child: Container(
           key: ValueKey('send-selector-row-${r.username}'),
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: r.canReceive ? colors.divider : colors.danger,
-            ),
-          ),
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(vertical: 6),
           child: Row(
             children: [
-              ClipOval(
-                child: SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: url != null
-                      ? AzamanNetworkImage(imageUrl: url, fit: BoxFit.cover)
-                      : Center(
-                          child: Text(
-                            r.name.isNotEmpty ? r.name[0].toUpperCase() : '?',
-                            style: TextStyle(
-                              color: colors.accent,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                ),
-              ),
-              const SizedBox(width: 12),
+              AzSquircleAvatar(name: r.name, url: url, size: 48),
+              const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -522,47 +499,30 @@ class _RecipientRow extends StatelessWidget {
                       r.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
+                      style: AzText.body.copyWith(
                         color: colors.textPrimary,
-                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      // Honest identity: AZM ID alone when the
-                      // backend returned no username — the display
-                      // name is never fabricated into a handle
-                      // (PR #165 review finding 4).
+                      // Honest identity: AZM ID alone when the backend
+                      // returned no username (PR #165 review finding 4).
                       r.identityLine,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 12,
-                      ),
+                      style: AzText.bodyS.copyWith(color: colors.textSecondary),
                     ),
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
-                ),
-                decoration: BoxDecoration(
-                  color: r.canReceive
-                      ? colors.accentSurface
-                      : colors.danger.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  r.canReceive ? 'Friend' : 'Not connected',
-                  style: TextStyle(
-                    color: r.canReceive ? colors.accent : colors.danger,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
+              // One plain word, no tinted chip: a friend can be paid now,
+              // anyone else says why they cannot.
+              Text(
+                r.canReceive ? 'Friend' : 'Not connected',
+                style: AzText.bodyS.copyWith(
+                  color: r.canReceive ? colors.textTertiary : colors.danger,
+                  fontWeight: r.canReceive ? FontWeight.w500 : FontWeight.w700,
                 ),
               ),
             ],

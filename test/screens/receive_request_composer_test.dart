@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -322,7 +323,7 @@ void main() {
     expect(find.text('akosua'), findsOneWidget);
     expect(find.text('Choose contact'), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.cancel_rounded));
+    await tester.tap(find.byIcon(HugeIconsStroke.cancelCircle));
     await tester.pump();
     expect(find.text('Choose contact'), findsOneWidget);
     expect(find.text('akosua'), findsNothing);
@@ -420,7 +421,7 @@ void main() {
     await tester.pump();
 
     final finder = find.textContaining(
-      'Creating a request does not automatically send',
+      'For a set amount, use Request below.',
     );
     await tester.scrollUntilVisible(
       finder,
