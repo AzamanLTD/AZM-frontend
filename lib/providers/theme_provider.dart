@@ -458,13 +458,17 @@ class ThemeProvider with ChangeNotifier {
       // Phase H — single cohesive slide+fade transition for every Navigator.push,
       // applied via PageTransitionsTheme so existing imperative MaterialPageRoute
       // calls scattered across the app pick it up automatically.
+      //
+      // iPhone and Mac use the system push instead: it brings the left-edge
+      // swipe-back gesture (finger-tracked, cancellable) and the parallax of a
+      // native navigation stack, which a custom builder cannot provide.
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: <TargetPlatform, PageTransitionsBuilder>{
           TargetPlatform.android: AzamanPageTransitionsBuilder(),
-          TargetPlatform.iOS: AzamanPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
           TargetPlatform.fuchsia: AzamanPageTransitionsBuilder(),
           TargetPlatform.linux: AzamanPageTransitionsBuilder(),
-          TargetPlatform.macOS: AzamanPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
           TargetPlatform.windows: AzamanPageTransitionsBuilder(),
         },
       ),
