@@ -8,6 +8,7 @@
 // =============================================================================
 
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,9 @@ import 'package:azaman/screens/wallet/wallet_pass_screen.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
@@ -75,125 +79,197 @@ class LoyaltyCardsScreen extends ConsumerStatefulWidget {
   ConsumerState<LoyaltyCardsScreen> createState() => _LoyaltyCardsScreenState();
 }
 
+/// The stamp progress line on a card: "7 / 10 stamps", or "— / 10 stamps" when
+/// the server sent no count. An unknown count is never shown as 0.
+String loyaltyStampsLabel(int? collected, int required) =>
+    '${collected ?? '—'} / $required stamps';
+
 class _LoyaltyCardsScreenState extends ConsumerState<LoyaltyCardsScreen> {
+  Future<void> _redeem(
+    BuildContext context,
+    AzamanColors colors,
+    String programId,
+  ) async {
+    AzamanHaptics.confirm();
+    final success = await ref
+        .read(loyaltyCardsProvider.notifier)
+        .redeem(programId);
+    if (!context.mounted) return;
+    // Only now, with the server's answer in hand.
+    showAzRiveResult(context, success: success);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          success
+              ? 'Reward redeemed! Show this to the business.'
+              : 'Could not redeem. Try again.',
+        ),
+        backgroundColor: success ? colors.success : colors.danger,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final cards = ref.watch(loyaltyCardsProvider);
+    final count = cards.valueOrNull?.length;
 
     return Scaffold(
       backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        title: Text(
-          'Loyalty Cards',
-          style: TextStyle(color: colors.textPrimary),
-        ),
-        leading: IconButton(
-          icon: Icon(HugeIconsSolid.arrowLeft01, color: colors.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: cards.when(
-        // The Rive loader; the original spinner stays as its fallback.
-        loading: () => Center(
-          child: AzRiveLoader(
-            fallback: CircularProgressIndicator(color: colors.accent),
-          ),
-        ),
-        error: (_, __) => Center(
+      body: AzTwoToneFrame(
+        title: 'Loyalty Cards',
+        doodles: DoodlePage.marketplace,
+        scrollKey: const ValueKey('loyalty-scroll'),
+        onRefresh: () => ref.read(loyaltyCardsProvider.notifier).load(),
+        upper: (context, tone) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
           child: Text(
-            'Failed to load loyalty cards',
-            style: TextStyle(color: colors.textSecondary),
+            // Unknown while loading or failed: a dash, never "0 cards".
+            count == null
+                ? 'Your cards: —'
+                : count == 1
+                ? '1 card'
+                : '$count cards',
+            key: const ValueKey('loyalty-count'),
+            style: TextStyle(
+              color: tone.upper.textSecondary,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
-        data: (list) {
-          if (list.isEmpty) {
-            return Center(
+        lower: (context, tone) => cards.when(
+          // The Rive loader; the original spinner stays as its fallback.
+          loading: () => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 48),
+            child: Center(
+              child: AzRiveLoader(
+                fallback: CircularProgressIndicator(color: colors.accent),
+              ),
+            ),
+          ),
+          error: (_, __) => Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: AzFrameCard(
+              key: const ValueKey('loyalty-load-failed'),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    HugeIconsSolid.giftCard,
-                    size: 48,
-                    color: colors.textTertiary,
-                  ),
-                  const SizedBox(height: 12),
                   Text(
-                    'No loyalty cards yet',
-                    style: TextStyle(color: colors.textSecondary, fontSize: 16),
+                    "Couldn't load your loyalty cards.",
+                    style: TextStyle(
+                      color: tone.lowerInk,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Order from businesses with loyalty programs\nto start earning rewards',
-                    style: TextStyle(color: colors.textTertiary, fontSize: 13),
-                    textAlign: TextAlign.center,
+                    'Your stamps and points are safe.',
+                    style: TextStyle(color: tone.lowerSecondaryInk),
+                  ),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    key: const ValueKey('loyalty-retry'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      foregroundColor: tone.lowerInk,
+                    ),
+                    onPressed: () =>
+                        ref.read(loyaltyCardsProvider.notifier).load(),
+                    child: const Text('Try again'),
                   ),
                 ],
-              ).animate().fadeIn(),
-            );
-          }
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: list.length,
-            itemBuilder: (_, i) => _LoyaltyCard(
-              card: list[i],
-              colors: colors,
-              onRedeem: (programId) async {
-                AzamanHaptics.confirm();
-                final success = await ref
-                    .read(loyaltyCardsProvider.notifier)
-                    .redeem(programId);
-                if (!context.mounted) return;
-                // Only now, with the server's answer in hand.
-                showAzRiveResult(context, success: success);
-                if (!success) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: const Text('Could not redeem. Try again.'),
-                      backgroundColor: colors.danger,
+              ),
+            ),
+          ),
+          data: (list) {
+            if (list.isEmpty) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(32, 40, 32, 0),
+                child: Column(
+                  key: const ValueKey('loyalty-empty'),
+                  children: [
+                    Icon(
+                      HugeIconsStroke.giftCard,
+                      size: 48,
+                      color: tone.lowerSecondaryInk,
                     ),
-                  );
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: const Text(
-                        'Reward redeemed! Show this to the business.',
+                    const SizedBox(height: 12),
+                    Text(
+                      'No loyalty cards yet',
+                      style: TextStyle(
+                        color: tone.lowerInk,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
                       ),
-                      backgroundColor: colors.success,
                     ),
-                  );
-                }
-              },
-            ).animate().fadeIn(delay: 100.ms * i).slideY(begin: 0.05),
-          );
-        },
+                    const SizedBox(height: 4),
+                    Text(
+                      'Order from businesses with loyalty programs to start '
+                      'earning rewards.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: tone.lowerSecondaryInk),
+                    ),
+                  ],
+                ),
+              );
+            }
+            final travel = AzMotion.of(context).travel;
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: Column(
+                children: [
+                  for (var i = 0; i < list.length; i++)
+                    _entrance(
+                      travel,
+                      i,
+                      _LoyaltyCard(
+                        card: list[i],
+                        onRedeem: (programId) =>
+                            _redeem(context, colors, programId),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }
+
+  /// Cards ease in one after another; with reduced motion they are simply
+  /// there.
+  Widget _entrance(bool travel, int i, Widget card) => travel
+      ? card
+            .animate()
+            .fadeIn(delay: (60 * (i < 6 ? i : 6)).ms)
+            .slideY(begin: 0.04)
+      : card;
 }
 
 // ── Loyalty Card Widget ──────────────────────────────────────────────────────
 
+const _cardShape = ContinuousRectangleBorder(
+  borderRadius: BorderRadius.all(Radius.circular(40)),
+);
+
 class _LoyaltyCard extends StatelessWidget {
   final Map<String, dynamic> card;
-  final AzamanColors colors;
   final Future<void> Function(String programId) onRedeem;
 
-  const _LoyaltyCard({
-    required this.card,
-    required this.colors,
-    required this.onRedeem,
-  });
+  const _LoyaltyCard({required this.card, required this.onRedeem});
 
   @override
   Widget build(BuildContext context) {
     final program = (card['loyaltyProgram'] as Map<String, dynamic>?) ?? {};
     final biz = (program['businessProfile'] as Map<String, dynamic>?) ?? {};
     final type = program['type']?.toString() ?? 'STAMP';
-    final stampsCollected = (card['stampsCollected'] as num?)?.toInt() ?? 0;
+    final stampsCollected = (card['stampsCollected'] as num?)?.toInt();
     final stampsRequired = (program['stampsRequired'] as num?)?.toInt() ?? 10;
-    final pointsBalance = (card['pointsBalance'] as num?)?.toDouble() ?? 0;
+    final pointsBalance = (card['pointsBalance'] as num?)?.toDouble();
     final cardColor = _parseColor(
       program['cardColor']?.toString() ?? '#FFD700',
     );
@@ -202,27 +278,25 @@ class _LoyaltyCard extends StatelessWidget {
     final rewardDesc = program['rewardDescription']?.toString() ?? 'Reward';
     final totalRedeemed = (card['totalRewardsRedeemed'] as num?)?.toInt() ?? 0;
 
-    final isRedeemable = type == 'STAMP' && stampsCollected >= stampsRequired;
+    final isRedeemable =
+        type == 'STAMP' &&
+        stampsCollected != null &&
+        stampsCollected >= stampsRequired;
 
+    // A flat colour field with no tinted shadow: the card colour is the
+    // identity, a coloured glow behind it is not.
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
+      decoration: ShapeDecoration(
+        shape: _cardShape,
         gradient: LinearGradient(
           colors: [cardColor, cardColor.withValues(alpha: 0.7)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: cardColor.withValues(alpha: 0.3),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+      child: ClipPath(
+        clipper: const ShapeBorderClipper(shape: _cardShape),
         child: Stack(
           children: [
             // Decorative circles
@@ -238,45 +312,16 @@ class _LoyaltyCard extends StatelessWidget {
                 ),
               ),
             ),
-            Positioned(
-              right: 10,
-              bottom: -20,
-              child: Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.08),
-                ),
-              ),
-            ),
             // Content
             Padding(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.all(22),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Header
                   Row(
                     children: [
-                      if (bizLogo != null)
-                        CircleAvatar(
-                          radius: 18,
-                          backgroundImage: NetworkImage(bizLogo),
-                          backgroundColor: Colors.white24,
-                        )
-                      else
-                        CircleAvatar(
-                          radius: 18,
-                          backgroundColor: Colors.white24,
-                          child: Text(
-                            bizName[0].toUpperCase(),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
+                      _BizAvatar(name: bizName, logoUrl: bizLogo),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
@@ -284,6 +329,8 @@ class _LoyaltyCard extends StatelessWidget {
                           children: [
                             Text(
                               bizName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 15,
@@ -292,41 +339,44 @@ class _LoyaltyCard extends StatelessWidget {
                             ),
                             Text(
                               program['name']?.toString() ?? 'Loyalty Program',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.7),
+                                color: Colors.white.withValues(alpha: 0.8),
                                 fontSize: 12,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      if (totalRedeemed > 0)
+                      if (totalRedeemed > 0) ...[
+                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
+                            horizontal: 10,
+                            vertical: 4,
                           ),
-                          decoration: BoxDecoration(
+                          decoration: ShapeDecoration(
                             color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(10),
+                            shape: const StadiumBorder(),
                           ),
                           child: Text(
                             '$totalRedeemed redeemed',
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 10,
+                              fontSize: 11,
                             ),
                           ),
                         ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 16),
 
                   // Type-specific content
                   if (type == 'STAMP') ...[
-                    // Stamp grid
                     _StampGrid(
-                      collected: stampsCollected,
+                      collected: stampsCollected ?? 0,
                       required: stampsRequired,
                       cardColor: cardColor,
                     ),
@@ -334,35 +384,35 @@ class _LoyaltyCard extends StatelessWidget {
                     Text(
                       'Reward: $rewardDesc',
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.8),
+                        color: Colors.white.withValues(alpha: 0.9),
                         fontSize: 13,
                       ),
                     ),
                     const SizedBox(height: 12),
-                    // Redeem button
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
                         onPressed: isRedeemable
-                            ? () => onRedeem(program['id'])
+                            ? () => onRedeem(program['id'] as String)
                             : null,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.white,
                           foregroundColor: cardColor,
                           disabledBackgroundColor: Colors.white24,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
+                          minimumSize: const Size(48, 48),
+                          shape: const StadiumBorder(),
                         ),
                         child: Text(
                           isRedeemable
                               ? 'Redeem Reward'
-                              : '\$stampsCollected / \$stampsRequired stamps',
+                              : loyaltyStampsLabel(
+                                  stampsCollected,
+                                  stampsRequired,
+                                ),
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 14,
-                            color: isRedeemable ? cardColor : Colors.white54,
+                            color: isRedeemable ? cardColor : Colors.white,
                           ),
                         ),
                       ),
@@ -380,26 +430,29 @@ class _LoyaltyCard extends StatelessWidget {
                             title: program['name'] as String? ?? 'Loyalty Card',
                           ),
                         ),
-                        icon: const Icon(Icons.wallet, size: 16),
+                        icon: const Icon(HugeIconsStroke.wallet01, size: 18),
                         label: const Text(
                           'Add to Wallet',
-                          style: TextStyle(fontSize: 12),
+                          style: TextStyle(fontSize: 13),
                         ),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: Colors.white,
-                          side: const BorderSide(color: Colors.white30),
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
+                          side: const BorderSide(color: Colors.white54),
+                          minimumSize: const Size(48, 48),
+                          shape: const StadiumBorder(),
                         ),
                       ),
                     ),
                   ] else if (type == 'POINTS') ...[
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
                       children: [
                         Text(
-                          pointsBalance.toStringAsFixed(0),
+                          // Unknown is a dash, never 0 points.
+                          pointsBalance == null
+                              ? '—'
+                              : pointsBalance.toStringAsFixed(0),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 36,
@@ -410,7 +463,7 @@ class _LoyaltyCard extends StatelessWidget {
                         Text(
                           'points',
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.7),
+                            color: Colors.white.withValues(alpha: 0.8),
                             fontSize: 14,
                           ),
                         ),
@@ -420,39 +473,35 @@ class _LoyaltyCard extends StatelessWidget {
                     Text(
                       'Reward: $rewardDesc',
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.8),
+                        color: Colors.white.withValues(alpha: 0.9),
                         fontSize: 13,
                       ),
                     ),
                   ] else ...[
                     // TIER
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            card['currentTier']?.toString() ?? 'BRONZE',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 16,
-                            ),
-                          ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                      decoration: ShapeDecoration(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        shape: const StadiumBorder(),
+                      ),
+                      child: Text(
+                        card['currentTier']?.toString() ?? '—',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
                         ),
-                      ],
+                      ),
                     ),
                     const SizedBox(height: 12),
                     Text(
                       'Reward: $rewardDesc',
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.8),
+                        color: Colors.white.withValues(alpha: 0.9),
                         fontSize: 13,
                       ),
                     ),
@@ -472,6 +521,56 @@ class _LoyaltyCard extends StatelessWidget {
     } catch (_) {
       return const Color(0xFFFFD700);
     }
+  }
+}
+
+/// The business mark: a squircle, the logo when there is one, the initial
+/// otherwise.
+class _BizAvatar extends StatelessWidget {
+  const _BizAvatar({required this.name, required this.logoUrl});
+
+  final String name;
+  final String? logoUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    const shape = ContinuousRectangleBorder(
+      borderRadius: BorderRadius.all(Radius.circular(26)),
+    );
+    final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
+    final fallback = Center(
+      child: Text(
+        initial,
+        style: const TextStyle(
+          color: Colors.white,
+          fontWeight: FontWeight.w700,
+          fontSize: 16,
+        ),
+      ),
+    );
+    return Semantics(
+      label: name,
+      child: ExcludeSemantics(
+        child: Container(
+          width: 40,
+          height: 40,
+          decoration: const ShapeDecoration(
+            color: Colors.white24,
+            shape: shape,
+          ),
+          child: ClipPath(
+            clipper: const ShapeBorderClipper(shape: shape),
+            child: logoUrl == null
+                ? fallback
+                : Image.network(
+                    logoUrl!,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => fallback,
+                  ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
