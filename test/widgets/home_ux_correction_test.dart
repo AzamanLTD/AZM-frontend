@@ -24,6 +24,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/home_summary_provider.dart';
 import 'package:azaman/providers/hologram_provider.dart';
@@ -134,6 +135,9 @@ Future<ProviderContainer> _pumpHome(
   final notifier = _StaticHistoryNotifier(history);
   final container = ProviderContainer(
     overrides: [
+      // Full edition: the wallet (balance card, Visa deck, modules) is only
+      // mounted on Home when the launch edition is off.
+      launchEditionServerProvider.overrideWith((ref) => false),
       authProvider.overrideWith((ref) => AuthProvider()),
       transactionHistoryProvider.overrideWith((ref) => notifier),
       unreadCountProvider.overrideWith((ref) => 0),
@@ -226,6 +230,9 @@ Future<PlusLauncherController> _pumpShell(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+      // Full edition: the wallet (balance card, Visa deck, modules) is only
+      // mounted on Home when the launch edition is off.
+      launchEditionServerProvider.overrideWith((ref) => false),
         themeProvider.overrideWith((ref) => tp),
         // Same isolation the home activity harness uses: the live
         // notification notifier's dispose reads a provider after

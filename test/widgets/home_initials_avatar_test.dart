@@ -16,6 +16,7 @@
 
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter/services.dart' show FontLoader;
 
 import 'package:flutter/material.dart';
@@ -29,7 +30,7 @@ import 'package:azaman/providers/hologram_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/home_screen.dart';
 import 'package:azaman/screens/profile_screen.dart';
-import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/chat_avatar.dart';
 
 const _surfaceSize = Size(400, 900);
 
@@ -83,6 +84,9 @@ Future<ProviderContainer> _pumpHome(
   final auth = _FixedAuth(user);
   final container = ProviderContainer(
     overrides: [
+      // Full edition: the wallet (balance card, Visa deck, modules) is only
+      // mounted on Home when the launch edition is off.
+      launchEditionServerProvider.overrideWith((ref) => false),
       authProvider.overrideWith((ref) => auth),
       balanceDataProvider.overrideWith(
         (ref) => const BalanceData(availableBalance: 100),
@@ -110,76 +114,71 @@ Future<ProviderContainer> _pumpHome(
 }
 
 void main() {
-  testWidgets('the avatar renders the initials even when a photo exists', (
+  // 15 Dec 2026 (Home redesign): the identity moved to the top LEFT as a
+  // squircle avatar with the name and the Azaman ID; the photo shows when
+  // there is one; tapping it opens the profile; the menu button on the right
+  // opens the settings drawer. These replace the three tests that pinned the
+  // old initials-only disc on the right (their tap-opens-drawer rule now
+  // belongs to the menu button).
+  testWidgets('the avatar is the squircle ChatAvatar and carries the photo', (
     tester,
   ) async {
     await _pumpHome(tester, user: _user(photo: 'https://example.com/p.png'));
-    // §10: initials-only on Home, for now — "Pyrax" => "P".
+    final avatar = tester.widget<ChatAvatar>(
+      find.byKey(const ValueKey('home-profile-avatar')),
+    );
+    expect(avatar.imageUrl, 'https://example.com/p.png');
+    expect(avatar.circular, isFalse);
+    expect(avatar.cornerRadius, isNull); // the continuous squircle
+    expect(avatar.size, 44);
+  });
+
+  testWidgets('no photo: the squircle shows the initial; name and ID show', (
+    tester,
+  ) async {
+    await _pumpHome(tester, user: _user());
+    final avatar = tester.widget<ChatAvatar>(
+      find.byKey(const ValueKey('home-profile-avatar')),
+    );
+    expect(avatar.imageUrl, isNull);
     expect(
       find.descendant(
-        of: find.byWidgetPredicate(
-          (w) =>
-              w is Container &&
-              (w.decoration is BoxDecoration &&
-                  (w.decoration as BoxDecoration).shape == BoxShape.circle &&
-                  w.constraints?.maxWidth == 44),
-        ),
+        of: find.byKey(const ValueKey('home-profile-avatar')),
         matching: find.text('P'),
       ),
       findsOneWidget,
     );
-    // The avatar must NOT be a photo: no AzamanNetworkImage inside it.
-    expect(find.byType(AzamanNetworkImage), findsNothing);
+    expect(find.text('Pyrax'), findsWidgets);
+    expect(find.byKey(const ValueKey('home-azaman-id')), findsOneWidget);
   });
 
-  testWidgets('the avatar keeps its subtle 1px rim and no gradient ring', (
+  testWidgets('tapping the identity opens the profile', (tester) async {
+    var drawerRequests = 0;
+    await _pumpHome(
+      tester,
+      user: _user(),
+      onOpenSettings: () => drawerRequests++,
+    );
+    await tester.tap(find.byKey(const ValueKey('home-profile-avatar')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(ProfileScreen), findsOneWidget);
+    expect(drawerRequests, 0);
+  });
+
+  testWidgets('the menu button opens the settings drawer, not a route push', (
     tester,
   ) async {
-    await _pumpHome(tester, user: _user());
-    // Exactly one border-decorated circular disc — no nested
-    // double-container, no gradient ring (§10's premium-but-understated
-    // rule).
-    final tp = ThemeProvider();
-    final disc = tester.widget<Container>(
-      find.byWidgetPredicate(
-        (w) =>
-            w is Container &&
-            (w.decoration is BoxDecoration &&
-                (w.decoration as BoxDecoration).shape == BoxShape.circle) &&
-            w.constraints?.maxWidth == 44,
-      ),
+    var drawerRequests = 0;
+    await _pumpHome(
+      tester,
+      user: _user(),
+      onOpenSettings: () => drawerRequests++,
     );
-    final decoration = disc.decoration! as BoxDecoration;
-    expect(decoration.gradient, isNull);
-    expect(decoration.border, isNotNull);
-    expect(decoration.border!.top.width, 1.0);
-    expect(disc.constraints?.maxWidth, 44.0);
+    await tester.tap(find.byKey(const ValueKey('home-settings-button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(drawerRequests, 1);
+    expect(find.byType(ProfileScreen), findsNothing);
   });
-
-  testWidgets(
-    'tapping the avatar opens the settings drawer, not a route push',
-    (tester) async {
-      var drawerRequests = 0;
-      await _pumpHome(
-        tester,
-        user: _user(),
-        onOpenSettings: () => drawerRequests++,
-      );
-      final avatarDisc = find.byWidgetPredicate(
-        (w) =>
-            w is Container &&
-            (w.decoration is BoxDecoration &&
-                (w.decoration as BoxDecoration).shape == BoxShape.circle &&
-                w.constraints?.maxWidth == 44),
-      );
-      expect(avatarDisc, findsOneWidget);
-      await tester.tap(avatarDisc);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 400));
-      // 2026-10-12 contract: the tap routes through the shell's drawer
-      // callback — the profile ROUTE is never pushed from Home's header.
-      expect(drawerRequests, 1);
-      expect(find.byType(ProfileScreen), findsNothing);
-    },
-  );
 }

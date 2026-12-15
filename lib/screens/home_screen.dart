@@ -1,23 +1,26 @@
 // =============================================================================
-// AZAMAN — HOME  (NEW-HOME: reactive, wallet-first redesign)
+// AZAMAN — HOME  (social-first redesign, 15 Dec 2026)
 //
-// Resting hierarchy (brief §1):
-//   1. top identity/header
-//   2. typewriter greeting / contextual message   (§2)
-//   3. balance card (hero, unchanged visual)       (§3)
-//   4. pull-reveal Visa card deck beneath it       (§4-6)
-//   5. Save / P2P / Susu compact wallet modules    (§9)
-//   6. Recent Activity heading / doorway           (§10)
+// Resting hierarchy:
+//   UPPER TONE (the mode: white or black, with the Home doodles)
+//   1. the pinned identity band: your squircle avatar, name and Azaman ID
+//      (tap opens your profile), presence, notifications, menu
+//   2. the greeting: part of the day and first name, then what is waiting
+//   3. Chats: the conversations you were last in (tap opens the thread)
+//   LOWER TONE (the colour you chose)
+//   4. Explore: Eat, Shop, Stay, Ride, Fuel
+//   5. reminders: real trips, stays, orders, susu and marketplace signals
+//   6. Recently viewed: the places you opened last, from this phone
+//   7. the Recent doorway
 //
-// Removed from the resting Home: the action-pill row (§7), the horizontal
-// card rail (§4), the three transaction rows (§10) and the LiveMarket /
-// TODAY'S RATE section (§14). The underlying rate/insight/data systems are
-// untouched elsewhere — only their Home presence is gone.
+// No stored money at launch, so Home carries no balance card, no Visa deck
+// and no Save, Susu or Bills buttons, and nothing on it is locked or behind
+// glass. Those widgets still exist for the full edition; Home simply does
+// not mount them.
 //
-// The Home also gains a SECOND RESTING STATE (§11): pulling the doorway
-// commits a physical, resisted handoff into the in-Home activity surface,
-// and the wallet composition moves out of the way. Tapping the doorway
-// still navigates to the canonical activity screen.
+// The Recent doorway keeps its second resting state: pulling the bottom of
+// the page commits a physical, resisted handoff into the in-Home activity
+// surface. Tapping the doorway enters the same surface.
 // =============================================================================
 
 import 'dart:async';
@@ -29,13 +32,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import 'package:azaman/providers/nearby_scan_triggers.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/home_summary_provider.dart';
-import 'package:azaman/providers/hologram_provider.dart';
-import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -44,24 +44,24 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/quiet_depth.dart';
 import 'package:azaman/widgets/home/home_persistent_header.dart';
-import 'package:azaman/widgets/home/balance_card_pair.dart';
-import 'package:azaman/widgets/home/home_balance_card.dart';
-import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
-import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
-import 'package:azaman/widgets/home/az_typewriter_heading.dart';
-import 'package:azaman/widgets/home/az_refresh_reward.dart';
-import 'package:azaman/providers/home_shell_active_provider.dart';
-import 'package:azaman/router/route_registry.dart';
-import 'package:azaman/widgets/home/wallet_card_deck.dart';
-import 'package:azaman/widgets/home/azm_visa_card.dart';
-import 'package:azaman/widgets/home/visa_transfer_seam_control.dart';
-import 'package:azaman/widgets/home/wallet_modules.dart';
 import 'package:azaman/widgets/home/activity_doorway.dart';
 import 'package:azaman/widgets/home/home_reminder_deck.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/home/home_fit.dart';
+import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/widgets/home/az_typewriter_heading.dart';
+import 'package:azaman/widgets/home/wallet_deck_host.dart';
+import 'package:azaman/widgets/home/wallet_modules.dart';
+import 'package:azaman/widgets/home/home_chat_bubbles.dart';
+import 'package:azaman/widgets/home/home_greeting.dart';
+import 'package:azaman/widgets/home/home_recently_viewed.dart';
+import 'package:azaman/widgets/home/home_vertical_entrances.dart';
+import 'package:azaman/providers/business_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/providers/marketplace_booking_provider.dart';
 
 /// [onOpenSettings] — 2026-10-12 Home refresh: the profile button in the
 /// header opens the shell's EXISTING settings end drawer. The shell owns the
@@ -166,10 +166,6 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
   bool _scrollHandoffActive = false;
   final GlobalKey _reminderDeckKey = GlobalKey();
 
-  /// Card deck state (§4-6): whether the pull committed and whether the
-  /// PIN gate has passed for this session.
-  final GlobalKey<_DeckHostState> _deckKey = GlobalKey<_DeckHostState>();
-
   // UX-CORRECTION §6: the Recent Activity doorway sits LOW in the resting
   // composition — slightly above the bottom navigation — instead of
   // mid-content with an arbitrary gap. The gap between the wallet
@@ -180,7 +176,6 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
   // gap floors at AzSpace.xxl, never goes negative, and never exceeds a
   // cap — a spacer that grew unbounded would be the same fake-SizedBox
   // mistake the contract forbids).
-  final GlobalKey _walletModulesKey = GlobalKey();
   final GlobalKey _doorwayKey = GlobalKey();
 
   /// Owner direction (8 Dec 2026): Recent must be visible. True while the
@@ -222,6 +217,11 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(homeSummaryProvider.notifier).primeIfNeeded();
+      // Real orders for the reminders: loaded once when Home first shows.
+      final orders = ref.read(myOrdersProvider);
+      if (orders.orders.isEmpty && !orders.isLoading) {
+        unawaited(ref.read(myOrdersProvider.notifier).load());
+      }
     });
     _scheduleDoorwayGapMeasurement();
   }
@@ -506,19 +506,20 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     // Part 6.6 §E: pull-to-refresh is an approved Nearby scan trigger. It
     // goes through the same controller gate/throttle as every other path.
     unawaited(_nearbyTriggers?.onPullToRefresh() ?? Future<void>.value());
-    // NEW-D refresh reward: compare two REAL balance observations.
-    final balanceBefore = ref.read(balanceDataProvider).availableBalance;
     final summaryFuture = ref.read(homeSummaryProvider.notifier).refresh();
+    // Chats, bookings and orders are re-read so the row and the reminders
+    // show what the server has now.
+    unawaited(ref.read(friendProvider).fetchFriends());
+    unawaited(ref.read(friendProvider).fetchUnreadCount());
+    ref.invalidate(groupListProvider);
+    ref.invalidate(myTransitBookingsProvider);
+    ref.invalidate(myReservationsProvider);
+    unawaited(ref.read(myOrdersProvider.notifier).load());
     final auth = ref.read(authProvider);
     if (auth.user?.id != null) {
       await auth.fetchUserDetails();
     }
     await summaryFuture;
-    final balanceAfter = ref.read(balanceDataProvider).availableBalance;
-    if (AzRefreshReward.landed(before: balanceBefore, after: balanceAfter)) {
-      // ignore: discarded_futures
-      AzamanHaptics.moneyLanded();
-    }
   }
 
   // ── ACTIVITY HANDOFF (§11, EXPERIENCE PASS §6) ─────────────────────────
@@ -715,6 +716,9 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     final lowerColors = homeLowerColors(theme);
     Widget lower(Widget child) =>
         HomePanelScope(colors: lowerColors, child: child);
+    // Full edition only: the wallet (balance card, Visa deck, modules) is
+    // mounted when the launch edition is off. At launch Home has none of it.
+    final fullEdition = !ref.watch(launchEditionProvider);
     final reduceMotion = _reduceMotion;
     final t = _handoff.value;
     final walletGone = t > 0.999;
@@ -831,101 +835,117 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           // without touching the global theme.
                                           _HomeUpperPanel(
                                             fill: panelFill,
-                                            glow: homePanelGlow(
-                                              colors.isDark,
-                                              theme.cardVariant,
-                                            ),
                                             colors: panelColors,
                                             themeData: panelTheme,
                                             scrollOffset: _scrollOffset,
                                             reduceMotion: reduceMotion,
                                             bottomPad: fit(
-                                              AzSpace.xxs,
+                                              fullEdition
+                                                  ? AzSpace.xxs
+                                                  : AzSpace.sm,
                                               AzSpace.lg,
                                             ),
                                             children: [
                                               // The header is a PINNED band above
                                               // the scroll view; the panel reserves
-                                              // its height plus the rhythm (none on
-                                              // a compact phone: the band already
-                                              // ends a few px under the icons).
+                                              // its height plus the rhythm.
                                               SizedBox(
                                                 height:
                                                     HomePersistentHeader.bandHeightFor(
                                                       squeeze,
                                                     ) +
-                                                    fit(0, AzSpace.md),
+                                                    fit(
+                                                      0,
+                                                      fullEdition
+                                                          ? AzSpace.md
+                                                          : AzSpace.sm,
+                                                    ),
                                               ),
 
-                                              // Block 1 — the typewriter greeting.
+                                              // Block 1 — the greeting.
                                               _stage(
                                                 1,
-                                                const AzTypewriterHeading(),
+                                                fullEdition
+                                                    ? const AzTypewriterHeading()
+                                                    : const HomeGreeting(),
                                                 reduceMotion,
                                               ),
-
-                                              // Between the greeting and the
-                                              // cards: the deck window already
-                                              // keeps the lifted card's headroom
-                                              // above the Visa strip, so a compact
-                                              // phone adds nothing more and tucks
-                                              // 10dp of that headroom under the
-                                              // greeting (a lifted card's top
-                                              // stops level with its bottom).
                                               SizedBox(
-                                                height: fit(0, AzSpace.md),
+                                                height: fullEdition
+                                                    ? fit(0, AzSpace.md)
+                                                    : fit(
+                                                        AzSpace.md,
+                                                        AzSpace.xl,
+                                                      ),
                                               ),
-
-                                              // Block 2 — the balance hero + the
-                                              // pull-reveal Visa deck. OWNER
-                                              // REQUIREMENT (2026-10-30): the cards
-                                              // stay tucked in the pouch while money
-                                              // is locked; the gate lives inside the
-                                              // cards (masked figures, refused
-                                              // reveals), so the geometry is kept.
-                                              _RaiseInto(
-                                                by: fit(_deckHeadroomTuck, 0),
-                                                child: _stage(
+                                              if (fullEdition) ...[
+                                                _stage(
                                                   2,
-                                                  Padding(
+                                                  const Padding(
                                                     padding:
-                                                        const EdgeInsets.symmetric(
+                                                        EdgeInsets.symmetric(
                                                           horizontal:
                                                               AzSpace.lg,
                                                         ),
-                                                    child: _DeckHost(
-                                                      key: _deckKey,
-                                                    ),
+                                                    child: WalletDeckHost(),
                                                   ),
                                                   reduceMotion,
                                                 ),
-                                              ),
+                                              ],
+
+                                              // Block 2 — the chats row (launch
+                                              // edition; the full edition keeps
+                                              // its wallet composition).
+                                              if (!fullEdition)
+                                                _stage(
+                                                  2,
+                                                  const HomeChatBubbles(),
+                                                  reduceMotion,
+                                                ),
                                             ],
                                           ),
 
-                                          // PR 1a: the lower, light area begins.
-                                          // On a compact phone the curvy lines
-                                          // leave right under the pills.
-                                          SizedBox(height: fit(0, AzSpace.md)),
-
-                                          // Block 3 — Save / P2P / Susu modules.
-                                          _stage(
-                                            3,
-                                            KeyedSubtree(
-                                              key: _walletModulesKey,
-                                              child: lower(
-                                                const WalletModulesRow(),
-                                              ),
-                                            ),
-                                            reduceMotion,
+                                          // The lower tone begins.
+                                          SizedBox(
+                                            height: fullEdition
+                                                ? fit(0, AzSpace.md)
+                                                : fit(AzSpace.xs, AzSpace.md),
                                           ),
 
-                                          // The reminder deck keeps its place below the modules (owner
-                                          // direction): real susu + marketplace signals or the honest
-                                          // placeholder, in the measured §4 FILL, same inset as the cards.
+                                          // Full edition: Save / P2P / Susu modules.
+                                          if (fullEdition) ...[
+                                            _stage(
+                                              3,
+                                              lower(const WalletModulesRow()),
+                                              reduceMotion,
+                                            ),
+                                          ],
+
+                                          // Block 3 — Explore: the five worlds.
+                                          if (!fullEdition)
+                                            _stage(
+                                              3,
+                                              lower(
+                                                const HomeVerticalEntrances(),
+                                              ),
+                                              reduceMotion,
+                                            ),
+
+                                          // The reminder deck: real trips, stays,
+                                          // orders, susu and marketplace signals or
+                                          // the honest placeholder, in the measured
+                                          // §4 FILL, same inset as the tiles.
                                           SizedBox(
                                             height:
-                                                fit(AzSpace.sm, AzSpace.xxl) -
+                                                (fullEdition
+                                                    ? fit(
+                                                        AzSpace.sm,
+                                                        AzSpace.xxl,
+                                                      )
+                                                    : fit(
+                                                        AzSpace.md,
+                                                        AzSpace.xl,
+                                                      )) -
                                                 AzSpace.xs * squeeze,
                                           ),
                                           _stage(
@@ -949,6 +969,21 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                             ),
                                             reduceMotion,
                                           ),
+
+                                          if (!fullEdition)
+                                            SizedBox(
+                                              height:
+                                                  fit(AzSpace.sm, AzSpace.lg) -
+                                                  AzSpace.xs * squeeze,
+                                            ),
+
+                                          // Block 5 — Recently viewed.
+                                          if (!fullEdition)
+                                            _stage(
+                                              5,
+                                              lower(const HomeRecentlyViewed()),
+                                              reduceMotion,
+                                            ),
 
                                           // UX-CORRECTION §6 + PASS B5: the
                                           // ADAPTIVE measured spacer. The deck is a
@@ -975,7 +1010,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           _LayoutMarker(
                                             key: _doorwayKey,
                                             child: _stage(
-                                              5,
+                                              6,
                                               lower(
                                                 // Hidden while it is parked
                                                 // above the nav (see
@@ -1147,62 +1182,10 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
   }
 }
 
-/// HOME FIT — how much of the deck window's empty headroom (the 26dp the
-/// lifted card rises into, [WalletCardDeckState.visaHeaderTop]) may sit
-/// under the greeting on a compact phone. An out card lifts 16dp, so its
-/// top still stops level with the greeting's bottom edge, never over it.
-const double _deckHeadroomTuck = 10;
-
-/// Lays [child] out at its natural size but reports [by] less height and
-/// paints it [by] higher, so its empty top [by] pixels sit under whatever
-/// comes before it in the column. Used only for the deck window's headroom,
-/// which paints nothing at rest. Hit-testing stays inside this box's own
-/// bounds, so a touch on the greeting never lands on the deck; a lifted
-/// card's top stays inside them (see [_deckHeadroomTuck]).
-class _RaiseInto extends SingleChildRenderObjectWidget {
-  const _RaiseInto({required this.by, super.child});
-
-  final double by;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => _RenderRaiseInto(by);
-
-  @override
-  void updateRenderObject(BuildContext context, _RenderRaiseInto renderObject) {
-    renderObject.by = by;
-  }
-}
-
-class _RenderRaiseInto extends RenderShiftedBox {
-  _RenderRaiseInto(this._by) : super(null);
-
-  double _by;
-  set by(double value) {
-    if (value == _by) return;
-    _by = value;
-    markNeedsLayout();
-  }
-
-  @override
-  void performLayout() {
-    final child = this.child;
-    if (child == null) {
-      size = constraints.smallest;
-      return;
-    }
-    child.layout(constraints.loosen(), parentUsesSize: true);
-    final raise = math.min(_by, child.size.height);
-    (child.parentData! as BoxParentData).offset = Offset(0, -raise);
-    size = constraints.constrain(
-      Size(child.size.width, child.size.height - raise),
-    );
-  }
-}
-
 /// PR 1a — the upper panel of the two-tone Home.
 ///
 /// Paints the panel tone (the mode: white or black) and blends it softly
-/// into the lower tone (the card's colour), with the Balance / Visa row in
+/// into the lower tone (the card's colour).
 /// the middle of the blend. Publishes the panel's colours ([HomePanelScope]) and material theme to everything inside, and
 /// lets the content drift a little slower than the page as it scrolls away
 /// (capped, and off under reduced motion). The fill and the content each
@@ -1211,7 +1194,6 @@ class _RenderRaiseInto extends RenderShiftedBox {
 class _HomeUpperPanel extends StatelessWidget {
   const _HomeUpperPanel({
     required this.fill,
-    this.glow,
     required this.colors,
     required this.themeData,
     required this.scrollOffset,
@@ -1220,25 +1202,22 @@ class _HomeUpperPanel extends StatelessWidget {
     required this.children,
   });
 
-  /// The blend is centred on the Balance / Visa selector row (the owner's
-  /// "neutral zone" where the two tones mix): the 160dp blend runs 80dp
-  /// either side of the row's centre, which sits [bottomPad] plus half the
-  /// 44dp row above the panel's end.
-  static const double _blendHalf = 80;
-  static const double _selectorHalf = 22;
+  /// The two tones mix in a soft zone at the panel's end: the blend runs
+  /// [_blendHalf] either side of the point [bottomPad] above the panel's end.
+  static const double _blendHalf = 40;
+  static const double _selectorHalf = 0;
   double get fadeInside => _blendHalf + bottomPad + _selectorHalf;
   double get fadeBelow => _blendHalf - bottomPad - _selectorHalf;
   static const double _parallaxFactor = 0.12;
   static const double _parallaxCap = 20;
 
   final Color fill;
-  final Color? glow;
   final AzamanColors colors;
   final ThemeData themeData;
   final ValueNotifier<double> scrollOffset;
   final bool reduceMotion;
 
-  /// Air under the Balance / Visa row ([HomeFit]: tight on compact phones).
+  /// Air under the chats row ([HomeFit]: tight on compact phones).
   final double bottomPad;
   final List<Widget> children;
 
@@ -1307,37 +1286,6 @@ class _HomeUpperPanel extends StatelessWidget {
                 fadeBottom: fadeInside,
               ),
             ),
-            // The card's colour glowing faintly behind it (both modes).
-            if (glow != null)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: LayoutBuilder(
-                    builder: (context, c) {
-                      // Centred on the cards (0.575 of the panel height),
-                      // and the radius is capped from the REAL panel size
-                      // so the glow reaches zero above the panel's end.
-                      // A fixed radius ran past the end on some sizes and
-                      // was cut there, which drew a visible line.
-                      const centerY = 0.15;
-                      final h = c.maxHeight;
-                      final shortest = math.min(c.maxWidth, h);
-                      final toBottom = h * (1 - centerY) / 2;
-                      final radius = shortest <= 0
-                          ? 0.0
-                          : math.min(0.62, toBottom * 0.92 / shortest);
-                      return DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: RadialGradient(
-                            center: const Alignment(0, centerY),
-                            radius: radius,
-                            colors: [glow!, glow!.withValues(alpha: 0)],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
             body,
           ],
         ),
@@ -1365,240 +1313,6 @@ class _HomeUpperPanel extends StatelessWidget {
       colors: colors,
       stops: stops,
     );
-  }
-}
-
-/// Hosts the pull-reveal deck + the PIN-gated card details flow. The deck is
-/// the gesture surface; this host owns what "revealed" means downstream:
-/// the gate (§6) and the details panel that only mounts after a successful
-/// verification.
-class _DeckHost extends ConsumerStatefulWidget {
-  const _DeckHost({super.key});
-
-  @override
-  ConsumerState<_DeckHost> createState() => _DeckHostState();
-}
-
-class _DeckHostState extends ConsumerState<_DeckHost>
-    with WidgetsBindingObserver {
-  bool _detailsUnlocked = false;
-
-  /// The deck's live pose. The transfer clasp (VisaTransferSeamAnchor) is
-  /// mounted only while tucked — an out card's own gestures own the deck
-  /// surface, and the pocket mouth (the clasp's home) is only exposed in
-  /// the tucked pose.
-  WalletDeckState _deckState = WalletDeckState.tucked;
-
-  /// STALE-RESULT GUARD (2026-10-16 follow-up): monotonic attempt counter
-  /// for the Visa PIN gate. A gate that is pending when the app is
-  /// backgrounded, the deck is tucked/switched or the Home tab loses
-  /// focus is invalidated by bumping this counter; when the awaited gate
-  /// later resolves, only the CURRENT attempt may unlock the details
-  /// panel — a delayed successful PIN can never unlock details for a
-  /// deck that has already been re-locked.
-  int _pinGeneration = 0;
-
-  /// The inner deck handle: the PIN-gate flow, the tab-change re-lock and
-  /// the app-lifecycle re-lock all tuck the deck PROGRAMMATICALLY
-  /// (audit §6/§7 + the 2026-10-16 pouch-deck lifecycle audit: MainWrapper
-  /// keeps Home mounted, so a tab change alone does NOT cover the app being
-  /// backgrounded — this host also observes the app lifecycle and returns
-  /// the deck to `tucked` on every inactive/paused/hidden transition).
-  final GlobalKey<WalletCardDeckState> _deckKey =
-      GlobalKey<WalletCardDeckState>();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    // SECURITY (pouch deck): the tucked pouch is the deck's default privacy
-    // state. The moment the app loses focus — notification shade, app
-    // switcher, background — the deck goes back in the pocket and any
-    // unlocked card details are dropped.
-    switch (state) {
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.paused:
-      case AppLifecycleState.hidden:
-        _relockNow();
-        break;
-      case AppLifecycleState.detached:
-      case AppLifecycleState.resumed:
-        break;
-    }
-  }
-
-  // UX pass (2026-10-27): the physical cards' footprint returns to the
-  // ORIGINAL deck geometry, 180px (d63a4d4 — the reactive-surface deck PR;
-  // the 2026-10-12 refresh had reduced it to 165). The balance card is the
-  // product's primary money surface and the founder wants the larger
-  // presentation back: the GHS headline, the USDC-equivalent line and the
-  // FX status row each get a fixed reserved region inside the taller frame
-  // (see BalanceCardGeometry and balance_card_fx.dart). Both cards'
-  // contents were originally designed at this height and are audited here
-  // again; if a future change needs a different height, revisit BOTH cards,
-  // not just this constant.
-  static const double _cardHeight = 180;
-
-  /// The app-wide money gate. Read (not cached) at every gesture so a relock
-  /// is honoured on the very next touch.
-  bool get _moneyLocked => !ref.read(moneyAccessProvider).canViewMoney;
-
-  /// A locked member reaching for a card: short haptic, one shake, and the
-  /// hint that points at the Azaman lock. No pose change, no route, no queued
-  /// action — the unlock path stays the launcher.
-  void _refuse() {
-    if (!mounted) return;
-    blockedMoneyAccessFeedback(ref);
-    showMoneyLockedHint(context);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
-    final moneyLocked = !ref.watch(moneyAccessProvider).canViewMoney;
-
-    // A relock (background, logout, tab change, explicit lock) must also drop
-    // the Visa detail panel and return the deck to the pouch: the gate closing
-    // is the same event as _relockNow().
-    ref.listen<MoneyAccessController>(moneyAccessProvider, (previous, next) {
-      if (!next.canViewMoney) _relockNow();
-    });
-
-    // AUDIT §7 — MainWrapper keeps pages mounted, so an unlock can never be
-    // treated as indefinitely valid. The INSTANT Home stops being the
-    // shell's active tab, sensitive card details re-lock and the deck
-    // collapses to the balance-card resting state.
-    ref.listen(homeShellActiveProvider, (prev, next) {
-      if (!next) _relockNow();
-    });
-
-    return MoneyLockShake(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          VisaTransferSeamAnchor(
-            visible: _deckState == WalletDeckState.tucked,
-            // Card Transfer is a protected action: while locked the clasp
-            // refuses instead of opening a money route.
-            onTransfer: () =>
-                moneyLocked ? _refuse() : context.push(AzRoutes.cardTransfer),
-            child: WalletCardDeck(
-              key: _deckKey,
-              cardHeight: _cardHeight,
-              // WALLET POUCH follow-up: the old TapHintOverlay is REMOVED —
-              // its hand animation played invisibly behind the opaque pouch
-              // (the deck's exposed headers already teach tap-to-select).
-              // No perpetual ambient animation replaces it.
-              balanceCard: const HomeBalanceCard(),
-              visaCard: const AzmVisaCard(),
-              onStateChanged: _onDeckStateChanged,
-              interactionLocked: moneyLocked,
-              onLockedInteraction: _refuse,
-              onPouchLongPress: () =>
-                  openWalletSelectorFrom(context, ref, _deckKey.currentContext),
-            ),
-          ),
-          // §6: sensitive card content appears ONLY after the gate passes.
-          if (_detailsUnlocked)
-            Padding(
-              padding: const EdgeInsets.only(top: AzSpace.md),
-              child: Container(
-                padding: const EdgeInsets.all(AzSpace.lg),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: AzmCardDetailsPanel(
-                  programme: ref.read(azmCardProgrammeProvider),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// The single re-lock path: clears the unlock AND returns the deck to
-  /// the tucked pouch state.
-  void _relockNow() {
-    if (!mounted) return;
-    // Any in-flight PIN attempt is superseded the moment a re-lock happens.
-    _pinGeneration++;
-    if (_detailsUnlocked) {
-      setState(() => _detailsUnlocked = false);
-    }
-    _deckKey.currentState?.tuck();
-  }
-
-  /// The deck reports every state change; the host owns what each state
-  /// means downstream (audit §6).
-  Future<void> _onDeckStateChanged(WalletDeckState next) async {
-    if (_deckState != next) {
-      setState(() => _deckState = next);
-    }
-    // QUIET DEPTH: the out card is a designated focal surface. While it
-    // is out the secondary Home controls recess; when the deck tucks the
-    // controls rise and the idle cycle restarts. This rides the REAL
-    // deck-state callback — never inferred coordinates or timing.
-    final quiet = QuietDepthScope.maybeOf(context);
-    if (next == WalletDeckState.tucked) {
-      quiet?.exitFocus('wallet-deck');
-    } else {
-      quiet?.enterFocus('wallet-deck');
-    }
-    switch (next) {
-      case WalletDeckState.tucked:
-        // Returned to the pouch (swipe, tap elsewhere, programmatic):
-        // a fresh reveal must pass the gate again. Any pending gate is
-        // for a deck state that no longer exists — invalidate it.
-        _pinGeneration++;
-        if (_detailsUnlocked) {
-          setState(() => _detailsUnlocked = false);
-        }
-      case WalletDeckState.balanceOut:
-        // The user's own balance card: no gate, but the Visa details
-        // panel (if it was ever unlocked) is no longer the active card.
-        // A still-pending Visa gate is likewise superseded.
-        _pinGeneration++;
-        if (_detailsUnlocked) {
-          setState(() => _detailsUnlocked = false);
-        }
-      case WalletDeckState.visaOut:
-        // §6: the card programme's sensitive details mount ONLY after the
-        // PIN gate passes. The Visa card FACE itself is the demo surface
-        // (masked number + SAMPLE disclosure) and carries nothing
-        // sensitive.
-        if (_detailsUnlocked) return;
-        final attempt = _pinGeneration;
-        final verified = await showCardPinGate(context);
-        if (!mounted) return;
-        // The result is only honoured if the attempt is still current AND
-        // the deck is still showing the Visa card: a gate that resolves
-        // after a re-lock (backgrounding, tab change, tuck, card switch)
-        // must never unlock anything.
-        if (attempt != _pinGeneration) return;
-        if (_deckKey.currentState?.state != WalletDeckState.visaOut) return;
-        if (verified) {
-          setState(() => _detailsUnlocked = true);
-        } else {
-          // Gate cancelled/failed: the deck MUST return to the tucked
-          // pouch state, not merely clear a flag while the Visa card
-          // lingers out.
-          _pinGeneration++;
-          setState(() => _detailsUnlocked = false);
-          _deckKey.currentState?.tuck();
-        }
-    }
   }
 }
 

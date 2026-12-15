@@ -37,6 +37,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/widgets/home/home_fit.dart';
@@ -49,6 +50,10 @@ import 'package:azaman/widgets/notification_bell.dart';
 import 'package:azaman/widgets/notification_overlay.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/screens/profile_screen.dart';
+import 'package:azaman/providers/theme_provider.dart';
 
 class HomePersistentHeader extends ConsumerStatefulWidget {
   const HomePersistentHeader({
@@ -196,66 +201,82 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
     final user = ref.watch(authProvider).user;
     final reduceMotion = !AzMotion.of(context).travel;
     final username = user?.username ?? '';
-    final initials = _initials(username);
 
-    final avatarCore = ScaleTap(
-      // Opens the SHELL'S settings drawer — see the AzamanHomePage docs.
+    // The member's own identity, top left: squircle avatar, name and
+    // Azaman ID. Tapping it opens the profile. The menu button on the right
+    // opens the shell's settings drawer.
+    final identity = _IdentityBlock(
+      colors: colors,
+      username: username,
+      azamanId: user?.azamanId,
+      pictureUrl: user?.profilePictureUrl,
       onTap: () {
         AzamanHaptics.nav();
-        widget.onOpenSettings?.call();
+        pushWithVerticalTransition(context, const ProfileScreen());
       },
-      child: Hero(
-        tag: 'profile-avatar',
-        child: Container(
+    );
+    // The band is a fixed height, so the identity text scales only a little.
+    final identityFixed = MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: MediaQuery.textScalerOf(
+          context,
+        ).clamp(maxScaleFactor: 1.15),
+      ),
+      child: identity,
+    );
+    final identityAnimated = reduceMotion
+        ? identityFixed
+        : identityFixed.animate().scale(
+            begin: const Offset(0.96, 0.96),
+            end: const Offset(1, 1),
+            duration: 300.ms,
+            curve: Curves.easeOutBack,
+            alignment: Alignment.centerLeft,
+          );
+
+    final menuButton = Semantics(
+      button: true,
+      label: 'Settings',
+      excludeSemantics: true,
+      child: ScaleTap(
+        onTap: () {
+          AzamanHaptics.nav();
+          widget.onOpenSettings?.call();
+        },
+        child: SizedBox(
+          key: const ValueKey('home-settings-button'),
           width: 44,
           height: 44,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: colors.card,
-            border: Border.all(
-              color: colors.border.withValues(alpha: 0.6),
-              width: 1,
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            initials,
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.2,
-            ),
+          child: Icon(
+            HugeIconsStroke.menu02,
+            size: 22,
+            color: colors.textPrimary,
           ),
         ),
       ),
     );
-    final avatar = reduceMotion
-        ? avatarCore
-        : avatarCore.animate().scale(
-            begin: const Offset(0.8, 0.8),
-            end: const Offset(1, 1),
-            duration: 300.ms,
-            curve: Curves.easeOutBack,
-          );
 
-    // The band: one row, two anchors (notification left, profile right) —
-    // the same hierarchy the in-flow header had, now pinned. The Presence
-    // button sits between them, beside the bell; it is a zero-size box while
+    // The band: one row. Identity on the left; presence, notifications and
+    // the menu on the right. The Presence button is a zero-size box while
     // presence is off, so the band is unchanged then.
     final controls = Padding(
       padding: EdgeInsets.fromLTRB(
         16,
         8 - HomePersistentHeader._squeezeTrim * HomeFit.of(context).squeeze,
-        16,
+        4,
         4,
       ),
       child: Row(
         children: [
-          const NotificationBell(),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: identityAnimated,
+            ),
+          ),
           const PresenceHeaderButton(),
-          const Spacer(),
-          Semantics(button: true, label: 'Profile and settings', child: avatar),
+          const NotificationBell(),
+          menuButton,
         ],
       ),
     );
@@ -361,15 +382,93 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
       },
     );
   }
+}
 
-  String _initials(String name) {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) return 'A';
-    final parts = trimmed.split(RegExp(r'\s+'));
-    if (parts.length == 1) {
-      return parts.first.substring(0, 1).toUpperCase();
-    }
-    return (parts.first.substring(0, 1) + parts[1].substring(0, 1))
-        .toUpperCase();
+/// The member's identity on Home: a squircle avatar, the name and the
+/// Azaman ID. One 48dp-high tap target that opens the profile.
+class _IdentityBlock extends StatelessWidget {
+  const _IdentityBlock({
+    required this.colors,
+    required this.username,
+    required this.azamanId,
+    required this.pictureUrl,
+    required this.onTap,
+  });
+
+  final AzamanColors colors;
+  final String username;
+  final String? azamanId;
+  final String? pictureUrl;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = username.trim().isEmpty ? 'You' : username.trim();
+    final id = (azamanId == null || azamanId!.trim().isEmpty)
+        ? '\u2014'
+        : azamanId!.trim();
+    return Semantics(
+      button: true,
+      label: 'Your profile, $name, Azaman ID $id',
+      excludeSemantics: true,
+      child: ScaleTap(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Hero(
+                tag: 'profile-avatar',
+                child: ChatAvatar(
+                  key: const ValueKey('home-profile-avatar'),
+                  imageUrl: pictureUrl,
+                  name: name,
+                  size: 44,
+                  fallbackFill: colors.card,
+                  fallbackInk: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      id,
+                      key: const ValueKey('home-azaman-id'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textSecondary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.3,
+                        height: 1.2,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

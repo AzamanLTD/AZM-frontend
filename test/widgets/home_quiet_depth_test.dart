@@ -32,6 +32,7 @@ import '../support/money_access_test_support.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/widgets/home/azm_visa_card.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -205,6 +206,9 @@ Future<ProviderContainer> _pumpHome(
 
   final container = ProviderContainer(
     overrides: [
+      // Full edition: the wallet (balance card, Visa deck, modules) is only
+      // mounted on Home when the launch edition is off.
+      launchEditionServerProvider.overrideWith((ref) => false),
       authProvider.overrideWith((ref) => AuthProvider()),
       // The subject here is Home's layout, so money is unlocked.
       unlockedMoneyAccess(),

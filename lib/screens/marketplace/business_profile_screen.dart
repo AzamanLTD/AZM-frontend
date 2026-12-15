@@ -59,6 +59,7 @@ import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/providers/recent_views_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
@@ -208,6 +209,17 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           if (!mounted || answer == null) return;
           setState(() => _storeExperience = answer);
         }),
+      );
+      // Home's "Recently viewed": the member opened this page on this phone.
+      unawaited(
+        ref
+            .read(recentViewsProvider.notifier)
+            .record(
+              bizId: business.bizId,
+              name: business.businessName,
+              category: business.category,
+              logoUrl: business.logoUrl,
+            ),
       );
       // Overhaul 02 §4.2 — while this store is open, marketplace search is
       // scoped to it (placeholders: `Search for food in "<store>"`).

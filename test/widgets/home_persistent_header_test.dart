@@ -29,6 +29,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/notification_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/hologram_provider.dart';
@@ -92,6 +93,9 @@ Future<ProviderContainer> _pumpHome(
   await tester.binding.setSurfaceSize(_surfaceSize);
   final container = ProviderContainer(
     overrides: [
+      // Full edition: the wallet (balance card, Visa deck, modules) is only
+      // mounted on Home when the launch edition is off.
+      launchEditionServerProvider.overrideWith((ref) => false),
       authProvider.overrideWith((ref) => AuthProvider()),
       unreadCountProvider.overrideWith((ref) => 0),
       balanceDataProvider.overrideWith(
@@ -228,11 +232,9 @@ void main() {
   ) async {
     var opened = 0;
     await _pumpHome(tester, onOpenSettings: () => opened++);
-    // The avatar is Home's own hero (tag 'profile-avatar'); the four service
-    // bubbles are heroes too now, so target the identity, not the type.
-    await tester.tap(
-      find.byWidgetPredicate((w) => w is Hero && w.tag == 'profile-avatar'),
-    );
+    // 15 Dec 2026: the avatar now opens the profile; the settings drawer
+    // is opened by the menu button beside the bell (same shell callback).
+    await tester.tap(find.byKey(const ValueKey('home-settings-button')));
     await tester.pump(const Duration(milliseconds: 350));
     expect(
       opened,

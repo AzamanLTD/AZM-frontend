@@ -16,6 +16,7 @@ import '../support/money_access_test_support.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/widgets/home/home_balance_card.dart';
 import 'package:azaman/providers/hologram_provider.dart';
@@ -63,6 +64,9 @@ Future<ProviderContainer> _pumpHome(
   await tester.binding.setSurfaceSize(_surfaceSize);
   final container = ProviderContainer(
     overrides: [
+      // Full edition: the wallet (balance card, Visa deck, modules) is only
+      // mounted on Home when the launch edition is off.
+      launchEditionServerProvider.overrideWith((ref) => false),
       authProvider.overrideWith((ref) => AuthProvider()),
       // These suites are about the card itself, so money is unlocked; the
       // privacy gate has its own suites and stays locked by default.

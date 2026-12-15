@@ -27,6 +27,7 @@
 import '../support/money_access_test_support.dart';
 import 'dart:io';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -135,6 +136,9 @@ Future<void> _pumpShell(
 
   final container = ProviderContainer(
     overrides: [
+      // Full edition: the wallet (balance card, Visa deck, modules) is only
+      // mounted on Home when the launch edition is off.
+      launchEditionServerProvider.overrideWith((ref) => false),
       auth_pkg.authProvider.overrideWith((ref) => auth_pkg.AuthProvider()),
       // This suite's subject is the launcher/captures, so money starts
       // unlocked; the privacy gate has its own suites.

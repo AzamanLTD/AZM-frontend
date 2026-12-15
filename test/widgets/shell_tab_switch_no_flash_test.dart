@@ -18,6 +18,7 @@
 import 'dart:io';
 import 'dart:typed_data' show ByteData, Uint8List;
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader;
@@ -77,6 +78,9 @@ Future<void> _pumpShell(
 
   final container = ProviderContainer(
     overrides: [
+      // Full edition: the wallet (balance card, Visa deck, modules) is only
+      // mounted on Home when the launch edition is off.
+      launchEditionServerProvider.overrideWith((ref) => false),
       auth_pkg.authProvider.overrideWith((ref) => auth_pkg.AuthProvider()),
       unlockedMoneyAccess(),
       unreadCountProvider.overrideWith((ref) => 0),

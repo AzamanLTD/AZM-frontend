@@ -15,6 +15,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/balance_card_valuation.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/balance_card_valuation_provider.dart';
@@ -75,6 +76,9 @@ Future<ProviderContainer> _pumpLockedHome(
   await tester.binding.setSurfaceSize(_surfaceSize);
   final container = ProviderContainer(
     overrides: [
+      // Full edition: the wallet (balance card, Visa deck, modules) is only
+      // mounted on Home when the launch edition is off.
+      launchEditionServerProvider.overrideWith((ref) => false),
       authProvider.overrideWith((ref) => AuthProvider()),
       unreadCountProvider.overrideWith((ref) => 0),
       balanceDataProvider.overrideWith(

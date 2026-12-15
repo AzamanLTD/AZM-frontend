@@ -54,7 +54,11 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/experience/demo/demo_guard.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/models/susu_model.dart';
+import 'package:azaman/providers/business_provider.dart';
+import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/marketplace_relevance_provider.dart';
 import 'package:azaman/providers/marketplace_resume_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
@@ -130,6 +134,13 @@ List<HomeReminderCardData> homeReminderCards(
       ),
     );
   }
+
+  // 0b. REAL BOOKINGS AND ORDERS (Home redesign, 15 Dec 2026): a trip the
+  //     member has booked, a stay or table they hold, an order that is not
+  //     finished. All three come from the member's own records on the
+  //     server; nothing is guessed, and an empty or still-loading answer
+  //     adds no card.
+  list.addAll(_bookingReminders(ref, context));
 
   // 1. The soonest pending Susu cycle across the caller's ACTIVE Susus.
   final mine = ref.watch(susuListProvider).valueOrNull ?? const <SusuSummary>[];
@@ -207,6 +218,116 @@ List<HomeReminderCardData> homeReminderCards(
     );
   }
   return list;
+}
+
+/// Upcoming trips, stays and tables, and unfinished store orders, as
+/// reminder cards (at most one of each kind, soonest first).
+List<HomeReminderCardData> _bookingReminders(
+  WidgetRef ref,
+  BuildContext context,
+) {
+  final out = <HomeReminderCardData>[];
+  final now = DateTime.now();
+
+  final trips =
+      ref.watch(myTransitBookingsProvider).valueOrNull ??
+      const <TransitBookingSummary>[];
+  TransitBookingSummary? trip;
+  for (final t in trips) {
+    if (!t.isLive) continue;
+    final at = t.departureAt;
+    // A departure that left more than six hours ago is not a reminder.
+    if (at != null && at.isBefore(now.subtract(const Duration(hours: 6)))) {
+      continue;
+    }
+    final best = trip?.departureAt;
+    if (trip == null || (at != null && (best == null || at.isBefore(best)))) {
+      trip = t;
+    }
+  }
+  if (trip != null) {
+    final when = trip.departureAt;
+    out.add(
+      HomeReminderCardData(
+        id: 'trip-${trip.id}',
+        eyebrow: 'YOUR TRIP',
+        title: '${trip.origin} to ${trip.destination}',
+        subtitle: when == null
+            ? (trip.operatorName ?? 'Booked')
+            : 'Departs ${_homeReminderWhen(when)}',
+        icon: HugeIconsSolid.bus01,
+        onTap: () => context.push(AzRoutes.ordersBookingsTab('trips')),
+      ),
+    );
+  }
+
+  final stays =
+      ref.watch(myReservationsProvider).valueOrNull ??
+      const <ReservationSummary>[];
+  ReservationSummary? stay;
+  for (final r in stays) {
+    if (!r.isActive) continue;
+    final end = r.end ?? r.start;
+    if (end != null && end.isBefore(now)) continue;
+    final best = stay?.start;
+    if (stay == null ||
+        (r.start != null && (best == null || r.start!.isBefore(best)))) {
+      stay = r;
+    }
+  }
+  if (stay != null) {
+    final start = stay.start;
+    out.add(
+      HomeReminderCardData(
+        id: 'stay-${stay.id}',
+        eyebrow: stay.isStay ? 'YOUR STAY' : 'YOUR TABLE',
+        title: stay.businessName,
+        subtitle: start == null ? 'Booked' : _homeReminderWhen(start),
+        icon: stay.isStay
+            ? HugeIconsSolid.hotel01
+            : HugeIconsSolid.restaurant01,
+        onTap: () => context.push(AzRoutes.ordersBookingsTab('stays')),
+      ),
+    );
+  }
+
+  final orders = ref.watch(myOrdersProvider).orders;
+  BusinessOrder? order;
+  for (final o in orders) {
+    final open =
+        o.status == BusinessOrderStatus.awaitingPayment ||
+        o.status == BusinessOrderStatus.paid ||
+        o.status == BusinessOrderStatus.delivered;
+    if (!open) continue;
+    if (order == null || o.createdAt.isAfter(order.createdAt)) order = o;
+  }
+  if (order != null) {
+    out.add(
+      HomeReminderCardData(
+        id: 'order-${order.id}',
+        eyebrow: 'YOUR ORDER',
+        title: order.title,
+        subtitle: switch (order.status) {
+          BusinessOrderStatus.awaitingPayment => 'Waiting for payment',
+          BusinessOrderStatus.delivered => 'Delivered',
+          _ => 'Paid, not delivered yet',
+        },
+        icon: HugeIconsSolid.shoppingBag01,
+        onTap: () => context.push(AzRoutes.ordersBookingsTab('orders')),
+      ),
+    );
+  }
+  return out;
+}
+
+/// "Dec 16, 08:30" — the day and, when it carries one, the time.
+String _homeReminderWhen(DateTime at) {
+  final local = at.toLocal();
+  final day = '${_homeReminderMonths[local.month - 1]} ${local.day}';
+  if (local.hour == 0 && local.minute == 0) return day;
+  final hh = local.hour.toString().padLeft(2, '0');
+  final mm = local.minute.toString().padLeft(2, '0');
+  return '$day, $hh:$mm';
 }
 
 const _homeReminderMonths = [

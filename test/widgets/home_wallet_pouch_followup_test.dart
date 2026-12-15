@@ -27,6 +27,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/home_summary_provider.dart';
 import 'package:azaman/providers/hologram_provider.dart';
@@ -84,6 +85,9 @@ Future<void> _pumpDeck(
       data: const MediaQueryData(size: _surface),
       child: ProviderScope(
         overrides: [
+      // Full edition: the wallet (balance card, Visa deck, modules) is only
+      // mounted on Home when the launch edition is off.
+      launchEditionServerProvider.overrideWith((ref) => false),
           unlockedMoneyAccess(),
           authProvider.overrideWith((ref) => AuthProvider(ref: ref)),
         ],
@@ -281,6 +285,9 @@ void main() {
     Future<void> pumpHeading(WidgetTester tester, {Key? markerKey}) async {
       final container = ProviderContainer(
         overrides: [
+      // Full edition: the wallet (balance card, Visa deck, modules) is only
+      // mounted on Home when the launch edition is off.
+      launchEditionServerProvider.overrideWith((ref) => false),
           unlockedMoneyAccess(),
           authProvider.overrideWith((ref) => AuthProvider()),
           unreadCountProvider.overrideWith((ref) => 0),
@@ -404,6 +411,9 @@ void main() {
       await tester.binding.setSurfaceSize(size);
       final container = ProviderContainer(
         overrides: [
+      // Full edition: the wallet (balance card, Visa deck, modules) is only
+      // mounted on Home when the launch edition is off.
+      launchEditionServerProvider.overrideWith((ref) => false),
           unlockedMoneyAccess(),
           themeProvider.overrideWith((ref) => themeProviderInstance),
           authProvider.overrideWith((ref) => AuthProvider()),
