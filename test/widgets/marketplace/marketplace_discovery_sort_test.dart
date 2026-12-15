@@ -61,10 +61,10 @@ Future<void> _pumpHome(
   WidgetTester tester,
   List<BusinessProfile> results,
 ) async {
-  // The harness declares a 480 x 900 phone; give the view the same size so
-  // the lists below the portholes are laid out in it.
+  // The harness declares a 480 phone. Place cards are full width and tall, so
+  // the view is tall enough to lay out every card below the portholes.
   tester.view
-    ..physicalSize = const Size(480, 900)
+    ..physicalSize = const Size(480, 2400)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -76,7 +76,7 @@ Future<void> _pumpHome(
       ],
       child: const MaterialApp(
         home: MediaQuery(
-          data: MediaQueryData(size: Size(480, 900)),
+          data: MediaQueryData(size: Size(480, 2400)),
           child: Scaffold(body: MarketplaceHomeScreen()),
         ),
       ),

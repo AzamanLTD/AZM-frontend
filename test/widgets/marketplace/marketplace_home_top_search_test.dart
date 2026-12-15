@@ -359,8 +359,9 @@ void main() {
           );
           expect(scaffold.backgroundColor, homeLowerFill(dark, variant));
 
-          // The lower area publishes the card-variant colours, and the
-          // grid cards are painted from the same mode and card variant.
+          // The lower area publishes the card-variant colours. Place cards
+          // sit directly on it (no card fill of their own), so they always
+          // follow the mode and card variant.
           final lower = tester.widget<HomePanelScope>(
             find.byKey(const ValueKey('marketplace-lower-area')),
           );
@@ -373,7 +374,7 @@ void main() {
           );
           expect(
             (surface.decoration as BoxDecoration).color,
-            businessGridCardFill(dark, variant),
+            Colors.transparent,
           );
         });
       }

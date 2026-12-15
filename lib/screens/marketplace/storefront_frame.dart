@@ -31,7 +31,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/server_social_proof_provider.dart';
@@ -41,6 +40,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/visual/az_vertical_art.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
@@ -326,8 +326,11 @@ class _Header extends ConsumerWidget {
   final StorefrontTones tones;
   final VoidCallback onOpenInfo;
 
-  static const double _coverHeight = 132;
-  static const double _logoSize = 68;
+  /// The cover runs edge to edge and under the status bar, about 4:3 on a
+  /// phone: the place leads the page, like the leading delivery and travel
+  /// apps. (Height below the status bar.)
+  static const double _coverHeight = 252;
+  static const double _logoSize = 76;
 
   BusinessProfile get business => frame.business;
 
@@ -346,32 +349,40 @@ class _Header extends ConsumerWidget {
 
     return Padding(
       key: const Key('storefront-header'),
-      padding: EdgeInsets.fromLTRB(
-        AzSpace.md,
-        safeTop + AzSpace.xs,
-        AzSpace.md,
-        AzSpace.lg,
-      ),
+      padding: const EdgeInsets.only(bottom: AzSpace.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            height: _coverHeight,
+            // The logo's lower half hangs below the cover; it is inside this
+            // box so all of it takes touches.
+            height: _coverHeight + safeTop + _logoSize * 0.5,
             child: Stack(
               clipBehavior: Clip.none,
-              fit: StackFit.expand,
               children: [
-                Hero(
-                  tag: storefrontCoverHeroTag(business.id),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(AzRadius.xxl),
-                    child: _cover(colors),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: _coverHeight + safeTop,
+                  child: Hero(
+                    tag: storefrontCoverHeroTag(business.id),
+                    child: ClipPath(
+                      clipper: ShapeBorderClipper(
+                        shape: ContinuousRectangleBorder(
+                          borderRadius: const BorderRadius.vertical(
+                            bottom: Radius.circular(56),
+                          ),
+                        ),
+                      ),
+                      child: _cover(colors),
+                    ),
                   ),
                 ),
                 Positioned(
-                  top: AzSpace.sm,
-                  left: AzSpace.sm,
+                  top: safeTop + AzSpace.sm,
+                  left: AzSpace.md,
                   child: _GlassButton(
                     key: const Key('storefront-back'),
                     icon: Icons.arrow_back_rounded,
@@ -380,8 +391,8 @@ class _Header extends ConsumerWidget {
                   ),
                 ),
                 Positioned(
-                  top: AzSpace.sm,
-                  right: AzSpace.sm,
+                  top: safeTop + AzSpace.sm,
+                  right: AzSpace.md,
                   child: Row(
                     children: [
                       if (frame.onToggleFollow != null)
@@ -407,7 +418,7 @@ class _Header extends ConsumerWidget {
                 ),
                 Positioned(
                   left: AzSpace.md,
-                  bottom: -_logoSize * 0.42,
+                  bottom: 0,
                   child: _logo(context, ref, colors),
                 ),
               ],
@@ -416,6 +427,7 @@ class _Header extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.only(
               left: AzSpace.md + _logoSize + AzSpace.md,
+              right: AzSpace.md,
               top: AzSpace.sm,
             ),
             child: _identity(ref, colors),
@@ -426,6 +438,7 @@ class _Header extends ConsumerWidget {
             child: ListView.separated(
               key: const Key('storefront-actions'),
               scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: AzSpace.md),
               itemCount: actions.length,
               separatorBuilder: (_, __) => const SizedBox(width: AzSpace.sm),
               itemBuilder: (_, i) =>
@@ -439,29 +452,14 @@ class _Header extends ConsumerWidget {
 
   Widget _cover(AzamanColors colors) {
     final url = frame.bannerUrl;
-    final fallback = DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [tones.palette.bright, tones.palette.mid, tones.palette.deep],
-        ),
-      ),
-      child: Align(
-        alignment: const Alignment(0.75, 0.1),
-        child: Icon(
-          _verticalGlyph(business.category),
-          size: 64,
-          color: Colors.white.withValues(alpha: 0.18),
-        ),
-      ),
+    // No cover photo: our own scene for the vertical (an illustration; the
+    // business's own photos win as soon as it has one).
+    final fallback = AzVerticalArt(
+      vertical: portholeVerticalForWire(business.category),
+      seed: artSeedOf(business.bizId) % 6,
     );
-    // A hotel with no cover photo gets the rendered facade on a painted sky
-    // (an illustration; the hotel's own photos win as soon as it has one).
-    final isHotel =
-        business.category == 'HOSPITALITY' || business.category == 'HOTEL';
     if (url == null || url.isEmpty) {
-      return isHotel ? const StayFacadeHero(height: double.infinity) : fallback;
+      return fallback;
     }
     return Stack(
       fit: StackFit.expand,
