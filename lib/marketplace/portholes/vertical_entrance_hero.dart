@@ -315,12 +315,16 @@ class VerticalBackdropPainter extends CustomPainter {
   // Stay: a moon, stars that twinkle and a skyline of warm windows.
   void _stay(Canvas c, Size s) {
     final t = _t;
-    c.drawCircle(Offset(s.width - 44, 30), 11, _fill(.30));
-    c.drawCircle(
-      Offset(s.width - 40, 27),
-      9.5,
-      Paint()..color = isDark ? const Color(0xFF0B0D12) : Colors.white,
+    final moon = Path.combine(
+      PathOperation.difference,
+      Path()..addOval(
+        Rect.fromCircle(center: Offset(s.width - 44, 30), radius: 11),
+      ),
+      Path()..addOval(
+        Rect.fromCircle(center: Offset(s.width - 40, 27), radius: 9.5),
+      ),
     );
+    c.drawPath(moon, _fill(.34));
     const stars = [
       Offset(.50, .16),
       Offset(.64, .30),
