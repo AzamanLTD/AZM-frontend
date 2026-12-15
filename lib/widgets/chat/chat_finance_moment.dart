@@ -1,21 +1,22 @@
 // =============================================================================
-// CHAT FINANCE MOMENTS — a payment request, a split bill or a receipt, inside
-// the thread
+// CHAT FINANCE MOMENTS — a bill, a payment request, a split or a receipt,
+// inside the thread
 //
-// One quiet card for three moments, drawn in the bubble's own tone so it reads
-// as part of the conversation (Cash App and Venmo put the amount first and the
-// people second; iMessage keeps the card inside the bubble column). It is a
-// SUMMARY of a moment, not a way to move money.
+// Each one is a DOCUMENT handed into the conversation, not a message: it is
+// drawn by [ChatDocumentCard] (its own ticket shape, an issuer band carrying
+// the mark of whoever it came from, paper below, delivered with a slide). A
+// bill carries the business's mark, a request or a split the person who sent
+// it, a receipt the business's mark and, once the server confirmed it, a
+// seal. This file decides WHAT the document says; the card decides how it
+// looks. It is a SUMMARY of a moment, not a way to move money, so it carries
+// no pay control at all (nothing to lock, nothing to hide).
 //
 // Rules held here, not left to the caller:
 //   * a value the server did not send is "—", never 0;
 //   * the card says "Paid" only for a status the server confirmed (PAID). A
-//     request or a split that is still open says "Waiting", never "Sent";
+//     request, bill or split that is still open says "Waiting", never "Sent";
 //   * progress ("2 of 4 paid") is counted only from per-person states the
 //     server sent; with none it reads "—";
-//   * while Send and request is behind the glass (launch edition) there is no
-//     pay control at all: the card carries an "Opening soon" pill that opens
-//     the early-access sheet, so nothing here can start a payment;
 //   * the amount follows the same privacy mask as every other money surface.
 //
 // Effects: the progress bar fills in Full and Lite, and is drawn full-size in
@@ -24,20 +25,17 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/launch/glass/early_access_sheet.dart';
-import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/shared_bill_models.dart' show ghsOrDash;
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/chat/chat_document_card.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
-import 'package:azaman/widgets/scale_tap.dart';
 
-enum ChatFinanceKind { request, split, receipt }
+enum ChatFinanceKind { request, split, receipt, bill }
 
 /// How one person stands, as the server said.
 enum ChatFinanceShare { paid, waiting, unknown }
@@ -62,6 +60,10 @@ class ChatFinanceData {
     this.amountGhs,
     this.confirmedPaid = false,
     this.people = const [],
+    this.businessName,
+    this.businessAvatar,
+    this.businessColor,
+    this.items = const [],
   });
 
   final ChatFinanceKind kind;
@@ -73,6 +75,16 @@ class ChatFinanceData {
   /// True only when the server said PAID.
   final bool confirmedPaid;
   final List<ChatFinancePerson> people;
+
+  /// The business that issued a bill or receipt, when the server named one.
+  final String? businessName;
+  final String? businessAvatar;
+
+  /// "#RRGGBB" the business set for itself.
+  final Color? businessColor;
+
+  /// Itemised lines the server sent. Empty when it sent none.
+  final List<ChatDocLine> items;
 
   /// People the server marked paid, or null when the server gave no per-person
   /// states (progress is then unknown, not zero).
@@ -92,6 +104,7 @@ class ChatFinanceData {
       'request' => ChatFinanceKind.request,
       'split' => ChatFinanceKind.split,
       'receipt' => ChatFinanceKind.receipt,
+      'bill' => ChatFinanceKind.bill,
       _ => null,
     };
     if (kind == null) return null;
@@ -111,6 +124,27 @@ class ChatFinanceData {
         people.add(ChatFinancePerson(name: name, share: share));
       }
     }
+    final items = <ChatDocLine>[];
+    final rawItems = meta['items'];
+    if (rawItems is List) {
+      for (final it in rawItems) {
+        if (it is! Map) continue;
+        final name = it['name']?.toString().trim() ?? '';
+        if (name.isEmpty) continue;
+        final qty = int.tryParse(it['qty']?.toString() ?? '');
+        items.add(
+          ChatDocLine(
+            qty != null && qty > 1 ? '$name  x$qty' : name,
+            ghsOrDash(it['amountGhs']?.toString()),
+          ),
+        );
+      }
+    }
+    String? clean(Object? v) {
+      final t = v?.toString().trim();
+      return (t == null || t.isEmpty) ? null : t;
+    }
+
     final title = meta['title']?.toString().trim();
     final amount = meta['amountGhs']?.toString().trim();
     return ChatFinanceData(
@@ -119,6 +153,10 @@ class ChatFinanceData {
       amountGhs: (amount == null || amount.isEmpty) ? null : amount,
       confirmedPaid: status == 'PAID',
       people: people,
+      businessName: clean(meta['businessName']),
+      businessAvatar: clean(meta['businessAvatar']),
+      businessColor: ChatDocIssuer.parseHex(clean(meta['businessColor'])),
+      items: items,
     );
   }
 }
@@ -129,22 +167,71 @@ class ChatFinanceMomentCard extends ConsumerWidget {
     required this.data,
     required this.isMe,
     this.tone,
+    this.senderName,
+    this.senderAvatar,
+    this.sentAt,
+    this.deliveryKey,
   });
 
   final ChatFinanceData data;
   final bool isMe;
   final ChatTone? tone;
 
-  String get _label => switch (data.kind) {
-    ChatFinanceKind.request => isMe ? 'You asked for' : 'Asking you for',
-    ChatFinanceKind.split => 'Split',
+  /// Who sent the message (the requester of a request or split). Null when
+  /// unknown: the card then carries the Azaman mark.
+  final String? senderName;
+  final String? senderAvatar;
+  final DateTime? sentAt;
+
+  /// One document, one key; null never plays the delivery.
+  final String? deliveryKey;
+
+  ChatDocIssuer get _issuer {
+    final business = data.businessName;
+    final businessDoc =
+        data.kind == ChatFinanceKind.bill ||
+        data.kind == ChatFinanceKind.receipt;
+    if (businessDoc) {
+      if (business == null) return const ChatDocIssuer.azaman();
+      return ChatDocIssuer.business(
+        name: business,
+        avatarUrl: data.businessAvatar,
+        color: data.businessColor,
+      );
+    }
+    if (isMe) return const ChatDocIssuer.person(name: 'You');
+    final name = senderName?.trim();
+    if (name == null || name.isEmpty) return const ChatDocIssuer.azaman();
+    return ChatDocIssuer.person(name: name, avatarUrl: senderAvatar);
+  }
+
+  String get _docLabel => switch (data.kind) {
+    ChatFinanceKind.request => 'Payment request',
+    ChatFinanceKind.split => 'Split bill',
     ChatFinanceKind.receipt => 'Receipt',
+    ChatFinanceKind.bill => 'Bill',
   };
 
-  IconData get _icon => switch (data.kind) {
-    ChatFinanceKind.split => HugeIconsSolid.userGroup,
-    _ => HugeIconsSolid.invoice01,
+  String? get _eyebrow => switch (data.kind) {
+    ChatFinanceKind.request => isMe ? 'You asked for' : 'Asking you for',
+    ChatFinanceKind.split => 'Total bill',
+    ChatFinanceKind.receipt => data.confirmedPaid ? 'Total paid' : 'Total',
+    ChatFinanceKind.bill => 'Amount due',
   };
+
+  ChatDocStatus get _status {
+    if (data.confirmedPaid) {
+      return const ChatDocStatus.confirmed(
+        'Paid',
+        chipKey: ValueKey('chat-finance-paid'),
+      );
+    }
+    // A receipt the server has not confirmed claims nothing.
+    if (data.kind == ChatFinanceKind.receipt) {
+      return const ChatDocStatus.unknown();
+    }
+    return const ChatDocStatus.waiting('Waiting');
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -152,169 +239,73 @@ class ChatFinanceMomentCard extends ConsumerWidget {
         tone ??
         ChatToneScope.maybeOf(context) ??
         ChatTone.of(ref.watch(themeProvider));
-    final fill = isMe ? t.outgoingFill : t.incomingFill;
-    final ink = isMe ? t.outgoingInk : t.incomingInk;
-    final meta = isMe ? t.outgoingMeta : t.incomingMeta;
-    final soft = isMe ? t.outgoingQuoteFill : t.incomingQuoteFill;
     final masked = !ref.watch(moneyAccessProvider).canViewMoney;
     final tier = azTierOf(context, ref);
-    final behindGlass =
-        ref.watch(featureLockedProvider(LaunchFeature.send)) &&
-        data.kind != ChatFinanceKind.receipt;
     final paid = data.confirmedPaid;
     final amount = masked
-        ? '••••'
+        ? 'GH₵ ••••'
         : data.amountGhs == null
         ? '—'
         : ghsOrDash(data.amountGhs);
     final count = data.paidCount;
     final total = data.people.length;
+    final isSplit = data.kind == ChatFinanceKind.split;
 
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 290),
-      child: Container(
-        key: ValueKey('chat-finance-${data.kind.name}'),
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        decoration: ShapeDecoration(
-          color: fill,
-          shape: ContinuousRectangleBorder(
-            borderRadius: BorderRadius.circular(34),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: ShapeDecoration(
-                    color: soft,
-                    shape: ContinuousRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                    ),
+    return KeyedSubtree(
+      key: ValueKey('chat-finance-${data.kind.name}'),
+      child: ChatDocumentCard(
+        issuer: _issuer,
+        docLabel: _docLabel,
+        tone: t,
+        fromMe: isMe,
+        eyebrow: _eyebrow,
+        status: _status,
+        title: data.title,
+        amountText: amount,
+        amountMasked: masked,
+        lines: masked ? const [] : data.items,
+        body: isSplit && data.people.isNotEmpty
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _People(
+                    people: data.people,
+                    soft: t.incomingQuoteFill,
+                    ink: t.incomingInk,
                   ),
-                  child: Icon(_icon, size: 16, color: ink),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _label,
+                  const SizedBox(height: 10),
+                  _Progress(
+                    count: count,
+                    total: total,
+                    fill: t.incomingInk,
+                    track: t.incomingQuoteFill,
+                    still: tier == AzTier.still,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    count == null
+                        ? '— of $total paid'
+                        : '$count of $total paid',
+                    key: const ValueKey('chat-finance-progress'),
                     style: TextStyle(
-                      color: meta,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
+                      color: t.incomingMeta,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                ),
-                if (paid)
-                  _Pill(
-                    key: const ValueKey('chat-finance-paid'),
-                    label: 'Paid',
-                    fill: soft,
-                    ink: ink,
-                  ),
-              ],
-            ),
-            if (data.title != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                data.title!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: ink,
-                  fontSize: 14.5,
-                  height: 1.25,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-            const SizedBox(height: 4),
-            Semantics(
-              excludeSemantics: masked,
-              child: Text(
-                amount,
-                key: const ValueKey('chat-finance-amount'),
-                style: TextStyle(
-                  color: ink,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                ),
-              ),
-            ),
-            if (data.kind == ChatFinanceKind.split &&
-                data.people.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              _People(people: data.people, soft: soft, ink: ink),
-              const SizedBox(height: 8),
-              _Progress(
-                count: count,
-                total: total,
-                fill: ink,
-                track: soft,
-                still: tier == AzTier.still,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                count == null ? '— of $total paid' : '$count of $total paid',
-                key: const ValueKey('chat-finance-progress'),
-                style: TextStyle(
-                  color: meta,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ] else if (!paid) ...[
-              const SizedBox(height: 6),
-              Text(
-                data.kind == ChatFinanceKind.receipt
-                    ? 'Payment not confirmed'
-                    : 'Waiting',
-                style: TextStyle(
-                  color: meta,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-            if (behindGlass) ...[
-              const SizedBox(height: 10),
-              _OpeningSoon(soft: soft, ink: ink),
-            ],
-          ],
-        ),
+                ],
+              )
+            : null,
+        note: data.kind == ChatFinanceKind.receipt && !paid
+            ? 'Payment not confirmed'
+            : null,
+        sealConfirmed: data.kind == ChatFinanceKind.receipt && paid,
+        sentAt: sentAt,
+        deliveryKey: deliveryKey,
+        zigzag: data.kind == ChatFinanceKind.receipt,
       ),
     );
   }
-}
-
-class _Pill extends StatelessWidget {
-  const _Pill({
-    super.key,
-    required this.label,
-    required this.fill,
-    required this.ink,
-  });
-  final String label;
-  final Color fill;
-  final Color ink;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(
-      color: fill,
-      borderRadius: BorderRadius.circular(99),
-    ),
-    child: Text(
-      label,
-      style: TextStyle(color: ink, fontSize: 10.5, fontWeight: FontWeight.w800),
-    ),
-  );
 }
 
 class _People extends StatelessWidget {
@@ -408,47 +399,4 @@ class _Progress extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The only action a locked card carries: it opens the early-access sheet.
-class _OpeningSoon extends StatelessWidget {
-  const _OpeningSoon({required this.soft, required this.ink});
-  final Color soft;
-  final Color ink;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: 'Opening soon',
-    hint: 'Opens early access',
-    excludeSemantics: true,
-    child: ScaleTap(
-      onTap: () => showEarlyAccessSheet(context, LaunchFeature.send),
-      child: Container(
-        key: const ValueKey('chat-finance-opening-soon'),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        decoration: ShapeDecoration(
-          color: soft,
-          shape: ContinuousRectangleBorder(
-            borderRadius: BorderRadius.circular(28),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(HugeIconsSolid.arrowUpRight01, size: 14, color: ink),
-            const SizedBox(width: 6),
-            Text(
-              'Opening soon',
-              style: TextStyle(
-                color: ink,
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 }
