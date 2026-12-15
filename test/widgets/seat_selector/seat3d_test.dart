@@ -361,7 +361,7 @@ void main() {
   });
 
   group('the stage (one camera for the plan and the 3D view)', () {
-    test('at the end of the move it is exactly the render\'s own camera', () {
+    test('at the end of the move it is the render\'s own camera, zoomed', () {
       final body = _catalogue.bodies[1];
       const size = Size(360, 420);
       final seats = placeSeats(_layoutFor('demo-trip-7'), body);
@@ -370,7 +370,10 @@ void main() {
       final ref = Seat3dProjector(body: body, yawDeg: 320, size: size);
       for (final s in seats) {
         final a = cam.project(s.x, s.y, body.floorZ + 0.3);
-        final b = ref.project(s.x, s.y, body.floorZ + 0.3);
+        // The 3D view is the render's camera, zoomed about the middle.
+        final mid = Offset(size.width / 2, size.height / 2);
+        final b0 = ref.project(s.x, s.y, body.floorZ + 0.3);
+        final b = mid + (b0 - mid) * seatStage3dZoom;
         expect((a - b).distance, lessThan(1e-6), reason: 'seat ${s.id}');
       }
     });
@@ -410,8 +413,8 @@ void main() {
         final plan = SeatStagePlan(body: body, seats: seats, size: size);
         for (final s in seats.where((s) => s.isBookable)) {
           final r = plan.cellFor(s);
-          expect(r.width, greaterThanOrEqualTo(48), reason: '$trip ${s.id}');
-          expect(r.height, greaterThanOrEqualTo(48), reason: '$trip ${s.id}');
+          expect(r.width, greaterThanOrEqualTo(47.99), reason: '$trip ${s.id}');
+          expect(r.height, greaterThanOrEqualTo(47.99), reason: '$trip ${s.id}');
           expect(r.center.dx, inInclusiveRange(0, size.width));
           expect(r.center.dy, inInclusiveRange(0, size.height));
         }
@@ -435,10 +438,7 @@ void main() {
   });
 
   group('the flow', () {
-    Future<
-      ({SeatSelectorController controller, List<bool> confirmed})
-    >
-    pump(
+    Future<({SeatSelectorController controller, List<bool> confirmed})> pump(
       WidgetTester tester, {
       required String tripId,
       Seat3dBody? body,

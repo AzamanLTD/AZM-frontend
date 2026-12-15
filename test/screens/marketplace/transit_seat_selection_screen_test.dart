@@ -82,13 +82,14 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
-      // These tests are about booking, holds and money: the classic top view
-      // (no vehicle body) keeps them on the seat grid.
-      seat3dCatalogueProvider.overrideWith((ref) async => Seat3dCatalogue.empty),
+        // These tests are about booking, holds and money: the classic top view
+        // (no vehicle body) keeps them on the seat grid.
+        seat3dCatalogueProvider.overrideWith(
+          (ref) async => Seat3dCatalogue.empty,
+        ),
         tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-        seatAvailabilityProvider(
-          'trip-1',
-        ).overrideWith((ref) async => _availability()),
+        seatAvailabilityProvider('trip-1')
+            .overrideWith((ref) async => _availability()),
       ],
     );
     addTearDown(container.dispose);
@@ -114,13 +115,14 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
-      // These tests are about booking, holds and money: the classic top view
-      // (no vehicle body) keeps them on the seat grid.
-      seat3dCatalogueProvider.overrideWith((ref) async => Seat3dCatalogue.empty),
+        // These tests are about booking, holds and money: the classic top view
+        // (no vehicle body) keeps them on the seat grid.
+        seat3dCatalogueProvider.overrideWith(
+          (ref) async => Seat3dCatalogue.empty,
+        ),
         tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-        seatAvailabilityProvider(
-          'trip-1',
-        ).overrideWith((ref) async => _availability()),
+        seatAvailabilityProvider('trip-1')
+            .overrideWith((ref) async => _availability()),
       ],
     );
     addTearDown(container.dispose);
@@ -137,9 +139,11 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
-      // These tests are about booking, holds and money: the classic top view
-      // (no vehicle body) keeps them on the seat grid.
-      seat3dCatalogueProvider.overrideWith((ref) async => Seat3dCatalogue.empty),
+        // These tests are about booking, holds and money: the classic top view
+        // (no vehicle body) keeps them on the seat grid.
+        seat3dCatalogueProvider.overrideWith(
+          (ref) async => Seat3dCatalogue.empty,
+        ),
         seatAvailabilityProvider('trip-error').overrideWith(
           (ref) async => throw Exception('seat service unavailable'),
         ),

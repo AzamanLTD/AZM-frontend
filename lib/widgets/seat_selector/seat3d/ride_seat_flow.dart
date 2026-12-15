@@ -33,6 +33,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/seat_selector/seat_layout_models.dart';
 import 'package:azaman/widgets/seat_selector/seat_selector_controller.dart';
+
 import 'seat3d_catalogue.dart';
 import 'seat3d_geometry.dart';
 import 'seat_stage_geometry.dart';
@@ -119,7 +120,7 @@ class RideSeatFlow extends StatefulWidget {
 }
 
 class _RideSeatFlowState extends State<RideSeatFlow>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _morph;
   late final AnimationController _spin;
   final Map<int, ui.Image> _frames = {};
@@ -628,7 +629,11 @@ class _Legend extends StatelessWidget {
               chip('Yours', palette.accent),
               chip('Taken', palette.taken, mark: x),
               if (hasHeld)
-                chip('Held', palette.held.withValues(alpha: 0.55), line: palette.held),
+                chip(
+                  'Held',
+                  palette.held.withValues(alpha: 0.55),
+                  line: palette.held,
+                ),
               if (hasVip) chip('VIP', palette.vip),
             ],
           ),

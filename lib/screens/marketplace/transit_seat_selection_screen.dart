@@ -337,7 +337,9 @@ class _TransitSeatSelectionScreenState
 
   /// One seat's price as the trip states it; "—" when the server sent none.
   String _seatPriceLabel(SeatAvailability availability, String seatId) {
-    final seat = availability.seats.where((s) => s.seatId == seatId).firstOrNull;
+    final seat = availability.seats
+        .where((s) => s.seatId == seatId)
+        .firstOrNull;
     if (availability.isCedi) {
       return AzMoney.ghsExact(seat?.fareGhs ?? availability.fareGhs) ?? '—';
     }
@@ -705,8 +707,7 @@ class _TransitSeatSelectionScreenState
                   ),
                 ),
               ),
-              if (selected.isNotEmpty &&
-                  (!hasBody || _flowConfirmed))
+              if (selected.isNotEmpty && (!hasBody || _flowConfirmed))
                 _BookingDock(
                   selected: selected,
                   fare: _totalFare(availability, selected),

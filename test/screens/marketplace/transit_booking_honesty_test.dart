@@ -169,12 +169,13 @@ Future<_FakeService> _pump(
     overrides: [
       // These tests are about booking, holds and money: the classic top view
       // (no vehicle body) keeps them on the seat grid.
-      seat3dCatalogueProvider.overrideWith((ref) async => Seat3dCatalogue.empty),
+      seat3dCatalogueProvider.overrideWith(
+        (ref) async => Seat3dCatalogue.empty,
+      ),
       unlockedMoneyAccess(),
       tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-      seatAvailabilityProvider(
-        'trip-1',
-      ).overrideWith((ref) async => _availability()),
+      seatAvailabilityProvider('trip-1')
+          .overrideWith((ref) async => _availability()),
       marketplaceBookingServiceProvider.overrideWithValue(svc),
     ],
   );

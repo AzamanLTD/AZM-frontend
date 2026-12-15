@@ -24,6 +24,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import 'package:azaman/widgets/seat_selector/seat_layout_models.dart';
+
 import 'seat3d_catalogue.dart';
 import 'seat3d_geometry.dart';
 import 'seat_stage_geometry.dart';
@@ -227,15 +228,6 @@ class SeatStagePainter extends CustomPainter {
 
   // ── under-layer ───────────────────────────────────────────────────────────
 
-  Path _poly(SeatStageCamera cam, List<Offset> pts, double z) {
-    final p = Path();
-    for (var i = 0; i < pts.length; i++) {
-      final o = cam.project(pts[i].dx, pts[i].dy, z);
-      i == 0 ? p.moveTo(o.dx, o.dy) : p.lineTo(o.dx, o.dy);
-    }
-    return p..close();
-  }
-
   /// A polygon with its corners rounded by [r] pixels.
   Path _rounded(List<Offset> pts, double r) {
     final n = pts.length;
@@ -260,11 +252,9 @@ class SeatStagePainter extends CustomPainter {
     return p..close();
   }
 
-  List<Offset> _screenPoly(
-    SeatStageCamera cam,
-    List<Offset> pts,
-    double z,
-  ) => [for (final o in pts) cam.project(o.dx, o.dy, z)];
+  List<Offset> _screenPoly(SeatStageCamera cam, List<Offset> pts, double z) => [
+    for (final o in pts) cam.project(o.dx, o.dy, z),
+  ];
 
   void _underlay(
     Canvas canvas,
@@ -301,10 +291,7 @@ class SeatStagePainter extends CustomPainter {
           Offset(x + 0.38, y1),
           Offset(x - 0.38, y1),
         ];
-        canvas.drawPath(
-          _rounded(_screenPoly(cam, pts, 0.32), 5),
-          wheelPaint,
-        );
+        canvas.drawPath(_rounded(_screenPoly(cam, pts, 0.32), 5), wheelPaint);
       }
     }
 
@@ -339,10 +326,7 @@ class SeatStagePainter extends CustomPainter {
       ], zTop),
       1,
     );
-    canvas.drawPath(
-      hood,
-      Paint()..color = _shade(palette.bodyFill, 0.94),
-    );
+    canvas.drawPath(hood, Paint()..color = _shade(palette.bodyFill, 0.94));
     final crease = cam.project(hx - 0.1, 0, zTop);
     final creaseEnd = cam.project(xFront + 0.55, 0, zTop);
     canvas.drawLine(
@@ -411,17 +395,9 @@ class SeatStagePainter extends CustomPainter {
     // Lights.
     for (final side in [-1.0, 1.0]) {
       final hl = cam.project(hx - 0.08, side * hy * 0.7, zTop);
-      canvas.drawCircle(
-        hl,
-        3.2,
-        Paint()..color = const Color(0xFFF6C95A),
-      );
+      canvas.drawCircle(hl, 3.2, Paint()..color = const Color(0xFFF6C95A));
       final tl = cam.project(-hx + 0.08, side * hy * 0.78, zTop);
-      canvas.drawCircle(
-        tl,
-        3.2,
-        Paint()..color = const Color(0xFFD9544F),
-      );
+      canvas.drawCircle(tl, 3.2, Paint()..color = const Color(0xFFD9544F));
     }
     canvas.restore();
 
@@ -605,9 +581,8 @@ class SeatStagePainter extends CustomPainter {
 
     final pair = [cushion, back]
       ..sort(
-        (a, b) => cam
-            .depth(b.cx, b.cy, b.cz)
-            .compareTo(cam.depth(a.cx, a.cy, a.cz)),
+        (a, b) =>
+            cam.depth(b.cx, b.cy, b.cz).compareTo(cam.depth(a.cx, a.cy, a.cz)),
       );
     for (final b in pair) {
       final isBack = identical(b, back);
@@ -768,13 +743,19 @@ class SeatStagePainter extends CustomPainter {
         canvas.drawLine(c, c + const Offset(0, -5), p);
         canvas.drawLine(c, c + const Offset(4, 2), p);
       case Seat3dLook.driver:
-        _text('Driver', 11, white, weight: FontWeight.w700).let(
-          (t) => t.paint(canvas, c + Offset(-t.width / 2, -t.height / 2)),
-        );
+        _text(
+          'Driver',
+          11,
+          white,
+          weight: FontWeight.w700,
+        ).let((t) => t.paint(canvas, c + Offset(-t.width / 2, -t.height / 2)));
       case Seat3dLook.crew:
-        _text('Mate', 11, white, weight: FontWeight.w700).let(
-          (t) => t.paint(canvas, c + Offset(-t.width / 2, -t.height / 2)),
-        );
+        _text(
+          'Mate',
+          11,
+          white,
+          weight: FontWeight.w700,
+        ).let((t) => t.paint(canvas, c + Offset(-t.width / 2, -t.height / 2)));
     }
   }
 

@@ -225,19 +225,17 @@ class Seat3dCatalogue {
   static Future<Seat3dCatalogue> load({AssetBundle? bundle}) async {
     final b = bundle ?? rootBundle;
     try {
-      final index =
-          jsonDecode(await b.loadString('$seat3dAssetRoot/index.json'))
-              as Map<String, dynamic>;
+      final index = jsonDecode(
+        await b.loadString('$seat3dAssetRoot/index.json'),
+      ) as Map<String, dynamic>;
       final out = <Seat3dBody>[];
       for (final raw in index['bodies'] as List) {
         final entry = raw as Map<String, dynamic>;
         final key = entry['key'] as String;
         try {
-          final manifest =
-              jsonDecode(
-                    await b.loadString('$seat3dAssetRoot/$key/manifest.json'),
-                  )
-                  as Map<String, dynamic>;
+          final manifest = jsonDecode(
+            await b.loadString('$seat3dAssetRoot/$key/manifest.json'),
+          ) as Map<String, dynamic>;
           out.add(Seat3dBody.fromJson(manifest, entry: entry));
         } catch (_) {
           // A body whose files are missing is left out: that vehicle gets

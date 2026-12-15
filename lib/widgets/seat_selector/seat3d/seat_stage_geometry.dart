@@ -23,6 +23,10 @@ import 'dart:ui';
 import 'seat3d_catalogue.dart';
 import 'seat3d_geometry.dart';
 
+/// The 3D view is drawn this much larger than the render's own fit, because
+/// the frames carry empty margin and the vehicle should fill the stage.
+const double seatStage3dZoom = 1.28;
+
 /// The yaw (degrees) that puts the nose at the top of the screen.
 const double seatStageTopYawDeg = 90;
 
@@ -118,7 +122,7 @@ class SeatStagePlan {
       size.width / body.frameWidth,
       size.height / body.frameHeight,
     );
-    final ppm3d = body.frameWidth / body.worldAcrossWidth * fit;
+    final ppm3d = body.frameWidth / body.worldAcrossWidth * fit * seatStage3dZoom;
     return SeatStagePlan._(
       body: body,
       size: size,
@@ -226,10 +230,8 @@ List<Offset> bodyOutline(Seat3dBody b) {
 }
 
 /// Where the front axle and the rear axle sit (x, metres).
-({double front, double rear}) axleXs(Seat3dBody b) => (
-  front: b.outerLength * 0.31,
-  rear: -b.outerLength * 0.29,
-);
+({double front, double rear}) axleXs(Seat3dBody b) =>
+    (front: b.outerLength * 0.31, rear: -b.outerLength * 0.29);
 
 /// The seat price as a short label for a small seat ("120", "120.50", "—").
 String compactPrice(String label) {
