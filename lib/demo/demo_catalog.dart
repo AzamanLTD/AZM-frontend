@@ -19,6 +19,7 @@
 
 import 'package:flutter/widgets.dart';
 
+import 'package:azaman/demo/demo_catalog_pushed.dart';
 import 'package:azaman/demo/demo_extras.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -145,6 +146,11 @@ DemoScreen _r(
 
 /// Every routed screen first; pushed screens are added by their own slices.
 final List<DemoScreen> demoCatalog = <DemoScreen>[
+  ..._routedCatalog,
+  ...demoPushedCatalog,
+];
+
+final List<DemoScreen> _routedCatalog = <DemoScreen>[
   // ── Start and sign-in ────────────────────────────────────────────────────
   _r(
     'splash',

@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:azaman/demo/demo_catalog.dart';
+import 'package:azaman/demo/demo_catalog_pushed.dart';
 import 'package:azaman/router/app_router.dart';
 
 /// Every full path template the router serves, children joined to parents.
@@ -75,6 +78,32 @@ void main() {
     expect(ids.toSet().length, ids.length);
     for (final s in demoCatalog) {
       expect(DemoGroups.order, contains(s.group), reason: s.id);
+    }
+  });
+
+  test('every screen file has a demo way in or a stated reason', () {
+    final covered = <String>{
+      for (final s in demoCatalog) ...s.files,
+      ...demoPushedNotListed.keys,
+    };
+    final files = Directory('lib')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .map((f) => f.path.replaceAll('\\', '/').split('/').last)
+        .where((n) => n.endsWith('_screen.dart'))
+        .toSet();
+    final missing = files.difference(covered).toList()..sort();
+    expect(
+      missing,
+      isEmpty,
+      reason: 'Screen files with no demo way in: $missing',
+    );
+  });
+
+  test('pushed screens each have a builder and files', () {
+    for (final s in demoPushedCatalog) {
+      expect(s.builder, isNotNull, reason: s.id);
+      expect(s.files, isNotEmpty, reason: s.id);
     }
   });
 }
