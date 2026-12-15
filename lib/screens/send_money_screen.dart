@@ -1811,12 +1811,12 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
         isRequest: true,
         title: 'Requested',
         amountText: AzMoney.ghs(_requestEach),
-        secondaryAmountText: _mode.isMulti ? 'each' : null,
-        secondaryAmountLabel: '',
         recipientName: _recipient?.name ?? '',
         recipientUsername: _recipient?.username ?? '',
         detailText: _mode == PayMode.payForMe
             ? 'Asked $names to pay for you'
+            : _mode.isMulti
+            ? 'each, from $names'
             : 'from $names',
         footnoteText:
             'Nothing has moved yet. It shows as paid once they accept and pay.',
