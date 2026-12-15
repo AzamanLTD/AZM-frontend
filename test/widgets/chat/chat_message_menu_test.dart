@@ -1,0 +1,341 @@
+// The long-press menu: the bubble stays put, reactions float above it, the
+// actions sit below. Plus the reaction chip landing under a bubble.
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/chat/chat_message_menu.dart';
+import 'package:azaman/widgets/chat/chat_motion.dart';
+import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/premium_message_bubble.dart';
+
+import '../../support/fixed_tier_support.dart';
+
+ChatMessage _msg({
+  bool me = true,
+  String text = 'See you at six',
+  Map<String, List<int>> reactions = const {},
+  MessageKind kind = MessageKind.text,
+  bool deleted = false,
+}) => ChatMessage(
+  id: 'm1',
+  localId: 'm1',
+  senderId: me ? '1' : '2',
+  isMe: me,
+  text: text,
+  kind: kind,
+  timestamp: DateTime(2026, 12, 1, 10),
+  status: MessageStatus.read,
+  reactions: reactions,
+  isDeleted: deleted,
+);
+
+class _Calls {
+  final reacts = <String>[];
+  final replies = <String>[];
+  final edits = <String>[];
+  final deletes = <String>[];
+}
+
+Widget _host(ChatMessage m, _Calls calls, {AzTier tier = AzTier.still}) =>
+    ProviderScope(
+      overrides: [fixedTier(tier)],
+      child: MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomRight,
+            child: PremiumMessageBubble(
+              message: m,
+              myUserId: 1,
+              onReact: (id, e) => calls.reacts.add('$id$e'),
+              onReply: (x) => calls.replies.add(x.id),
+              onEdit: (x) => calls.edits.add(x.id),
+              onDelete: calls.deletes.add,
+            ),
+          ),
+        ),
+      ),
+    );
+
+Future<void> _longPress(WidgetTester tester) async {
+  await tester.longPress(find.text('See you at six'));
+  // The bubble is captured with the engine, which needs real time.
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 150)),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
+}
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  group('ChatMenuActions', () {
+    test('my text: reply, copy, edit, delete', () {
+      final a = ChatMenuActions.of(_msg(), isMe: true);
+      expect([a.reply, a.copy, a.edit, a.delete], [true, true, true, true]);
+    });
+
+    test('their message: reply and copy only', () {
+      final a = ChatMenuActions.of(_msg(me: false), isMe: false);
+      expect([a.reply, a.copy, a.edit, a.delete], [true, true, false, false]);
+    });
+
+    test('a photo of mine cannot be edited and has nothing to copy', () {
+      final a = ChatMenuActions.of(
+        _msg(kind: MessageKind.image, text: ''),
+        isMe: true,
+      );
+      expect([a.copy, a.edit, a.delete], [false, false, true]);
+    });
+
+    test('a deleted message offers nothing', () {
+      final a = ChatMenuActions.of(_msg(deleted: true), isMe: true);
+      expect([a.reply, a.edit, a.delete], [false, false, false]);
+    });
+  });
+
+  group('ChatMenuLayout', () {
+    const safe = EdgeInsets.only(top: 44, bottom: 34);
+
+    test('a bubble in the middle stays where it is', () {
+      final l = ChatMenuLayout.compute(
+        bubble: const Rect.fromLTWH(100, 400, 200, 44),
+        screenHeight: 844,
+        safe: safe,
+        cardHeight: 150,
+      );
+      expect(l.bubbleTop, 400);
+      expect(l.pillTop, 400 - ChatMenuLayout.gap - ChatMenuLayout.pillHeight);
+      expect(l.cardTop, 400 + 44 + ChatMenuLayout.gap);
+    });
+
+    test('a bubble at the bottom lifts so the actions fit under it', () {
+      final l = ChatMenuLayout.compute(
+        bubble: const Rect.fromLTWH(100, 780, 200, 44),
+        screenHeight: 844,
+        safe: safe,
+        cardHeight: 150,
+      );
+      expect(l.cardTop + 150, lessThanOrEqualTo(844 - 34));
+      expect(l.bubbleTop, lessThan(780));
+    });
+
+    test('a bubble at the top drops so the pill fits above it', () {
+      final l = ChatMenuLayout.compute(
+        bubble: const Rect.fromLTWH(100, 50, 200, 44),
+        screenHeight: 844,
+        safe: safe,
+        cardHeight: 150,
+      );
+      expect(l.pillTop, greaterThanOrEqualTo(44));
+    });
+
+    test('a bubble taller than the room shows its lower part', () {
+      final l = ChatMenuLayout.compute(
+        bubble: const Rect.fromLTWH(20, 60, 300, 900),
+        screenHeight: 844,
+        safe: safe,
+        cardHeight: 150,
+      );
+      expect(l.bubbleHeight, lessThan(900));
+      expect(l.cardTop + 150, lessThanOrEqualTo(844 - 34 + 0.001));
+    });
+  });
+
+  group('menu', () {
+    testWidgets('opens over the bubble with the pill and the actions', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      final calls = _Calls();
+      await tester.pumpWidget(_host(_msg(), calls));
+      await _longPress(tester);
+      expect(find.byKey(const ValueKey('chat_menu_pill')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat_menu_actions')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat_menu_reply')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat_menu_delete')), findsOneWidget);
+    });
+
+    testWidgets('tapping an emoji asks for that reaction and closes', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      final calls = _Calls();
+      await tester.pumpWidget(_host(_msg(), calls));
+      await _longPress(tester);
+      await tester.tap(find.byKey(const ValueKey('chat_menu_react_❤️')));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(calls.reacts, ['m1❤️']);
+      expect(find.byKey(const ValueKey('chat_menu_pill')), findsNothing);
+      // Nothing is drawn under the bubble until the server's update arrives.
+      expect(find.byType(ChatReactionPop), findsNothing);
+    });
+
+    testWidgets('the ring follows the reactions the server holds', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _host(
+          _msg(
+            reactions: {
+              '👍': [1],
+            },
+          ),
+          _Calls(),
+        ),
+      );
+      await _longPress(tester);
+      expect(find.bySemanticsLabel('Remove 👍'), findsOneWidget);
+      expect(find.bySemanticsLabel('React 🔥'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('actions call back and close', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      final calls = _Calls();
+      await tester.pumpWidget(_host(_msg(), calls));
+      await _longPress(tester);
+      await tester.tap(find.byKey(const ValueKey('chat_menu_reply')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(calls.replies, ['m1']);
+      expect(find.byKey(const ValueKey('chat_menu_actions')), findsNothing);
+
+      await _longPress(tester);
+      await tester.tap(find.byKey(const ValueKey('chat_menu_delete')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(calls.deletes, ['m1']);
+    });
+
+    testWidgets('their message has no edit or delete', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      await tester.pumpWidget(_host(_msg(me: false), _Calls()));
+      await _longPress(tester);
+      expect(find.byKey(const ValueKey('chat_menu_edit')), findsNothing);
+      expect(find.byKey(const ValueKey('chat_menu_delete')), findsNothing);
+      expect(find.byKey(const ValueKey('chat_menu_copy')), findsOneWidget);
+    });
+
+    testWidgets('tapping outside closes it', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      await tester.pumpWidget(_host(_msg(), _Calls()));
+      await _longPress(tester);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('chat_menu_pill')), findsNothing);
+    });
+
+    testWidgets('Full blurs the page behind the menu', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      await tester.pumpWidget(_host(_msg(), _Calls(), tier: AzTier.full));
+      await _longPress(tester);
+      expect(find.byType(BackdropFilter), findsWidgets);
+    });
+
+    testWidgets('Still has no blur and nothing moves', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      await tester.pumpWidget(_host(_msg(), _Calls()));
+      await _longPress(tester);
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('a bubble that cannot be captured falls back to the sheet', (
+      tester,
+    ) async {
+      late BuildContext ctx;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (c) {
+              ctx = c;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      final opened = await tester.runAsync(
+        () => showChatMessageMenu(
+          ctx,
+          bubbleKey: GlobalKey(),
+          message: _msg(),
+          isMe: true,
+          tone: ChatTone.of(ThemeProvider()),
+          colors: ThemeProvider.getColors(AzamanTheme.light),
+          tier: AzTier.still,
+          myUserId: 1,
+        ),
+      );
+      expect(opened, isFalse);
+    });
+  });
+
+  group('reaction chip', () {
+    Finder pop() => find.descendant(
+      of: find.byType(ChatReactionPop),
+      matching: find.byType(Transform),
+    );
+
+    testWidgets(
+      'one that arrives while the bubble is on screen pops in, one from history does not',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        await tester.pumpWidget(
+          _host(
+            _msg(
+              reactions: {
+                '👍': [2],
+              },
+            ),
+            _Calls(),
+            tier: AzTier.full,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.byType(ChatReactionPop), findsOneWidget);
+        expect(pop(), findsNothing);
+
+        await tester.pumpWidget(
+          _host(
+            _msg(
+              reactions: {
+                '👍': [2],
+                '🔥': [3],
+              },
+            ),
+            _Calls(),
+            tier: AzTier.full,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        // Only the new chip is scaling.
+        expect(pop(), findsOneWidget);
+        await tester.pump(const Duration(seconds: 1));
+        expect(pop(), findsOneWidget); // finished at full size
+      },
+    );
+
+    testWidgets('Still: it is simply there', (tester) async {
+      await tester.pumpWidget(_host(_msg(), _Calls()));
+      await tester.pumpWidget(
+        _host(
+          _msg(
+            reactions: {
+              '🔥': [3],
+            },
+          ),
+          _Calls(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(pop(), findsNothing);
+      expect(find.text('🔥'), findsOneWidget);
+    });
+  });
+}

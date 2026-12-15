@@ -107,6 +107,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// Demo mode only: stands in for the chat server's delivered / read /
   /// typing events (see demo_chat_peer.dart). Null in every real build path.
   DemoChatPeer? _demoPeer;
+  final List<Timer> _demoTimers = [];
 
   PremiumChatNotifier(this._ref, this._params)
     : super(const PremiumChatState()) {
@@ -201,6 +202,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _typingTimer?.cancel();
     _disappearSweepTimer?.cancel();
     _demoPeer?.dispose();
+    for (final t in _demoTimers) {
+      t.cancel();
+    }
     _leaveRoom();
     _unsubscribeFromSocket();
     super.dispose();
@@ -902,7 +906,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   // ── REACT TO MESSAGE ─────────────────────────────────────────────────────
   void reactToMessage(String messageId, String emoji) {
     final socket = SocketService.instance.rawSocket;
-    if (socket == null) return;
+    if (socket == null) {
+      if (AppConfig.demoMode) _demoEcho(messageId, (m) => _toggled(m, emoji));
+      return;
+    }
     socket.emit('react_to_message', {
       'messageId': messageId,
       'emoji': emoji,
@@ -915,7 +922,15 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   // ── EDIT MESSAGE ─────────────────────────────────────────────────────────
   void editMessage(String messageId, String newContent) {
     final socket = SocketService.instance.rawSocket;
-    if (socket == null) return;
+    if (socket == null) {
+      if (AppConfig.demoMode) {
+        _demoEcho(
+          messageId,
+          (m) => m.copyWith(text: newContent, isEdited: true),
+        );
+      }
+      return;
+    }
     socket.emit('edit_message', {
       'messageId': messageId,
       'newContent': newContent,
@@ -928,7 +943,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   // ── DELETE MESSAGE ───────────────────────────────────────────────────────
   void deleteMessage(String messageId) {
     final socket = SocketService.instance.rawSocket;
-    if (socket == null) return;
+    if (socket == null) {
+      if (AppConfig.demoMode) {
+        _demoEcho(messageId, (m) => m.copyWith(isDeleted: true));
+      }
+      return;
+    }
     socket.emit('delete_message', {
       'messageId': messageId,
       'userId': _myUserId,
@@ -953,6 +973,29 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final list = List<ChatMessage>.from(state.messages);
     list[idx] = fn(list[idx]);
     state = state.copyWith(messages: list);
+  }
+
+  /// Demo mode only: the simulated server confirms a reaction, an edit or a
+  /// delete a moment after it was asked, the way the real server's update event
+  /// would. Nothing changes on screen until this "server" answers.
+  void _demoEcho(String messageId, ChatMessage Function(ChatMessage) apply) {
+    final t = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      _updateMessageById(messageId, apply);
+    });
+    _demoTimers.add(t);
+  }
+
+  /// [m] with this member's [emoji] reaction added, or removed if it was there.
+  ChatMessage _toggled(ChatMessage m, String emoji) {
+    final me = int.tryParse(_myUserId) ?? 0;
+    final next = {
+      for (final e in m.reactions.entries) e.key: List<int>.from(e.value),
+    };
+    final who = next.putIfAbsent(emoji, () => <int>[]);
+    who.contains(me) ? who.remove(me) : who.add(me);
+    if (who.isEmpty) next.remove(emoji);
+    return m.copyWith(reactions: next);
   }
 
   /// Demo mode: the simulated server confirms delivery, shows the peer typing,
