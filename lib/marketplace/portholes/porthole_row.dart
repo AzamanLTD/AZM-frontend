@@ -26,6 +26,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/marketplace/portholes/porthole_glass.dart';
 import 'package:azaman/marketplace/portholes/porthole_order.dart';
 import 'package:azaman/marketplace/portholes/porthole_scene.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
@@ -35,6 +36,10 @@ import 'package:azaman/visual/az_tier.dart';
 const double kPortholeSize = 56;
 const Duration kPortholeHold = Duration(milliseconds: 450);
 const double kPortholeWobbleDeg = 2.4;
+
+/// Scene clock rates. Fewer steps is less work on a low-end phone.
+const int portholeFullFps = 30;
+const int portholeLiteFps = 6;
 
 /// One glass disc: the tinted ground, the scene, the rim, a fixed highlight
 /// and a contact shadow. No glow.
@@ -93,15 +98,21 @@ class PortholeDisc extends StatelessWidget {
           ),
         ),
         child: ClipOval(
-          child: RepaintBoundary(
-            child: CustomPaint(
-              size: Size.square(size),
-              painter: PortholeScenePainter(
-                vertical: vertical,
-                clock: clock,
-                animated: animated,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              RepaintBoundary(
+                child: CustomPaint(
+                  size: Size.square(size),
+                  painter: PortholeScenePainter(
+                    vertical: vertical,
+                    clock: clock,
+                    animated: animated,
+                  ),
+                ),
               ),
-            ),
+              PortholeGlassLayer(isDark: isDark),
+            ],
           ),
         ),
       ),
@@ -143,6 +154,8 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
   late final AnimationController _wobble;
   final ValueNotifier<double> _clock = ValueNotifier<double>(0);
   Timer? _gap;
+  Duration _lastVisibleCheck = Duration.zero;
+  static const Duration _visibleEvery = Duration(milliseconds: 500);
   AzTier _tier = AzTier.lite;
   int _round = 0;
 
@@ -184,19 +197,47 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
 
   void _onBurst() {
     final secs = _burst.value * _burstLength.inMilliseconds / 1000.0;
-    // Lite steps at 6 frames a second.
-    _clock.value = _tier == AzTier.lite ? (secs * 6).floorToDouble() / 6 : secs;
+    // The scenes are tiny, so they never need the screen's full refresh rate:
+    // Full steps at 30 frames a second and Lite at 6. The clock only notifies
+    // when the stepped value changes, so the other frames repaint nothing.
+    final fps = _tier == AzTier.lite ? portholeLiteFps : portholeFullFps;
+    _clock.value = (secs * fps).floorToDouble() / fps;
+    // Look again every half second: a row scrolled out of view stops its
+    // clock and waits, instead of painting what nobody can see.
+    final now = _burst.lastElapsedDuration ?? Duration.zero;
+    if (now - _lastVisibleCheck >= _visibleEvery) {
+      _lastVisibleCheck = now;
+      if (!_onScreen()) {
+        _burst.stop();
+        _gap?.cancel();
+        _gap = Timer(_visibleEvery, _startBurst);
+      }
+    }
+  }
+
+  /// True when the row is at least partly inside the screen.
+  bool _onScreen() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return true;
+    final screen = MediaQuery.sizeOf(context);
+    final r = box.localToGlobal(Offset.zero) & box.size;
+    return r.bottom > 0 &&
+        r.top < screen.height &&
+        r.right > 0 &&
+        r.left < screen.width;
   }
 
   void _startBurst() {
     _gap?.cancel();
     if (!mounted ||
         _tier == AzTier.still ||
-        !TickerMode.valuesOf(context).enabled) {
+        !TickerMode.valuesOf(context).enabled ||
+        !_onScreen()) {
       _gap = Timer(_gapLength, _startBurst);
       return;
     }
     _round++;
+    _lastVisibleCheck = Duration.zero;
     _burst.duration = _burstLength;
     _burst.forward(from: 0);
   }
@@ -334,43 +375,46 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
         // Hit area: the disc plus its label, at least 48 dp wide.
         final hitWidth = math.max(kPortholeSize, 48.0);
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // The title line is only needed while reordering: the instruction
-            // and "Done". Outside it, the row is just the portholes, which
-            // keeps the marketplace's upper tone short on small phones.
-            AnimatedSize(
-              duration: const Duration(milliseconds: 160),
-              alignment: Alignment.topCenter,
-              child: _reordering
-                  ? _reorderBar(margin)
-                  : const SizedBox(width: double.infinity),
-            ),
-            SizedBox(
-              key: const ValueKey('porthole-row'),
-              height: itemHeight + 6,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  for (var i = 0; i < order.length; i++)
-                    _item(
-                      order[i],
-                      i,
-                      order.length,
-                      pitch,
-                      left0,
-                      hitWidth,
-                      itemHeight,
-                      labelHeight,
-                      tier,
-                      animatedScenes,
-                    ),
-                ],
+        return PortholeGlassScope(
+          tier: tier,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // The title line is only needed while reordering: the instruction
+              // and "Done". Outside it, the row is just the portholes, which
+              // keeps the marketplace's upper tone short on small phones.
+              AnimatedSize(
+                duration: const Duration(milliseconds: 160),
+                alignment: Alignment.topCenter,
+                child: _reordering
+                    ? _reorderBar(margin)
+                    : const SizedBox(width: double.infinity),
               ),
-            ),
-          ],
+              SizedBox(
+                key: const ValueKey('porthole-row'),
+                height: itemHeight + 6,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    for (var i = 0; i < order.length; i++)
+                      _item(
+                        order[i],
+                        i,
+                        order.length,
+                        pitch,
+                        left0,
+                        hitWidth,
+                        itemHeight,
+                        labelHeight,
+                        tier,
+                        animatedScenes,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         );
       },
     );

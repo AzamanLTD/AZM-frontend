@@ -15,6 +15,7 @@
 // =============================================================================
 
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -214,10 +215,12 @@ class PortholeScenePainter extends CustomPainter {
     final steam = _stroke(0xFFFFFFFF, 2);
     const delays = [0.0, .9, 1.7];
     for (var i = 0; i < 3; i++) {
-      double dy = 0, alpha = .55;
+      double dy = 0, dx = 0, alpha = .55;
       if (animated) {
         final p = ((_t + delays[i]) / 2.6) % 1.0;
         dy = 3 + (-9 - 3) * p;
+        // each wisp curls a little as it rises, never in step with the others
+        dx = math.sin((p * 1.6 + i * .37) * math.pi * 2) * 1.1 * p;
         alpha = p < .25 ? .85 * (p / .25) : .85 * (1 - (p - .25) / .75);
       }
       final x = [22.0, 28.0, 34.0][i];
@@ -227,7 +230,7 @@ class PortholeScenePainter extends CustomPainter {
         ..moveTo(x, y0)
         ..relativeCubicTo(-2.5, -3, 2.5, -5, 0, -h);
       c.save();
-      c.translate(0, dy);
+      c.translate(dx, dy);
       steam.color = const Color(
         0xFFFFFFFF,
       ).withValues(alpha: alpha.clamp(0.0, 1.0));
@@ -355,11 +358,13 @@ class PortholeScenePainter extends CustomPainter {
       c.transform((Matrix4.identity()..setEntry(0, 1, math.tan(sway))).storage);
     }
     c.translate(-33.6, -18.8);
+    // the hem breathes: a slow second wave under the sway
+    final billow = animated ? math.sin(_t / 2.1 * math.pi * 2 + 1) * .9 : 0.0;
     final curtain = Path()
       ..moveTo(30.8, 18.8)
       ..lineTo(36.4, 18.8)
       ..lineTo(35.6, 22.3)
-      ..cubicTo(35, 24.8, 34.8, 26.8, 35.2, 29.3)
+      ..cubicTo(35 + billow, 24.8, 34.8 - billow, 26.8, 35.2, 29.3)
       ..lineTo(35.6, 30.3)
       ..lineTo(30.8, 30.3)
       ..close();
@@ -427,7 +432,12 @@ class PortholeScenePainter extends CustomPainter {
           ..lineTo(72, 28)
           ..lineTo(72, 46)
           ..close(),
-        _fill(0xFFFFF6C9, .7),
+        Paint()
+          ..shader = ui.Gradient.linear(
+            const Offset(50, 37),
+            const Offset(72, 37),
+            [const Color(0xBFFFF6C9), const Color(0x00FFF6C9)],
+          ),
       );
     });
     // roof rack and luggage
@@ -542,5 +552,20 @@ class PortholeScenePainter extends CustomPainter {
       _fill(0xFFFFFFFF, alpha.clamp(0.0, 1.0)),
     );
     c.restore();
+    // where the drop lands, one small ring spreads and fades
+    if (animated) {
+      final p = (_t / 1.7) % 1.0;
+      if (p > .72) {
+        final k = (p - .72) / .28;
+        c.drawOval(
+          Rect.fromCenter(
+            center: const Offset(50.6, 50.4),
+            width: 2 + 7 * k,
+            height: 1 + 2.2 * k,
+          ),
+          _stroke(0xFFFFFFFF, .6, .55 * (1 - k)),
+        );
+      }
+    }
   }
 }

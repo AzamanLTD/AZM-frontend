@@ -33,6 +33,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/visual/az_light.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/business_provider.dart';
@@ -195,6 +196,7 @@ Future<void> _pumpBothCollapsed(WidgetTester tester) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        azTiltSourceProvider.overrideWithValue(const NoTiltSource()),
         storyFeedProvider.overrideWith((ref) => _FakeFeed(_chatStories())),
         followingListProvider.overrideWith((ref) => _SeededFollowing()..load()),
       ],
@@ -257,6 +259,7 @@ Future<ScrollController> _pumpHome(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        azTiltSourceProvider.overrideWithValue(const NoTiltSource()),
         businessSearchProvider.overrideWith((ref) => _SeededSearch()),
         followingListProvider.overrideWith((ref) => _SeededFollowing()..load()),
         adFeedProvider.overrideWith((ref) => _NoopAds()..load()),
@@ -779,6 +782,7 @@ void main() {
           await tester.pumpWidget(
             ProviderScope(
               overrides: [
+                azTiltSourceProvider.overrideWithValue(const NoTiltSource()),
                 friendProvider.overrideWith((ref) => _FakeFriends(ref, 20)),
                 storyFeedProvider.overrideWith(
                   (ref) => _FakeFeed(_chatStories()),
