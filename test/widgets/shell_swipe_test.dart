@@ -35,6 +35,8 @@ import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart'
+    show launchEditionServerProvider;
 import 'package:azaman/main.dart' show MainWrapper;
 import 'package:azaman/providers/auth_provider.dart' as auth_pkg;
 import 'package:azaman/providers/business_provider.dart';
@@ -139,6 +141,9 @@ Future<void> _pumpShell(
       // This suite's subject is the launcher/captures, so money starts
       // unlocked; the privacy gate has its own suites.
       unlockedMoneyAccess(),
+      // The + launcher only exists while some feature is open; this suite
+      // drives it, so it runs on the full edition.
+      launchEditionServerProvider.overrideWith((ref) => false),
       unreadCountProvider.overrideWith((ref) => 0),
       balanceDataProvider.overrideWith(
         (ref) => const BalanceData(availableBalance: 100),

@@ -115,7 +115,7 @@ abstract final class LaunchEdition {
 
   /// Mirror of [launchEditionProvider] for the router. Starts at the build
   /// default so a link opened during start-up is already covered.
-  static bool active = buildDefault;
+  static bool active = buildDefault && !AppConfig.demoMode;
 
   /// Mirror of [lockedFeaturesServerProvider] for the router: null when the
   /// server has said nothing (every waiting feature is covered).
@@ -142,6 +142,9 @@ final lockedFeaturesServerProvider = StateProvider<Set<LaunchFeature>?>(
 final launchEditionProvider = Provider<bool>((ref) {
   final server = ref.watch(launchEditionServerProvider);
   if (server != null) return server;
+  // Demo mode starts with everything visible (owner, 16 Dec 2026); the demo
+  // menu switch turns the launch edition on to preview the hidden variant.
+  if (AppConfig.demoMode) return false;
   final previewFull =
       !AppConfig.isProduction &&
       ref.watch(labEnabledProvider(LabIds.fullEditionPreview));

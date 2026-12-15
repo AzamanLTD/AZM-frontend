@@ -84,6 +84,7 @@ abstract final class DemoGroups {
   static const String start = 'Start and sign-in';
   static const String home = 'Home and wallet';
   static const String money = 'Money moves';
+  static const String investor = 'Investor showcase';
   static const String launch = 'Launch edition';
   static const String chat = 'Chat and friends';
   static const String eat = 'Eat';
@@ -104,6 +105,7 @@ abstract final class DemoGroups {
     start,
     home,
     money,
+    investor,
     launch,
     chat,
     eat,
@@ -280,6 +282,98 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     AzRoutes.nearbyPreferences,
     AzRoutes.nearbyPreferences,
     files: ['nearby_preferences_screen.dart'],
+  ),
+
+  // ── Investor showcase: every finance screen, always visible ─────────────
+  _r(
+    'inv-send',
+    'Send',
+    DemoGroups.investor,
+    '/send',
+    '/send',
+    files: ['send_money_screen.dart'],
+  ),
+  _r(
+    'inv-receive',
+    'Receive',
+    DemoGroups.investor,
+    AzRoutes.receive,
+    AzRoutes.receive,
+    files: ['receive_screen.dart'],
+  ),
+  _r(
+    'inv-request',
+    'Request money',
+    DemoGroups.investor,
+    AzRoutes.paymentRequests,
+    AzRoutes.paymentRequests,
+    files: ['payment_requests_screen.dart'],
+  ),
+  _r(
+    'inv-pay',
+    'Pay a request',
+    DemoGroups.investor,
+    '/request/:token',
+    '/request/demo-request-1',
+    files: ['payment_request_landing_screen.dart'],
+  ),
+  _r(
+    'inv-deposit',
+    'Add money',
+    DemoGroups.investor,
+    '/deposit',
+    '/deposit',
+    files: ['deposit_screen.dart'],
+  ),
+  _r(
+    'inv-withdraw',
+    'Withdraw',
+    DemoGroups.investor,
+    '/withdraw',
+    '/withdraw',
+    files: ['withdrawal_screen.dart'],
+  ),
+  _r(
+    'inv-convert',
+    'Convert',
+    DemoGroups.investor,
+    '/convert',
+    '/convert',
+    files: ['convert_screen.dart'],
+  ),
+  _r(
+    'inv-bills',
+    'Bills',
+    DemoGroups.investor,
+    AzRoutes.bills,
+    AzRoutes.bills,
+    files: ['bills_home_screen.dart'],
+  ),
+  _r(
+    'inv-susu',
+    'Susu',
+    DemoGroups.investor,
+    AzRoutes.susuHub,
+    AzRoutes.susuHub,
+    files: ['susu_hub_screen.dart'],
+  ),
+  _r(
+    'inv-wallet',
+    'Wallet and transactions',
+    DemoGroups.investor,
+    '/transactions',
+    '/transactions',
+    files: ['transaction_history_screen.dart'],
+  ),
+  _r(
+    'inv-chat-cards',
+    'Finance cards in chat',
+    DemoGroups.investor,
+    AzRoutes.friends,
+    AzRoutes.friends,
+    files: ['friends_hub_screen.dart'],
+    hint:
+        'Open a chat with money moments to see send, request and receipt cards.',
   ),
 
   // ── Money moves ──────────────────────────────────────────────────────────

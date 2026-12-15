@@ -80,9 +80,10 @@ class DemoState extends ChangeNotifier {
   }
 
   /// Launch edition ON: the waiting features do not appear.
-  /// OFF: the full edition, every feature open. Starts on, like the real
-  /// launch build.
-  bool _launchEdition = true;
+  /// OFF: the full edition, every feature open. Starts OFF in demo mode (owner,
+  /// 16 Dec 2026): every finance screen stays visible and reachable while the
+  /// designs are finished; the menu switch previews the hidden variant.
+  bool _launchEdition = false;
   bool get launchEdition => _launchEdition;
   set launchEdition(bool value) {
     if (_launchEdition == value) return;
@@ -129,11 +130,11 @@ class DemoState extends ChangeNotifier {
   void poke() => notifyListeners();
 
   /// Back to the first state: data, conditions and the log. The launch
-  /// edition returns to on.
+  /// edition returns to off.
   void reset() {
     _network = DemoNetwork.normal;
     _failNext = false;
-    _launchEdition = true;
+    _launchEdition = false;
     _changeCount = 0;
     earlyAccessJoined.clear();
     _buckets.clear();

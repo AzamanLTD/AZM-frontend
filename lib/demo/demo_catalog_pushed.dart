@@ -525,6 +525,16 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     hint: 'Needs the camera.',
   ),
   _p(
+    'inv-receipt',
+    'Receipt',
+    DemoGroups.investor,
+    'receipt_screen.dart',
+    (_) => ReceiptScreen(
+      invoice: DemoFixtures.invoice(),
+      businessName: "Chef Abby's",
+    ),
+  ),
+  _p(
     'receipt',
     'Receipt',
     DemoGroups.orders,
