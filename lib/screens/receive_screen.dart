@@ -19,6 +19,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -277,6 +278,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
       ),
     );
   }
+}
 
 class _ReceiveHeader extends StatelessWidget {
   const _ReceiveHeader({
