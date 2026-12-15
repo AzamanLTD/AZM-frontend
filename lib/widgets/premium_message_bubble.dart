@@ -13,6 +13,7 @@ import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/inline_link_preview.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/models/shared_bill_models.dart';
 import 'package:azaman/widgets/shared_bill/bill_pay_request_card.dart';
@@ -37,8 +38,17 @@ class PremiumMessageBubble extends ConsumerStatefulWidget {
   final OnDeleteCallback? onDelete;
   final VoidCallback? onRetry; // called on failed bubble tap
 
+  /// This bubble and the older message above it are one run from the same
+  /// sender: the corner between them tightens.
+  final bool joinsOlder;
+
+  /// This bubble and the newer message below it are one run.
+  final bool joinsNewer;
+
   const PremiumMessageBubble({
     this.isHighlighted = false,
+    this.joinsOlder = false,
+    this.joinsNewer = false,
     super.key,
     required this.message,
     required this.myUserId,
@@ -61,6 +71,10 @@ class _State extends ConsumerState<PremiumMessageBubble>
   bool _swipeTriggered = false;
   late AnimationController _replyCtrl;
 
+  /// Decided once: a bubble built the moment its message was sent or
+  /// received plays its arrival; history and scroll-backs never do.
+  late final bool _arrives = chatMessageIsFresh(widget.message);
+
   @override
   void initState() {
     super.initState();
@@ -79,59 +93,15 @@ class _State extends ConsumerState<PremiumMessageBubble>
   bool get _isMe => widget.message.isMe;
   bool get _isDeleted => widget.message.isDeleted;
 
-  // ── STATUS TICK WIDGET (Telegram 3-state) ──────────────────────────────
-  // Drawn inside the outgoing bubble, so it uses the bubble's own ink.
-  Widget _statusTick(AzamanColors c, ChatTone tone) {
-    final meta = tone.outgoingMeta;
-    switch (widget.message.status) {
-      case MessageStatus.sending:
-        return Icon(
-          Icons.access_time_rounded,
-          size: 12,
-          color: meta.withValues(alpha: 0.6),
-        );
-      case MessageStatus.sent:
-        return Icon(HugeIconsSolid.checkmarkCircle01, size: 12, color: meta);
-      case MessageStatus.delivered:
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(HugeIconsSolid.checkmarkCircle01, size: 11, color: meta),
-            // Overlap the second tick by 3px (a negative SizedBox width
-            // trips a constraints assertion in debug builds).
-            Transform.translate(
-              offset: const Offset(-3, 0),
-              child: Icon(
-                HugeIconsSolid.checkmarkCircle01,
-                size: 11,
-                color: meta,
-              ),
-            ),
-          ],
-        );
-      case MessageStatus.read:
-        final ink = tone.outgoingInk;
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(HugeIconsSolid.checkmarkCircle02, size: 11, color: ink),
-            Transform.translate(
-              offset: const Offset(-3, 0),
-              child: Icon(
-                HugeIconsSolid.checkmarkCircle02,
-                size: 11,
-                color: ink,
-              ),
-            ),
-          ],
-        );
-      case MessageStatus.failed:
-        return GestureDetector(
-          onTap: widget.onRetry,
-          child: Icon(Icons.error_outline_rounded, size: 14, color: c.danger),
-        );
-    }
-  }
+  // ── STATUS TICKS ───────────────────────────────────────────────────────
+  // Drawn inside the outgoing bubble, so it uses the bubble's own ink. The
+  // status is only ever the one the server last confirmed.
+  Widget _statusTick(AzamanColors c, ChatTone tone) => ChatTicks(
+    status: widget.message.status,
+    tone: tone,
+    danger: c.danger,
+    onRetry: widget.onRetry,
+  );
 
   // ── REPLY QUOTE HEADER ─────────────────────────────────────────────────
   // The quoted message sits inside the bubble as a softer rounded card:
@@ -551,140 +521,154 @@ class _State extends ConsumerState<PremiumMessageBubble>
               Flexible(
                 child: GestureDetector(
                   onLongPress: () => _showContextMenu(context, c),
-                  child: Column(
-                    crossAxisAlignment: _isMe
-                        ? CrossAxisAlignment.end
-                        : CrossAxisAlignment.start,
-                    children: [
-                      // Sender name (groups only)
-                      if (!_isMe && widget.showSenderName)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 10, bottom: 3),
-                          child: Text(
-                            msg.senderUsername ?? '',
-                            style: TextStyle(
-                              color: tone.groundSoftInk,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                  child: ChatBubbleSettle(
+                    animate: _arrives,
+                    isMe: _isMe,
+                    child: Column(
+                      crossAxisAlignment: _isMe
+                          ? CrossAxisAlignment.end
+                          : CrossAxisAlignment.start,
+                      children: [
+                        // Sender name (groups only)
+                        if (!_isMe && widget.showSenderName)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 10, bottom: 3),
+                            child: Text(
+                              msg.senderUsername ?? '',
+                              style: TextStyle(
+                                color: tone.groundSoftInk,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+
+                        // Bubble body: fully rounded (a pill for one line),
+                        // a neutral fill for incoming and the accent for
+                        // outgoing; no tail corner, no drop shadow.
+                        AnimatedContainer(
+                          key: const ValueKey('message_bubble_body'),
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeInOut,
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.of(context).size.width * 0.74,
+                          ),
+                          decoration: BoxDecoration(
+                            color: widget.isHighlighted
+                                ? Color.alphaBlend(
+                                    tone.accent.withValues(alpha: 0.35),
+                                    _isMe
+                                        ? tone.outgoingFill
+                                        : tone.incomingFill,
+                                  )
+                                : (_isMe
+                                      ? tone.outgoingFill
+                                      : tone.incomingFill),
+                            borderRadius: ChatRun.radius(
+                              isMe: _isMe,
+                              joinsOlder: widget.joinsOlder,
+                              joinsNewer: widget.joinsNewer,
+                              full: _kBubbleRadius,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              msg.replyToId != null ? 6 : 14,
+                              msg.replyToId != null ? 6 : 9,
+                              msg.replyToId != null ? 6 : 14,
+                              9,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // Reply quote
+                                _replyHeader(tone),
+                                Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: msg.replyToId != null ? 8 : 0,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      // Media bubble
+                                      if (msg.mediaUrl != null &&
+                                          msg.mediaUrl!.isNotEmpty) ...[
+                                        ChatMediaBubble(
+                                          payload: ChatMediaPayload(
+                                            type: (msg.mediaType ?? 'IMAGE')
+                                                .toUpperCase(),
+                                            url: msg.mediaUrl,
+                                            mimeType: msg.mediaMimeType,
+                                            duration: msg.mediaDuration,
+                                            waveformPeaks: msg.waveformPeaks,
+                                            linkPreview: msg.linkPreview != null
+                                                ? LinkPreview.fromJson(
+                                                    msg.linkPreview!,
+                                                  )
+                                                : null,
+                                            caption: msg.text.isNotEmpty
+                                                ? msg.text
+                                                : null,
+                                          ),
+                                          isMe: _isMe,
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Align(
+                                          alignment: Alignment.centerRight,
+                                          widthFactor: 1,
+                                          child: _meta(c, tone),
+                                        ),
+                                      ],
+                                      // Text with the time tucked in at the
+                                      // end of the last line when it fits.
+                                      if (msg.mediaUrl == null)
+                                        Wrap(
+                                          alignment: WrapAlignment.end,
+                                          crossAxisAlignment:
+                                              WrapCrossAlignment.end,
+                                          spacing: 8,
+                                          runSpacing: 2,
+                                          children: [
+                                            if (msg.text.isNotEmpty)
+                                              Text(
+                                                msg.text,
+                                                style: TextStyle(
+                                                  color: _isMe
+                                                      ? tone.outgoingInk
+                                                      : tone.incomingInk,
+                                                  fontSize: 15,
+                                                  height: 1.35,
+                                                  fontWeight: FontWeight.w400,
+                                                ),
+                                              ),
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                bottom: 1,
+                                              ),
+                                              child: _meta(c, tone),
+                                            ),
+                                          ],
+                                        ),
+                                      if (msg.text.isNotEmpty &&
+                                          msg.mediaUrl == null)
+                                        InlineLinkPreview(
+                                          text: msg.text,
+                                          isMe: _isMe,
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-
-                      // Bubble body: fully rounded (a pill for one line),
-                      // a neutral fill for incoming and the accent for
-                      // outgoing; no tail corner, no drop shadow.
-                      AnimatedContainer(
-                        key: const ValueKey('message_bubble_body'),
-                        duration: const Duration(milliseconds: 300),
-                        curve: Curves.easeInOut,
-                        constraints: BoxConstraints(
-                          maxWidth: MediaQuery.of(context).size.width * 0.74,
-                        ),
-                        decoration: BoxDecoration(
-                          color: widget.isHighlighted
-                              ? Color.alphaBlend(
-                                  tone.accent.withValues(alpha: 0.35),
-                                  _isMe ? tone.outgoingFill : tone.incomingFill,
-                                )
-                              : (_isMe ? tone.outgoingFill : tone.incomingFill),
-                          borderRadius: BorderRadius.circular(_kBubbleRadius),
-                        ),
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            msg.replyToId != null ? 6 : 14,
-                            msg.replyToId != null ? 6 : 9,
-                            msg.replyToId != null ? 6 : 14,
-                            9,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              // Reply quote
-                              _replyHeader(tone),
-                              Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: msg.replyToId != null ? 8 : 0,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    // Media bubble
-                                    if (msg.mediaUrl != null &&
-                                        msg.mediaUrl!.isNotEmpty) ...[
-                                      ChatMediaBubble(
-                                        payload: ChatMediaPayload(
-                                          type: (msg.mediaType ?? 'IMAGE')
-                                              .toUpperCase(),
-                                          url: msg.mediaUrl,
-                                          mimeType: msg.mediaMimeType,
-                                          duration: msg.mediaDuration,
-                                          waveformPeaks: msg.waveformPeaks,
-                                          linkPreview: msg.linkPreview != null
-                                              ? LinkPreview.fromJson(
-                                                  msg.linkPreview!,
-                                                )
-                                              : null,
-                                          caption: msg.text.isNotEmpty
-                                              ? msg.text
-                                              : null,
-                                        ),
-                                        isMe: _isMe,
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Align(
-                                        alignment: Alignment.centerRight,
-                                        widthFactor: 1,
-                                        child: _meta(c, tone),
-                                      ),
-                                    ],
-                                    // Text with the time tucked in at the
-                                    // end of the last line when it fits.
-                                    if (msg.mediaUrl == null)
-                                      Wrap(
-                                        alignment: WrapAlignment.end,
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.end,
-                                        spacing: 8,
-                                        runSpacing: 2,
-                                        children: [
-                                          if (msg.text.isNotEmpty)
-                                            Text(
-                                              msg.text,
-                                              style: TextStyle(
-                                                color: _isMe
-                                                    ? tone.outgoingInk
-                                                    : tone.incomingInk,
-                                                fontSize: 15,
-                                                height: 1.35,
-                                                fontWeight: FontWeight.w400,
-                                              ),
-                                            ),
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              bottom: 1,
-                                            ),
-                                            child: _meta(c, tone),
-                                          ),
-                                        ],
-                                      ),
-                                    if (msg.text.isNotEmpty &&
-                                        msg.mediaUrl == null)
-                                      InlineLinkPreview(
-                                        text: msg.text,
-                                        isMe: _isMe,
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      // Reactions shelf (below bubble)
-                      _reactionShelf(c, tone),
-                    ],
+                        // Reactions shelf (below bubble)
+                        _reactionShelf(c, tone),
+                      ],
+                    ),
                   ),
                 ),
               ),
