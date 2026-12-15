@@ -2111,7 +2111,13 @@ class DemoMarketplaceSeed {
       'description': 'Soft 100% cotton t-shirt in classic colours',
       'priceUsdc': 8.00,
       'totalRevenue': 2400,
-      'imageUrls': [DemoMedia.rtCover],
+      // Four photos of one product: the merchant's turntable (drag to turn).
+      'imageUrls': [
+        DemoMedia.rtCover,
+        DemoMedia.rtAlt,
+        DemoMedia.rtThird,
+        DemoMedia.rtAlt,
+      ],
       'isActive': true,
       'totalOrders': 300,
       'tags': ['Tops', 'Unisex'],
