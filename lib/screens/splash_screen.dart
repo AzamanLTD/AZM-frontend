@@ -14,7 +14,6 @@ import 'package:azaman/providers/settings_provider.dart';
 import 'package:azaman/providers/platform_config_provider.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/config.dart';
-import 'package:azaman/labs/lab_flags.dart';
 import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/onboarding_conversation/conversation_controller.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
@@ -308,7 +307,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   /// the position, never a secret) picks up there; everyone else keeps the
   /// existing set-up screen.
   Future<String> _onboardingRoute() async {
-    if (!ref.read(labEnabledProvider(LabIds.conversationOnboarding))) {
+    if (!ref.read(conversationSignUpProvider)) {
       return AzRoutes.onboarding;
     }
     try {

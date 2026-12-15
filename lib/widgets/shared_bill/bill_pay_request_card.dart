@@ -8,7 +8,8 @@
 //
 // The card reads its live state from the server (paid by someone else,
 // declined, expired) and falls back to the snapshot in the message while
-// that loads. Flat, on the chat's own bubble colours.
+// that loads. Drawn as a document (ChatDocumentCard): the requester's mark
+// on the band, the restaurant itemised on the paper.
 //
 // When the server says it was paid, the person it was paid for sees the card
 // drop into place once, like a checkout (ChatPaidMoment).
@@ -16,7 +17,6 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/shared_bill_models.dart';
@@ -24,6 +24,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/shared_bill_service.dart';
+import 'package:azaman/widgets/chat/chat_document_card.dart';
 import 'package:azaman/widgets/chat/chat_paid_moment.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
@@ -76,7 +77,13 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
     } catch (e) {
       ref.invalidate(billPayRequestProvider(r.id));
       messenger.showSnackBar(
-        SnackBar(content: Text(e is ApiException ? e.message : 'Payment failed. Nothing was charged.')),
+        SnackBar(
+          content: Text(
+            e is ApiException
+                ? e.message
+                : 'Payment failed. Nothing was charged.',
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -95,7 +102,11 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
       }
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text(e is ApiException ? e.message : 'Could not update this request.')),
+        SnackBar(
+          content: Text(
+            e is ApiException ? e.message : 'Could not update this request.',
+          ),
+        ),
       );
     } finally {
       ref.invalidate(billPayRequestProvider(r.id));
@@ -106,7 +117,9 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
   Future<void> _receipt(String paymentId) async {
     final theme = ref.read(themeProvider);
     try {
-      final receipt = await ref.read(sharedBillServiceProvider).receipt(paymentId);
+      final receipt = await ref
+          .read(sharedBillServiceProvider)
+          .receipt(paymentId);
       if (!mounted) return;
       await showBillReceiptSheet(
         context,
@@ -123,7 +136,8 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
     if (snapshot == null) return const SizedBox.shrink();
     final live = ref.watch(billPayRequestProvider(snapshot.id));
     final r = live.valueOrNull ?? snapshot;
-    final tone = ChatToneScope.maybeOf(context) ?? ChatTone.of(ref.watch(themeProvider));
+    final tone =
+        ChatToneScope.maybeOf(context) ?? ChatTone.of(ref.watch(themeProvider));
     return ChatPaidMoment(
       momentKey: 'bill-pay:${snapshot.id}',
       at: widget.message.timestamp,
@@ -143,6 +157,7 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
         onDecline: () => _respond(r, decline: true),
         onCancel: () => _respond(r, decline: false),
         onReceipt: r.paymentId == null ? null : () => _receipt(r.paymentId!),
+        sentAt: widget.message.timestamp,
       ),
     );
   }
@@ -161,6 +176,7 @@ class BillPayRequestCardBody extends StatelessWidget {
     this.onDecline,
     this.onCancel,
     this.onReceipt,
+    this.sentAt,
   });
 
   final BillPayRequest request;
@@ -172,13 +188,16 @@ class BillPayRequestCardBody extends StatelessWidget {
   final VoidCallback? onDecline;
   final VoidCallback? onCancel;
   final VoidCallback? onReceipt;
+  final DateTime? sentAt;
 
   String get _statusLine {
     final who = request.requesterName ?? 'them';
     switch (request.status) {
       case 'PAID':
         final payer = request.paidBy;
-        if (payer != null && payer.id != request.payerId && request.payerId != null) {
+        if (payer != null &&
+            payer.id != request.payerId &&
+            request.payerId != null) {
           return 'Paid by ${payer.name}';
         }
         return isMe ? 'Paid for you' : 'You paid this for $who';
@@ -189,185 +208,81 @@ class BillPayRequestCardBody extends StatelessWidget {
       case 'EXPIRED':
         return 'Already paid another way';
       default:
-        return isMe ? 'Waiting for them to pay' : 'From your wallet, in $who\'s name';
+        return isMe
+            ? 'Waiting for them to pay'
+            : 'From your wallet, in $who\'s name';
     }
   }
 
+  ChatDocStatus get _status => switch (request.status) {
+    'PAID' => const ChatDocStatus.confirmed('Paid'),
+    'DECLINED' => const ChatDocStatus.closed('Declined'),
+    'CANCELLED' => const ChatDocStatus.closed('Withdrawn'),
+    'PENDING' => const ChatDocStatus.waiting('Waiting'),
+    _ => const ChatDocStatus.closed('Closed'),
+  };
+
   @override
   Widget build(BuildContext context) {
-    final fill = isMe ? tone.outgoingFill : tone.incomingFill;
-    final ink = isMe ? tone.outgoingInk : tone.incomingInk;
-    final meta = isMe ? tone.outgoingMeta : tone.incomingMeta;
-    final soft = isMe ? tone.outgoingQuoteFill : tone.incomingQuoteFill;
     final paid = request.status == 'PAID';
     final done = !request.isPending;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 290),
-      child: Container(
-        key: Key('bill-pay-card-${request.id}'),
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-        decoration: BoxDecoration(
-          color: fill,
-          borderRadius: BorderRadius.circular(22),
+    // The friend who asked is the issuer: their mark is on the band. The
+    // restaurant and table are itemised on the paper.
+    final requester = request.requesterName?.trim();
+    final issuer = isMe
+        ? const ChatDocIssuer.person(name: 'You')
+        : (requester == null || requester.isEmpty)
+        ? const ChatDocIssuer.azaman()
+        : ChatDocIssuer.person(name: requester);
+    final actions = <ChatDocAction>[
+      if (!isMe && request.isPending) ...[
+        ChatDocAction(
+          actionKey: const Key('bill-pay-decline'),
+          label: 'Decline',
+          onTap: busy ? null : onDecline,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: soft,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(HugeIconsStroke.restaurant01, size: 16, color: ink),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    isMe ? 'You asked a friend to pay' : 'Pay for me',
-                    style: TextStyle(color: meta, fontSize: 11.5, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                if (done)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: soft,
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                    child: Text(
-                      switch (request.status) {
-                        'PAID' => 'Paid',
-                        'DECLINED' => 'Declined',
-                        'CANCELLED' => 'Withdrawn',
-                        _ => 'Closed',
-                      },
-                      style: TextStyle(color: ink, fontSize: 10.5, fontWeight: FontWeight.w800),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              request.headline(forPayer: !isMe).split(' — ').first,
-              style: TextStyle(
-                color: ink,
-                fontSize: 14.5,
-                height: 1.25,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              ghs(request.amountGhs),
-              style: TextStyle(
-                color: ink,
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.3,
-                decoration: done && !paid ? TextDecoration.lineThrough : null,
-                decorationColor: meta,
-              ),
-            ),
-            if (request.tableLabel != null)
-              Text(
-                request.tableLabel!,
-                style: TextStyle(color: meta, fontSize: 11.5),
-              ),
-            const SizedBox(height: 6),
-            Text(
-              _statusLine,
-              style: TextStyle(color: meta, fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-            if (!isMe && request.isPending) ...[
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _CardButton(
-                      key: const Key('bill-pay-decline'),
-                      label: 'Decline',
-                      fill: soft,
-                      ink: ink,
-                      onTap: busy ? null : onDecline,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _CardButton(
-                      key: const Key('bill-pay-pay'),
-                      label: 'Pay',
-                      fill: tone.accent,
-                      ink: tone.outgoingInk,
-                      onTap: busy || !canPay ? null : onPay,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (isMe && request.isPending) ...[
-              const SizedBox(height: 10),
-              _CardButton(
-                key: const Key('bill-pay-cancel'),
-                label: 'Take it back',
-                fill: soft,
-                ink: ink,
-                onTap: busy ? null : onCancel,
-              ),
-            ],
-            if (paid && onReceipt != null) ...[
-              const SizedBox(height: 10),
-              _CardButton(
-                key: const Key('bill-pay-receipt'),
-                label: 'Receipt',
-                fill: soft,
-                ink: ink,
-                onTap: onReceipt,
-              ),
-            ],
-          ],
+        ChatDocAction(
+          actionKey: const Key('bill-pay-pay'),
+          label: 'Pay',
+          primary: true,
+          onTap: busy || !canPay ? null : onPay,
         ),
-      ),
+      ],
+      if (isMe && request.isPending)
+        ChatDocAction(
+          actionKey: const Key('bill-pay-cancel'),
+          label: 'Take it back',
+          onTap: busy ? null : onCancel,
+        ),
+      if (paid && onReceipt != null)
+        ChatDocAction(
+          actionKey: const Key('bill-pay-receipt'),
+          label: 'Receipt',
+          onTap: onReceipt,
+        ),
+    ];
+    return ChatDocumentCard(
+      key: Key('bill-pay-card-${request.id}'),
+      issuer: issuer,
+      docLabel: isMe ? 'Pay for me · sent' : 'Pay for me',
+      tone: tone,
+      fromMe: isMe,
+      eyebrow: request.wholeBill ? 'Whole bill' : 'Amount to pay',
+      status: _status,
+      title: request.headline(forPayer: !isMe).split(' — ').first,
+      amountText: ghsOrDash(request.amountGhs),
+      amountStruck: done && !paid,
+      lines: [
+        if (request.businessName != null)
+          ChatDocLine('Restaurant', request.businessName!),
+        if (request.tableLabel != null)
+          ChatDocLine('Table', request.tableLabel!),
+      ],
+      note: _statusLine,
+      actions: actions,
+      sealConfirmed: paid,
+      sentAt: sentAt,
+      deliveryKey: 'bill-pay:${request.id}',
     );
   }
-}
-
-class _CardButton extends StatelessWidget {
-  const _CardButton({
-    super.key,
-    required this.label,
-    required this.fill,
-    required this.ink,
-    this.onTap,
-  });
-  final String label;
-  final Color fill;
-  final Color ink;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => Opacity(
-    opacity: onTap == null ? 0.55 : 1,
-    child: Material(
-      color: fill,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Center(
-            child: Text(
-              label,
-              style: TextStyle(color: ink, fontSize: 13.5, fontWeight: FontWeight.w800),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 }

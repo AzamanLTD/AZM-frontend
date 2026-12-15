@@ -17,9 +17,12 @@
 // tone follows the mode (white in light, black in dark) and carries the
 // page's doodles, thinning out before the lower tone, which follows the
 // member's card colour. Pages turn with a liquid reveal (intro_liquid_turn
-// .dart) by swipe or by the button; Skip and the last page's "Get started"
-// both record the local flag and hand off to sign-in, where a new person
-// signs up and a returning one signs in.
+// .dart) by swipe or by the button. Skip and the last page's "Get started"
+// both record the local flag. Get started goes on into the conversation that
+// creates the account when sign-up is the conversation (Labs flag
+// `conversation_onboarding`, forced on in the demo build; its steps turn the
+// same way, see lib/widgets/liquid_turn); otherwise it goes to sign-in, as
+// Skip always does, for someone who already has an account.
 //
 // Reduced motion (the OS setting or the app's own override): every scene is
 // shown at rest, nothing moves, and a page change is a short plain fade.
@@ -37,6 +40,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/labs/labs_provider.dart';
+import 'package:azaman/onboarding_conversation/conversation_animation.dart'
+    show StaticAzamanMark;
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/intro/intro_art.dart';
@@ -200,6 +206,12 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
   /// The flag is LOCAL and only local: this is the public tour, so it must
   /// never stand in for the authenticated setup's completion state.
   Future<void> _leave({required bool skipped}) async {
+    // "Get started" goes into the conversation only where sign-up is the
+    // conversation (the Labs flag, or the demo build); otherwise it goes to
+    // sign-in like Skip.
+    final to = !skipped && ref.read(conversationSignUpProvider)
+        ? AzRoutes.welcome
+        : AzRoutes.login;
     if (_leaving) return;
     setState(() => _leaving = true);
     try {
@@ -209,9 +221,11 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
       // next launch; it must never trap the person here.
     }
     if (!mounted) return;
-    // The tour always hands off to sign-in: a new person signs up there, and
-    // someone who already has a session is forwarded onward.
-    context.go(AzRoutes.login);
+    // Where sign-up is the conversation, "Get started" goes on into it,
+    // turning the page the same way. Otherwise, and for Skip, it goes to
+    // sign-in, where someone who already has an account (or a session) carries
+    // on and a new person signs up.
+    context.go(to);
   }
 
   bool _inRange(int i) => i >= 0 && i < kIntroSlides.length;
@@ -356,7 +370,7 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
         body: LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
-            final upperH = (constraints.maxHeight * (largeText ? 0.42 : 0.5))
+            final upperH = (constraints.maxHeight * (largeText ? 0.4 : 0.46))
                 .clamp(topReserve + 120, math.max(topReserve + 120, 470.0))
                 .toDouble();
 
@@ -425,6 +439,34 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
                   onHorizontalDragCancel: _onDragCancel,
                   child: pages,
                 ),
+                // The brand: the real three-tier arch mark and the name, on the
+                // upper tone, still while the pages turn.
+                Positioned(
+                  top: mq.padding.top + 12,
+                  left: 24,
+                  child: ExcludeSemantics(
+                    child: Row(
+                      key: const ValueKey('intro-brand'),
+                      children: [
+                        StaticAzamanMark(
+                          size: 28,
+                          color: tone.upper.textPrimary,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          'Azaman',
+                          style: AzText.titleXl.copyWith(
+                            color: tone.upper.textPrimary,
+                            fontSize: 20,
+                            height: 26 / 20,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
                 Positioned(
                   top: mq.padding.top + 4,
                   right: 8,
@@ -479,7 +521,7 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
                               elevation: 0,
                               minimumSize: const Size(48, 48),
                               shape: ContinuousRectangleBorder(
-                                borderRadius: BorderRadius.circular(36),
+                                borderRadius: BorderRadius.circular(16),
                               ),
                               textStyle: AzText.button.copyWith(
                                 fontFamily: AzText.uiFamily,
@@ -649,9 +691,12 @@ class _IntroPage extends StatelessWidget {
                           slide.headline,
                           style: AzText.titleXl.copyWith(
                             color: tone.lower.textPrimary,
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                            height: 1.15,
+                            // Design direction 16 Dec: display 32/38, 700
+                            // (no weight 800), -1 percent.
+                            fontSize: 32,
+                            fontWeight: FontWeight.w700,
+                            height: 38 / 32,
+                            letterSpacing: -0.32,
                           ),
                         ),
                       ),
@@ -664,7 +709,8 @@ class _IntroPage extends StatelessWidget {
                         slide.body,
                         style: AzText.bodyL.copyWith(
                           color: tone.lowerSecondaryInk,
-                          height: 1.5,
+                          fontSize: 15,
+                          height: 22 / 15,
                         ),
                       ),
                     ),

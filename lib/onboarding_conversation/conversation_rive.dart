@@ -147,15 +147,11 @@ class RiveOnboardingAnimations extends OnboardingAnimationSet {
     if (!_allowed) return stand;
     switch (r.slot) {
       case OnboardingSlot.greeter:
-        if (r.tier == AzTier.still) return stand;
-        return _RiveSlot(
-          key: const ValueKey('rive-greeter'),
-          spec: kGreeterRive,
-          request: r,
-          fallback: stand,
-          size: r.size,
-          fireOnLoad: const ['wave'],
-        );
+        // The greeter is the settled real mark at the size the screen asks
+        // for. The artboard drew the tiers small with gaps between them, so
+        // the stand-in (which honours the size, the breath and the mood) is
+        // used instead; the file is kept for a redrawn artboard.
+        return stand;
       case OnboardingSlot.celebrate:
         if (r.tier == AzTier.still) return stand;
         final box = r.size * 2.4;

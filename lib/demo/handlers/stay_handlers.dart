@@ -71,12 +71,20 @@ class DemoRoom {
     'basePriceUsdc': 0,
     'priceGhs': '$nightly.00',
     'amenities': const ['Air conditioning', 'Wi-Fi', 'Breakfast included'],
+    // Our own room renders (one kind per room type, a different render per
+    // room), never the building repeated.
     'imageUrls': [
-      floor.isEven ? DemoMedia.hAlt : DemoMedia.hCover,
-      DemoMedia.hThird,
+      'art:room:${_roomArt[type] ?? 'double'}:${floor * 7 + number}',
+      'art:room:${_roomArt[type] ?? 'double'}:${floor * 7 + number + 5}',
     ],
   };
 }
+
+const Map<String, String> _roomArt = {
+  'Deluxe Suite': 'suite',
+  'Standard Room': 'double',
+  'Economy Room': 'single',
+};
 
 List<DemoRoom> demoRoomsOf(String bizId) => [
   for (var f = 1; f <= 4; f++)

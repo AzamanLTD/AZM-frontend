@@ -41,21 +41,29 @@ class ConvHeader extends StatelessWidget {
     required this.state,
     required this.colors,
     required this.onBack,
+    this.onSignIn,
   });
   final ConversationState state;
   final AzamanColors colors;
   final VoidCallback onBack;
 
+  /// Offered on the first question, for someone who already has an account.
+  final VoidCallback? onSignIn;
+
   @override
   Widget build(BuildContext context) {
     final canBack = state.canGoBack;
     final chapter = state.step.chapter;
+    // Both ends share a width so the ticks stay centred; the sign-in link
+    // needs more than a round button.
+    final side = onSignIn != null ? 72.0 : kBarTarget;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
       child: Row(
         children: [
-          SizedBox.square(
-            dimension: kBarTarget,
+          SizedBox(
+            width: side,
+            height: kBarTarget,
             child: canBack
                 ? IconButton(
                     key: const Key('conv-back'),
@@ -94,10 +102,21 @@ class ConvHeader extends StatelessWidget {
             ),
           ),
           SizedBox(
-            width: kBarTarget,
+            width: side,
             height: kBarTarget,
             child: state.online
-                ? null
+                ? (onSignIn == null
+                      ? null
+                      : TextButton(
+                          key: const Key('conv-sign-in'),
+                          onPressed: onSignIn,
+                          style: TextButton.styleFrom(
+                            foregroundColor: colors.textSecondary,
+                            minimumSize: const Size(64, kBarTarget),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          child: const Text('Sign in'),
+                        ))
                 : Semantics(
                     label: 'Offline',
                     child: Icon(

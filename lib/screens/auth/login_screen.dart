@@ -10,7 +10,6 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/screens/auth/signup_screen.dart';
-import 'package:azaman/labs/lab_flags.dart';
 import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/widgets/google_logo.dart';
 import 'package:azaman/data/demo_seed_data.dart';
@@ -99,7 +98,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   void _openSignUp() {
     // Labs flag: sign-up as a conversation. Off by default, so the form below
     // stays the way in until the owner turns the flag on.
-    if (ref.read(labEnabledProvider(LabIds.conversationOnboarding))) {
+    if (ref.read(conversationSignUpProvider)) {
       context.push(AzRoutes.welcome);
       return;
     }

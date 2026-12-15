@@ -207,7 +207,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('rhythm', () {
-    test('two per row, every 5th business a banner, order kept', () {
+    test('pairs, every 5th business a banner, order kept (the view stacks '
+        'each card full width)', () {
       final rows = marketplaceGridRows([for (var i = 1; i <= 11; i++) _biz(i)]);
       final shape = [
         for (final r in rows)
@@ -323,8 +324,8 @@ void main() {
 
   group('on the Marketplace screen', () {
     for (final width in const [360.0, 390.0]) {
-      _testCard('${width.toInt()} wide: two cards per row, and a banner '
-          'spans the full width', (tester) async {
+      _testCard('${width.toInt()} wide: one place card per row, full width, '
+          'stacked', (tester) async {
         SharedPreferences.setMockInitialValues({});
         await tester.binding.setSurfaceSize(Size(width, 2400));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -352,24 +353,16 @@ void main() {
         final b = tester.getRect(
           find.byKey(const ValueKey('business-grid-card-BIZ-2')),
         );
-        expect((a.top - b.top).abs(), lessThan(0.5), reason: 'same row');
-        expect(b.left, greaterThan(a.right), reason: 'side by side');
-        expect(a.width, closeTo(b.width, 0.5));
-        expect(a.width, lessThan(width / 2));
-        expect(a.width, greaterThan(width / 2 - 30));
-
-        final banner = tester.getRect(
-          find.byKey(const ValueKey('business-grid-banner-BIZ-5')),
-        );
-        expect(banner.left, closeTo(a.left, 0.5));
-        expect(banner.right, closeTo(b.right, 0.5));
-        expect(banner.top, greaterThan(a.bottom));
+        expect(a.left, closeTo(b.left, 0.5), reason: 'one column');
+        expect(b.top, greaterThan(a.bottom), reason: 'stacked');
+        expect(a.width, greaterThan(width - 40), reason: 'full width');
+        expect(a.width / a.height, greaterThan(1.0));
       });
     }
   });
 
   group('card content', () {
-    _testCard('open state is an icon + word, with NO coloured dot', (
+    _testCard('open state is plain words, with NO coloured dot', (
       tester,
     ) async {
       await _pumpWidget(
@@ -385,17 +378,8 @@ void main() {
       );
       final open = find.byKey(const ValueKey('business-grid-open-BIZ-1'));
       expect(open, findsOneWidget);
-      expect(
-        find.descendant(of: open, matching: find.text('Open')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: open,
-          matching: find.byIcon(Icons.schedule_rounded),
-        ),
-        findsOneWidget,
-      );
+      // The facts line says it in words: "Open · Until 23:59".
+      expect(tester.widget<Text>(open).data, startsWith('Open'));
       final card = find.byType(BusinessGridCard);
       for (final c in tester.widgetList<Container>(
         find.descendant(of: card, matching: find.byType(Container)),
@@ -435,7 +419,7 @@ void main() {
         Column(
           children: [
             SizedBox(
-              width: 170,
+              width: 358,
               height: 320,
               child: BusinessGridCard(
                 business: _biz(1, hours: _allDay),
@@ -443,7 +427,7 @@ void main() {
               ),
             ),
             SizedBox(
-              width: 170,
+              width: 358,
               height: 320,
               child: BusinessGridCard(
                 business: _biz(2, rating: 4.7, reviews: 12),
@@ -460,14 +444,8 @@ void main() {
       expect(find.text('0.0'), findsNothing);
       expect(find.text('0'), findsNothing);
       final rating = find.byKey(const ValueKey('business-grid-rating-BIZ-2'));
-      expect(
-        find.descendant(of: rating, matching: find.text('4.7')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: rating, matching: find.text('12 reviews')),
-        findsOneWidget,
-      );
+      expect(tester.widget<Text>(rating).data, '4.7');
+      expect(find.text(' (12)'), findsOneWidget);
       // A rating with no reviews behind it is not real either.
       expect(businessGridRating(_biz(3, rating: 4.0)), isNull);
     });
@@ -611,13 +589,13 @@ void main() {
       }
     });
 
-    _testCard('no rating and no hours: no stats box, the name block is '
-        'centred instead of leaving a blank gap', (tester) async {
+    _testCard('no rating and no hours: just the name and what it is, no '
+        'facts line and no stats box', (tester) async {
       await _pumpWidget(
         tester,
         SizedBox(
-          width: 170,
-          height: 300,
+          width: 358,
+          height: 320,
           child: BusinessGridCard(
             business: _biz(1, category: 'RETAIL'),
             shopBuilder: _shop,
@@ -628,18 +606,17 @@ void main() {
         find.byKey(const ValueKey('business-grid-stats-BIZ-1')),
         findsNothing,
       );
-      final logo = tester.getRect(
-        find.byKey(const ValueKey('business-grid-logo-BIZ-1')),
+      expect(
+        find.byKey(const ValueKey('business-grid-open-BIZ-1')),
+        findsNothing,
+      );
+      expect(find.text('No products yet'), findsOneWidget);
+      // The logo sits on the picture, so the name block starts right under it.
+      final cover = tester.getRect(
+        find.byKey(const ValueKey('business-grid-cover-gradient-BIZ-1')),
       );
       final name = tester.getRect(find.text('Business 1'));
-      final subtitle = tester.getRect(find.text('No products yet'));
-      final button = tester.getRect(
-        find.byKey(const ValueKey('business-grid-open-button-BIZ-1')),
-      );
-      final above = name.top - logo.bottom;
-      final below = button.top - subtitle.bottom;
-      expect(above, greaterThan(20), reason: 'the block moved off the cover');
-      expect((above - below).abs(), lessThan(12), reason: 'centred');
+      expect(name.top - cover.bottom, lessThan(16));
     });
 
     _testCard('hours alone: the open stat shows by itself', (tester) async {
@@ -653,10 +630,6 @@ void main() {
             shopBuilder: _shop,
           ),
         ),
-      );
-      expect(
-        find.byKey(const ValueKey('business-grid-stats-BIZ-1')),
-        findsOneWidget,
       );
       expect(
         find.byKey(const ValueKey('business-grid-rating-BIZ-1')),
@@ -712,8 +685,9 @@ void main() {
   });
 
   group('opening the shop', () {
-    for (final target in const ['card', 'button']) {
-      _testCard('tapping the $target opens the shop', (tester) async {
+    for (final target in const ['card']) {
+      _testCard('tapping the $target opens the shop (the whole card is the '
+          'tap: there is no separate Open button)', (tester) async {
         await _pumpWidget(
           tester,
           SizedBox(
@@ -722,30 +696,26 @@ void main() {
             child: BusinessGridCard(business: _biz(1), shopBuilder: _shop),
           ),
         );
+        expect(
+          find.byKey(const ValueKey('business-grid-open-button-BIZ-1')),
+          findsNothing,
+        );
         await tester.tap(
-          find.byKey(
-            ValueKey(
-              target == 'card'
-                  ? 'business-grid-card-BIZ-1'
-                  : 'business-grid-open-button-BIZ-1',
-            ),
-          ),
+          find.byKey(const ValueKey('business-grid-card-BIZ-1')),
         );
         await tester.pumpAndSettle();
         expect(find.text('shop-BIZ-1'), findsOneWidget);
       });
     }
 
-    _testCard('the banner and its "Open market" button open the shop', (
-      tester,
-    ) async {
+    _testCard('tapping the featured banner opens the shop', (tester) async {
       await _pumpWidget(
         tester,
         BusinessBannerCard(business: _biz(5), shopBuilder: _shop),
       );
-      expect(find.text('Open market'), findsOneWidget);
+      expect(find.text('Open market'), findsNothing);
       await tester.tap(
-        find.byKey(const ValueKey('business-grid-open-button-BIZ-5')),
+        find.byKey(const ValueKey('business-grid-banner-BIZ-5')),
       );
       await tester.pumpAndSettle();
       expect(find.text('shop-BIZ-5'), findsOneWidget);

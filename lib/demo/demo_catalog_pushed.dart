@@ -41,6 +41,9 @@ import 'package:azaman/azaman_id/azaman_id_screen.dart';
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
 import 'package:azaman/demo/demo_catalog.dart';
 import 'package:azaman/demo/demo_fuel_screen.dart';
+import 'package:azaman/demo/handlers/fuel_handlers.dart';
+import 'package:azaman/marketplace/experiences/fuel/fuel_models.dart';
+import 'package:azaman/marketplace/experiences/fuel/fuel_station_screen.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/rewards/rewards_screen.dart';
 import 'package:azaman/screens/accounts_screen.dart';
@@ -444,6 +447,20 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     depth: DemoDepth.live,
   ),
   _p(
+    'fuel-station',
+    'Fuel station flow (demo)',
+    DemoGroups.fuel,
+    'fuel_station_screen.dart',
+    (c) => FuelStationScreen(
+      station: FuelStation.fromJson(kDemoFuelStations.first),
+      walletGhs: 5000,
+      isDark: Theme.of(c).brightness == Brightness.dark,
+      tier: AzTier.lite,
+    ),
+    hint: 'Tap a lit pump, set the amount on the dial, pay, watch it pour.',
+    depth: DemoDepth.live,
+  ),
+  _p(
     'waiter-floor',
     'Waiter floor',
     DemoGroups.worker,
@@ -507,11 +524,11 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     (_) => MediaViewerScreen(
       items: const [
         MediaViewerItem(
-          url: DemoMedia.rCover,
+          url: DemoMedia.photoRestaurantA,
           type: 'IMAGE',
           caption: 'Jollof at Chef Abby\'s',
         ),
-        MediaViewerItem(url: DemoMedia.rAlt, type: 'IMAGE'),
+        MediaViewerItem(url: DemoMedia.photoRestaurantB, type: 'IMAGE'),
       ],
       heroTag: 'demo-media',
     ),

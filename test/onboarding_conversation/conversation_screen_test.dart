@@ -82,6 +82,14 @@ Future<void> _type(WidgetTester tester, String text) async {
 
 void main() {
   group('the flag', () {
+    test('sign-up is the previous form until the flag is on', () {
+      // The conversation calls onboarding endpoints that are not deployed
+      // everywhere yet, so a real build only uses it once the flag is on.
+      final off = ProviderContainer();
+      addTearDown(off.dispose);
+      expect(off.read(conversationSignUpProvider), isFalse);
+    });
+
     test('conversation sign-up is registered and off by default', () {
       final f = labFlagById(LabIds.conversationOnboarding);
       expect(f, isNotNull);

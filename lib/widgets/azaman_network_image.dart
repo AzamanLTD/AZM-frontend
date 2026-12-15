@@ -4,6 +4,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/motion_tokens.dart';
+import 'package:azaman/visual/az_vertical_art.dart';
 
 /// Drop-in replacement for CachedNetworkImage that ALWAYS constrains decode
 /// resolution to the actual display size. This is the single biggest image
@@ -72,6 +73,13 @@ class AzamanNetworkImage extends ConsumerWidget {
     Widget image;
     if (imageUrl == null || imageUrl!.isEmpty) {
       image = _fallback(colors, w, h);
+    } else if (isArtUrl(imageUrl)) {
+      // Our own art ("art:eat:3"): drawn locally, no network.
+      image = SizedBox(
+        width: width,
+        height: height,
+        child: azArtFromUrl(imageUrl, fit: fit) ?? _fallback(colors, w, h),
+      );
     } else {
       image = CachedNetworkImage(
         cacheManager: cacheManager,

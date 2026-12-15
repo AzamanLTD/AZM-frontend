@@ -19,6 +19,7 @@
 // shared with the real backend overlay. The discovery seed validates chips
 // against it instead of inventing taxonomy IDs.
 import 'package:azaman/marketplace/mix/mix_models.dart' show MixTaxonomy;
+import 'package:azaman/visual/az_vertical_art.dart' show artDishUrlFor;
 import 'dart:math' as math;
 
 // Verified media assets (Base44 public CDN). Reused deterministically —
@@ -29,29 +30,38 @@ const String _mp =
 class DemoMedia {
   DemoMedia._();
 
+  // Our own art (see lib/visual/az_vertical_art.dart): every vertical has its
+  // own scene, and the seed changes the ground and the mirror so two covers of
+  // one vertical never look the same. Logos are the vertical's tile.
+
   // ── Restaurant pool ────────────────────────────────────────────────
-  static const String rCover = '${_mp}c6cfdf741_generated_image.png';
-  static const String rAlt = '${_mp}ff6392fb0_generated_image.png';
-  static const String rThird = '${_mp}2c637584e_generated_image.png';
-  static const String rLogo = '${_mp}eded2b264_generated_image.png';
+  static const String rCover = 'art:eat:1';
+  static const String rAlt = 'art:eat:2';
+  static const String rThird = 'art:eat:3';
+  static const String rLogo = 'art:logo:eat:1';
 
   // ── Hotel pool ──────────────────────────────────────────────────────
-  static const String hCover = '${_mp}5877f9e06_generated_image.png';
-  static const String hAlt = '${_mp}75e3637bb_generated_image.png';
-  static const String hThird = '${_mp}4c331502c_generated_image.png';
-  static const String hLogo = '${_mp}456c5962a_generated_image.png';
+  static const String hCover = 'art:stay:1';
+  static const String hAlt = 'art:stay:2';
+  static const String hThird = 'art:stay:3';
+  static const String hLogo = 'art:logo:stay:1';
 
   // ── Transit pool ────────────────────────────────────────────────────
-  static const String tCover = '${_mp}38317d8aa_generated_image.png';
-  static const String tAlt = '${_mp}e617a414b_generated_image.png';
-  static const String tThird = '${_mp}05c20579a_generated_image.png';
-  static const String tLogo = '${_mp}9eab4badd_generated_image.png';
+  static const String tCover = 'art:ride:1';
+  static const String tAlt = 'art:ride:2';
+  static const String tThird = 'art:ride:3';
+  static const String tLogo = 'art:logo:ride:1';
 
   // ── Retail pool ─────────────────────────────────────────────────────
-  static const String rtCover = '${_mp}595f7c251_generated_image.png';
-  static const String rtAlt = '${_mp}16049fef1_generated_image.png';
-  static const String rtThird = '${_mp}2dc7b658f_generated_image.png';
-  static const String rtLogo = '${_mp}348cc5c1f_generated_image.png';
+  static const String rtCover = 'art:shop:1';
+  static const String rtAlt = 'art:shop:2';
+  static const String rtThird = 'art:shop:3';
+  static const String rtLogo = 'art:logo:shop:1';
+
+  /// A real photograph, for screens that show a photo viewer (the viewer
+  /// reads a network address, not an art address).
+  static const String photoRestaurantA = '${_mp}c6cfdf741_generated_image.png';
+  static const String photoRestaurantB = '${_mp}ff6392fb0_generated_image.png';
 
   /// Deterministic cover asset for a category wire. Used as the
   /// category-native fallback when a business has no media of its own.
@@ -883,7 +893,7 @@ class DemoMarketplaceSeed {
                 'Spicy fried plantain cubes with ginger and pepper',
                 4.50,
                 ['spicy', 'veg'],
-                DemoMedia.rThird,
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -892,7 +902,7 @@ class DemoMarketplaceSeed {
                 'Smoky one-pot rice in tomato-pepper sauce',
                 12.00,
                 ['veg'],
-                DemoMedia.rCover,
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -901,7 +911,7 @@ class DemoMarketplaceSeed {
                 'Grilled spiced beef skewers with yaji rub',
                 8.50,
                 ['spicy'],
-                DemoMedia.rAlt,
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -910,7 +920,7 @@ class DemoMarketplaceSeed {
                 'Fresh avocado, tomato, red onion, lime dressing',
                 6.00,
                 ['veg'],
-                DemoMedia.rThird,
+                'art',
                 restaurantBizId,
               ),
             ],
@@ -926,7 +936,7 @@ class DemoMarketplaceSeed {
                 'Rice & beans with spaghetti, egg, shito, and fried plantain',
                 14.50,
                 [],
-                DemoMedia.rCover,
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -935,7 +945,7 @@ class DemoMarketplaceSeed {
                 'Grilled tilapia with fermented corn dough',
                 18.00,
                 [],
-                DemoMedia.rAlt,
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -944,7 +954,7 @@ class DemoMarketplaceSeed {
                 'Pounded cassava with goat light soup',
                 16.00,
                 ['spicy'],
-                DemoMedia.rThird,
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -953,7 +963,7 @@ class DemoMarketplaceSeed {
                 'Bean stew with fried plantain',
                 10.00,
                 ['veg'],
-                DemoMedia.rCover,
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -962,7 +972,7 @@ class DemoMarketplaceSeed {
                 'Rice balls in rich peanut soup with chicken',
                 15.00,
                 [],
-                DemoMedia.rAlt,
+                'art',
                 restaurantBizId,
               ),
             ],
@@ -978,7 +988,7 @@ class DemoMarketplaceSeed {
                 'Hibiscus iced tea with ginger',
                 3.00,
                 ['veg'],
-                DemoMedia.rThird,
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -987,7 +997,7 @@ class DemoMarketplaceSeed {
                 'Freshly tapped from the Eastern Region',
                 4.00,
                 [],
-                DemoMedia.rCover,
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -996,7 +1006,7 @@ class DemoMarketplaceSeed {
                 'Corn drink with fermented milk',
                 3.50,
                 ['veg'],
-                DemoMedia.rAlt,
+                'art',
                 restaurantBizId,
               ),
             ],
@@ -1012,7 +1022,7 @@ class DemoMarketplaceSeed {
                 'Vanilla ice cream with caramelised plantain',
                 7.00,
                 ['veg'],
-                DemoMedia.rThird,
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -1021,7 +1031,7 @@ class DemoMarketplaceSeed {
                 'Three puff puffs with chocolate dip',
                 5.00,
                 ['veg'],
-                DemoMedia.rCover,
+                'art',
                 restaurantBizId,
               ),
             ],
@@ -1044,7 +1054,7 @@ class DemoMarketplaceSeed {
                 'Double-spice plantain with groundnuts',
                 5.00,
                 ['spicy', 'veg'],
-                DemoMedia.rCover,
+                'art',
                 restaurant2BizId,
               ),
               _dish(
@@ -1053,7 +1063,7 @@ class DemoMarketplaceSeed {
                 'Rice, lentils and pasta in tomato sauce',
                 9.00,
                 ['veg'],
-                DemoMedia.rAlt,
+                'art',
                 restaurant2BizId,
               ),
             ],
@@ -1069,7 +1079,7 @@ class DemoMarketplaceSeed {
                 'Yaji-rubbed grilled chicken thighs',
                 11.00,
                 ['spicy'],
-                DemoMedia.rThird,
+                'art',
                 restaurant2BizId,
               ),
               _dish(
@@ -1078,7 +1088,7 @@ class DemoMarketplaceSeed {
                 'Stuffed with shito and served with banku',
                 22.00,
                 [],
-                DemoMedia.rCover,
+                'art',
                 restaurant2BizId,
               ),
             ],
@@ -1112,7 +1122,7 @@ class DemoMarketplaceSeed {
                 'Spiced ginger juice over ice',
                 3.50,
                 ['veg'],
-                DemoMedia.rAlt,
+                'art',
                 restaurant2BizId,
               ),
             ],
@@ -1528,7 +1538,7 @@ class DemoMarketplaceSeed {
             'Rice & beans with spaghetti, egg, shito',
             14.50,
             [],
-            DemoMedia.rCover,
+            'art',
             restaurantBizId,
           ),
           _dish(
@@ -1537,7 +1547,7 @@ class DemoMarketplaceSeed {
             'Smoky one-pot rice',
             12.00,
             ['veg'],
-            DemoMedia.rAlt,
+            'art',
             restaurantBizId,
           ),
         ],
@@ -1552,7 +1562,7 @@ class DemoMarketplaceSeed {
             'Yaji-rubbed grilled chicken thighs',
             11.00,
             ['spicy'],
-            DemoMedia.rThird,
+            'art',
             restaurant2BizId,
           ),
           _dish(
@@ -1561,7 +1571,7 @@ class DemoMarketplaceSeed {
             'Rice, lentils and pasta in tomato sauce',
             9.00,
             ['veg'],
-            DemoMedia.rCover,
+            'art',
             restaurant2BizId,
           ),
         ],
@@ -1651,7 +1661,7 @@ class DemoMarketplaceSeed {
       'description':
           'Spintex road grill house. Charcoal suya, fresh tilapia and cold lamugin until late.',
       'website': 'https://mamatitis.gh',
-      'logoUrl': DemoMedia.rAlt,
+      'logoUrl': 'art:logo:eat:2',
       'coverImageUrl': DemoMedia.rThird,
       'phoneNumber': '+233 27 445 8890',
       'address': 'Spintex Road, Accra',
@@ -1737,7 +1747,7 @@ class DemoMarketplaceSeed {
       'description':
           'Sea-view suites on Cape Coast beach road. Sunrise balconies, breakfast included, weekly rates for remote workers.',
       'website': 'https://coastlinesuites.gh',
-      'logoUrl': DemoMedia.hAlt,
+      'logoUrl': 'art:logo:stay:2',
       'coverImageUrl': DemoMedia.hThird,
       'phoneNumber': '+233 31 202 3311',
       'address': 'Beach Road, Cape Coast',
@@ -1812,7 +1822,7 @@ class DemoMarketplaceSeed {
       'description':
           'Scenic and overnight routes through the Volta corridor. Comfortable reclining seats, live trip tracking.',
       'website': 'https://voltalines.gh',
-      'logoUrl': DemoMedia.tAlt,
+      'logoUrl': 'art:logo:ride:2',
       'coverImageUrl': DemoMedia.tThird,
       'phoneNumber': '+233 36 210 4477',
       'address': 'Ho Main Station, Ho',
@@ -1874,7 +1884,7 @@ class DemoMarketplaceSeed {
       'category': 'RETAIL',
       'description':
           'Locally made homeware — woven baskets, ceramics and ashanti cloth for your space.',
-      'logoUrl': DemoMedia.rtAlt,
+      'logoUrl': 'art:logo:shop:2',
       'coverImageUrl': DemoMedia.rtThird,
       'isVerified': false,
       'isSuspended': false,
@@ -2052,9 +2062,8 @@ class DemoMarketplaceSeed {
           price = 55.00;
         }
         // Deterministic per-floor media from the verified hotel pool.
-        final image = f % 3 == 1
-            ? DemoMedia.hCover
-            : (f % 3 == 2 ? DemoMedia.hAlt : DemoMedia.hThird);
+        final kind = r <= 2 ? 'suite' : (r <= 4 ? 'double' : 'single');
+        final image = 'art:room:$kind:${f * 7 + r}';
         rooms.add({
           'id': 'room-$profileId-$roomNumber',
           'businessProfileId': profileId,
@@ -2063,7 +2072,7 @@ class DemoMarketplaceSeed {
           'description': '$roomType on Floor $f',
           'priceUsdc': price,
           'totalRevenue': 0,
-          'imageUrls': [image, DemoMedia.hThird],
+          'imageUrls': [image, 'art:room:$kind:${f * 7 + r + 5}'],
           'isActive': true,
           'totalOrders': 0,
           'tags': [roomType, 'Floor $f'],
@@ -2131,10 +2140,10 @@ class DemoMarketplaceSeed {
       'totalRevenue': 2400,
       // Four photos of one product: the merchant's turntable (drag to turn).
       'imageUrls': [
-        DemoMedia.rtCover,
-        DemoMedia.rtAlt,
-        DemoMedia.rtThird,
-        DemoMedia.rtAlt,
+        'art:goods:fashion:1',
+        'art:goods:fashion:2',
+        'art:goods:fashion:4',
+        'art:goods:fashion:5',
       ],
       'isActive': true,
       'totalOrders': 300,
@@ -2148,7 +2157,7 @@ class DemoMarketplaceSeed {
       'description': 'Hand-woven market basket from Bolgatanga',
       'priceUsdc': 22.00,
       'totalRevenue': 1800,
-      'imageUrls': [DemoMedia.rtThird],
+      'imageUrls': ['art:goods:home:2'],
       'isActive': true,
       'totalOrders': 140,
       'tags': ['Homeware'],
@@ -2161,7 +2170,7 @@ class DemoMarketplaceSeed {
       'description': 'Four stoneware bowls, glazed in terracotta',
       'priceUsdc': 34.00,
       'totalRevenue': 2100,
-      'imageUrls': [DemoMedia.rtAlt],
+      'imageUrls': ['art:goods:home:4'],
       'isActive': true,
       'totalOrders': 95,
       'tags': ['Homeware', 'Ceramics'],
@@ -2174,7 +2183,7 @@ class DemoMarketplaceSeed {
       'description': 'Hand-stamped cotton table cloth, 180×120cm',
       'priceUsdc': 45.00,
       'totalRevenue': 3200,
-      'imageUrls': [DemoMedia.rtCover],
+      'imageUrls': ['art:goods:fashion:3'],
       'isActive': true,
       'totalOrders': 61,
       'tags': ['Homeware', 'Textiles'],
@@ -2394,7 +2403,7 @@ class DemoMarketplaceSeed {
       },
       restaurant2BizId: {
         'name': "Mama Titi's Kitchen",
-        'logo': DemoMedia.rAlt,
+        'logo': 'art:logo:eat:2',
         'stories': [
           {
             'id': 'bs-r2-1',
@@ -2446,7 +2455,7 @@ class DemoMarketplaceSeed {
       },
       hotel2BizId: {
         'name': 'Coastline Suites',
-        'logo': DemoMedia.hAlt,
+        'logo': 'art:logo:stay:2',
         'stories': [
           {
             'id': 'bs-h2-1',
@@ -2488,7 +2497,7 @@ class DemoMarketplaceSeed {
       },
       transit2BizId: {
         'name': 'Volta Lines',
-        'logo': DemoMedia.tAlt,
+        'logo': 'art:logo:ride:2',
         'stories': [
           {
             'id': 'bs-t2-1',
@@ -2530,7 +2539,7 @@ class DemoMarketplaceSeed {
       },
       'BIZ-RETAIL-002': {
         'name': 'Accra Home Goods',
-        'logo': DemoMedia.rtAlt,
+        'logo': 'art:logo:shop:2',
         'stories': [
           {
             'id': 'bs-rt2-1',
@@ -2591,7 +2600,10 @@ class DemoMarketplaceSeed {
     'description': description,
     'priceUsdc': price,
     'totalRevenue': 0,
-    'imageUrls': image.isEmpty ? <String>[] : [image],
+    // 'art' asks for our illustration of this kind of food; '' means no picture.
+    'imageUrls': image.isEmpty
+        ? <String>[]
+        : [image == 'art' ? artDishUrlFor(name, id.hashCode.abs() % 9) : image],
     'isActive': true,
     'totalOrders': 0,
     'tags': tags,

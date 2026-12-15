@@ -52,6 +52,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/business_profile_screen.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/visual/az_vertical_art.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/glass/az_glass_surface.dart';
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
@@ -373,25 +374,11 @@ class _Cover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = _coverUrl(business);
-    final gradient = DecoratedBox(
+    final gradient = KeyedSubtree(
       key: ValueKey('business-grid-cover-gradient-${business.bizId}'),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(cat.color, const Color(0xFFFFFFFF), 0.12)!,
-            Color.lerp(cat.color, const Color(0xFF000000), 0.45)!,
-          ],
-        ),
-      ),
-      child: Align(
-        alignment: const Alignment(0.85, -0.4),
-        child: Icon(
-          cat.icon,
-          size: 54,
-          color: const Color(0xFFFFFFFF).withValues(alpha: 0.16),
-        ),
+      child: AzVerticalArt(
+        vertical: portholeVerticalForWire(business.category),
+        seed: artSeedOf(business.bizId) % 6,
       ),
     );
     if (url == null) return gradient;
@@ -427,13 +414,28 @@ class _Logo extends StatelessWidget {
   Widget build(BuildContext context) {
     final url = _logoUrl(business);
     final radius = size * kBusinessAvatarCornerRatio;
-    final placeholder = ColoredBox(
-      color: Color.alphaBlend(
-        cat.color.withValues(alpha: 0.18),
-        const Color(0xFFFFFFFF),
+    final initials = _initialsOf(business.businessName);
+    final placeholder = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            cat.color,
+            Color.lerp(cat.color, const Color(0xFF000000), 0.4)!,
+          ],
+        ),
       ),
       child: Center(
-        child: Icon(cat.icon, size: size * 0.45, color: cat.color),
+        child: Text(
+          initials,
+          style: TextStyle(
+            fontSize: size * 0.38,
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFFFFFFFF),
+            letterSpacing: -0.5,
+          ),
+        ),
       ),
     );
     final story = business.storyState;
@@ -467,6 +469,17 @@ class _Logo extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One or two capital letters for a name: "Chef Abby's" is "CA".
+String _initialsOf(String name) {
+  final words = name
+      .split(RegExp(r'\s+'))
+      .where((w) => w.isNotEmpty && RegExp(r'[A-Za-z0-9]').hasMatch(w[0]))
+      .toList();
+  if (words.isEmpty) return '?';
+  if (words.length == 1) return words.first[0].toUpperCase();
+  return (words.first[0] + words[1][0]).toUpperCase();
 }
 
 /// The logo's only edge: a hairline, never a band.
@@ -704,54 +717,6 @@ class _StatItem extends StatelessWidget {
   }
 }
 
-class _OpenButton extends StatelessWidget {
-  const _OpenButton({
-    required this.business,
-    required this.label,
-    required this.fill,
-    required this.ink,
-    required this.onTap,
-    required this.height,
-  });
-
-  final BusinessProfile business;
-  final String label;
-  final Color fill;
-  final Color ink;
-  final VoidCallback onTap;
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: '$label ${business.businessName}',
-      excludeSemantics: true,
-      child: GestureDetector(
-        key: ValueKey('business-grid-open-button-${business.bizId}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          height: height,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: fill,
-            borderRadius: BorderRadius.circular(height / 2),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: ink,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 bool _follows(WidgetRef ref, BusinessProfile business) {
   final following = ref.watch(followingListProvider).valueOrNull ?? const [];
   return following.any(
@@ -762,7 +727,7 @@ bool _follows(WidgetRef ref, BusinessProfile business) {
 // ── The compact card (two per row) ───────────────────────────────────────────
 
 /// Card radius of the compact card.
-const double kGridCardRadius = 22;
+const double kGridCardRadius = 20;
 
 class BusinessGridCard extends ConsumerWidget {
   const BusinessGridCard({
@@ -778,154 +743,223 @@ class BusinessGridCard extends ConsumerWidget {
   /// Whether this card carries the cover/logo Heroes (false for a repeat).
   final bool hero;
 
-  static const double coverHeight = 78;
+  /// The logo squircle on the picture (design direction 16 Dec: one shape,
+  /// one size on every place card).
   static const double logoSize = 40;
+
+  /// The picture's shape: 16:9 for places, 4:3 for stays (a room sells by
+  /// its photo).
+  static double coverAspect(BusinessProfile b) =>
+      b.category == 'HOSPITALITY' || b.category == 'REAL_ESTATE'
+      ? 4 / 3
+      : 16 / 9;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
     final dark = theme.colors.isDark;
-    final fill = businessGridCardFill(dark, theme.cardVariant);
     final ink = dark ? const Color(0xFFFFFFFF) : const Color(0xFF15181C);
-    final muted = dark ? const Color(0x99FFFFFF) : const Color(0xFF6B7280);
-    final outline = dark ? const Color(0x1FFFFFFF) : const Color(0xFFE6E8EC);
+    final muted = dark ? const Color(0xA6FFFFFF) : const Color(0xFF5F6670);
     final cat = BusinessCategories.fromWire(business.category);
-    final hasStats = businessGridHasStats(business);
+    final rating = businessGridRating(business);
+    final open = businessGridOpenStat(business);
+    final badge = businessGridBadge(business, open);
+
+    // Line 1: rating, then what it is (cuisine when declared).
+    final kind = business.cuisineTypes.isNotEmpty
+        ? business.cuisineTypes.take(2).join(', ')
+        : businessGridSubtitle(business, follows: _follows(ref, business));
+    // Line 2: only facts the server sent: hours, price level.
+    final facts = <String>[
+      if (open != null)
+        open.caption == 'Today'
+            ? open.value
+            : '${open.value} \u00b7 ${open.caption}',
+    ];
 
     return _ShopOpener(
       business: business,
-      radius: kGridCardRadius,
-      fill: fill,
+      radius: 20,
+      fill: Colors.transparent,
       shopBuilder: shopBuilder,
-      builder: (context, open) => Semantics(
+      builder: (context, open0) => Semantics(
         container: true,
         child: GestureDetector(
           key: ValueKey('business-grid-card-${business.bizId}'),
           behavior: HitTestBehavior.opaque,
-          onTap: open,
-          child: Padding(
-            padding: const EdgeInsets.all(5),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Cover with its own rounded corners; the logo overlaps
-                // its bottom-left edge.
-                SizedBox(
-                  height: coverHeight + logoSize / 2,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: 0,
-                        height: coverHeight,
-                        child: _maybeHero(
-                          enabled: hero,
-                          tag: gridCoverHeroTag(business.id),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(
-                              kGridCardRadius - 5,
-                            ),
-                            child: _Cover(business: business, cat: cat),
+          onTap: open0,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AspectRatio(
+                aspectRatio: coverAspect(business),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _maybeHero(
+                      enabled: hero,
+                      tag: gridCoverHeroTag(business.id),
+                      child: ClipPath(
+                        clipper: ShapeBorderClipper(
+                          shape: ContinuousRectangleBorder(
+                            borderRadius: BorderRadius.circular(40),
                           ),
                         ),
+                        child: _Cover(business: business, cat: cat),
                       ),
-                      Positioned(
-                        left: 7,
-                        bottom: 0,
-                        child: _maybeHero(
-                          enabled: hero,
-                          tag: gridLogoHeroTag(business.id),
-                          child: _Logo(
-                            business: business,
-                            cat: cat,
-                            size: logoSize,
-                            edge: fill,
-                            ringColor: theme.colors.accent,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // With no rating and no hours, centre the name block in
-                // the space the row gives this card instead of a blank gap.
-                if (!hasStats) const Spacer(),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(7, 6, 5, 0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _NameLine(
-                              business: business,
-                              cat: cat,
-                              color: ink,
-                              fontSize: 13.5,
-                              markOnDark: dark,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              businessGridSubtitle(
-                                business,
-                                follows: _follows(ref, business),
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 10.5, color: muted),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      _BookmarkButton(
-                        business: business,
-                        size: 28,
-                        glass: false,
-                        fill: dark
-                            ? const Color(0x1AFFFFFF)
-                            : const Color(0xFFF1F2F4),
-                        ink: ink,
-                      ),
-                    ],
-                  ),
-                ),
-                if (hasStats) ...[
-                  const SizedBox(height: 8),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: _Stats(
-                      business: business,
-                      ink: ink,
-                      muted: muted,
-                      outline: outline,
                     ),
-                  ),
-                ],
-                // Rows of cards share one height; the button stays at
-                // the bottom whatever the stats box shows.
-                const Spacer(),
-                const SizedBox(height: 8),
-                _OpenButton(
-                  business: business,
-                  label: 'Open',
-                  fill: dark
-                      ? const Color(0xFFFFFFFF)
-                      : const Color(0xFF15181C),
-                  ink: dark ? const Color(0xFF15181C) : const Color(0xFFFFFFFF),
-                  onTap: open,
-                  height: 34,
+                    if (badge != null)
+                      Positioned(
+                        left: 12,
+                        top: 12,
+                        child: _CoverPill(
+                          key: ValueKey(
+                            'business-grid-badge-${business.bizId}',
+                          ),
+                          label: badge,
+                        ),
+                      ),
+                    Positioned(
+                      right: 10,
+                      top: 10,
+                      child: _BookmarkButton(
+                        business: business,
+                        size: 40,
+                        glass: true,
+                        fill: const Color(0x33FFFFFF),
+                        ink: const Color(0xFFFFFFFF),
+                      ),
+                    ),
+                    Positioned(
+                      left: 12,
+                      bottom: 12,
+                      child: _maybeHero(
+                        enabled: hero,
+                        tag: gridLogoHeroTag(business.id),
+                        child: _Logo(
+                          business: business,
+                          cat: cat,
+                          size: logoSize,
+                          edge: const Color(0xFFFFFFFF),
+                          ringColor: theme.colors.accent,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _NameLine(
+                      business: business,
+                      cat: cat,
+                      color: ink,
+                      fontSize: 17,
+                      markOnDark: dark,
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        if (rating != null) ...[
+                          const Icon(
+                            Icons.star_rounded,
+                            size: 15,
+                            color: Color(0xFFF5B301),
+                          ),
+                          const SizedBox(width: 2),
+                          Text(
+                            rating,
+                            key: ValueKey(
+                              'business-grid-rating-${business.bizId}',
+                            ),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: ink,
+                            ),
+                          ),
+                          Text(
+                            ' (${business.reviewCount})',
+                            style: TextStyle(fontSize: 13, color: muted),
+                          ),
+                          Text(
+                            ' \u00b7 ',
+                            style: TextStyle(fontSize: 13, color: muted),
+                          ),
+                        ],
+                        Expanded(
+                          child: Text(
+                            kind,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, color: muted),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (facts.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        facts.join(' \u00b7 '),
+                        key: ValueKey('business-grid-open-${business.bizId}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: muted),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+/// The label on a card's picture, from facts the server sent: closed now
+/// first (so nobody walks to a shut door), then a standout rating. Null when
+/// there is nothing true and useful to say.
+String? businessGridBadge(
+  BusinessProfile business,
+  BusinessGridOpenStat? open,
+) {
+  if (open != null && open.value == 'Closed') return 'Closed now';
+  if (business.reviewCount >= 100 && business.averageRating >= 4.7) {
+    return 'Guest favourite';
+  }
+  if (business.isVerified && business.reviewCount > 0) return 'Verified';
+  return null;
+}
+
+/// A small frosted label on a card's picture.
+class _CoverPill extends StatelessWidget {
+  const _CoverPill({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+    decoration: BoxDecoration(
+      color: const Color(0xCC15181C),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      label,
+      style: const TextStyle(
+        fontSize: 10.5,
+        fontWeight: FontWeight.w700,
+        color: Color(0xFFFFFFFF),
+        letterSpacing: 0.1,
+      ),
+    ),
+  );
 }
 
 // ── The full-bleed banner (spans both columns) ───────────────────────────────
@@ -1068,18 +1102,6 @@ class BusinessBannerCard extends ConsumerWidget {
                               fill: const Color(0x14FFFFFF),
                             ),
                           ),
-                          const SizedBox(width: 10),
-                          SizedBox(
-                            width: 120,
-                            child: _OpenButton(
-                              business: business,
-                              label: 'Open market',
-                              fill: const Color(0xFFFFFFFF),
-                              ink: const Color(0xFF15181C),
-                              onTap: open,
-                              height: 38,
-                            ),
-                          ),
                         ],
                       ),
                     ],
@@ -1117,25 +1139,20 @@ class MarketplaceGridRowView extends StatelessWidget {
         hero: row.heroFor(row.banner!),
       );
     }
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < 2; i++) ...[
-            if (i > 0) SizedBox(width: gap),
-            Expanded(
-              child: i < row.cards.length
-                  ? BusinessGridCard(
-                      key: ValueKey(row.cards[i].bizId),
-                      business: row.cards[i],
-                      shopBuilder: shopBuilder,
-                      hero: row.heroFor(row.cards[i]),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ],
+    // One place card per row: a full-width photo, two lines of facts.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < row.cards.length; i++) ...[
+          if (i > 0) SizedBox(height: gap + 6),
+          BusinessGridCard(
+            key: ValueKey(row.cards[i].bizId),
+            business: row.cards[i],
+            shopBuilder: shopBuilder,
+            hero: row.heroFor(row.cards[i]),
+          ),
         ],
-      ),
+      ],
     );
   }
 }

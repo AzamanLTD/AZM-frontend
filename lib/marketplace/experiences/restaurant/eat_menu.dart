@@ -756,9 +756,10 @@ class EatSectionBlock extends StatelessWidget {
   final EatPageConfig config;
   final AzamanColors colors;
 
-  static const double tileWidth = 128;
-  // Photo 100, gap 6, two-line name, price.
-  static const double rowHeight = 158;
+  static const double tileWidth = 156;
+  static const double photoHeight = 124;
+  // Photo 124, gap 8, two-line name, price.
+  static const double rowHeight = 192;
 
   @override
   Widget build(BuildContext context) {
@@ -814,22 +815,202 @@ class EatSectionBlock extends StatelessWidget {
               ),
             ),
           ),
-          SizedBox(
-            height: rowHeight,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
-              itemCount: section.items.length,
-              separatorBuilder: (_, __) => const SizedBox(width: AzSpace.md),
-              itemBuilder: (context, i) => EatDishTile(
-                item: section.items[i],
-                section: section,
-                config: config,
-                colors: colors,
+          // The menu is a vertical list (a sideways rail per section hides
+          // most of a long menu): text on the left, a 96dp square picture
+          // on the right with the add button on its corner.
+          for (var i = 0; i < section.items.length; i++) ...[
+            if (i > 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
+                child: Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: colors.textPrimary.withValues(alpha: 0.08),
+                ),
               ),
+            EatDishListRow(
+              item: section.items[i],
+              section: section,
+              config: config,
+              colors: colors,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One dish in the section's vertical list: name, two lines of description,
+/// price and badges on the left, a 96dp square picture on the right with the
+/// round add button on its corner. Tap adds it; hold shows it.
+class EatDishListRow extends ConsumerWidget {
+  const EatDishListRow({
+    super.key,
+    required this.item,
+    required this.section,
+    required this.config,
+    required this.colors,
+  });
+
+  final MenuItemView item;
+  final EatSection section;
+  final EatPageConfig config;
+  final AzamanColors colors;
+
+  static const double thumb = 96;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final product = item.product;
+    final count = ref.watch(
+      cartProvider.select(
+        (cart) => config.ordering.countInBasket(cart, product.id),
+      ),
+    );
+    final reason = section.unavailableReason(item);
+    final price = StorePrice.of(product);
+    final configurable = config.ordering.hasOptions(product);
+    final description = product.description?.trim();
+    return Semantics(
+      button: reason == null,
+      label:
+          '${product.name}, ${price.label(from: configurable)}'
+          '${reason == null ? '' : ', $reason'}'
+          '${count > 0 ? ', $count in basket' : ''}',
+      hint: reason == null ? 'Tap to add, hold for details' : null,
+      child: GestureDetector(
+        key: Key('eat-dish-${product.id}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: reason == null
+            ? () => eatTap(config.ordering, context, product)
+            : () => AzamanHaptics.warn(),
+        onLongPress: () {
+          AzamanHaptics.nav();
+          showEatDish(context, item, section, config, colors);
+        },
+        child: Opacity(
+          opacity: reason == null ? 1 : 0.5,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AzSpace.lg,
+              AzSpace.md,
+              AzSpace.lg,
+              AzSpace.md,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: AzSpace.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          product.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AzText.title.copyWith(
+                            color: colors.textPrimary,
+                            fontSize: 16,
+                            height: 1.25,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (description != null && description.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AzText.label.copyWith(
+                              color: colors.textSecondary,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        Text(
+                          reason ?? price.label(from: configurable),
+                          style: AzText.label.copyWith(
+                            color: reason == null
+                                ? colors.textPrimary
+                                : colors.warning,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (product.tags.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              for (final tag in product.tags.take(2))
+                                _TagChip(tag: tag, colors: colors),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: thumb + 6,
+                  height: thumb + 6,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      EatDishPhoto(
+                        product: product,
+                        icon: section.icon,
+                        colors: colors,
+                        width: thumb,
+                        height: thumb,
+                        radius: AzRadius.lg,
+                        greyed: reason != null,
+                      ),
+                      if (reason == null)
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: _AddDot(count: count, colors: colors),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A small dish label ("spicy", "veg").
+class _TagChip extends StatelessWidget {
+  const _TagChip({required this.tag, required this.colors});
+
+  final String tag;
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = tag.isEmpty ? tag : tag[0].toUpperCase() + tag.substring(1);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: colors.textPrimary.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        label,
+        style: AzText.caption.copyWith(
+          color: colors.textSecondary,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -892,20 +1073,23 @@ class EatDishTile extends ConsumerWidget {
                       icon: section.icon,
                       colors: colors,
                       width: EatSectionBlock.tileWidth,
-                      height: 100,
+                      height: EatSectionBlock.photoHeight,
                       unavailableLabel: reason == null
                           ? null
                           : (section.tileTag(item) ?? reason),
                     ),
-                    if (count > 0)
+                    // The add button sits on the photo's corner, as on the
+                    // leading delivery apps: one clear thing to tap. It
+                    // shows the count once the dish is in the basket.
+                    if (reason == null)
                       Positioned(
-                        top: 6,
-                        right: 6,
-                        child: _CountBadge(count: count, colors: colors),
+                        right: 8,
+                        bottom: 8,
+                        child: _AddDot(count: count, colors: colors),
                       ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Text(
                   product.name,
                   maxLines: 2,
@@ -931,6 +1115,46 @@ class EatDishTile extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The round add button on a dish photo; a count once it is in the basket.
+class _AddDot extends StatelessWidget {
+  const _AddDot({required this.count, required this.colors});
+
+  final int count;
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final inBasket = count > 0;
+    return Container(
+      key: const Key('eat-dish-add'),
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        // Always the strong ink, so it reads on a dark or a light page.
+        color: colors.textPrimary,
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x33000000),
+            blurRadius: 8,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      alignment: Alignment.center,
+      child: inBasket
+          ? Text(
+              '$count',
+              style: AzText.label.copyWith(
+                color: colors.background,
+                fontWeight: FontWeight.w900,
+              ),
+            )
+          : Icon(HugeIconsStroke.plusSign, size: 20, color: colors.background),
     );
   }
 }

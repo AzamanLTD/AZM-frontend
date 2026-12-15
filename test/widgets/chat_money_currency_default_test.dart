@@ -47,8 +47,9 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 120));
-    expect(find.text('GHS'), findsOneWidget);
-    expect(find.text('USDC'), findsNothing);
+    // The document card writes cedis with the cedi sign.
+    expect(find.textContaining('GH₵'), findsOneWidget);
+    expect(find.textContaining('USDC'), findsNothing);
   });
 
   testWidgets('PremiumMessageBubble preserves explicit USDC currency', (
@@ -72,7 +73,8 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 120));
-    expect(find.text('USDC'), findsOneWidget);
+    expect(find.textContaining('USDC'), findsOneWidget);
+    expect(find.textContaining('GH₵'), findsNothing);
   });
 
   testWidgets('PeerTransferCard defaults currency to GHS', (tester) async {

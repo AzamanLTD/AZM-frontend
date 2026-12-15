@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/utils/biometric_gate.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -11,7 +12,6 @@ import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/inline_link_preview.dart';
-import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -436,34 +436,17 @@ class _State extends ConsumerState<PremiumMessageBubble>
       );
     }
 
-    // "Pay for me": a friend's bill to pay in their name.
+    // Documents (a "pay for me" request, a bill, a payment request, a split
+    // or a receipt) are handed into the thread as their own centred cards,
+    // not bubbles on a side: they carry the issuer's mark and need no avatar.
     if (msg.kind == MessageKind.billPayRequest &&
         BillPayRequest.fromMessageMetadata(msg.metadata) != null) {
       if (ref.watch(featureLockedProvider(LaunchFeature.bills))) {
         return const SizedBox.shrink();
       }
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        child: Row(
-          mainAxisAlignment: _isMe
-              ? MainAxisAlignment.end
-              : MainAxisAlignment.start,
-          children: [
-            if (!_isMe && widget.showAvatar) ...[
-              _AvatarChip(
-                username: msg.senderUsername ?? '?',
-                avatarUrl: msg.senderAvatar,
-                colors: c,
-              ),
-              const SizedBox(width: 6),
-            ],
-            BillPayRequestCard(message: msg, isMe: _isMe),
-          ],
-        ),
-      );
+      return BillPayRequestCard(message: msg, isMe: _isMe);
     }
 
-    // A payment request, split or receipt shown as one calm card.
     final finance = ChatFinanceData.fromMessage(msg);
     if (finance != null) {
       // Launch edition: a request or split card does not appear while
@@ -472,24 +455,14 @@ class _State extends ConsumerState<PremiumMessageBubble>
           ref.watch(featureLockedProvider(LaunchFeature.send))) {
         return const SizedBox.shrink();
       }
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        child: Row(
-          mainAxisAlignment: _isMe
-              ? MainAxisAlignment.end
-              : MainAxisAlignment.start,
-          children: [
-            if (!_isMe && widget.showAvatar) ...[
-              _AvatarChip(
-                username: msg.senderUsername ?? '?',
-                avatarUrl: msg.senderAvatar,
-                colors: c,
-              ),
-              const SizedBox(width: 6),
-            ],
-            ChatFinanceMomentCard(data: finance, isMe: _isMe, tone: tone),
-          ],
-        ),
+      return ChatFinanceMomentCard(
+        data: finance,
+        isMe: _isMe,
+        tone: tone,
+        senderName: msg.senderUsername,
+        senderAvatar: msg.senderAvatar,
+        sentAt: msg.timestamp,
+        deliveryKey: 'finance:${msg.localId}',
       );
     }
 
@@ -500,45 +473,27 @@ class _State extends ConsumerState<PremiumMessageBubble>
       if (ref.watch(featureLockedProvider(LaunchFeature.send))) {
         return const SizedBox.shrink();
       }
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        child: Row(
-          mainAxisAlignment: _isMe
-              ? MainAxisAlignment.end
-              : MainAxisAlignment.start,
-          children: [
-            if (!_isMe && widget.showAvatar) ...[
-              _AvatarChip(
-                username: msg.senderUsername ?? '?',
-                avatarUrl: msg.senderAvatar,
-                colors: c,
-              ),
-              const SizedBox(width: 6),
-            ],
-            ChatMoneyCard(
-              amount: msg.amount ?? 0.0,
-              currency: msg.currency ?? 'GHS',
-              isMe: _isMe,
-              contactName: !_isMe ? (msg.senderUsername ?? 'Unknown') : '',
-              status:
-                  msg.metadata?['status']?.toString().toLowerCase() ??
-                  'completed',
-              isRequest: msg.kind == MessageKind.transferRequest,
-              reference: msg.metadata?['reference']?.toString(),
-              memo: msg.text.isNotEmpty ? msg.text : null,
-              timestamp: msg.timestamp,
-              skinId: msg.metadata?['cardSkin']?.toString(),
-              onAccept: msg.kind == MessageKind.transferRequest && !_isMe
-                  ? () => _respondToTransferRequest(context, c, msg)
-                  : null,
-              // Decline declines (it used to open the same Pay sheet as
-              // Accept).
-              onDecline: msg.kind == MessageKind.transferRequest && !_isMe
-                  ? () => _declineTransferRequest(context, msg)
-                  : null,
-            ),
-          ],
-        ),
+      return ChatMoneyCard(
+        amount: msg.amount,
+        currency: msg.currency ?? 'GHS',
+        isMe: _isMe,
+        contactName: !_isMe ? (msg.senderUsername ?? 'Unknown') : '',
+        contactAvatar: msg.senderAvatar,
+        status:
+            msg.metadata?['status']?.toString().toLowerCase() ?? 'completed',
+        isRequest: msg.kind == MessageKind.transferRequest,
+        reference: msg.metadata?['reference']?.toString(),
+        memo: msg.text.isNotEmpty ? msg.text : null,
+        timestamp: msg.timestamp,
+        skinId: msg.metadata?['cardSkin']?.toString(),
+        deliveryKey: 'transfer:${msg.localId}',
+        onAccept: msg.kind == MessageKind.transferRequest && !_isMe
+            ? () => _respondToTransferRequest(context, c, msg)
+            : null,
+        // Decline declines (it used to open the same Pay sheet as Accept).
+        onDecline: msg.kind == MessageKind.transferRequest && !_isMe
+            ? () => _declineTransferRequest(context, msg)
+            : null,
       );
     }
 

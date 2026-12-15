@@ -14,7 +14,9 @@
 //   3. THE COPY IS TRUE. No unprovable absolutes, and money is described in
 //      cedis, exact.
 //   4. THE TOUR BEHAVES. Five pages, by button or by swipe; the last page says
-//      "Get started"; both exits land on sign-in, where people sign up.
+//      "Get started" goes on into the conversation that creates the account
+//      when sign-up is the conversation (flag on, or the demo build), and to
+//      sign-in otherwise; Skip always goes to sign-in.
 //   5. REDUCED MOTION IS STILL. Scenes are shown at rest, nothing is left
 //      ticking, and a page change is a plain fade with no liquid turn.
 //   6. IT FITS. No layout exception at the smallest phone or at large text,
@@ -26,6 +28,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/intro/app_intro_screen.dart';
 import 'package:azaman/screens/intro/intro_art.dart';
@@ -53,7 +56,7 @@ class _FakeIntroStore implements IntroStore {
   }
 }
 
-Widget _app({IntroStore? store}) {
+Widget _app({IntroStore? store, bool conversation = false}) {
   final router = GoRouter(
     initialLocation: AzRoutes.intro,
     routes: [
@@ -66,11 +69,19 @@ Widget _app({IntroStore? store}) {
         builder: (context, state) =>
             const Scaffold(body: Text('LOGIN DESTINATION')),
       ),
+      GoRoute(
+        path: AzRoutes.welcome,
+        builder: (context, state) =>
+            const Scaffold(body: Text('WELCOME DESTINATION')),
+      ),
     ],
   );
   // AppIntroScreen watches themeProvider for the saved appearance and card
   // variant, so the harness has to provide a scope like the real app does.
-  return ProviderScope(child: MaterialApp.router(routerConfig: router));
+  return ProviderScope(
+    overrides: [conversationSignUpProvider.overrideWithValue(conversation)],
+    child: MaterialApp.router(routerConfig: router),
+  );
 }
 
 Future<void> _pumpIntro(
@@ -80,6 +91,7 @@ Future<void> _pumpIntro(
   double textScale = 1.0,
   bool reduceMotion = false,
   bool settle = true,
+  bool conversation = false,
 }) async {
   await tester.binding.setSurfaceSize(surface);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -88,7 +100,7 @@ Future<void> _pumpIntro(
   tester.platformDispatcher.accessibilityFeaturesTestValue =
       FakeAccessibilityFeatures(disableAnimations: reduceMotion);
   addTearDown(tester.platformDispatcher.clearAllTestValues);
-  await tester.pumpWidget(_app(store: store));
+  await tester.pumpWidget(_app(store: store, conversation: conversation));
   if (settle) await tester.pumpAndSettle();
 }
 
@@ -256,11 +268,10 @@ void main() {
   });
 
   group('the hand-off to sign-up', () {
-    testWidgets('9. Get started records the flag and hands off to sign-in', (
-      tester,
-    ) async {
+    testWidgets('9. Get started records the flag and goes on into the '
+        'conversation when sign-up is the conversation', (tester) async {
       final store = _FakeIntroStore();
-      await _pumpIntro(tester, store: store);
+      await _pumpIntro(tester, store: store, conversation: true);
 
       for (var i = 0; i < kIntroSlides.length - 1; i++) {
         await _tapNext(tester);
@@ -270,7 +281,23 @@ void main() {
 
       expect(store.seen, isTrue);
       expect(store.writes, 1);
+      expect(find.text('WELCOME DESTINATION'), findsOneWidget);
+    });
+
+    testWidgets('9b. with the flag off Get started hands off to sign-in, as '
+        'before', (tester) async {
+      final store = _FakeIntroStore();
+      await _pumpIntro(tester, store: store);
+
+      for (var i = 0; i < kIntroSlides.length - 1; i++) {
+        await _tapNext(tester);
+      }
+      await tester.tap(find.text('Get started'));
+      await tester.pumpAndSettle();
+
+      expect(store.writes, 1);
       expect(find.text('LOGIN DESTINATION'), findsOneWidget);
+      expect(find.text('WELCOME DESTINATION'), findsNothing);
     });
 
     testWidgets('10. Skip records the flag, goes to sign-in, and is not a '

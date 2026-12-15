@@ -198,7 +198,7 @@ class DemoSeedData {
               'senderId': 2,
               'senderUsername': 'Bella',
               'content': '',
-              'messageType': 'PEER_TRANSFER',
+              'messageType': 'TRANSFER_COMPLETED',
               'content': 'For the speaker rental',
               'metadata': {
                 'amount': 150.00,
@@ -209,8 +209,35 @@ class DemoSeedData {
               'createdAt': _hoursAgo(1, 45),
               'status': 'DELIVERED',
             },
-            // Finance moments: a split with per-person states the server
-            // confirmed, and a request that is still open.
+            // Finance moments: a bill from a restaurant, a split with
+            // per-person states the server confirmed, and a request that is
+            // still open.
+            {
+              'id': 'm101-4b',
+              'senderId': 2,
+              'senderUsername': 'Bella',
+              'content': '',
+              'messageType': 'FINANCE_MOMENT',
+              'metadata': {
+                'financeMoment': 'bill',
+                'businessName': "Chef Abby's",
+                'title': 'Table 6, Friday lunch',
+                'amountGhs': '312.00',
+                'status': 'PENDING',
+                'items': [
+                  {
+                    'name': 'Jollof and chicken',
+                    'qty': 2,
+                    'amountGhs': '160.00',
+                  },
+                  {'name': 'Waakye special', 'qty': 1, 'amountGhs': '70.00'},
+                  {'name': 'Fresh juice', 'qty': 3, 'amountGhs': '60.00'},
+                  {'name': 'Service charge', 'amountGhs': '22.00'},
+                ],
+              },
+              'createdAt': _hoursAgo(1, 30),
+              'status': 'DELIVERED',
+            },
             {
               'id': 'm101-5',
               'senderId': 2,
@@ -271,20 +298,11 @@ class DemoSeedData {
               'status': 'READ',
             },
             {
-              'id': 'm102-3',
-              'senderId': 3,
-              'senderUsername': 'Lamar',
-              'content': 'Sent you the GHS 200 for the susu',
-              'messageType': 'TEXT',
-              'createdAt': _hoursAgo(5),
-              'status': 'READ',
-            },
-            {
               'id': 'm102-4',
               'senderId': 3,
               'senderUsername': 'Lamar',
               'content': '',
-              'messageType': 'PEER_TRANSFER',
+              'messageType': 'TRANSFER_COMPLETED',
               'content': 'Susu contribution - August',
               'metadata': {
                 'amount': 200.00,
@@ -304,8 +322,14 @@ class DemoSeedData {
               'metadata': {
                 'financeMoment': 'receipt',
                 'title': 'Susu snacks order, Kaneshie',
+                'businessName': 'Kaneshie Snacks Corner',
                 'amountGhs': '64.50',
                 'status': 'PAID',
+                'items': [
+                  {'name': 'Meat pie', 'qty': 3, 'amountGhs': '30.00'},
+                  {'name': 'Bofrot', 'qty': 5, 'amountGhs': '17.50'},
+                  {'name': 'Sobolo 500ml', 'qty': 2, 'amountGhs': '17.00'},
+                ],
               },
               'createdAt': _hoursAgo(4, 30),
               'status': 'READ',
@@ -341,7 +365,7 @@ class DemoSeedData {
               'senderId': 1,
               'senderUsername': demoUsername,
               'content': '',
-              'messageType': 'PEER_TRANSFER',
+              'messageType': 'TRANSFER_COMPLETED',
               'content': 'Team meetup deposit',
               'metadata': {
                 'amount': 75.00,
@@ -651,6 +675,15 @@ class DemoSeedData {
       'liveCorporateRate': 15.45,
       'rateSource': 'YELLOWCARD',
       'lastSync': _minutesAgo(3),
+      // The freshness contract the app requires before it will use a rate,
+      // so a cedi transfer can be composed and reviewed in the demo.
+      'pair': 'USDC/GHS',
+      'settlementCurrency': 'USDC',
+      'displayCurrency': 'GHS',
+      'isFresh': true,
+      'lastExternalSync': DateTime.now().toUtc().toIso8601String(),
+      'externalRateAgeSeconds': 5,
+      'rateFreshnessMaxAgeSeconds': 900,
     },
   };
 
