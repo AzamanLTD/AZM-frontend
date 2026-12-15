@@ -18,10 +18,11 @@
 // page's doodles, thinning out before the lower tone, which follows the
 // member's card colour. Pages turn with a liquid reveal (intro_liquid_turn
 // .dart) by swipe or by the button. Skip and the last page's "Get started"
-// both record the local flag: Get started goes on into the conversation that
-// creates the account (which turns its steps the same way, see
-// lib/widgets/liquid_turn), Skip goes to sign-in for someone who already has
-// an account.
+// both record the local flag. Get started goes on into the conversation that
+// creates the account when sign-up is the conversation (Labs flag
+// `conversation_onboarding`, forced on in the demo build; its steps turn the
+// same way, see lib/widgets/liquid_turn); otherwise it goes to sign-in, as
+// Skip always does, for someone who already has an account.
 //
 // Reduced motion (the OS setting or the app's own override): every scene is
 // shown at rest, nothing moves, and a page change is a short plain fade.
@@ -39,6 +40,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/onboarding_conversation/conversation_animation.dart'
     show StaticAzamanMark;
 import 'package:azaman/providers/theme_provider.dart';
@@ -204,7 +206,12 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
   /// The flag is LOCAL and only local: this is the public tour, so it must
   /// never stand in for the authenticated setup's completion state.
   Future<void> _leave({required bool skipped}) async {
-    final to = skipped ? AzRoutes.login : AzRoutes.welcome;
+    // "Get started" goes into the conversation only where sign-up is the
+    // conversation (the Labs flag, or the demo build); otherwise it goes to
+    // sign-in like Skip.
+    final to = !skipped && ref.read(conversationSignUpProvider)
+        ? AzRoutes.welcome
+        : AzRoutes.login;
     if (_leaving) return;
     setState(() => _leaving = true);
     try {
@@ -214,9 +221,10 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
       // next launch; it must never trap the person here.
     }
     if (!mounted) return;
-    // "Get started" goes on into the conversation that creates the account,
-    // turning the page the same way. Skip goes to sign-in, where someone who
-    // already has an account (or a session) carries on.
+    // Where sign-up is the conversation, "Get started" goes on into it,
+    // turning the page the same way. Otherwise, and for Skip, it goes to
+    // sign-in, where someone who already has an account (or a session) carries
+    // on and a new person signs up.
     context.go(to);
   }
 

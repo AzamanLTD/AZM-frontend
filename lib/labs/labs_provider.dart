@@ -20,6 +20,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/config.dart';
 import 'package:azaman/labs/lab_flags.dart';
 
 /// Preference key. `az_` prefix, like the other local preferences.
@@ -155,4 +156,14 @@ final labsProvider = NotifierProvider<LabsNotifier, LabsState>(
 /// Whether the lab flag [id] is on. Unknown counts as off.
 final labEnabledProvider = Provider.family<bool, String>(
   (ref, id) => ref.watch(labsProvider.select((s) => s.isEnabled(id))),
+);
+
+/// Whether sign-up is the conversation. It follows the Labs flag
+/// `conversation_onboarding`, which stays off in a real build until the
+/// onboarding endpoints it calls are deployed, and the demo build forces it on
+/// so the flow can be seen without a server. Off means the previous form.
+final conversationSignUpProvider = Provider<bool>(
+  (ref) =>
+      AppConfig.demoMode ||
+      ref.watch(labEnabledProvider(LabIds.conversationOnboarding)),
 );
