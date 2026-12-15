@@ -2,6 +2,7 @@
 // way every native iOS navigation stack works. A custom PageTransitionsBuilder
 // cannot provide that gesture, so the theme hands iOS to the system builder.
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
