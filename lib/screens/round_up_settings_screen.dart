@@ -85,7 +85,7 @@ class _RoundUpSettingsScreenState extends ConsumerState<RoundUpSettingsScreen> {
         elevation: 0,
         leading: IconButton(
           icon: Icon(
-            HugeIconsSolid.arrowLeft01,
+            HugeIconsStroke.arrowLeft01,
             size: 20,
             color: colors.textPrimary,
           ),

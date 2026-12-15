@@ -60,7 +60,7 @@ class _P2PMarketListScreenState extends ConsumerState<P2PMarketListScreen> {
         scrolledUnderElevation: 0,
         leading: IconButton(
           icon: Icon(
-            HugeIconsSolid.arrowLeft01,
+            HugeIconsStroke.arrowLeft01,
             color: colors.textPrimary,
             size: 20,
           ),
