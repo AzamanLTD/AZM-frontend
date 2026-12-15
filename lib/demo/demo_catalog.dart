@@ -570,6 +570,8 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     '/business-market/dine-in/:tabId',
     '/business-market/dine-in/tab-demo-001',
     files: ['dinein_tab_screen.dart'],
+    hint:
+        'Split the bill, pay your part, ask a friend. Bella pays, Ibrah declines.',
   ),
   _r(
     'hotel-booking',
