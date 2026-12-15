@@ -1,7 +1,8 @@
 // =============================================================================
 // AZAMAN — DEMO: FUEL STATIONS, PUMPS AND PAYING AT THE PUMP
 //
-//   GET  /demo/fuel/stations           stations with prices per litre and pumps
+//   GET  /demo/fuel/stations           stations with prices per litre, pumps
+//                                      (which are in use) and the wallet in cedi
 //   POST /demo/fuel/pay                { stationId, pump, fuel, amountGhs }
 //
 // Demo mode only. The real server has no Fuel category yet, so these paths do
@@ -21,6 +22,8 @@ const List<Map<String, dynamic>> kDemoFuelStations = [
     'area': 'Airport, Accra',
     'pumps': 8,
     'open': '24 hours',
+    'busy': [2, 5, 6],
+    'accent': '#1E9E4A',
     'prices': {'PETROL': '14.99', 'DIESEL': '15.69', 'LPG': '12.40'},
   },
   {
@@ -29,6 +32,8 @@ const List<Map<String, dynamic>> kDemoFuelStations = [
     'area': 'Spintex, Accra',
     'pumps': 6,
     'open': '05:00 to 23:00',
+    'busy': [3],
+    'accent': '#E8352B',
     'prices': {'PETROL': '15.09', 'DIESEL': '15.79'},
   },
   {
@@ -37,6 +42,8 @@ const List<Map<String, dynamic>> kDemoFuelStations = [
     'area': 'Adum, Kumasi',
     'pumps': 4,
     'open': '06:00 to 22:00',
+    'busy': [1, 4],
+    'accent': '#2C6FD6',
     'prices': {'PETROL': '14.89', 'DIESEL': '15.55'},
   },
   {
@@ -45,13 +52,20 @@ const List<Map<String, dynamic>> kDemoFuelStations = [
     'area': 'Cape Coast',
     'pumps': 4,
     'open': '24 hours',
+    'busy': [2],
+    'accent': '#D93A5B',
     'prices': {'PETROL': '15.19', 'DIESEL': '15.89', 'LPG': '12.60'},
   },
 ];
 
 DemoReply? fuelHandler(DemoCall call) {
   if (call.method == 'GET' && call.path == '/demo/fuel/stations') {
-    return const DemoReply.ok({'success': true, 'stations': kDemoFuelStations});
+    final w = DemoWallet.current;
+    return DemoReply.ok({
+      'success': true,
+      'stations': kDemoFuelStations,
+      'walletGhs': _walletGhs(w),
+    });
   }
   if (call.method == 'POST' && call.path == '/demo/fuel/pay') {
     final st = kDemoFuelStations
@@ -76,6 +90,13 @@ DemoReply? fuelHandler(DemoCall call) {
         400,
         'The smallest fill is GH₵ 10.',
         code: 'AMOUNT_TOO_LOW',
+      );
+    }
+    if (((st['busy'] as List?) ?? const []).contains(pump)) {
+      return DemoReply.error(
+        409,
+        'Pump $pump is in use. Pick another pump.',
+        code: 'PUMP_BUSY',
       );
     }
     final w = DemoWallet.current;
@@ -108,8 +129,14 @@ DemoReply? fuelHandler(DemoCall call) {
         'amountGhs': amount.toStringAsFixed(2),
         'litres': (amount / price).toStringAsFixed(2),
         'pricePerLitre': price.toStringAsFixed(2),
+        'paidAt': DateTime.now().toUtc().toIso8601String(),
+        'walletGhs': _walletGhs(w),
       },
     });
   }
   return null;
 }
+
+/// The wallet in cedi: the USDC balance at the session's rate, two places.
+String _walletGhs(DemoWallet w) =>
+    (w.balance * DemoWallet.rate).toStringAsFixed(2);
