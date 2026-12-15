@@ -19,6 +19,7 @@
 // shared with the real backend overlay. The discovery seed validates chips
 // against it instead of inventing taxonomy IDs.
 import 'package:azaman/marketplace/mix/mix_models.dart' show MixTaxonomy;
+import 'package:azaman/visual/az_vertical_art.dart' show artDishUrlFor;
 import 'dart:math' as math;
 
 // Verified media assets (Base44 public CDN). Reused deterministically —
@@ -892,7 +893,7 @@ class DemoMarketplaceSeed {
                 'Spicy fried plantain cubes with ginger and pepper',
                 4.50,
                 ['spicy', 'veg'],
-                '',
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -901,7 +902,7 @@ class DemoMarketplaceSeed {
                 'Smoky one-pot rice in tomato-pepper sauce',
                 12.00,
                 ['veg'],
-                '',
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -910,7 +911,7 @@ class DemoMarketplaceSeed {
                 'Grilled spiced beef skewers with yaji rub',
                 8.50,
                 ['spicy'],
-                '',
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -919,7 +920,7 @@ class DemoMarketplaceSeed {
                 'Fresh avocado, tomato, red onion, lime dressing',
                 6.00,
                 ['veg'],
-                '',
+                'art',
                 restaurantBizId,
               ),
             ],
@@ -935,7 +936,7 @@ class DemoMarketplaceSeed {
                 'Rice & beans with spaghetti, egg, shito, and fried plantain',
                 14.50,
                 [],
-                '',
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -944,7 +945,7 @@ class DemoMarketplaceSeed {
                 'Grilled tilapia with fermented corn dough',
                 18.00,
                 [],
-                '',
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -953,7 +954,7 @@ class DemoMarketplaceSeed {
                 'Pounded cassava with goat light soup',
                 16.00,
                 ['spicy'],
-                '',
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -962,7 +963,7 @@ class DemoMarketplaceSeed {
                 'Bean stew with fried plantain',
                 10.00,
                 ['veg'],
-                '',
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -971,7 +972,7 @@ class DemoMarketplaceSeed {
                 'Rice balls in rich peanut soup with chicken',
                 15.00,
                 [],
-                '',
+                'art',
                 restaurantBizId,
               ),
             ],
@@ -987,7 +988,7 @@ class DemoMarketplaceSeed {
                 'Hibiscus iced tea with ginger',
                 3.00,
                 ['veg'],
-                '',
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -996,7 +997,7 @@ class DemoMarketplaceSeed {
                 'Freshly tapped from the Eastern Region',
                 4.00,
                 [],
-                '',
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -1005,7 +1006,7 @@ class DemoMarketplaceSeed {
                 'Corn drink with fermented milk',
                 3.50,
                 ['veg'],
-                '',
+                'art',
                 restaurantBizId,
               ),
             ],
@@ -1021,7 +1022,7 @@ class DemoMarketplaceSeed {
                 'Vanilla ice cream with caramelised plantain',
                 7.00,
                 ['veg'],
-                '',
+                'art',
                 restaurantBizId,
               ),
               _dish(
@@ -1030,7 +1031,7 @@ class DemoMarketplaceSeed {
                 'Three puff puffs with chocolate dip',
                 5.00,
                 ['veg'],
-                '',
+                'art',
                 restaurantBizId,
               ),
             ],
@@ -1053,7 +1054,7 @@ class DemoMarketplaceSeed {
                 'Double-spice plantain with groundnuts',
                 5.00,
                 ['spicy', 'veg'],
-                '',
+                'art',
                 restaurant2BizId,
               ),
               _dish(
@@ -1062,7 +1063,7 @@ class DemoMarketplaceSeed {
                 'Rice, lentils and pasta in tomato sauce',
                 9.00,
                 ['veg'],
-                '',
+                'art',
                 restaurant2BizId,
               ),
             ],
@@ -1078,7 +1079,7 @@ class DemoMarketplaceSeed {
                 'Yaji-rubbed grilled chicken thighs',
                 11.00,
                 ['spicy'],
-                '',
+                'art',
                 restaurant2BizId,
               ),
               _dish(
@@ -1087,7 +1088,7 @@ class DemoMarketplaceSeed {
                 'Stuffed with shito and served with banku',
                 22.00,
                 [],
-                '',
+                'art',
                 restaurant2BizId,
               ),
             ],
@@ -1121,7 +1122,7 @@ class DemoMarketplaceSeed {
                 'Spiced ginger juice over ice',
                 3.50,
                 ['veg'],
-                '',
+                'art',
                 restaurant2BizId,
               ),
             ],
@@ -1537,7 +1538,7 @@ class DemoMarketplaceSeed {
             'Rice & beans with spaghetti, egg, shito',
             14.50,
             [],
-            '',
+            'art',
             restaurantBizId,
           ),
           _dish(
@@ -1546,7 +1547,7 @@ class DemoMarketplaceSeed {
             'Smoky one-pot rice',
             12.00,
             ['veg'],
-            '',
+            'art',
             restaurantBizId,
           ),
         ],
@@ -1561,7 +1562,7 @@ class DemoMarketplaceSeed {
             'Yaji-rubbed grilled chicken thighs',
             11.00,
             ['spicy'],
-            '',
+            'art',
             restaurant2BizId,
           ),
           _dish(
@@ -1570,7 +1571,7 @@ class DemoMarketplaceSeed {
             'Rice, lentils and pasta in tomato sauce',
             9.00,
             ['veg'],
-            '',
+            'art',
             restaurant2BizId,
           ),
         ],
@@ -2599,7 +2600,10 @@ class DemoMarketplaceSeed {
     'description': description,
     'priceUsdc': price,
     'totalRevenue': 0,
-    'imageUrls': image.isEmpty ? <String>[] : [image],
+    // 'art' asks for our illustration of this kind of food; '' means no picture.
+    'imageUrls': image.isEmpty
+        ? <String>[]
+        : [image == 'art' ? artDishUrlFor(name, id.hashCode.abs() % 9) : image],
     'isActive': true,
     'totalOrders': 0,
     'tags': tags,

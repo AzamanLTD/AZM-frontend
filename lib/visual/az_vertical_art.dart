@@ -24,7 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart'
     show StayRoomKind, kStayFacadeAsset, stayRoomAsset;
 import 'package:azaman/marketplace/experiences/restaurant/eat_renders.dart'
-    show EatDishKind, eatDishAsset, kEatDiningAsset;
+    show EatDishKind, eatDishAsset, eatDishKindFor, kEatDiningAsset;
 import 'package:azaman/marketplace/portholes/porthole_scene.dart';
 import 'package:azaman/marketplace/shop/shop_storefront_render.dart'
     show ShopGoodsKind, shopGoodsAsset;
@@ -67,6 +67,10 @@ int artSeedOf(String text) {
   }
   return h;
 }
+
+/// The art address of the illustration for a dish of this name.
+String artDishUrlFor(String name, int seed) =>
+    '${kArtScheme}dish:${(eatDishKindFor(name)?.name ?? 'bowl')}:$seed';
 
 /// Builds the art for an `art:` address, or null when it is not one.
 Widget? azArtFromUrl(String? url, {BoxFit fit = BoxFit.cover}) {
