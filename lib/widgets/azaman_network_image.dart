@@ -67,8 +67,7 @@ class AzamanNetworkImage extends ConsumerWidget {
     double h,
   ) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final targetW = (w * dpr).round();
-    final targetH = (h * dpr).round();
+    final decode = decodeSizeFor(fit: fit, width: w, height: h, dpr: dpr);
 
     Widget image;
     if (imageUrl == null || imageUrl!.isEmpty) {
@@ -80,8 +79,8 @@ class AzamanNetworkImage extends ConsumerWidget {
         width: width,
         height: height,
         fit: fit,
-        memCacheWidth: targetW,
-        memCacheHeight: targetH,
+        memCacheWidth: decode.width,
+        memCacheHeight: decode.height,
         fadeInDuration: MotionTokens.control,
         placeholder: placeholder ?? (_, __) => _shimmerBlock(colors, w, h),
         errorWidget: errorWidget ?? (_, __, ___) => _fallback(colors, w, h),
@@ -91,6 +90,39 @@ class AzamanNetworkImage extends ConsumerWidget {
     return borderRadius != null
         ? ClipRRect(borderRadius: borderRadius!, child: image)
         : image;
+  }
+
+  /// How large to decode a picture shown in a [width] x [height] box.
+  ///
+  /// Flutter treats a decode size with BOTH sides set as an exact target
+  /// (like BoxFit.fill): the bitmap is warped to the box before the fit is
+  /// applied, so a 4:3 photo in a square tile came out stretched. Only
+  /// BoxFit.fill may set both. Every other fit sets one side so the aspect
+  /// ratio of the photo survives, and cover over-decodes a little (1.5x the
+  /// longer side) so a photo wider or taller than the box is not upscaled soft.
+  @visibleForTesting
+  static ({int? width, int? height}) decodeSizeFor({
+    required BoxFit fit,
+    required double width,
+    required double height,
+    required double dpr,
+  }) {
+    final w = (width * dpr).round();
+    final h = (height * dpr).round();
+    switch (fit) {
+      case BoxFit.fill:
+        return (width: w, height: h);
+      case BoxFit.fitHeight:
+        return (width: null, height: h);
+      case BoxFit.cover:
+        final side = ((width > height ? width : height) * dpr * 1.5).round();
+        return (width: side, height: null);
+      case BoxFit.fitWidth:
+      case BoxFit.contain:
+      case BoxFit.none:
+      case BoxFit.scaleDown:
+        return (width: w, height: null);
+    }
   }
 
   Widget _shimmerBlock(AzamanColors colors, double w, double h) => Container(
