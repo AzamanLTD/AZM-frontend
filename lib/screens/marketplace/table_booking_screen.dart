@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/experiences/restaurant/eat_renders.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/table_booking_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -255,6 +256,12 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
                   _booked(lower, _justBooked!),
                   const SizedBox(height: 14),
                 ],
+                EatDiningRoom(
+                  partySize: _party,
+                  mutedColor: lower.textTertiary,
+                  textColor: lower.textPrimary,
+                ),
+                const SizedBox(height: 14),
                 _times(lower),
                 const SizedBox(height: 14),
                 _waitlist(lower),

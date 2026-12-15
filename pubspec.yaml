@@ -228,6 +228,7 @@ flutter:
     - assets/chat_wallpapers/
     - assets/visual/pouch/
     - assets/visual/vehicles/
+    - assets/render/eat/
     - assets/render/stay/
 
   # Bundled Inter variable font (replaces runtime GoogleFonts.inter() fetch
