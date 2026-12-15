@@ -840,7 +840,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                           // hard edge, no corner radius.
                           Container(
                             key: const ValueKey('marketplace-tone-blend'),
-                            height: 18,
+                            height: 10,
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
                                 begin: Alignment.topCenter,
@@ -1417,7 +1417,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   Widget _topSearch(AzamanColors colors) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 10),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
       child: AzGlassSurface(
         key: const ValueKey('marketplace-top-search-box'),
         tier: AzGlassTier.frosted,
