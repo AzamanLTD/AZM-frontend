@@ -52,7 +52,9 @@ ThemeData _theme(bool dark) {
 
 void main() {
   for (final dark in [false, true]) {
-    for (final request in [false, true]) {
+    // The Request composer moved to the Pay screen's Request mode; Receive
+    // is the code and one "Request an amount" action.
+    for (final request in [false]) {
       final name = '360dp_${dark ? 'dark' : 'light'}_${request ? 'request' : 'receive'}';
       testWidgets('receive capture $name', (tester) async {
         SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
