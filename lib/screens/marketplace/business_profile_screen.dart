@@ -40,6 +40,7 @@ import 'package:animations/animations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'package:azaman/marketplace/shop/shop_storefront_render.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
@@ -773,6 +774,17 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       key: const Key('storefront-retail'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+          child: ShopStorefrontHero(
+            categoryNames: [
+              for (final section in _menuSections)
+                if (section.products.isNotEmpty) section.name,
+            ],
+            storeName: business.businessName,
+            mutedColor: colors.textTertiary,
+          ),
+        ),
         BusinessBookTab(
           business: shelf,
           colors: colors,
