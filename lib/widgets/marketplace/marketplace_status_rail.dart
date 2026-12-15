@@ -114,10 +114,15 @@ class MarketplaceExpandedStories extends ConsumerWidget {
   final void Function(String businessProfileId) onOpenBusiness;
   final VoidCallback? onBrowsePressed;
 
+  /// The row's horizontal controller, so the story morph can start each
+  /// flight from where an avatar really is.
+  final ScrollController? controller;
+
   const MarketplaceExpandedStories({
     super.key,
     required this.onOpenBusiness,
     this.onBrowsePressed,
+    this.controller,
   });
 
   @override
@@ -145,6 +150,7 @@ class MarketplaceExpandedStories extends ConsumerWidget {
                   StoryRailMetrics.labelGap +
                   StoryRailMetrics.label,
               child: ListView.separated(
+                controller: controller,
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 itemCount: following.length,
@@ -244,6 +250,7 @@ class MarketplaceExpandedStories extends ConsumerWidget {
                 StoryRailMetrics.labelGap +
                 StoryRailMetrics.label,
             child: ListView.separated(
+              controller: controller,
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               itemCount: 5,

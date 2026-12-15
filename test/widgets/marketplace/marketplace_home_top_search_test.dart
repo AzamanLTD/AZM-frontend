@@ -17,6 +17,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:azaman/widgets/stories/story_rail_collapse.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/models/business_models.dart';
@@ -104,8 +105,10 @@ Future<_RecordingSearch> _pump(
   WidgetTester tester, {
   ThemeProvider? theme,
   String? initialCategory,
+  Size size = const Size(390, 844),
+  double textScale = 1.0,
 }) async {
-  await tester.binding.setSurfaceSize(const Size(390, 844));
+  await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final themeProv =
       theme ?? (await tester.runAsync(() => _theme(dark: false)))!;
@@ -123,6 +126,12 @@ Future<_RecordingSearch> _pump(
         themeProvider.overrideWith((ref) => themeProv),
       ],
       child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: MarketplaceHomeScreen(initialCategory: initialCategory),
       ),
     ),
@@ -149,69 +158,99 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('top search', () {
-    _testScreen('a bold title and one clean search field sit at the TOP, '
-        'above stories, the category controls and the results', (tester) async {
-      await _pump(tester);
+    // M2: the open story row is the row directly under the title row at
+    // every phone size and at large text; the search field is pushed below.
+    for (final c in <(String, Size, double)>[
+      ('360x640', const Size(360, 640), 1.0),
+      ('390x844', const Size(390, 844), 1.0),
+      ('412x915', const Size(412, 915), 1.0),
+      ('390x844 large text', const Size(390, 844), 2.0),
+    ]) {
+      _testScreen(
+        'the story row opens directly under the title row at ${c.$1}',
+        (tester) async {
+          await _pump(tester, size: c.$2, textScale: c.$3);
+          final title = tester.getRect(
+            find.byKey(const ValueKey('marketplace-title')),
+          );
+          final rail = tester.getRect(
+            find.byKey(const ValueKey('marketplace_story_rail_extent')),
+          );
+          final field = tester.getRect(
+            find.byKey(const ValueKey('marketplace-top-search-box')),
+          );
+          expect(rail.height, closeTo(StoryRailCollapse.extentPx, 0.5));
+          expect(rail.top, greaterThanOrEqualTo(title.bottom - 1));
+          expect(field.top, greaterThanOrEqualTo(rail.bottom - 1));
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
 
-      final title = find.byKey(const ValueKey('marketplace-title'));
-      final field = find.byKey(const ValueKey('marketplace-top-search'));
-      expect(title, findsOneWidget);
-      expect(find.text('Marketplace'), findsOneWidget);
-      expect(field, findsOneWidget);
-      expect(find.text('Search shops, food and stays'), findsOneWidget);
+    _testScreen(
+      'a bold title, the story row and one clean search field sit at the '
+      'TOP, above the category controls and the results',
+      (tester) async {
+        await _pump(tester);
 
-      final titleStyle = tester.widget<Text>(title).style!;
-      expect(titleStyle.fontWeight, FontWeight.w800);
+        final title = find.byKey(const ValueKey('marketplace-title'));
+        final field = find.byKey(const ValueKey('marketplace-top-search'));
+        expect(title, findsOneWidget);
+        expect(find.text('Marketplace'), findsOneWidget);
+        expect(field, findsOneWidget);
+        expect(find.text('Search shops, food and stays'), findsOneWidget);
 
-      final fieldRect = tester.getRect(field);
-      expect(fieldRect.top, greaterThan(tester.getRect(title).bottom - 1));
-      expect(
-        fieldRect.bottom,
-        lessThan(
-          tester
-                  .getRect(
-                    find.byKey(const ValueKey('marketplace_story_rail_extent')),
-                  )
-                  .top +
-              1,
-        ),
-      );
-      expect(
-        fieldRect.bottom,
-        lessThan(
-          tester
-              .getRect(find.byKey(const ValueKey('marketplace-category-dial')))
-              .top,
-        ),
-      );
-      expect(
-        fieldRect.bottom,
-        lessThan(tester.getRect(find.byType(BusinessGridCard).first).top),
-      );
+        final titleStyle = tester.widget<Text>(title).style!;
+        expect(titleStyle.fontWeight, FontWeight.w800);
 
-      // A full stadium pill on the glass layer, about 52dp tall, with no
-      // cast shadow and no outline border on the field.
-      final boxFinder = find.byKey(
-        const ValueKey('marketplace-top-search-box'),
-      );
-      final glass = tester.widget<AzGlassSurface>(boxFinder);
-      final boxRect = tester.getRect(boxFinder);
-      expect(boxRect.height, closeTo(52, 0.5));
-      expect(glass.borderRadius.topLeft.x, closeTo(boxRect.height / 2, 0.5));
-      expect(glass.borderRadius.bottomRight.x, glass.borderRadius.topLeft.x);
-      expect(glass.castShadow, isFalse);
-      final input = tester.widget<TextField>(field).decoration!;
-      expect(input.border, InputBorder.none);
-      expect(input.enabledBorder, InputBorder.none);
-      expect(input.focusedBorder, InputBorder.none);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('marketplace-top-search-box')),
-          matching: find.byIcon(HugeIconsStroke.search01),
-        ),
-        findsOneWidget,
-      );
-    });
+        final fieldRect = tester.getRect(field);
+        expect(fieldRect.top, greaterThan(tester.getRect(title).bottom - 1));
+        // M2: the open story row is the row directly under the title row
+        // (the collapsed stories' place); the search field sits below it.
+        final rail = tester.getRect(
+          find.byKey(const ValueKey('marketplace_story_rail_extent')),
+        );
+        expect(rail.top, greaterThan(tester.getRect(title).bottom - 1));
+        expect(fieldRect.top, greaterThan(rail.bottom - 1));
+        expect(
+          fieldRect.bottom,
+          lessThan(
+            tester
+                .getRect(
+                  find.byKey(const ValueKey('marketplace-category-dial')),
+                )
+                .top,
+          ),
+        );
+        expect(
+          fieldRect.bottom,
+          lessThan(tester.getRect(find.byType(BusinessGridCard).first).top),
+        );
+
+        // A full stadium pill on the glass layer, about 52dp tall, with no
+        // cast shadow and no outline border on the field.
+        final boxFinder = find.byKey(
+          const ValueKey('marketplace-top-search-box'),
+        );
+        final glass = tester.widget<AzGlassSurface>(boxFinder);
+        final boxRect = tester.getRect(boxFinder);
+        expect(boxRect.height, closeTo(52, 0.5));
+        expect(glass.borderRadius.topLeft.x, closeTo(boxRect.height / 2, 0.5));
+        expect(glass.borderRadius.bottomRight.x, glass.borderRadius.topLeft.x);
+        expect(glass.castShadow, isFalse);
+        final input = tester.widget<TextField>(field).decoration!;
+        expect(input.border, InputBorder.none);
+        expect(input.enabledBorder, InputBorder.none);
+        expect(input.focusedBorder, InputBorder.none);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('marketplace-top-search-box')),
+            matching: find.byIcon(HugeIconsStroke.search01),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
 
     _testScreen('typing drives the AUTHORITATIVE provider and runs the live '
         'search after the debounce', (tester) async {

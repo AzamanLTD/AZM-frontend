@@ -8,6 +8,7 @@ import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/screens/friends/friends_hub_screen.dart';
 import 'package:azaman/widgets/stories/story_morph_overlay.dart';
+import 'package:azaman/widgets/stories/story_rail_slot.dart';
 
 class _FakeFriends extends FriendProvider {
   _FakeFriends(super.ref, int count) {
@@ -129,7 +130,9 @@ void main() {
     tester,
   ) async {
     await _pump(tester);
-    final origin = tester.getTopLeft(_scroll);
+    // The open row sits in the story slot, the row directly under the
+    // collapsed stories' place in the header.
+    final origin = tester.getTopLeft(find.byType(StoryRailSlot));
     final rail = find.byKey(const ValueKey('inbox_story_rail_list'));
     final rowRings = tester.widgetList(ringsIn(rail)).length;
     expect(rowRings, greaterThanOrEqualTo(2));
@@ -205,7 +208,7 @@ void main() {
       expect(tester.widgetList(fliers).length, 4);
 
       // Group 0 sits between its stack slot and its row place.
-      final rowOrigin = tester.getTopLeft(_scroll);
+      final rowOrigin = tester.getTopLeft(find.byType(StoryRailSlot));
       final stackOrigin = tester.getTopLeft(
         find.byKey(const ValueKey('inbox_story_rail_compact')),
       );

@@ -34,27 +34,92 @@ import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/story_ring.dart';
 import 'package:azaman/widgets/stories/inbox_story_rail_sliver.dart';
 import 'package:azaman/widgets/stories/story_rail_compact.dart';
 import 'package:azaman/widgets/stories/story_rail_strip.dart';
 
-/// Where things sit at either end of the morph, in viewport coordinates
-/// (the top-left of the inbox scroll view).
+/// Where the open row's avatars sit inside its frame (the story rail slot's
+/// top-left): the first avatar's inset, the distance between avatars and the
+/// space above the ring. The chat row and the marketplace row differ only
+/// in these three numbers, so one morph serves both.
+@immutable
+class StoryMorphLayout {
+  const StoryMorphLayout({
+    required this.rowInset,
+    required this.rowPitch,
+    required this.ringTop,
+  });
+
+  /// Chat: the row pads 20 either side, rings 64 wide, 14 apart.
+  static const StoryMorphLayout chat = StoryMorphLayout(
+    rowInset: AzSpace.xl,
+    rowPitch: StoryRailMetrics.ring + (AzSpace.lg - 2),
+    ringTop: StoryRailMetrics.verticalPad,
+  );
+
+  /// Marketplace: the row pads 16, each item is a 68 wide column holding the
+  /// 64 ring, 14 apart, and the ring sits at the row's top.
+  static const StoryMorphLayout marketplace = StoryMorphLayout(
+    rowInset: 16 + (68 - StoryRailMetrics.ring) / 2,
+    rowPitch: 68 + (AzSpace.lg - 2),
+    ringTop: 0,
+  );
+
+  final double rowInset;
+  final double rowPitch;
+  final double ringTop;
+
+  Offset rowCentre(int k, {double scrollX = 0}) => Offset(
+    rowInset + k * rowPitch + StoryRailMetrics.ring / 2 - scrollX,
+    ringTop + StoryRailMetrics.ring / 2,
+  );
+
+  double get rowLabelTop =>
+      ringTop + StoryRailMetrics.ring + StoryRailMetrics.labelGap;
+}
+
+/// One avatar of the morph, in row order.
+@immutable
+class StoryMorphItem {
+  const StoryMorphItem({
+    required this.avatarUrl,
+    required this.counts,
+    required this.label,
+    required this.slot,
+    this.fades = false,
+    this.cullable = false,
+    this.isMe = false,
+  });
+
+  final String? avatarUrl;
+  final StoryRingCounts counts;
+  final String label;
+
+  /// Which of the three collapsed stack places it folds into (0..2).
+  final int slot;
+
+  /// Fades in as it unfolds instead of travelling from a stack place (the
+  /// avatars past the third, and "My story").
+  final bool fades;
+
+  /// Skipped while it is far outside the screen.
+  final bool cullable;
+  final bool isMe;
+}
+
+/// Where things sit at either end of the morph, in the open row's frame, for
+/// the chat row (the marketplace passes its own [StoryMorphLayout]).
 abstract final class StoryMorphGeometry {
   /// The open row: item k (k = 0 is "My story"; k = i + 1 is story group i).
   static const double rowInset = AzSpace.xl;
   static const double rowPitch = StoryRailMetrics.ring + (AzSpace.lg - 2);
 
-  static Offset rowCentre(int k, {double scrollX = 0}) => Offset(
-    rowInset + k * rowPitch + StoryRailMetrics.ring / 2 - scrollX,
-    StoryRailMetrics.verticalPad + StoryRailMetrics.ring / 2,
-  );
+  static Offset rowCentre(int k, {double scrollX = 0}) =>
+      StoryMorphLayout.chat.rowCentre(k, scrollX: scrollX);
 
-  static double get rowLabelTop =>
-      StoryRailMetrics.verticalPad +
-      StoryRailMetrics.ring +
-      StoryRailMetrics.labelGap;
+  static double get rowLabelTop => StoryMorphLayout.chat.rowLabelTop;
 
   /// The collapsed stack: slot j (0..2) of the compact strip.
   static Offset stackCentre(int j) => Offset(
@@ -67,8 +132,8 @@ abstract final class StoryMorphGeometry {
   /// Progress of item [k] given rail progress [p] (0 collapsed, 1 open).
   /// Items further along the row trail slightly, so the row unfurls from
   /// the left the way Telegram's does, and folds back right-first.
-  static double itemProgress(double p, int k) {
-    final lag = math.min(k, 6) * 0.035;
+  static double itemProgress(double p, int k, {bool stagger = true}) {
+    final lag = stagger ? math.min(k, 6) * 0.035 : 0.0;
     return ((p - lag) / (1 - lag)).clamp(0.0, 1.0);
   }
 
@@ -84,27 +149,46 @@ abstract final class StoryMorphGeometry {
 class StoryMorphOverlay extends ConsumerWidget {
   const StoryMorphOverlay({
     super.key,
-    required this.scroll,
+    this.scroll,
+    this.progress,
     this.railScroll,
     this.rowAnchor,
     this.stackAnchor,
-  });
+    this.items,
+    this.collapsedLabel,
+    this.layout = StoryMorphLayout.chat,
+  }) : assert(
+         scroll != null || progress != null,
+         'The morph needs the rail progress: a scroll controller or a value.',
+       );
 
-  /// Where the open row's frame starts (the inbox scroll view), when the
-  /// overlay covers more than the scroll view. Null: the overlay's own
-  /// top-left.
+  /// Where the open row's frame starts (the rail slot), when the overlay
+  /// covers more than that. Null: the overlay's own top-left.
   final GlobalKey? rowAnchor;
 
-  /// Where the collapsed stack's frame starts. The chat list keeps the
-  /// stack in the title's place, above the scroll view, so the avatars fly
-  /// up into the header. Null: the overlay's own top-left.
+  /// Where the collapsed stack's frame starts. Both hosts keep the stack in
+  /// the title's place, above the rows, so the avatars fly up into the
+  /// header. Null: the overlay's own top-left.
   final GlobalKey? stackAnchor;
 
   /// The inbox's vertical controller (the rail's open/closed progress).
-  final ScrollController scroll;
+  final ScrollController? scroll;
+
+  /// The rail's open/closed progress when its host owns it (the marketplace:
+  /// scroll plus the explicit expansion). Used instead of [scroll].
+  final double? progress;
 
   /// The open row's horizontal controller, when the row scrolls sideways.
   final ScrollController? railScroll;
+
+  /// The avatars, in row order. Null: chat's own, "My story" then the feed.
+  final List<StoryMorphItem>? items;
+
+  /// The collapsed stack's caption; set with [items].
+  final String? collapsedLabel;
+
+  /// Where the open row puts its avatars inside the slot.
+  final StoryMorphLayout layout;
 
   /// Rail progress from the inbox position: 0 collapsed, 1 open.
   static double progressOf(ScrollController c) {
@@ -123,6 +207,12 @@ class StoryMorphOverlay extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
+    // Still (and reduced motion, which resolves to Still): nothing flies,
+    // the real row shows as it is. Lite flies the avatars together; Full
+    // lets the row unfurl from the left.
+    final tier = azTierOf(context, ref);
+    if (tier == AzTier.still) return const SizedBox.shrink();
+    final stagger = tier == AzTier.full;
     final groups = ref.watch(
       storyFeedProvider.select((f) => f.valueOrNull ?? const <StoryGroup>[]),
     );
@@ -130,14 +220,38 @@ class StoryMorphOverlay extends ConsumerWidget {
       authProvider.select((a) => a.user?.profilePictureUrl),
     );
     final unseen = groups.where((g) => g.hasUnseen).length;
+    final morphItems =
+        items ??
+        <StoryMorphItem>[
+          StoryMorphItem(
+            avatarUrl: myAvatar,
+            counts: const StoryRingCounts.empty(),
+            label: 'My story',
+            slot: 0,
+            fades: true,
+            isMe: true,
+          ),
+          for (var i = 0; i < groups.length; i++)
+            StoryMorphItem(
+              avatarUrl: groups[i].authorAvatarUrl,
+              counts: StoryRingCounts.fromGroup(groups[i]),
+              label: groups[i].authorUsername,
+              slot: math.min(i, 2),
+              fades: i >= 3,
+              cullable: i >= 3,
+            ),
+        ];
+    final stackCount = math.min(3, morphItems.where((e) => !e.isMe).length);
+    final stackCaption =
+        collapsedLabel ?? (unseen > 0 ? '$unseen new' : 'Stories');
     final listenables = <Listenable>[
-      scroll,
+      if (scroll != null) scroll!,
       if (railScroll != null) railScroll!,
     ];
     final overlayContext = context;
 
     // The offset of an anchor from the overlay, read from the last layout
-    // (the header and the scroll view do not move while the rail does).
+    // (the header and the rows do not move while the rail does).
     Offset shiftOf(GlobalKey? anchor) {
       if (anchor == null) return Offset.zero;
       final me = overlayContext.findRenderObject();
@@ -152,13 +266,12 @@ class StoryMorphOverlay extends ConsumerWidget {
         child: AnimatedBuilder(
           animation: Listenable.merge(listenables),
           builder: (context, _) {
-            final p = progressOf(scroll);
+            final p = progress ?? progressOf(scroll!);
             if (!inFlight(p)) return const SizedBox.shrink();
             final scrollX = (railScroll?.hasClients ?? false)
                 ? railScroll!.offset
                 : 0.0;
             final width = MediaQuery.sizeOf(context).width;
-            final stackCount = math.min(3, groups.length);
             final rowShift = shiftOf(rowAnchor);
             final stackShift = shiftOf(stackAnchor);
             final inTitle = stackAnchor != null;
@@ -190,7 +303,7 @@ class StoryMorphOverlay extends ConsumerWidget {
                         Flexible(
                           fit: inTitle ? FlexFit.loose : FlexFit.tight,
                           child: Text(
-                            unseen > 0 ? '$unseen new' : 'Stories',
+                            stackCaption,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AzText.caption.copyWith(
@@ -212,19 +325,11 @@ class StoryMorphOverlay extends ConsumerWidget {
 
             // Avatars, back to front: later items first so the stack's
             // left-most avatar ends on top, as in the strip.
-            Widget flier({
-              required int k,
-              required int slot,
-              required String? avatarUrl,
-              required StoryRingCounts counts,
-              required bool fades,
-              String? label,
-              bool isMe = false,
-            }) {
-              final t = StoryMorphGeometry.itemProgress(p, k);
-              final from = stackShift + StoryMorphGeometry.stackCentre(slot);
-              final to =
-                  rowShift + StoryMorphGeometry.rowCentre(k, scrollX: scrollX);
+            Widget flier(int k, StoryMorphItem item) {
+              final t = StoryMorphGeometry.itemProgress(p, k, stagger: stagger);
+              final from =
+                  stackShift + StoryMorphGeometry.stackCentre(item.slot);
+              final to = rowShift + layout.rowCentre(k, scrollX: scrollX);
               // Position and size move together, 1:1 with the finger: the
               // pitch (14 → 78) and the size (24 → 64) open in step, so the
               // avatars overlap like the stack early and separate cleanly as
@@ -235,7 +340,7 @@ class StoryMorphOverlay extends ConsumerWidget {
                 StoryRailMetrics.ring,
                 t,
               )!;
-              final opacity = fades ? t * t : 1.0;
+              final opacity = item.fades ? t * t : 1.0;
               final labelOpacity = StoryMorphGeometry.rowLabelOpacity(p);
               return Positioned(
                 left: centre.dx - StoryRailMetrics.ring / 2,
@@ -254,11 +359,11 @@ class StoryMorphOverlay extends ConsumerWidget {
                           alignment: Alignment.bottomRight,
                           children: [
                             StoryRing(
-                              avatarUrl: avatarUrl,
-                              counts: counts,
+                              avatarUrl: item.avatarUrl,
+                              counts: item.counts,
                               size: size,
                             ),
-                            if (isMe)
+                            if (item.isMe)
                               Container(
                                 width: size * 0.31,
                                 height: size * 0.31,
@@ -281,20 +386,20 @@ class StoryMorphOverlay extends ConsumerWidget {
                           ],
                         ),
                       ),
-                      if (label != null && labelOpacity > 0)
+                      if (labelOpacity > 0)
                         Padding(
                           padding: EdgeInsets.only(
                             top: math.max(
                               0,
                               rowShift.dy +
-                                  StoryMorphGeometry.rowLabelTop -
+                                  layout.rowLabelTop -
                                   (centre.dy + size / 2),
                             ),
                           ),
                           child: Opacity(
                             opacity: labelOpacity,
                             child: Text(
-                              label,
+                              item.label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
@@ -310,38 +415,18 @@ class StoryMorphOverlay extends ConsumerWidget {
               );
             }
 
-            for (var i = groups.length - 1; i >= 0; i--) {
-              final k = i + 1;
-              final rowX = StoryMorphGeometry.rowCentre(k, scrollX: scrollX).dx;
+            for (var k = morphItems.length - 1; k >= 0; k--) {
+              final item = morphItems[k];
               // Only what is or will be on screen.
-              if (i >= 3 &&
-                  (rowX < -StoryRailMetrics.ring ||
-                      rowX > width + StoryRailMetrics.ring))
-                continue;
-              final g = groups[i];
-              children.add(
-                flier(
-                  k: k,
-                  slot: math.min(i, 2),
-                  avatarUrl: g.authorAvatarUrl,
-                  counts: StoryRingCounts.fromGroup(g),
-                  fades: i >= 3,
-                  label: g.authorUsername,
-                ),
-              );
+              if (item.cullable) {
+                final rowX = layout.rowCentre(k, scrollX: scrollX).dx;
+                if (rowX < -StoryRailMetrics.ring ||
+                    rowX > width + StoryRailMetrics.ring) {
+                  continue;
+                }
+              }
+              children.add(flier(k, item));
             }
-            // "My story" folds into the first slot and fades.
-            children.add(
-              flier(
-                k: 0,
-                slot: 0,
-                avatarUrl: myAvatar,
-                counts: const StoryRingCounts.empty(),
-                fades: true,
-                label: 'My story',
-                isMe: true,
-              ),
-            );
 
             return Stack(clipBehavior: Clip.hardEdge, children: children);
           },

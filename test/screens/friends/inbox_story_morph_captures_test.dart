@@ -12,6 +12,7 @@ import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/screens/friends/friends_hub_screen.dart';
+import 'package:azaman/visual/az_light.dart' show azClockProvider;
 import 'package:azaman/widgets/stories/story_rail_strip.dart';
 
 class _FakeFriends extends FriendProvider {
@@ -105,6 +106,8 @@ Future<ScrollController> _pump(
         friendProvider.overrideWith((ref) => _FakeFriends(ref, friends)),
         storyFeedProvider.overrideWith((ref) => _FakeFeed(_stories())),
         groupListProvider.overrideWith(() => _FakeGroups(_groups())),
+        // A fixed clock, so nothing time-of-day driven can change a capture.
+        azClockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 15, 12)),
       ],
       child: MediaQuery(
         data: MediaQueryData(
