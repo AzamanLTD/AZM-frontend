@@ -9,9 +9,6 @@ import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/models/user_model.dart';
-import 'package:azaman/screens/auth/signup_screen.dart';
-import 'package:azaman/labs/lab_flags.dart';
-import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/widgets/google_logo.dart';
 import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/router/auth_guard.dart';
@@ -97,16 +94,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   void _goBackStep() => _transitionTo(_stepProviders);
 
   void _openSignUp() {
-    // Labs flag: sign-up as a conversation. Off by default, so the form below
-    // stays the way in until the owner turns the flag on.
-    if (ref.read(labEnabledProvider(LabIds.conversationOnboarding))) {
-      context.push(AzRoutes.welcome);
-      return;
-    }
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => const SignUpScreen()),
-    );
+    // Sign-up is the conversation, the same one the tour hands off to.
+    context.push(AzRoutes.welcome);
   }
 
   Future<void> _login() async {
@@ -208,10 +197,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               () => _errorMessage =
                   'No profile linked to this account. Please sign up to continue.',
             );
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SignUpScreen()),
-            );
+            context.push(AzRoutes.welcome);
             break;
 
           case AuthStatus.unauthenticated:

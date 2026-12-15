@@ -14,7 +14,8 @@
 //   3. THE COPY IS TRUE. No unprovable absolutes, and money is described in
 //      cedis, exact.
 //   4. THE TOUR BEHAVES. Five pages, by button or by swipe; the last page says
-//      "Get started"; both exits land on sign-in, where people sign up.
+//      "Get started" goes on into the conversation that creates the account;
+//      Skip goes to sign-in, for someone who already has one.
 //   5. REDUCED MOTION IS STILL. Scenes are shown at rest, nothing is left
 //      ticking, and a page change is a plain fade with no liquid turn.
 //   6. IT FITS. No layout exception at the smallest phone or at large text,
@@ -65,6 +66,11 @@ Widget _app({IntroStore? store}) {
         path: AzRoutes.login,
         builder: (context, state) =>
             const Scaffold(body: Text('LOGIN DESTINATION')),
+      ),
+      GoRoute(
+        path: AzRoutes.welcome,
+        builder: (context, state) =>
+            const Scaffold(body: Text('WELCOME DESTINATION')),
       ),
     ],
   );
@@ -256,7 +262,7 @@ void main() {
   });
 
   group('the hand-off to sign-up', () {
-    testWidgets('9. Get started records the flag and hands off to sign-in', (
+    testWidgets('9. Get started records the flag and goes on into sign-up', (
       tester,
     ) async {
       final store = _FakeIntroStore();
@@ -270,7 +276,7 @@ void main() {
 
       expect(store.seen, isTrue);
       expect(store.writes, 1);
-      expect(find.text('LOGIN DESTINATION'), findsOneWidget);
+      expect(find.text('WELCOME DESTINATION'), findsOneWidget);
     });
 
     testWidgets('10. Skip records the flag, goes to sign-in, and is not a '

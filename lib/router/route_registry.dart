@@ -170,7 +170,7 @@ abstract final class AzRoutes {
   static const intro = '/intro';
   static const onboarding = '/onboarding';
 
-  /// The conversational sign-up (Labs flag `conversation_onboarding`).
+  /// The conversational sign-up: the one way to create an account.
   /// Public: the person has no account yet.
   static const welcome = '/welcome';
 

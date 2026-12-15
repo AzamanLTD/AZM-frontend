@@ -7,7 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/labs/lab_flags.dart';
-import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/onboarding_conversation/conversation_action_bar.dart';
 import 'package:azaman/onboarding_conversation/conversation_animation.dart';
 import 'package:azaman/onboarding_conversation/conversation_controller.dart';
@@ -81,20 +80,15 @@ Future<void> _type(WidgetTester tester, String text) async {
 }
 
 void main() {
-  group('the flag', () {
-    test('conversation sign-up is registered and off by default', () {
-      final f = labFlagById(LabIds.conversationOnboarding);
-      expect(f, isNotNull);
-      expect(f!.defaultEnabled, isFalse);
-    });
-
-    test('unknown or unloaded counts as off for feature code', () {
-      final c = ProviderContainer();
-      addTearDown(c.dispose);
+  group('the one sign-up', () {
+    test('the conversation is no longer behind a Labs flag', () {
+      // It is the only sign-up now; a toggle that chose between it and the
+      // old form would be a lie.
       expect(
-        c.read(labEnabledProvider(LabIds.conversationOnboarding)),
-        isFalse,
+        kLabFlags.map((f) => f.id),
+        isNot(contains('conversation_onboarding')),
       );
+      expect(labFlagById('conversation_onboarding'), isNull);
     });
   });
 
