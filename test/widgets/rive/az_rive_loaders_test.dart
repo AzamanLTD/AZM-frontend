@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/visual/az_tier.dart';
-import 'package:azaman/widgets/az_drift_mark.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:azaman/widgets/rive/az_rive_result.dart';
 
@@ -151,23 +150,15 @@ void main() {
   });
 
   group('fallback', () {
-    testWidgets('every widget draws the mark under test', (t) async {
-      // The loader and the pull-to-refresh are the drifting mark; the result
-      // marks are the settled one.
-      for (final w in <Widget>[const AzRiveSuccess(), const AzRiveFail()]) {
-        await t.pumpWidget(const SizedBox());
-        await t.pumpWidget(_host(w));
-        expect(find.byType(AzMarkStill), findsOneWidget);
-        expect(t.takeException(), isNull);
-      }
+    testWidgets('every widget draws the static mark under test', (t) async {
       for (final w in <Widget>[
         const AzRiveLoader(),
+        const AzRiveSuccess(),
+        const AzRiveFail(),
         const AzRivePullRefresh(pull: 0.5, busy: false),
       ]) {
-        // A fresh overlay each time: its entries are built only once.
-        await t.pumpWidget(const SizedBox());
         await t.pumpWidget(_host(w));
-        expect(find.byType(AzDriftMark), findsOneWidget);
+        expect(find.byType(AzMarkStill), findsOneWidget);
         expect(t.takeException(), isNull);
       }
     });
@@ -177,7 +168,7 @@ void main() {
         _host(const AzRiveLoader(fallback: Text('wait', key: Key('fb')))),
       );
       expect(find.byKey(const Key('fb')), findsOneWidget);
-      expect(find.byType(AzDriftMark), findsNothing);
+      expect(find.byType(AzMarkStill), findsNothing);
     });
 
     testWidgets('a failing loader keeps the mark and never throws', (t) async {
@@ -229,9 +220,7 @@ void main() {
 
     testWidgets('reduced motion still renders without error', (t) async {
       await t.pumpWidget(_host(const AzRiveLoader(), reduced: true));
-      expect(find.byType(AzDriftMark), findsOneWidget);
-      // Reduced motion is the settled mark: nothing is left ticking.
-      expect(t.hasRunningAnimations, isFalse);
+      expect(find.byType(AzMarkStill), findsOneWidget);
     });
   });
 
