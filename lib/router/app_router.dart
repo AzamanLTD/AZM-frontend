@@ -151,6 +151,7 @@ import 'package:azaman/screens/vault/vault_yield_screen.dart';
 import 'package:azaman/screens/story_creation_screen.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/router/top_route_observer.dart';
+import 'package:azaman/widgets/send/pay_mode.dart';
 import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/widgets/home/activity_actions.dart'
     show ActivityRecipient;
@@ -700,6 +701,12 @@ GoRouter _buildAppRouter() => GoRouter(
         restorationId: state.name,
         child: MoneyRouteGuard(
           child: SendMoneyScreen(
+            initialMode: switch (state.uri.queryParameters['mode']) {
+              'request' => PayMode.request,
+              'split' => PayMode.split,
+              'payforme' => PayMode.payForMe,
+              _ => PayMode.send,
+            },
             initialRecipient: state.uri.queryParameters['to'] == null
                 ? null
                 : ActivityRecipient(

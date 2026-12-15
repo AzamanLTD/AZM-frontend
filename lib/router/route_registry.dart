@@ -252,10 +252,11 @@ abstract final class AzRoutes {
   /// recipient's AZM ID for the activity "Send Again" seed; the composer
   /// re-validates it against the backend identity contract before any
   /// money moves — the route carries the seed, never an assumption.
-  static String send({String? to, String? name}) {
+  static String send({String? to, String? name, String? mode}) {
     final params = <String>[
       if (to != null) 'to=${_encode(to)}',
       if (name != null) 'name=${_encode(name)}',
+      if (mode != null) 'mode=${_encode(mode)}',
     ];
     return params.isEmpty ? '/send' : '/send?${params.join('&')}';
   }
