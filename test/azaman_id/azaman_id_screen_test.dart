@@ -133,8 +133,10 @@ void main() {
       final never = Completer<AzamanIdData>();
       await open(tester, FakeIdRepo(() => never.future));
       expect(find.byKey(const ValueKey('azaman-id-skeleton')), findsOneWidget);
-      expect(find.byKey(const ValueKey('azaman-id-seal-heading')),
-          findsNothing);
+      expect(
+        find.byKey(const ValueKey('azaman-id-seal-heading')),
+        findsNothing,
+      );
       expect(find.byKey(const ValueKey('azaman-id-qr')), findsNothing);
     });
 
@@ -180,13 +182,10 @@ void main() {
       expect(find.text('Check status'), findsOneWidget);
     });
 
-    testWidgets('verified: no button, the server’s word only', (
-      tester,
-    ) async {
+    testWidgets('verified: no button, the server’s word only', (tester) async {
       await open(tester, FakeIdRepo(() async => card()));
       expect(heading(tester), 'Verified');
-      expect(find.byKey(const ValueKey('azaman-id-seal-action')),
-          findsNothing);
+      expect(find.byKey(const ValueKey('azaman-id-seal-action')), findsNothing);
     });
 
     testWidgets('rejected: not valid, verify again', (tester) async {
@@ -211,7 +210,9 @@ void main() {
       );
       expect(find.text('—'), findsWidgets);
       expect(
-        tester.widget<Text>(find.byKey(const ValueKey('azaman-id-number'))).data,
+        tester
+            .widget<Text>(find.byKey(const ValueKey('azaman-id-number')))
+            .data,
         '—',
       );
       expect(
@@ -230,7 +231,9 @@ void main() {
     ) async {
       await open(tester, FakeIdRepo(() async => card()));
       expect(
-        tester.widget<Text>(find.byKey(const ValueKey('azaman-id-number'))).data,
+        tester
+            .widget<Text>(find.byKey(const ValueKey('azaman-id-number')))
+            .data,
         'AZM-123-456-789',
       );
       expect(
@@ -261,9 +264,10 @@ void main() {
           .map((t) => t.data ?? t.textSpan?.toPlainText() ?? '')
           .join(' | ');
       expect(
-        RegExp(r'volume|usdc|balance|GH₵|GHS|\$|spent|revenue',
-                caseSensitive: false)
-            .hasMatch(texts),
+        RegExp(
+          r'volume|usdc|balance|GH₵|GHS|\$|spent|revenue',
+          caseSensitive: false,
+        ).hasMatch(texts),
         isFalse,
         reason: texts,
       );
@@ -278,6 +282,29 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(heading(tester), 'Verification not valid');
+    });
+  });
+
+  group('narrow layout', () {
+    testWidgets('the Azaman number stays on one line at 2x text', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        FakeIdRepo(() async => card()),
+        textScale: 2.0,
+        reduceMotion: true,
+      );
+      tester.view.physicalSize = const Size(1080, 4200);
+      tester.view.devicePixelRatio = 3;
+      await tester.pump();
+      final box = tester.renderObject<RenderBox>(
+        find.byKey(const ValueKey('azaman-id-number')),
+      );
+      // One line at 18pt x 2 is far shorter than two lines; a wrapped number
+      // would be roughly twice this tall.
+      expect(box.size.height, lessThan(18 * 2 * 1.6));
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -306,8 +333,10 @@ void main() {
       tester,
     ) async {
       await open(tester, FakeIdRepo(() async => card(discoverable: null)));
-      expect(find.byKey(const ValueKey('azaman-id-discoverable')),
-          findsNothing);
+      expect(
+        find.byKey(const ValueKey('azaman-id-discoverable')),
+        findsNothing,
+      );
     });
 
     testWidgets('it reads Saving until the server answers, then flips', (
@@ -341,8 +370,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('azaman-id-discoverable')));
       await tester.pump();
       await tester.pump();
-      expect(find.byKey(const ValueKey('azaman-id-save-error')),
-          findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('azaman-id-save-error')),
+        findsOneWidget,
+      );
       expect(find.textContaining('On.'), findsOneWidget);
     });
   });
@@ -367,7 +398,9 @@ void main() {
       );
       expect(find.text("On shift · Kofi's Kitchen"), findsOneWidget);
       expect(
-        tester.widget<Text>(find.byKey(const ValueKey('azaman-id-number'))).data,
+        tester
+            .widget<Text>(find.byKey(const ValueKey('azaman-id-number')))
+            .data,
         'AZM-123-456-789',
       );
       expect(
@@ -416,8 +449,10 @@ void main() {
         ).kind,
         AzamanIdHatKind.owner,
       );
-      expect(resolveAzamanIdHat(staffBusinessName: ' ').kind,
-          AzamanIdHatKind.customer);
+      expect(
+        resolveAzamanIdHat(staffBusinessName: ' ').kind,
+        AzamanIdHatKind.customer,
+      );
     });
   });
 
