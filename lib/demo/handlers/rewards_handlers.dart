@@ -14,6 +14,7 @@ import 'dart:math';
 
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
+import 'package:azaman/demo/handlers/loyalty_handlers.dart';
 import 'package:azaman/demo/handlers/orders_handlers.dart';
 
 class DemoVoucher {
@@ -142,6 +143,7 @@ class DemoRewards {
     }
     final n = (orderCounts[businessId] ?? 0) + 1;
     orderCounts[businessId] = n;
+    DemoLoyalty.stamp(businessId);
     if (n == 5 && businessId == 'BIZ-REST-001') {
       vouchers.add(
         DemoVoucher(
