@@ -186,6 +186,9 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     AzRoutes.welcome,
     AzRoutes.welcome,
     files: ['conversation_screen.dart'],
+    depth: DemoDepth.live,
+    hint:
+        'Try Bella (taken), admin (reserved), kwesi_t (free). Referral code BELLA10 works; email taken@example.com is used.',
   ),
   _r(
     'onboarding',
