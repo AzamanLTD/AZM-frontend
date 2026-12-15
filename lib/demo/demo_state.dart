@@ -125,6 +125,9 @@ class DemoState extends ChangeNotifier {
     return _changeCount % 3 == 0;
   }
 
+  /// Tells listeners something inside a bucket changed.
+  void poke() => notifyListeners();
+
   /// Back to the first state: data, conditions and the log. The launch
   /// edition returns to on.
   void reset() {

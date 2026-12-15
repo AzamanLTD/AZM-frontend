@@ -23,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/demo/demo_catalog.dart';
 import 'package:azaman/demo/demo_state.dart';
+import 'package:azaman/demo/demo_wallet.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/app_router.dart';
 
@@ -243,6 +244,31 @@ class DemoMenuSheet extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(state.network.hint, style: text.bodySmall),
+              const Divider(),
+              Text('Identity check', style: text.titleSmall),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final k in DemoKyc.values)
+                    ChoiceChip(
+                      label: Text(k.label),
+                      selected: DemoWallet.current.kyc == k,
+                      onSelected: (_) {
+                        DemoWallet.current.kyc = k;
+                        state.poke();
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Not verified: withdrawals and sends above '
+                '${kDemoUnverifiedSendLimit.toStringAsFixed(0)} are refused, '
+                'and the verify prompt appears.',
+                style: text.bodySmall,
+              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Fail the next change'),
