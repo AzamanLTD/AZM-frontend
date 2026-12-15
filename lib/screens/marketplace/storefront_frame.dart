@@ -31,6 +31,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/server_social_proof_provider.dart';
@@ -455,7 +456,13 @@ class _Header extends ConsumerWidget {
         ),
       ),
     );
-    if (url == null || url.isEmpty) return fallback;
+    // A hotel with no cover photo gets the rendered facade on a painted sky
+    // (an illustration; the hotel's own photos win as soon as it has one).
+    final isHotel =
+        business.category == 'HOSPITALITY' || business.category == 'HOTEL';
+    if (url == null || url.isEmpty) {
+      return isHotel ? const StayFacadeHero(height: double.infinity) : fallback;
+    }
     return Stack(
       fit: StackFit.expand,
       children: [
