@@ -9,6 +9,7 @@
 //   problem reported → held for review
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -284,10 +285,12 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
         messenger.showSnackBar(
           SnackBar(
             content: const Text('Not enough in your wallet for this order.'),
-            action: SnackBarAction(
-              label: 'Add money',
-              onPressed: () => context.push('/deposit'),
-            ),
+            action: launchFeatureLockedOn(context, LaunchFeature.walletTools)
+                ? null
+                : SnackBarAction(
+                    label: 'Add money',
+                    onPressed: () => context.push('/deposit'),
+                  ),
           ),
         );
       }

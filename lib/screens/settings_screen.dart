@@ -28,6 +28,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/azaman_id/azaman_id_screen.dart';
 import 'package:azaman/labs/lab_flags.dart';
 import 'package:azaman/labs/labs_provider.dart';
@@ -526,6 +527,11 @@ class _SearchSheetState extends State<_SearchSheet> {
     final results = [
       for (final d in SettingsDestination.values)
         if (d.matches(_query) &&
+            (d != SettingsDestination.accounts ||
+                !ProviderScope.containerOf(
+                  widget.pageContext,
+                  listen: false,
+                ).read(accountsPageWaitsProvider)) &&
             (d != SettingsDestination.rewards ||
                 ProviderScope.containerOf(
                   widget.pageContext,
@@ -677,11 +683,13 @@ class _LowerSection extends ConsumerWidget {
                     : _kycChipLabel(user.kycStatus),
                 onTap: SettingsDestination.identity.open,
               ),
-              _NavRow(
-                tone: tone,
-                dest: SettingsDestination.accounts,
-                onTap: SettingsDestination.accounts.open,
-              ),
+              // Launch edition: Accounts holds only waiting features.
+              if (!ref.watch(accountsPageWaitsProvider))
+                _NavRow(
+                  tone: tone,
+                  dest: SettingsDestination.accounts,
+                  onTap: SettingsDestination.accounts.open,
+                ),
               _NavRow(
                 tone: tone,
                 dest: SettingsDestination.refer,

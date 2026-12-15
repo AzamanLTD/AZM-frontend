@@ -1,7 +1,7 @@
 // =============================================================================
 // AZAMAN — EARLY-ACCESS SIGN-UP
 //
-// The "Notify me" action behind the breakable glass. One rule: the app never
+// The "Notify me" action on the early-access screen. One rule: the app never
 // says a member is on the list until the server has said so.
 //
 //   idle    -> "Notify me"

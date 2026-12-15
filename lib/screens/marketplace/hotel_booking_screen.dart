@@ -24,6 +24,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/marketplace/experiences/marketplace_experience_blueprint.dart';
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/services/api_client.dart';
@@ -343,10 +344,12 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
                   ? 'Not enough cedis in your wallet for this stay. Nothing was charged.'
                   : 'Not enough in your wallet for this stay. Nothing was charged.',
             ),
-            action: SnackBarAction(
-              label: 'Add money',
-              onPressed: () => context.push('/deposit'),
-            ),
+            action: launchFeatureLockedOn(context, LaunchFeature.walletTools)
+                ? null
+                : SnackBarAction(
+                    label: 'Add money',
+                    onPressed: () => context.push('/deposit'),
+                  ),
           ),
         );
         return;

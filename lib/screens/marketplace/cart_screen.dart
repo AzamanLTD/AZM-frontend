@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/widgets/az_paid_drop.dart';
 import 'package:azaman/widgets/seal/az_seal.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
@@ -485,7 +486,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           ],
         ),
         actions: [
-          if (outcome == _OrderOutcome.shortBalance)
+          // Launch edition: no Add money while wallet tools wait.
+          if (outcome == _OrderOutcome.shortBalance &&
+              !launchFeatureLockedOn(ctx, LaunchFeature.walletTools))
             SizedBox(
               width: double.infinity,
               child: FilledButton(

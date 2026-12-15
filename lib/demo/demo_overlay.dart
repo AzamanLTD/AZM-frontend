@@ -219,8 +219,8 @@ class DemoMenuSheet extends ConsumerWidget {
                 title: const Text('Launch edition'),
                 subtitle: Text(
                   state.launchEdition
-                      ? 'On: Save, Susu, Bills, Send and Wallet tools wait '
-                            'behind the glass.'
+                      ? 'On: Save, Susu, Bills, Send and Wallet tools do not '
+                            'appear anywhere in the app.'
                       : 'Off: the full app, every feature open.',
                 ),
                 value: state.launchEdition,

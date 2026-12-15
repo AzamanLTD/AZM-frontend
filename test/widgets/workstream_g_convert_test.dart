@@ -167,7 +167,12 @@ void main() {
           MaterialApp(
             home: Builder(
               builder: (context) {
-                actions = buildHomePlusActions(context);
+                // The full edition's list; the launch edition's is covered in
+                // test/launch.
+                actions = buildHomePlusActions(
+                  context,
+                  isWaiting: (_) => false,
+                );
                 return const SizedBox.shrink();
               },
             ),
@@ -229,7 +234,10 @@ void main() {
           ProviderScope(child: MaterialApp.router(routerConfig: router)),
         );
 
-        final actions = buildHomePlusActions(shellContext);
+        final actions = buildHomePlusActions(
+          shellContext,
+          isWaiting: (_) => false,
+        );
 
         // Convert opens the real route — never a toast or preference flip.
         actions.firstWhere((a) => a.label == 'Convert').onTap();

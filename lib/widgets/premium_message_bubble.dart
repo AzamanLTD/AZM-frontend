@@ -11,6 +11,7 @@ import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/inline_link_preview.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -438,6 +439,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
     // "Pay for me": a friend's bill to pay in their name.
     if (msg.kind == MessageKind.billPayRequest &&
         BillPayRequest.fromMessageMetadata(msg.metadata) != null) {
+      if (ref.watch(featureLockedProvider(LaunchFeature.bills))) {
+        return const SizedBox.shrink();
+      }
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
         child: Row(
@@ -462,6 +466,12 @@ class _State extends ConsumerState<PremiumMessageBubble>
     // A payment request, split or receipt shown as one calm card.
     final finance = ChatFinanceData.fromMessage(msg);
     if (finance != null) {
+      // Launch edition: a request or split card does not appear while
+      // sending waits; the row closes up with no gap.
+      if (finance.kind != ChatFinanceKind.receipt &&
+          ref.watch(featureLockedProvider(LaunchFeature.send))) {
+        return const SizedBox.shrink();
+      }
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
         child: Row(
@@ -487,6 +497,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
     // the normal text bubble chrome (2026-07-06).
     if (msg.kind == MessageKind.peerTransfer ||
         msg.kind == MessageKind.transferRequest) {
+      if (ref.watch(featureLockedProvider(LaunchFeature.send))) {
+        return const SizedBox.shrink();
+      }
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
         child: Row(

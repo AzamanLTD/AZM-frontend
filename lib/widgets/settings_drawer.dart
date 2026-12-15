@@ -37,6 +37,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -152,13 +153,15 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                     label: 'Profile',
                     onTap: () => _go(destination: const ProfileDetailsScreen()),
                   ),
-                  _Row(
-                    colors: colors,
-                    icon: Icons.account_balance_wallet_outlined,
-                    label: 'Accounts',
-                    // Deposits and payout destinations: one concept.
-                    onTap: () => _go(destination: const AccountsScreen()),
-                  ),
+                  // Launch edition: Accounts holds only waiting features.
+                  if (!ref.watch(accountsPageWaitsProvider))
+                    _Row(
+                      colors: colors,
+                      icon: Icons.account_balance_wallet_outlined,
+                      label: 'Accounts',
+                      // Deposits and payout destinations: one concept.
+                      onTap: () => _go(destination: const AccountsScreen()),
+                    ),
                   _Row(
                     colors: colors,
                     icon: Icons.verified_outlined,

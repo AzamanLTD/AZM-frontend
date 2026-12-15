@@ -79,7 +79,7 @@ class DemoState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Launch edition ON: the waiting features sit behind the breakable glass.
+  /// Launch edition ON: the waiting features do not appear.
   /// OFF: the full edition, every feature open. Starts on, like the real
   /// launch build.
   bool _launchEdition = true;

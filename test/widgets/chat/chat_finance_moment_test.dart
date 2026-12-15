@@ -4,8 +4,8 @@
 //   * unknown values read "—", never 0;
 //   * "Paid" appears only for a status the server confirmed;
 //   * progress is counted only from per-person states the server sent;
-//   * while Send and request is behind the glass there is no pay control and
-//     the card opens the early-access sheet instead;
+//   * while Send and request waits (launch edition) a request or split card is
+//     not built at all;
 //   * the amount is masked while money is locked.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -199,55 +199,39 @@ void main() {
   });
 
   group('launch edition', () {
-    testWidgets(
-      'a request and a split carry an Opening soon pill and nothing that pays',
-      (tester) async {
-        await tester.pumpWidget(_host(_bubble(_finance(_split)), launch: true));
-        expect(
-          find.byKey(const ValueKey('chat-finance-opening-soon')),
-          findsOneWidget,
-        );
-        expect(find.text('Pay'), findsNothing);
-        expect(find.byType(ElevatedButton), findsNothing);
-      },
-    );
-
-    testWidgets(
-      'a receipt (a payment already confirmed) is untouched by the glass',
-      (tester) async {
-        await tester.pumpWidget(
-          _host(
-            _bubble(
-              _finance({
-                'financeMoment': 'receipt',
-                'amountGhs': '64.50',
-                'status': 'PAID',
-              }),
-            ),
-            launch: true,
-          ),
-        );
-        expect(
-          find.byKey(const ValueKey('chat-finance-opening-soon')),
-          findsNothing,
-        );
-      },
-    );
-
-    testWidgets('with the edition off there is no pill', (tester) async {
-      await tester.pumpWidget(_host(_bubble(_finance(_split))));
-      expect(
-        find.byKey(const ValueKey('chat-finance-opening-soon')),
-        findsNothing,
-      );
+    testWidgets('a request and a split do not appear, and leave no gap', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(_bubble(_finance(_split)), launch: true));
+      expect(find.byKey(const ValueKey('chat-finance-split')), findsNothing);
+      expect(find.byType(ChatFinanceMomentCard), findsNothing);
+      expect(find.text('Pay'), findsNothing);
+      expect(find.textContaining('Opening soon'), findsNothing);
+      expect(find.byType(ElevatedButton), findsNothing);
     });
 
-    testWidgets('the pill opens the early-access sheet', (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 844));
-      await tester.pumpWidget(_host(_bubble(_finance(_split)), launch: true));
-      await tester.tap(find.byKey(const ValueKey('chat-finance-opening-soon')));
-      await tester.pump(const Duration(milliseconds: 600));
-      expect(find.textContaining('Send and request'), findsWidgets);
+    testWidgets('a receipt (a payment already confirmed) still shows', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          _bubble(
+            _finance({
+              'financeMoment': 'receipt',
+              'amountGhs': '64.50',
+              'status': 'PAID',
+            }),
+          ),
+          launch: true,
+        ),
+      );
+      expect(find.byKey(const ValueKey('chat-finance-receipt')), findsOneWidget);
+    });
+
+    testWidgets('with the edition off the split card shows', (tester) async {
+      await tester.pumpWidget(_host(_bubble(_finance(_split))));
+      expect(find.byKey(const ValueKey('chat-finance-split')), findsOneWidget);
+      expect(find.textContaining('Opening soon'), findsNothing);
     });
   });
 

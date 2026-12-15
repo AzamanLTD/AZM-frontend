@@ -1,4 +1,4 @@
-// Deep links to a feature that waits land on the breakable glass, with the
+// Deep links to a feature that waits land on the early-access screen, with the
 // screen behind them never built. The router reads the plain mirror flag.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:azaman/launch/glass/launch_glass_screen.dart';
+import 'package:azaman/launch/early_access/coming_soon_screen.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/app_router.dart' show createAppRouter;
@@ -69,7 +69,7 @@ void main() {
   };
 
   for (final e in cases.entries) {
-    testWidgets('launch edition ON: ${e.key} lands on the glass', (
+    testWidgets('launch edition ON: ${e.key} lands on the early-access screen', (
       tester,
     ) async {
       final router = await open(tester);
@@ -77,8 +77,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
 
-      final screen = tester.widget<LaunchGlassScreen>(
-        find.byType(LaunchGlassScreen),
+      final screen = tester.widget<ComingSoonScreen>(
+        find.byType(ComingSoonScreen),
       );
       expect(screen.feature, e.value);
       expect(
@@ -100,7 +100,7 @@ void main() {
     LaunchEdition.active = false;
     final router = await open(tester);
     // The redirect is the only place the switch is read; with it off a waiting
-    // address is left alone (no glass screen is ever chosen for it).
+    // address is left alone (no early-access screen is ever chosen for it).
     final redirected = router.configuration.redirect;
     expect(redirected, isNotNull);
     router.go('/coming-soon/bills');
@@ -108,7 +108,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     // The page itself is reachable on purpose (it is not a locked address),
     // but nothing sent a waiting link there.
-    expect(find.byType(LaunchGlassScreen), findsOneWidget);
+    expect(find.byType(ComingSoonScreen), findsOneWidget);
     expect(launchFeatureForPath('/bills'), LaunchFeature.bills);
     expect(LaunchEdition.active, isFalse);
   });

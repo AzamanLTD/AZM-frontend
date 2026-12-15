@@ -8,6 +8,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
@@ -46,42 +47,50 @@ class AccountsScreen extends ConsumerWidget {
         physics: const BouncingScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          _AccountsRow(
-            colors: colors,
-            icon: Icons.arrow_downward,
-            iconColor: colors.accent,
-            title: 'Deposit accounts',
-            subtitle: 'MoMo numbers saved for STK-push',
-            onTap: () => pushWithVerticalTransition(
-              context,
-              const SavedMomoAccountsScreen(),
+          // Launch edition: rows for a feature that waits are not built.
+          if (!ref.watch(featureLockedProvider(LaunchFeature.walletTools))) ...[
+            _AccountsRow(
+              colors: colors,
+              icon: Icons.arrow_downward,
+              iconColor: colors.accent,
+              title: 'Deposit accounts',
+              subtitle: 'MoMo numbers saved for STK-push',
+              onTap: () => pushWithVerticalTransition(
+                context,
+                const SavedMomoAccountsScreen(),
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-          _AccountsRow(
-            colors: colors,
-            icon: Icons.arrow_upward,
-            iconColor: colors.accent,
-            title: 'Payout destinations',
-            subtitle: 'Where withdrawals land',
-            onTap: () =>
-                pushWithVerticalTransition(context, const SavedWalletsScreen()),
-          ),
-          const SizedBox(height: 10),
-          // Third category: bills the member has saved a reference for. It is
-          // its own screen over the Bills saved-account contract, not a MoMo or
-          // wallet account, and it carries no Pay action.
-          _AccountsRow(
-            colors: colors,
-            icon: Icons.receipt_long_outlined,
-            iconColor: colors.accent,
-            title: 'Saved bill accounts',
-            subtitle: 'Meter, smartcard and account references',
-            onTap: () => pushWithVerticalTransition(
-              context,
-              const BillsSavedAccountsScreen(),
+            const SizedBox(height: 10),
+            _AccountsRow(
+              colors: colors,
+              icon: Icons.arrow_upward,
+              iconColor: colors.accent,
+              title: 'Payout destinations',
+              subtitle: 'Where withdrawals land',
+              onTap: () => pushWithVerticalTransition(
+                context,
+                const SavedWalletsScreen(),
+              ),
             ),
-          ),
+          ],
+          if (!ref.watch(featureLockedProvider(LaunchFeature.walletTools)) &&
+              !ref.watch(featureLockedProvider(LaunchFeature.bills)))
+            const SizedBox(height: 10),
+          if (!ref.watch(featureLockedProvider(LaunchFeature.bills)))
+            // Third category: bills the member has saved a reference for. It is
+            // its own screen over the Bills saved-account contract, not a MoMo or
+            // wallet account, and it carries no Pay action.
+            _AccountsRow(
+              colors: colors,
+              icon: Icons.receipt_long_outlined,
+              iconColor: colors.accent,
+              title: 'Saved bill accounts',
+              subtitle: 'Meter, smartcard and account references',
+              onTap: () => pushWithVerticalTransition(
+                context,
+                const BillsSavedAccountsScreen(),
+              ),
+            ),
         ],
       ),
     );

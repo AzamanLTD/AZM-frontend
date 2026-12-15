@@ -393,12 +393,12 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
   // ── Launch edition ───────────────────────────────────────────────────────
   for (final f in LaunchFeature.values)
     _r(
-      'glass-${f.id}',
-      'Glass: ${f.title}',
+      'coming-soon-${f.id}',
+      'Early access: ${f.title}',
       DemoGroups.launch,
       '/coming-soon/:feature',
       AzRoutes.comingSoon(f.id),
-      files: const ['launch_glass_screen.dart'],
+      files: const ['coming_soon_screen.dart'],
       depth: DemoDepth.live,
       hint: "Tap Notify me: Saving, then You're on the list",
     ),

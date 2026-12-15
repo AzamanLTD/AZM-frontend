@@ -21,6 +21,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -256,10 +257,18 @@ class OrdersBookingsHubScreen extends ConsumerStatefulWidget {
 class _OrdersBookingsHubScreenState
     extends ConsumerState<OrdersBookingsHubScreen>
     with SingleTickerProviderStateMixin {
+  /// Launch edition: while Bills waits, the Bills tab is not built.
+  late final bool _billsWaits = ref.read(
+    featureLockedProvider(LaunchFeature.bills),
+  );
+
   late final TabController _tabs = TabController(
-    length: HubTab.values.length,
+    length: _billsWaits ? HubTab.values.length - 1 : HubTab.values.length,
     vsync: this,
-    initialIndex: widget.initialTab.index,
+    initialIndex: widget.initialTab.index.clamp(
+      0,
+      (_billsWaits ? HubTab.values.length - 1 : HubTab.values.length) - 1,
+    ),
   );
 
   @override
@@ -284,7 +293,7 @@ class _OrdersBookingsHubScreenState
     if (task.route != null) {
       context.push(task.route!);
     } else {
-      _tabs.animateTo(task.tab.index);
+      _tabs.animateTo(task.tab.index.clamp(0, _tabs.length - 1));
     }
   }
 
@@ -330,14 +339,15 @@ class _OrdersBookingsHubScreenState
                 fontSize: 13.5,
                 fontWeight: FontWeight.w700,
               ),
-              tabs: const [
-                Tab(key: ValueKey('hub-tab-orders'), text: 'Orders'),
-                Tab(key: ValueKey('hub-tab-trips'), text: 'Trips'),
-                Tab(
+              tabs: [
+                const Tab(key: ValueKey('hub-tab-orders'), text: 'Orders'),
+                const Tab(key: ValueKey('hub-tab-trips'), text: 'Trips'),
+                const Tab(
                   key: ValueKey('hub-tab-reservations'),
                   text: 'Reservations',
                 ),
-                Tab(key: ValueKey('hub-tab-bills'), text: 'Bills'),
+                if (!_billsWaits)
+                  const Tab(key: ValueKey('hub-tab-bills'), text: 'Bills'),
               ],
             ),
           ),
@@ -348,7 +358,7 @@ class _OrdersBookingsHubScreenState
                 StoreOrdersView(secondFactorPrompt: widget.secondFactorPrompt),
                 const MyTransitTripsView(),
                 MyReservationsView(now: widget.now),
-                const MyBillsView(),
+                if (!_billsWaits) const MyBillsView(),
               ],
             ),
           ),

@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/business_provider.dart';
@@ -62,6 +63,9 @@ Future<ProviderContainer> _pumpDrawer(
 
   final container = ProviderContainer(
     overrides: [
+      // The full edition: Accounts is a row here (the launch edition hides it,
+      // covered in test/launch/waiting_features_absent_test.dart).
+      launchEditionServerProvider.overrideWith((ref) => false),
       currentUserProvider.overrideWith((ref) => Stream.value(user)),
       myEmployeeProvider.overrideWith((ref) => Future.value(null)),
       myBusinessProvider.overrideWith((ref) => _IdleBusinessNotifier()),
