@@ -16,8 +16,8 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter test test/widgets/shell_responsive_captures_test.dart test/screens/friends/inbox_story_morph_captures_test.dart test/goldens/chat/finance_moments_goldens_test.dart --update-goldens
+      - run: flutter test test/widgets/shell_responsive_captures_test.dart --update-goldens
       - uses: actions/upload-artifact@v4
         with:
-          name: launch-goldens
-          path: test/goldens/
+          name: shell-goldens
+          path: test/widgets/goldens/
