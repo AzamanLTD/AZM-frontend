@@ -468,8 +468,8 @@ GoRouter _buildAppRouter() => GoRouter(
       pageBuilder: (context, state) => traversePage(
         key: state.pageKey,
         restorationId: state.name,
-        // Overhaul 04 §4.6: FriendsHubScreen is the one inbox; MessagesHubScreen
-        // is deprecated and removed after the C1 soak.
+        // Overhaul 04 §4.6: FriendsHubScreen is the one inbox; the old
+        // MessagesHubScreen has been removed.
         child: const FriendsHubScreen(),
       ),
     ),

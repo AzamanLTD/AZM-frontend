@@ -15,9 +15,13 @@ import 'package:azaman/visual/az_tier.dart';
 import '../golden_harness.dart';
 
 Widget _row(AzTier tier, bool dark) => ProviderScope(
-  // No sensor: Full shows the sun-placed glint, which is what a still shot of
-  // the row can show deterministically.
-  overrides: [azTiltSourceProvider.overrideWithValue(const NoTiltSource())],
+  // No sensor and a fixed clock: Full shows the sun-placed glint, and the sun
+  // is placed by the time of day, so without a fixed time the picture would
+  // change with the hour the suite runs.
+  overrides: [
+    azTiltSourceProvider.overrideWithValue(const NoTiltSource()),
+    azClockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 15, 12)),
+  ],
   child: ColoredBox(
     color: dark ? const Color(0xFF0B0D12) : Colors.white,
     child: PortholeRow(
