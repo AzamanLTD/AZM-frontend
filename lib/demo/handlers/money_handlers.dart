@@ -17,6 +17,9 @@ import 'package:azaman/demo/demo_wallet.dart';
 double _amount(Object? v) =>
     v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
+/// The published demo PIN. A demo value only, never a real credential.
+const String kDemoUnlockPin = '1234';
+
 DemoReply _refusal(DemoWallet w, String action) => DemoReply.error(
   403,
   switch (w.kyc) {
@@ -53,6 +56,32 @@ DemoReply? moneyHandler(DemoCall call) {
   final w = DemoWallet.current;
   w.settleDue();
   final path = call.path;
+
+  // The money lock. The demo account has one unlock method, a PIN, so the
+  // lock can be opened and every money screen reviewed. The PIN is a
+  // published demo value, never a real credential.
+  if (path == '/security/app-unlock/capabilities' && call.method == 'GET') {
+    return const DemoReply.ok({
+      'success': true,
+      'data': {
+        'pinConfigured': true,
+        'authenticatorConfigured': false,
+        'phoneVerified': false,
+        'smsUnlockAvailable': false,
+      },
+    });
+  }
+  if (path == '/security/app-unlock/pin/verify' && call.method == 'POST') {
+    if ('${call.body['pin']}' == kDemoUnlockPin) {
+      return const DemoReply.ok({'success': true, 'data': {'verified': true}});
+    }
+    return DemoReply.error(
+      401,
+      'That PIN is not right.',
+      code: 'PIN_REJECTED',
+      extra: {'attemptsLeft': 4},
+    );
+  }
 
   if (call.method == 'GET') {
     if (path.startsWith('/auth/me/')) {
@@ -105,8 +134,19 @@ DemoReply? moneyHandler(DemoCall call) {
       return b == null ? null : DemoReply.ok(b);
     }
     if (path == '/finance/transactions') {
+      // The real answer's shape: `transactions` with `amountUsdc`, `type`
+      // and a `metadata` map. Entries made in this session lead, in the same
+      // shape, so a payment made in the demo shows up in the ledger.
       final b = _patched(call, (b) {
-        b['data'] = [...w.entries, ...(b['data'] as List)];
+        final made = [for (final e in w.entries) _ledgerRow(e)];
+        final all = [...made, ...(b['transactions'] as List)];
+        final f = call.query['filter']?.toUpperCase();
+        b['transactions'] = [
+          for (final t in all)
+            if (_ledgerMatches(t as Map, f)) t,
+        ];
+        b['hasMore'] = false;
+        b['nextCursor'] = null;
       });
       return b == null ? null : DemoReply.ok(b);
     }
@@ -234,4 +274,52 @@ DemoReply? moneyHandler(DemoCall call) {
   }
 
   return null;
+}
+
+/// A session entry in the shape the real ledger answers with.
+Map<String, dynamic> _ledgerRow(Map<String, dynamic> e) {
+  final type = '${e['type']}';
+  final usd = (e['amount'] as num?)?.toDouble() ?? 0;
+  final ghsEntry = '${e['currency']}' == 'GHS';
+  final amountUsdc = ghsEntry
+      ? double.parse((usd / DemoWallet.rate).toStringAsFixed(2))
+      : usd;
+  final amountGhs = ghsEntry
+      ? usd
+      : double.parse((usd * DemoWallet.rate).toStringAsFixed(2));
+  final desc = '${e['description'] ?? ''}';
+  final out = type != 'DEPOSIT';
+  return {
+    'id': e['id'],
+    'type': switch (type) {
+      'PEER_TRANSFER' => 'INTERNAL_TRANSFER',
+      'WITHDRAWAL' => 'WITHDRAWAL_FIAT',
+      _ => 'DEPOSIT_FIAT',
+    },
+    'amountUsdc': amountUsdc,
+    'feeUsdc': 0,
+    'status': e['status'] ?? 'COMPLETED',
+    'createdAt': e['createdAt'],
+    'metadata': {
+      'direction': out ? 'out' : 'in',
+      'amountGhs': amountGhs,
+      'rateAtInitiation': DemoWallet.rate,
+      'description': desc,
+      if (type == 'PEER_TRANSFER' && desc.startsWith('Sent to '))
+        'recipientName': desc.substring(8),
+      if (type == 'DEPOSIT') 'provider': 'MTN MoMo',
+      if (type == 'WITHDRAWAL') 'provider': 'MTN MoMo',
+    },
+  };
+}
+
+bool _ledgerMatches(Map t, String? filter) {
+  if (filter == null || filter == 'ALL') return true;
+  final type = '${t['type']}';
+  const internal = {'INTERNAL_TRANSFER', 'SMART_ROUTE_RUN'};
+  if (filter == 'INTERNAL') return internal.contains(type);
+  final out = '${(t['metadata'] as Map?)?['direction']}' == 'out';
+  if (filter == 'OUT') return out && !internal.contains(type);
+  if (filter == 'IN') return !out && !internal.contains(type);
+  return true;
 }
