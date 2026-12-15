@@ -1053,7 +1053,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                     Positioned(
                       left: 0,
                       right: 0,
-                      bottom: navBandClearance(context) + AzSpace.sm,
+                      bottom: navBandClearance(context),
                       child: ValueListenableBuilder<bool>(
                         valueListenable: _recentCueShown,
                         builder: (context, shown, _) {
@@ -1067,16 +1067,47 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                 : MotionTokens.control,
                             builder: (context, v, child) =>
                                 Opacity(opacity: v, child: child),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: Padding(
-                                padding: const EdgeInsets.only(
-                                  left: AzSpace.lg,
+                            // The pill sits on a strip of the lower tone that
+                            // fades in above it, so the content scrolling
+                            // beneath (a reminder card, large text) ends
+                            // cleanly under the pill instead of running
+                            // through it.
+                            child: Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: DecoratedBox(
+                                      key: const ValueKey(
+                                        'recent_floating_cue_strip',
+                                      ),
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            lowerFill.withValues(alpha: 0),
+                                            lowerFill,
+                                          ],
+                                          stops: const [0, 0.38],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                                child: RecentFloatingCue(
-                                  onOpen: _enterActivity,
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    top: AzSpace.xl,
+                                    bottom: AzSpace.sm,
+                                    left: AzSpace.lg,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: RecentFloatingCue(
+                                      onOpen: _enterActivity,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ),
                           );
                         },
