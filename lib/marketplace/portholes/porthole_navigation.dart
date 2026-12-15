@@ -31,7 +31,7 @@ Future<void> openPortholeVertical(
       tier: tier,
       isDark: isDark,
       builder: (_) => vertical.wire == null
-          ? FuelEntranceScreen(isDark: isDark)
+          ? FuelEntranceScreen(isDark: isDark, tier: tier)
           : MarketplaceHomeScreen(initialCategory: vertical.wire),
     ),
   );
