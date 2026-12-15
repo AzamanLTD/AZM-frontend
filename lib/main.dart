@@ -31,6 +31,7 @@ import 'package:azaman/widgets/home/money_lock_lifecycle_guard.dart';
 import 'package:azaman/widgets/home/plus_action_launcher.dart';
 
 import 'package:azaman/screens/friends/friends_hub_screen.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/settings_drawer.dart';
 import 'package:azaman/widgets/settings/az_reveal_drawer.dart';
 import 'package:azaman/widgets/drawer_peek_hint.dart';
@@ -644,6 +645,12 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     _drawer.open();
   }
 
+  /// The Home avatar opens the one Profile page (the same screen the drawer
+  /// and Settings open). The drawer stays on its swipe and its peek hint.
+  void _openProfile() {
+    appRouter.push(AzRoutes.profile);
+  }
+
   // PR-B state preservation: each page keeps a GlobalKey so its element
   // tree survives any re-parenting. The page stack now wraps every page
   // the same way on every frame (see _buildPage), so a switch does not
@@ -664,7 +671,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
       default:
         return KeyedSubtree(
           key: _pageKeys[0] ??= GlobalKey(debugLabel: 'shell-page-home'),
-          child: AzamanHomePage(onOpenSettings: _openSettingsDrawer),
+          child: AzamanHomePage(onOpenSettings: _openProfile),
         );
     }
   }

@@ -1,12 +1,24 @@
 // =============================================================================
-// PROFILE SCREEN — Standalone user profile with edit, stats, security (V4)
+// PROFILE — the one place a person opens "me"
 //
-// Architecture:
-//   - ConsumerStatefulWidget that fetches from GET /api/users/profile on init.
-//   - Shows avatar, identity, KYC badge, stats, balance summary, sections.
-//   - Edit Profile bottom sheet for displayName, bio, phone → PUT /api/users/profile.
-//   - Pull-to-refresh re-fetches all profile data.
-//   - Theme-aware via `ref.watch(themeProvider).colors`.
+// Every way in (the Home avatar, the side drawer's photo and "Profile" row,
+// Settings, search, deep links to /profile and /profile/edit) lands here.
+//
+// Two tones, like Home and Settings:
+//   upper  a large squircle photo with its camera badge (the whole photo is
+//          the tap target), name and handle, the Azaman ID with copy and a QR
+//          that opens the ID card, real figures, and the actions that matter
+//          (Edit profile, Share);
+//   lower  Highlights, then your activity (orders, bookings, saved, rewards),
+//          account, preferences and a door to every setting.
+//
+// Rules held here:
+//   * every figure is the server's; unknown reads "—", never 0;
+//   * nothing shows as saved before the server confirms (the photo and the
+//     edit sheet update only after the answer);
+//   * no balance, spend or USDC appears on the page;
+//   * squircle avatar, no glow, Hugeicons, 48dp targets, text that wraps, and
+//     the page ends above the floating nav band (the frame's clearance).
 // =============================================================================
 
 import 'dart:convert';
@@ -14,18 +26,30 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
+import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:http/http.dart' as http;
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:image_picker/image_picker.dart';
+
+import 'package:azaman/azaman_id/azaman_id_config.dart';
+import 'package:azaman/azaman_id/azaman_id_repository.dart';
 import 'package:azaman/azaman_id/azaman_id_screen.dart';
-import 'package:azaman/screens/security_settings.dart';
-import 'package:azaman/widgets/profile/az_profile_header.dart';
-import 'package:azaman/widgets/qr_profile_popup.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/providers/saved_businesses_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
+import 'package:azaman/screens/settings_screen.dart';
+import 'package:azaman/screens/story_highlights_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
-import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -35,23 +59,20 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
-  bool _isLoading = true;
+  bool _loaded = false;
   String? _error;
 
-  // Profile data
   String _displayName = '';
   String _username = '';
   String _email = '';
-  String _uid = '';
   String _bio = '';
   String _phone = '';
-  String _kycStatus = 'UNVERIFIED';
-  String _memberSince = '';
-  int _tradesCompleted = 0;
-  double _rating = 0.0;
-  int _loginStreak = 0;
   String? _avatarUrl;
   String _azamanId = '';
+
+  /// Null until the friends list has really loaded (never a guessed 0).
+  int? _friendCount;
+
   bool _isUploadingAvatar = false;
   final ImagePicker _picker = ImagePicker();
 
@@ -59,48 +80,53 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   void initState() {
     super.initState();
     _fetchProfile();
+    _fetchFriends();
   }
 
   Future<void> _fetchProfile() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
-
     try {
       final response = await apiClient.get('/users/profile');
-
       if (!mounted) return;
-
       final data = jsonDecode(response.body);
       final user = data['data'] ?? data['user'] ?? data;
       setState(() {
-        _displayName = user['displayName'] ?? user['username'] ?? '';
-        _username = user['username'] ?? '';
-        _email = user['email'] ?? '';
-        _uid = user['id']?.toString() ?? '';
-        _azamanId = user['azamanId']?.toString() ?? '';
-        _bio = user['bio'] ?? '';
-        _phone = user['phoneNumber'] ?? user['phone'] ?? '';
-        _kycStatus = user['kycStatus'] ?? 'UNVERIFIED';
-        _memberSince = user['createdAt'] ?? '';
-        _tradesCompleted = user['tradesCompleted'] ?? 0;
-        _rating = (user['rating'] ?? 0.0).toDouble();
-        _loginStreak = user['loginStreak'] ?? 0;
-        // NOTE: backend field is `profilePictureUrl`, not `avatarUrl` — the
-        // old key here never matched a real response, which is why photos
-        // never rendered on this screen.
-        _avatarUrl = user['profilePictureUrl'] ?? user['avatarUrl'];
-        _isLoading = false;
+        _displayName = (user['displayName'] ?? user['username'] ?? '')
+            .toString();
+        _username = (user['username'] ?? '').toString();
+        _email = (user['email'] ?? '').toString();
+        _azamanId = (user['azamanId'] ?? '').toString();
+        _bio = (user['bio'] ?? '').toString();
+        _phone = (user['phoneNumber'] ?? user['phone'] ?? '').toString();
+        // The server's field is `profilePictureUrl`.
+        _avatarUrl = (user['profilePictureUrl'] ?? user['avatarUrl'])
+            ?.toString();
+        _loaded = true;
+        _error = null;
       });
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        setState(() {
-          _error = 'Network error. Pull to retry.';
-          _isLoading = false;
-        });
+        setState(() => _error = 'Could not load your profile. Pull to retry.');
       }
     }
+  }
+
+  Future<void> _fetchFriends() async {
+    try {
+      final friends = ref.read(friendProvider);
+      await friends.fetchFriends();
+      if (!mounted) return;
+      if (friends.error == null) {
+        setState(() => _friendCount = friends.friends.length);
+      }
+    } catch (_) {
+      // Stays unknown.
+    }
+  }
+
+  Future<void> _refresh() async {
+    ref.invalidate(azamanIdProvider);
+    ref.invalidate(storyHighlightProvider);
+    await Future.wait([_fetchProfile(), _fetchFriends()]);
   }
 
   Future<void> _submitProfileEdit({
@@ -114,23 +140,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         'bio': bio,
         'phoneNumber': phone,
       });
-
       if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Profile updated successfully')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Profile updated')));
       _fetchProfile();
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Network error. Try again.')),
+          const SnackBar(content: Text('Could not save. Nothing was changed.')),
         );
       }
     }
   }
 
   Future<void> _pickAndUploadAvatar() async {
+    if (_isUploadingAvatar) return;
     final colors = ref.read(themeProvider).colors;
     try {
       final XFile? picked = await _picker.pickImage(
@@ -143,8 +168,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       HapticFeedback.lightImpact();
       setState(() => _isUploadingAvatar = true);
 
-      // Build the multipart request against the full resolved URL,
-      // then hand it to apiClient.multipart() which injects the auth header.
       final uri = Uri.parse('${ApiClient.baseUrl}/users/profile/avatar');
       final request = http.MultipartRequest('POST', uri);
       request.files.add(
@@ -154,7 +177,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           filename: 'avatar.jpg',
         ),
       );
-
       final response = await apiClient.multipart(
         '/users/profile/avatar',
         request,
@@ -168,14 +190,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           'Server returned unexpected response (${response.statusCode})',
         );
       }
-
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        final msg =
-            data['message']?.toString() ??
-            'Upload failed (${response.statusCode})';
-        throw Exception(msg);
+        throw Exception(
+          data['message']?.toString() ??
+              'Upload failed (${response.statusCode})',
+        );
       }
-
       final newUrl =
           (data['data']?['profilePictureUrl'] ?? data['profilePictureUrl'])
               ?.toString();
@@ -185,16 +205,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         if (newUrl != null && newUrl.isNotEmpty) _avatarUrl = newUrl;
         _isUploadingAvatar = false;
       });
-
-      // Propagate to home header, settings drawer, etc.
+      // Propagate to Home, the drawer and Settings.
       if (newUrl != null && newUrl.isNotEmpty) {
         ref.read(authProvider).updateProfilePicture(newUrl);
       }
-
       HapticFeedback.mediumImpact();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Profile picture updated ✓')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Photo updated')));
     } catch (e) {
       if (mounted) {
         setState(() => _isUploadingAvatar = false);
@@ -220,13 +238,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      shape: const ContinuousRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       builder: (ctx) => Padding(
         padding: EdgeInsets.fromLTRB(
           24,
-          24,
+          16,
           24,
           MediaQuery.of(ctx).viewInsets.bottom + 24,
         ),
@@ -244,37 +262,33 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
             Text(
-              'Edit Profile',
+              'Edit profile',
               style: TextStyle(
                 color: colors.textPrimary,
                 fontSize: 20,
-                fontWeight: FontWeight.w800,
+                fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 20),
-            _buildTextField(
-              colors,
-              nameCtrl,
-              'Display Name',
-              Icons.person_outline,
-            ),
+            const SizedBox(height: 18),
+            _field(colors, nameCtrl, 'Display name', HugeIconsStroke.user),
             const SizedBox(height: 12),
-            _buildTextField(
+            _field(
               colors,
               bioCtrl,
               'Bio',
-              Icons.edit_outlined,
+              HugeIconsStroke.pencilEdit02,
               maxLines: 3,
             ),
             const SizedBox(height: 12),
-            _buildTextField(colors, phoneCtrl, 'Phone', Icons.phone_outlined),
-            const SizedBox(height: 24),
+            _field(colors, phoneCtrl, 'Phone', HugeIconsStroke.call),
+            const SizedBox(height: 22),
             SizedBox(
               width: double.infinity,
-              height: 48,
-              child: ElevatedButton(
+              height: 52,
+              child: FilledButton(
+                key: const ValueKey('profile-edit-save'),
                 onPressed: () {
                   Navigator.pop(ctx);
                   _submitProfileEdit(
@@ -283,15 +297,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     phone: phoneCtrl.text.trim(),
                   );
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colors.accent,
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.textPrimary,
                   foregroundColor: colors.isDark ? Colors.black : Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+                  shape: const StadiumBorder(),
                 ),
                 child: const Text(
-                  'Save Changes',
+                  'Save changes',
                   style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                 ),
               ),
@@ -302,7 +314,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
-  Widget _buildTextField(
+  Widget _field(
     AzamanColors colors,
     TextEditingController controller,
     String hint,
@@ -312,328 +324,1082 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return TextField(
       controller: controller,
       maxLines: maxLines,
-      style: TextStyle(color: colors.textPrimary, fontSize: 14),
+      style: TextStyle(color: colors.textPrimary, fontSize: 15),
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: TextStyle(color: colors.textTertiary),
-        prefixIcon: Icon(icon, color: colors.accent, size: 20),
+        prefixIcon: Icon(icon, color: colors.textSecondary, size: 20),
         filled: true,
         fillColor: colors.card,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(20),
           borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colors.accent.withValues(alpha: 0.5)),
         ),
       ),
     );
+  }
+
+  void _openShare() {
+    final number = normalizeAzamanNumber(_azamanId);
+    if (number == null) return;
+    AzamanSheet.showWhisper<void>(
+      context,
+      builder: (_) => AzamanIdShareSheet(number: number),
+    );
+  }
+
+  void _openIdCard() {
+    AzamanHaptics.nav();
+    pushWithVerticalTransition(context, const AzamanIdScreen());
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final seal = ref.watch(azamanIdProvider).asData?.value.seal;
+    final memberSince = ref.watch(azamanIdProvider).asData?.value.memberSince;
+    return AzTwoToneFrame(
+      title: 'Profile',
+      scrollKey: const ValueKey('profile-scroll'),
+      doodles: DoodlePage.home,
+      onRefresh: _refresh,
+      actions: [
+        AzFrameIconButton(
+          key: const ValueKey('profile-settings'),
+          icon: HugeIconsStroke.settings02,
+          label: 'Settings',
+          onTap: () => context.push(AzRoutes.settings),
+        ),
+      ],
+      upper: (context, tone) => _Upper(
+        tone: tone,
+        loaded: _loaded,
+        error: _error,
+        name: _displayName.isNotEmpty ? _displayName : _username,
+        username: _username,
+        bio: _bio,
+        avatarUrl: _avatarUrl,
+        azamanId: _azamanId,
+        seal: seal,
+        friendCount: _friendCount,
+        memberSince: memberSince,
+        uploading: _isUploadingAvatar,
+        onPhoto: _pickAndUploadAvatar,
+        onEdit: _showEditSheet,
+        onShare: _openShare,
+        onIdCard: _openIdCard,
+        onVerify: () =>
+            pushWithVerticalTransition(context, const KycVerificationScreen()),
+        onRetry: _refresh,
+      ),
+      lower: (context, tone) => _Lower(
+        tone: tone,
+        email: _email,
+        phone: _phone,
+        seal: seal,
+        onEdit: _showEditSheet,
+      ),
+    );
+  }
+}
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      body: _isLoading
-          ? Center(
-              child: CircularProgressIndicator(
-                valueColor: AlwaysStoppedAnimation<Color>(colors.accent),
-              ),
-            )
-          : _error != null
-          ? _buildErrorState(colors)
-          : AzPullToRefresh(
-              onRefresh: _fetchProfile,
-              color: colors.accent,
-              backgroundColor: colors.surface,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: ClampingScrollPhysics(),
+// ── Upper tone ───────────────────────────────────────────────────────────────
+
+class _Upper extends StatelessWidget {
+  const _Upper({
+    required this.tone,
+    required this.loaded,
+    required this.error,
+    required this.name,
+    required this.username,
+    required this.bio,
+    required this.avatarUrl,
+    required this.azamanId,
+    required this.seal,
+    required this.friendCount,
+    required this.memberSince,
+    required this.uploading,
+    required this.onPhoto,
+    required this.onEdit,
+    required this.onShare,
+    required this.onIdCard,
+    required this.onVerify,
+    required this.onRetry,
+  });
+
+  final AzTwoTone tone;
+  final bool loaded;
+  final String? error;
+  final String name;
+  final String username;
+  final String bio;
+  final String? avatarUrl;
+  final String azamanId;
+  final AzamanIdSeal? seal;
+  final int? friendCount;
+  final DateTime? memberSince;
+  final bool uploading;
+  final VoidCallback onPhoto;
+  final VoidCallback onEdit;
+  final VoidCallback onShare;
+  final VoidCallback onIdCard;
+  final VoidCallback onVerify;
+  final Future<void> Function() onRetry;
+
+  static const double _photo = 96;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = tone.upper;
+    final shownName = name.isEmpty ? '—' : name;
+    final handle = username.isEmpty ? '—' : '@$username';
+    final verified = seal == AzamanIdSeal.verified;
+    final number = normalizeAzamanNumber(azamanId);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 26),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (error != null && !loaded) ...[
+            _ErrorStrip(tone: tone, message: error!, onRetry: onRetry),
+            const SizedBox(height: 14),
+          ],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Semantics(
+                button: true,
+                label: 'Change profile photo',
+                excludeSemantics: true,
+                child: ScaleTap(
+                  key: const ValueKey('profile-photo'),
+                  onTap: uploading ? null : onPhoto,
+                  child: SizedBox(
+                    width: _photo + 6,
+                    height: _photo + 6,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          child: AzamanIdAvatar(
+                            url: avatarUrl,
+                            name: name.isEmpty ? null : name,
+                            size: _photo,
+                            ink: c.textPrimary,
+                          ),
+                        ),
+                        if (uploading)
+                          Positioned.fill(
+                            child: Padding(
+                              padding: const EdgeInsets.only(
+                                right: 6,
+                                bottom: 6,
+                              ),
+                              child: DecoratedBox(
+                                decoration: ShapeDecoration(
+                                  color: Colors.black.withValues(alpha: 0.35),
+                                  shape: ContinuousRectangleBorder(
+                                    borderRadius: BorderRadius.circular(
+                                      _photo * 0.36,
+                                    ),
+                                  ),
+                                ),
+                                child: const Center(
+                                  child: SizedBox(
+                                    width: 26,
+                                    height: 26,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.4,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: ShapeDecoration(
+                              color: c.textPrimary,
+                              shape: ContinuousRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: BorderSide(
+                                  color: tone.upperFill,
+                                  width: 3,
+                                ),
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              HugeIconsSolid.camera01,
+                              size: 18,
+                              color: tone.upperFill,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-                padding: const EdgeInsets.only(bottom: 40),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _ownHeader(colors),
-                    if (_kycStatus.toUpperCase() != 'VERIFIED') ...[
-                      const SizedBox(height: 18),
-                      _kycBanner(colors),
-                    ],
-                    const SizedBox(height: 22),
-                    _buildSection(colors, 'Account', [
-                      _buildInfoRow(colors, 'Display name', _displayName),
-                      _buildInfoRow(colors, 'Email', _email),
-                      if (_phone.isNotEmpty) _buildInfoRow(colors, 'Phone', _phone),
-                      _buildInfoRow(colors, 'AZM ID', _azamanId),
-                    ]),
-                    _buildSection(colors, 'Security', [
-                      _buildInfoRow(colors, 'KYC status', _kycStatus),
-                      // The profile API does not expose two-factor state, so
-                      // nothing is claimed here: the row leads to where it
-                      // is actually managed (it used to say "Enabled" for
-                      // everyone).
-                      _securityLink(colors),
-                    ]),
-                    // Danger Zone / Delete Account lives at the bottom of
-                    // the main Settings screen now (next to Sign Out) —
-                    // one canonical place for it instead of two.
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            shownName,
+                            key: const ValueKey('profile-name'),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontSize: 24,
+                              height: 1.12,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                        ),
+                        if (verified) ...[
+                          const SizedBox(width: 6),
+                          Icon(
+                            HugeIconsSolid.checkmarkBadge02,
+                            size: 20,
+                            color: c.success,
+                            semanticLabel: 'Verified',
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      handle,
+                      key: const ValueKey('profile-handle'),
+                      style: TextStyle(
+                        color: c.textSecondary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _IdChip(
+                      tone: tone,
+                      number: number ?? (azamanId.isEmpty ? null : azamanId),
+                    ),
                   ],
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _Bio(tone: tone, bio: bio, loaded: loaded, onEdit: onEdit),
+          const SizedBox(height: 18),
+          _Stats(
+            tone: tone,
+            friends: friendCount,
+            memberSince: memberSince,
+            seal: seal,
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _PillAction(
+                  key: const ValueKey('profile-edit'),
+                  icon: HugeIconsStroke.pencilEdit02,
+                  label: 'Edit profile',
+                  fill: c.textPrimary,
+                  ink: tone.upperFill,
+                  onTap: onEdit,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _PillAction(
+                  key: const ValueKey('profile-share'),
+                  icon: HugeIconsStroke.share01,
+                  label: 'Share',
+                  fill: tone.chipFill,
+                  ink: c.textPrimary,
+                  onTap: number == null ? null : onShare,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _IdCardTile(
+            tone: tone,
+            number: number,
+            seal: seal,
+            onOpen: onIdCard,
+            onVerify: onVerify,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IdChip extends StatelessWidget {
+  const _IdChip({required this.tone, required this.number});
+  final AzTwoTone tone;
+  final String? number;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = tone.upper;
+    final text = number ?? '—';
+    return Semantics(
+      button: number != null,
+      label: number == null ? 'Azaman ID unknown' : 'Copy Azaman ID $number',
+      excludeSemantics: true,
+      child: Material(
+        color: tone.chipFill,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const ValueKey('profile-id-chip'),
+          onTap: number == null
+              ? null
+              : () {
+                  Clipboard.setData(ClipboardData(text: number!));
+                  HapticFeedback.selectionClick();
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    SnackBar(
+                      content: Text('Copied $number'),
+                      duration: const Duration(seconds: 2),
+                    ),
+                  );
+                },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.2,
+                    ),
+                  ),
+                ),
+                if (number != null) ...[
+                  const SizedBox(width: 6),
+                  Icon(
+                    HugeIconsStroke.copy01,
+                    size: 14,
+                    color: c.textSecondary,
+                  ),
+                ],
+              ],
             ),
+          ),
+        ),
+      ),
     );
   }
+}
 
-  // ── header (shared layout with other people's profiles) ─────────────────
+class _Bio extends StatelessWidget {
+  const _Bio({
+    required this.tone,
+    required this.bio,
+    required this.loaded,
+    required this.onEdit,
+  });
+  final AzTwoTone tone;
+  final String bio;
+  final bool loaded;
+  final VoidCallback onEdit;
 
-  Widget _ownHeader(AzamanColors colors) {
-    final name = _displayName.isNotEmpty ? _displayName : _username;
-    final status = _kycStatus.toUpperCase();
-    return AzProfileHeader(
-      seed: int.tryParse(_uid) ?? _username.hashCode,
-      name: name.isEmpty ? 'You' : name,
-      handle: _username.isEmpty ? null : '@$_username',
-      avatarUrl: _avatarUrl,
-      verified: status == 'VERIFIED',
-      subtitle: _bio,
-      onBack: Navigator.of(context).canPop() ? () => Navigator.of(context).maybePop() : null,
-      onAvatarTap: _isUploadingAvatar ? null : _pickAndUploadAvatar,
-      chips: [
-        if (_memberSince.isNotEmpty)
-          AzProfileChip(icon: Icons.calendar_today_outlined, label: 'Member since ${_formatDate(_memberSince)}'),
-        if (status == 'PENDING')
-          AzProfileChip(icon: Icons.hourglass_top_rounded, label: 'KYC pending', tone: colors.warning),
-        if (_loginStreak > 1)
-          AzProfileChip(icon: Icons.local_fire_department_outlined, label: '$_loginStreak-day streak'),
-      ],
-      stats: [
-        AzProfileStat(value: '$_tradesCompleted', label: 'Trades'),
-        AzProfileStat(value: _rating > 0 ? _rating.toStringAsFixed(1) : '\u2014', label: 'Rating'),
-        AzProfileStat(value: '$_loginStreak', label: 'Day streak'),
-      ],
-      actions: [
-        AzProfileAction(
-          key: const ValueKey('profile-edit'),
-          label: 'Edit profile',
-          icon: Icons.edit_outlined,
-          primary: true,
-          onTap: _showEditSheet,
+  @override
+  Widget build(BuildContext context) {
+    final c = tone.upper;
+    if (bio.trim().isNotEmpty) {
+      return Text(
+        bio.trim(),
+        key: const ValueKey('profile-bio'),
+        style: TextStyle(color: c.textPrimary, fontSize: 15, height: 1.4),
+      );
+    }
+    if (!loaded) return const SizedBox.shrink();
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: GestureDetector(
+        key: const ValueKey('profile-add-bio'),
+        behavior: HitTestBehavior.opaque,
+        onTap: onEdit,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(HugeIconsStroke.plusSign, size: 16, color: c.textSecondary),
+              const SizedBox(width: 6),
+              Text(
+                'Add a short bio',
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
-        AzProfileAction(
-          key: const ValueKey('profile-azaman-id'),
-          label: '',
-          semanticLabel: 'Azaman ID',
-          icon: Icons.badge_outlined,
-          onTap: () =>
-              pushWithVerticalTransition(context, const AzamanIdScreen()),
-        ),
-        AzProfileAction(
-          key: const ValueKey('profile-qr'),
-          label: '',
-          semanticLabel: 'My QR code',
-          icon: Icons.qr_code_2_rounded,
-          onTap: _username.isEmpty ? null : () => showQrProfilePopup(context, _username),
-        ),
-      ],
+      ),
     );
   }
+}
 
-  Widget _securityLink(AzamanColors colors) {
-    return InkWell(
-      key: const ValueKey('profile-security-link'),
-      onTap: () => pushWithVerticalTransition(context, const SecuritySettingsScreen()),
+class _Stats extends StatelessWidget {
+  const _Stats({
+    required this.tone,
+    required this.friends,
+    required this.memberSince,
+    required this.seal,
+  });
+  final AzTwoTone tone;
+  final int? friends;
+  final DateTime? memberSince;
+  final AzamanIdSeal? seal;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = tone.upper;
+    final sealWord = switch (seal) {
+      AzamanIdSeal.verified => 'Verified',
+      AzamanIdSeal.pending => 'In review',
+      AzamanIdSeal.rejected => 'Retry',
+      AzamanIdSeal.unverified => 'Not yet',
+      null => '—',
+    };
+    Widget cell(String value, String label, {Key? key}) => Expanded(
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Column(
+          key: key,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
+            FittedBox(
+              fit: BoxFit.scaleDown,
               child: Text(
-                'Two-factor authentication',
-                style: TextStyle(color: colors.textSecondary, fontSize: 13),
+                value,
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
+            const SizedBox(height: 3),
             Text(
-              'Manage in Security',
-              style: TextStyle(color: colors.accent, fontSize: 13, fontWeight: FontWeight.w600),
+              label,
+              style: TextStyle(
+                color: c.textSecondary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
             ),
-            Icon(Icons.chevron_right_rounded, color: colors.accent, size: 18),
           ],
         ),
       ),
     );
-  }
-
-  Widget _kycBanner(AzamanColors colors) {
-    final status = _kycStatus.toUpperCase();
-    final isVerified = status == "VERIFIED";
-    final isPending = status == "PENDING";
-    final color = isVerified
-        ? colors.success
-        : isPending
-        ? colors.warning
-        : colors.danger;
-    final icon = isVerified
-        ? Icons.shield_outlined
-        : isPending
-        ? Icons.access_time
-        : Icons.error_outline;
-    final label = isVerified
-        ? "KYC Verified"
-        : isPending
-        ? "KYC Pending Review"
-        : "Verify Identity to Unlock Higher Limits";
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: color.withValues(alpha: 0.4), width: 1.2),
+    Widget divider() => Container(
+      width: 1,
+      height: 30,
+      color: c.textPrimary.withValues(alpha: 0.10),
+    );
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        color: tone.chipFill,
+        shape: const ContinuousRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(20)),
+        ),
       ),
       child: Row(
         children: [
-          Icon(icon, color: color, size: 22),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
+          cell(
+            friends == null ? '—' : '$friends',
+            'Friends',
+            key: const ValueKey('profile-stat-friends'),
+          ),
+          divider(),
+          cell(
+            azamanIdMemberSince(memberSince),
+            'Member since',
+            key: const ValueKey('profile-stat-since'),
+          ),
+          divider(),
+          cell(sealWord, 'Identity', key: const ValueKey('profile-stat-seal')),
+        ],
+      ),
+    );
+  }
+}
+
+class _PillAction extends StatelessWidget {
+  const _PillAction({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.fill,
+    required this.ink,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final Color fill;
+  final Color ink;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: label,
+      excludeSemantics: true,
+      child: Opacity(
+        opacity: onTap == null ? 0.45 : 1,
+        child: Material(
+          color: fill,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap == null
+                ? null
+                : () {
+                    AzamanHaptics.nav();
+                    onTap!();
+                  },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 52),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 18, color: ink),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: ink,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-          if (!isVerified && !isPending)
-            GestureDetector(
-              onTap: () => pushWithVerticalTransition(
-                context,
-                const KycVerificationScreen(),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Azaman ID as a tile: a real QR on its own white plate, the number and
+/// the identity-check line, one tap to the full card. When the check is not
+/// done, the line is the way to finish it.
+class _IdCardTile extends StatelessWidget {
+  const _IdCardTile({
+    required this.tone,
+    required this.number,
+    required this.seal,
+    required this.onOpen,
+    required this.onVerify,
+  });
+  final AzTwoTone tone;
+  final String? number;
+  final AzamanIdSeal? seal;
+  final VoidCallback onOpen;
+  final VoidCallback onVerify;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = tone.upper;
+    final needsCheck =
+        seal == AzamanIdSeal.unverified || seal == AzamanIdSeal.rejected;
+    final line = switch (seal) {
+      AzamanIdSeal.verified => 'Identity verified',
+      AzamanIdSeal.pending => 'Identity check in review',
+      AzamanIdSeal.rejected => 'Identity check needs another try',
+      AzamanIdSeal.unverified => 'Verify your identity to unlock limits',
+      null => 'Identity check status unknown',
+    };
+    return Material(
+      color: tone.chipFill,
+      shape: const ContinuousRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(20)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          InkWell(
+            key: const ValueKey('profile-id-card'),
+            onTap: onOpen,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: ShapeDecoration(
+                      color: Colors.white,
+                      shape: ContinuousRectangleBorder(
+                        borderRadius: BorderRadius.circular(22),
+                      ),
+                    ),
+                    child: number == null
+                        ? SizedBox(
+                            width: 64,
+                            height: 64,
+                            child: Center(
+                              child: Text(
+                                '—',
+                                style: TextStyle(
+                                  color: Colors.black.withValues(alpha: 0.5),
+                                  fontSize: 22,
+                                ),
+                              ),
+                            ),
+                          )
+                        : AzamanIdQr(number: number, size: 64),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Azaman ID card',
+                          style: TextStyle(
+                            color: c.textPrimary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          'Show or scan to connect',
+                          style: TextStyle(
+                            color: c.textSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    HugeIconsStroke.arrowRight01,
+                    size: 18,
+                    color: c.textSecondary,
+                  ),
+                ],
               ),
-              child: Text(
-                "Verify ->",
-                style: TextStyle(
-                  color: color,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
+            ),
+          ),
+          Divider(
+            height: 1,
+            thickness: 0.5,
+            color: c.textPrimary.withValues(alpha: 0.10),
+          ),
+          InkWell(
+            key: const ValueKey('profile-identity-line'),
+            onTap: needsCheck ? onVerify : null,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 52),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      seal == AzamanIdSeal.verified
+                          ? HugeIconsSolid.checkmarkBadge02
+                          : HugeIconsStroke.shield01,
+                      size: 20,
+                      color: switch (seal) {
+                        AzamanIdSeal.verified => c.success,
+                        AzamanIdSeal.pending => c.warning,
+                        AzamanIdSeal.rejected => c.danger,
+                        _ => c.textSecondary,
+                      },
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        line,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (needsCheck)
+                      Text(
+                        'Verify',
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildErrorState(AzamanColors colors) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.cloud_outlined, color: colors.textTertiary, size: 48),
-          const SizedBox(height: 12),
-          Text(
-            _error ?? 'Something went wrong',
-            style: TextStyle(color: colors.textSecondary, fontSize: 14),
-          ),
-          const SizedBox(height: 16),
-          TextButton.icon(
-            onPressed: _fetchProfile,
-            icon: Icon(Icons.refresh, color: colors.accent),
-            label: Text('Retry', style: TextStyle(color: colors.accent)),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildSection(
-    AzamanColors colors,
-    String title,
-    List<Widget> children,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 24, 16, 10),
-          child: Text(
-            title.toUpperCase(),
-            style: TextStyle(
-              color: colors.textTertiary,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.2,
+class _ErrorStrip extends StatelessWidget {
+  const _ErrorStrip({
+    required this.tone,
+    required this.message,
+    required this.onRetry,
+  });
+  final AzTwoTone tone;
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = tone.upper;
+    return Material(
+      color: tone.chipFill,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onRetry,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                Icon(
+                  HugeIconsStroke.wifiDisconnected01,
+                  size: 18,
+                  color: c.danger,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: TextStyle(color: c.textPrimary, fontSize: 13),
+                  ),
+                ),
+                Text(
+                  'Retry',
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            color: colors.card,
-            border: Border.all(color: colors.divider),
-          ),
-          child: Column(children: children),
-        ),
-      ],
+      ),
     );
   }
+}
 
-  Widget _buildInfoRow(AzamanColors colors, String label, String value) {
+// ── Lower tone ───────────────────────────────────────────────────────────────
+
+class _Lower extends ConsumerWidget {
+  const _Lower({
+    required this.tone,
+    required this.email,
+    required this.phone,
+    required this.seal,
+    required this.onEdit,
+  });
+  final AzTwoTone tone;
+  final String email;
+  final String phone;
+  final AzamanIdSeal? seal;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final saved = ref.watch(savedBusinessesProvider);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: colors.textSecondary,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
+          AzRowGroupTitle('Highlights', tone: tone),
+          _Highlights(tone: tone),
+          AzRowGroupTitle('Your activity', tone: tone),
+          AzRowGroup(
+            tone: tone,
+            children: [
+              AzRow(
+                key: const ValueKey('profile-row-orders'),
+                tone: tone,
+                icon: HugeIconsStroke.shoppingBag01,
+                title: 'Orders',
+                subtitle: 'Food, shop and fuel orders',
+                onTap: () => context.push(AzRoutes.ordersBookingsTab('orders')),
+              ),
+              AzRow(
+                key: const ValueKey('profile-row-bookings'),
+                tone: tone,
+                icon: HugeIconsStroke.calendar03,
+                title: 'Bookings',
+                subtitle: 'Stays, tables and rides',
+                onTap: () =>
+                    context.push(AzRoutes.ordersBookingsTab('reservations')),
+              ),
+              AzRow(
+                key: const ValueKey('profile-row-saved'),
+                tone: tone,
+                icon: HugeIconsStroke.bookmark01,
+                title: 'Saved places',
+                subtitle: 'Stores and spots you saved',
+                trailingText: saved.isEmpty ? null : '${saved.length}',
+                onTap: () => context.push(AzRoutes.savedBusinesses),
+              ),
+              AzRow(
+                key: const ValueKey('profile-row-rewards'),
+                tone: tone,
+                icon: HugeIconsStroke.gift,
+                title: 'Refer & Earn',
+                subtitle: 'Invite friends, earn rewards',
+                onTap: () => SettingsDestination.refer.open(context),
+              ),
+            ],
+          ),
+          AzRowGroupTitle('Account', tone: tone),
+          AzRowGroup(
+            tone: tone,
+            children: [
+              AzRow(
+                key: const ValueKey('profile-row-email'),
+                tone: tone,
+                icon: HugeIconsStroke.mail01,
+                title: 'Email',
+                subtitle: email.isEmpty ? '—' : email,
+              ),
+              AzRow(
+                key: const ValueKey('profile-row-phone'),
+                tone: tone,
+                icon: HugeIconsStroke.call,
+                title: 'Phone',
+                subtitle: phone.isEmpty ? 'Add a number' : phone,
+                onTap: onEdit,
+              ),
+              AzRow(
+                tone: tone,
+                icon: SettingsDestination.accounts.icon,
+                title: SettingsDestination.accounts.title,
+                subtitle: SettingsDestination.accounts.subtitle,
+                onTap: () => SettingsDestination.accounts.open(context),
+              ),
+              AzRow(
+                tone: tone,
+                icon: SettingsDestination.security.icon,
+                title: SettingsDestination.security.title,
+                subtitle: SettingsDestination.security.subtitle,
+                onTap: () => SettingsDestination.security.open(context),
+              ),
+            ],
+          ),
+          AzRowGroupTitle('Preferences', tone: tone),
+          AzRowGroup(
+            tone: tone,
+            children: [
+              AzRow(
+                tone: tone,
+                icon: SettingsDestination.theme.icon,
+                title: 'Appearance',
+                subtitle: 'Theme and card colour',
+                onTap: () => SettingsDestination.theme.open(context),
+              ),
+              AzRow(
+                key: const ValueKey('profile-row-notifications'),
+                tone: tone,
+                icon: HugeIconsStroke.notification01,
+                title: 'Notifications',
+                subtitle: 'What reaches your phone',
+                onTap: () => context.push(AzRoutes.notificationPreferences),
+              ),
+              AzRow(
+                key: const ValueKey('profile-row-all-settings'),
+                tone: tone,
+                icon: HugeIconsStroke.settings02,
+                title: 'All settings',
+                subtitle: 'Privacy, security, help and more',
+                onTap: () => context.push(AzRoutes.settings),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Highlights: a "New" tile first, then each collection as a squircle cover.
+class _Highlights extends ConsumerWidget {
+  const _Highlights({required this.tone});
+  final AzTwoTone tone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = tone.lower;
+    final async = ref.watch(storyHighlightProvider);
+    final list = async.asData?.value ?? const <Map<String, dynamic>>[];
+
+    Widget tile({
+      required String label,
+      required Widget child,
+      required VoidCallback onTap,
+      Key? key,
+    }) {
+      return Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: ScaleTap(
+          key: key,
+          onTap: onTap,
+          child: SizedBox(
+            width: 76,
+            child: Column(
+              children: [
+                child,
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
-          Flexible(
-            child: Text(
-              value.isNotEmpty ? value : '—',
-              textAlign: TextAlign.end,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
+        ),
+      );
+    }
+
+    Widget squircle(Widget inner) => ClipPath(
+      clipper: const ShapeBorderClipper(
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(26)),
+        ),
+      ),
+      child: SizedBox(width: 68, height: 68, child: inner),
+    );
+
+    void open() {
+      AzamanHaptics.nav();
+      context.push(AzRoutes.storyHighlights);
+    }
+
+    return SizedBox(
+      height: 104,
+      child: ListView(
+        key: const ValueKey('profile-highlights'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        children: [
+          tile(
+            key: const ValueKey('profile-highlight-new'),
+            label: 'New',
+            onTap: open,
+            child: squircle(
+              ColoredBox(
+                color: tone.lowerCard,
+                child: Icon(
+                  HugeIconsStroke.add01,
+                  color: c.textPrimary,
+                  size: 26,
+                ),
               ),
             ),
           ),
+          if (list.isEmpty && async.hasValue)
+            Padding(
+              padding: const EdgeInsets.only(left: 14, right: 8, bottom: 28),
+              child: SizedBox(
+                width: 200,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Keep your best stories on your profile.',
+                    style: TextStyle(
+                      color: tone.lowerSecondaryInk,
+                      fontSize: 13,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          for (final h in list) ...[
+            const SizedBox(width: 12),
+            tile(
+              label: h['title']?.toString() ?? '',
+              onTap: open,
+              child: squircle(() {
+                final items = (h['items'] as List? ?? const []);
+                final url = items.isNotEmpty
+                    ? ((items.first as Map?) ?? const {})['mediaUrl']
+                          ?.toString()
+                    : h['coverUrl']?.toString();
+                final fallback = ColoredBox(
+                  color: tone.lowerCard,
+                  child: Icon(
+                    HugeIconsStroke.image02,
+                    color: tone.lowerSecondaryInk,
+                    size: 24,
+                  ),
+                );
+                if (url == null || url.isEmpty) return fallback;
+                return AzamanNetworkImage(
+                  imageUrl: url,
+                  fit: BoxFit.cover,
+                  errorWidget: (_, __, ___) => fallback,
+                );
+              }()),
+            ),
+          ],
         ],
       ),
     );
-  }
-
-  String _formatDate(String isoDate) {
-    if (isoDate.isEmpty) return '—';
-    try {
-      final date = DateTime.parse(isoDate);
-      final months = [
-        'Jan',
-        'Feb',
-        'Mar',
-        'Apr',
-        'May',
-        'Jun',
-        'Jul',
-        'Aug',
-        'Sep',
-        'Oct',
-        'Nov',
-        'Dec',
-      ];
-      return '${months[date.month - 1]} ${date.day}, ${date.year}';
-    } catch (_) {
-      return isoDate;
-    }
   }
 }

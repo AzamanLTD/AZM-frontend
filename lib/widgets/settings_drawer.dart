@@ -48,7 +48,6 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/accounts_screen.dart';
 import 'package:azaman/screens/azaman_store_screen.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
-import 'package:azaman/screens/profile_details_screen.dart';
 import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/referral_screen.dart';
 import 'package:azaman/screens/security_settings.dart';
@@ -151,7 +150,7 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                     colors: colors,
                     icon: Icons.person_outline_rounded,
                     label: 'Profile',
-                    onTap: () => _go(destination: const ProfileDetailsScreen()),
+                    onTap: () => _go(destination: const ProfileScreen()),
                   ),
                   // Launch edition: Accounts holds only waiting features.
                   if (!ref.watch(accountsPageWaitsProvider))
