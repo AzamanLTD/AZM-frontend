@@ -571,6 +571,9 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     DemoGroups.orders,
     'shop_order_screen.dart',
     (_) => const ShopOrderScreen(orderId: 'ord-demo-h2'),
+    depth: DemoDepth.live,
+    hint:
+        'A finished order. For steps and a code: buy from Mr. Price with pickup, then open it from Orders.',
   ),
   _p(
     'shop-staff-orders',
@@ -578,6 +581,9 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     DemoGroups.worker,
     'shop_staff_orders_screen.dart',
     (_) => const ShopStaffOrdersScreen(canWork: true, storeName: 'Mr. Price'),
+    depth: DemoDepth.live,
+    hint:
+        'Orders you paid for show here: move them on, then hand over with the code.',
   ),
   _p(
     'catalog-storefront',
