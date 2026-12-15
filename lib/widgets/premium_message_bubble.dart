@@ -229,6 +229,15 @@ class _State extends ConsumerState<PremiumMessageBubble>
     _fulfillOrDecline(ctx, transferId, fulfill: false);
   }
 
+  /// What the request asks for, as the server said it; "—" when it did not.
+  String _requestedAmount(ChatMessage msg) {
+    final amount = msg.amount;
+    if (amount != null) {
+      return '${amount.toStringAsFixed(2)} ${msg.currency ?? 'GHS'}';
+    }
+    return ghsOrDash(msg.metadata?['amountGhs']?.toString());
+  }
+
   void _respondToTransferRequest(
     BuildContext ctx,
     AzamanColors c,
@@ -254,7 +263,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '${msg.senderUsername ?? 'They'} requested ${(msg.amount ?? 0).toStringAsFixed(2)} ${msg.currency ?? 'GHS'}',
+              '${msg.senderUsername ?? 'They'} requested ${_requestedAmount(msg)}',
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: c.textPrimary,
@@ -453,6 +462,19 @@ class _State extends ConsumerState<PremiumMessageBubble>
         senderAvatar: msg.senderAvatar,
         sentAt: msg.timestamp,
         deliveryKey: 'finance:${msg.localId}',
+        // Money moves only from a card the server can settle. Paying a
+        // request is the same call the transfer card makes; a split's own row
+        // pays through its pay-for-me request.
+        onPay: finance.transferId != null && !_isMe
+            ? () => _respondToTransferRequest(context, c, msg)
+            : null,
+        onDecline: finance.transferId != null && !_isMe
+            ? () => _declineTransferRequest(context, msg)
+            : null,
+        onPayShare: (p) {
+          final id = p.requestId;
+          if (id != null) payBillRequestById(context, ref, id);
+        },
       );
     }
 

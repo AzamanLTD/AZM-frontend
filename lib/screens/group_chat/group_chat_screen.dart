@@ -299,7 +299,9 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                             controller: _scrollController,
                             reverse: true,
                             physics: const BouncingScrollPhysics(),
-                            padding: const EdgeInsets.fromLTRB(4, 14, 4, 8),
+                            // The top gap clears the floating Recap pill, so the oldest card
+                              // is never drawn under it.
+                              padding: const EdgeInsets.fromLTRB(4, 52, 4, 8),
                             itemCount:
                                 chatState.messages.length +
                                 (chatState.hasMore ? 1 : 0),

@@ -30,6 +30,56 @@ import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
 
+/// Pays one pay-for-me request by id: loads it from the server, asks for the
+/// second factor, pays, and shows the receipt. Used by a split card's "Pay"
+/// on the viewer's own row. Nothing is marked paid here; the card reads the
+/// server again after.
+Future<void> payBillRequestById(
+  BuildContext context,
+  WidgetRef ref,
+  String requestId,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final theme = ref.read(themeProvider);
+  final service = ref.read(sharedBillServiceProvider);
+  try {
+    final r = await service.request(requestId);
+    if (!context.mounted) return;
+    if (!r.canPay) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('This request is no longer open.')),
+      );
+      return;
+    }
+    final receipt = await withSecondFactor<BillReceipt>(
+      context,
+      initial: secondFactorKindFor(ref.read(authProvider).user),
+      title: 'Pay ${r.requesterName ?? 'this'} bill',
+      actionLabel: 'Pay ${ghs(r.amountGhs)}',
+      detail: r.businessName,
+      attempt: (factor) => service.payRequest(r.id, secondFactor: factor),
+    );
+    ref.invalidate(billPayRequestProvider(r.id));
+    if (receipt == null || !context.mounted) return;
+    await showBillReceiptSheet(
+      context,
+      theme: theme,
+      receipt: receipt,
+      viewerId: ref.read(authProvider).user?.id,
+    );
+  } catch (e) {
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          e is ApiException
+              ? e.message
+              : 'Payment failed. Nothing was charged.',
+        ),
+      ),
+    );
+  }
+}
+
 class BillPayRequestCard extends ConsumerStatefulWidget {
   const BillPayRequestCard({
     super.key,
@@ -251,7 +301,7 @@ class BillPayRequestCardBody extends StatelessWidget {
       if (isMe && request.isPending)
         ChatDocAction(
           actionKey: const Key('bill-pay-cancel'),
-          label: 'Take it back',
+          label: 'Cancel request',
           onTap: busy ? null : onCancel,
         ),
       if (paid && onReceipt != null)
