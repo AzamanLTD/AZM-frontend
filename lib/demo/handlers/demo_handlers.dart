@@ -9,6 +9,7 @@ import 'package:azaman/demo/handlers/orders_handlers.dart';
 import 'package:azaman/demo/handlers/payment_request_handlers.dart';
 import 'package:azaman/demo/handlers/rewards_handlers.dart';
 import 'package:azaman/demo/handlers/ride_handlers.dart';
+import 'package:azaman/demo/handlers/shared_bill_handlers.dart';
 import 'package:azaman/demo/handlers/stay_handlers.dart';
 import 'package:azaman/demo/handlers/table_handlers.dart';
 
@@ -20,6 +21,7 @@ final List<DemoHandler> demoHandlers = <DemoHandler>[
   stayHandler,
   rideHandler,
   tableHandler,
+  sharedBillHandler,
   rewardsHandler,
   loyaltyHandler,
   fuelHandler,
