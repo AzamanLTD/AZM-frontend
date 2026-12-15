@@ -217,7 +217,7 @@ DemoReply? moneyHandler(DemoCall call) {
     if (ghs <= 0) {
       return DemoReply.error(400, 'Enter an amount.', code: 'INVALID_AMOUNT');
     }
-    final ref = w.nextId('DEP');
+    final ref = w.nextId('DEP').toUpperCase();
     w.deposits.add(
       DemoDeposit(ref, ghs, DateTime.now().add(const Duration(seconds: 2))),
     );
