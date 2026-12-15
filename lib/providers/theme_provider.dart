@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/theme/wallet_material.dart';
