@@ -3,20 +3,29 @@
 //
 // The server has no Fuel business category yet, so there are no stations to
 // list. This page says so plainly instead of showing an empty list that looks
-// broken. It shows no prices and no figures. When the stations arrive, this
-// screen is replaced by the forecourt entrance.
+// broken. It shows no prices and no figures. The upper tone carries the Fuel
+// hero (the forecourt canopy and the pump disc the user just tapped); when the
+// stations arrive, the lower tone is replaced by the forecourt.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/marketplace/portholes/porthole_row.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
+import 'package:azaman/marketplace/portholes/vertical_entrance_hero.dart';
+import 'package:azaman/visual/az_tier.dart';
 
 class FuelEntranceScreen extends StatelessWidget {
-  const FuelEntranceScreen({super.key, required this.isDark});
+  const FuelEntranceScreen({
+    super.key,
+    required this.isDark,
+    this.tier = AzTier.lite,
+  });
 
   final bool isDark;
+
+  /// The effect tier the dive already resolved (reduced motion gives Still).
+  final AzTier tier;
 
   @override
   Widget build(BuildContext context) {
@@ -28,61 +37,46 @@ class FuelEntranceScreen extends StatelessWidget {
       backgroundColor: lower,
       body: Column(
         children: [
-          Expanded(
-            flex: 5,
-            child: ColoredBox(
-              color: upper,
-              child: SafeArea(
-                bottom: false,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-                      child: Semantics(
-                        button: true,
-                        label: 'Back to the marketplace',
-                        child: IconButton(
-                          constraints: const BoxConstraints(
-                            minWidth: 48,
-                            minHeight: 48,
-                          ),
-                          onPressed: () => Navigator.of(context).maybePop(),
-                          icon: Icon(HugeIconsStroke.arrowLeft01, color: ink),
+          ColoredBox(
+            color: upper,
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                    child: Semantics(
+                      button: true,
+                      label: 'Back to the marketplace',
+                      child: IconButton(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
                         ),
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        icon: Icon(HugeIconsStroke.arrowLeft01, color: ink),
                       ),
                     ),
-                    Expanded(
-                      child: Center(
-                        child: PortholeDisc(
-                          vertical: PortholeVertical.fuel,
-                          isDark: isDark,
-                          size: 168,
-                          animated: false,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                  VerticalEntranceHero(
+                    vertical: PortholeVertical.fuel,
+                    isDark: isDark,
+                    tier: tier,
+                    ink: ink,
+                    mutedInk: ink.withValues(alpha: .7),
+                  ),
+                  const SizedBox(height: 8),
+                ],
               ),
             ),
           ),
           Expanded(
-            flex: 4,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Fuel',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 27,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
                   Text(
                     'Fuel stations are not open yet. Prices and pumps will '
                     'show here when they are, and not before.',

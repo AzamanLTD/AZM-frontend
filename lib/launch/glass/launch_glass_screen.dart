@@ -41,6 +41,15 @@ class LaunchGlassScreen extends ConsumerStatefulWidget {
 class _LaunchGlassScreenState extends ConsumerState<LaunchGlassScreen> {
   bool _glassGone = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // Already on the list (joined on another phone)? Then say so, no re-ask.
+    Future.microtask(
+      () => ref.read(earlyAccessSignupProvider.notifier).refreshMine(),
+    );
+  }
+
   void _onBroken() {
     if (!mounted) return;
     setState(() => _glassGone = true);

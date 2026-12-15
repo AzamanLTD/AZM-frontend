@@ -37,7 +37,8 @@ class GlassHintRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(launchEditionProvider)) return const SizedBox.shrink();
+    if (!ref.watch(featureLockedProvider(feature)))
+      return const SizedBox.shrink();
     final colors = ref.watch(themeProvider).colors;
     final style = GlassFeatureStyle.of(feature);
     return Padding(
