@@ -83,9 +83,9 @@ Future<ProviderContainer> _pump(
           disableAnimations: reduceMotion,
         ),
         child: MaterialApp(
-          home: TransitSeatSelectionScreen(
+          home: const TransitSeatSelectionScreen(
             tripId: 'demo-trip-7',
-            holdGateway: const DemoTransitHoldGateway(),
+            holdGateway: DemoTransitHoldGateway(),
           ),
         ),
       ),
@@ -202,9 +202,9 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
-          home: TransitSeatSelectionScreen(
+          home: const TransitSeatSelectionScreen(
             tripId: 'demo-trip-7',
-            holdGateway: const DemoTransitHoldGateway(),
+            holdGateway: DemoTransitHoldGateway(),
           ),
         ),
       ),

@@ -335,14 +335,14 @@ class _TransitSeatSelectionScreenState
     });
   }
 
-  /// One seat's price as the trip states it; "—" when the server sent none.
+  /// One seat's price as the trip states it; "â€”" when the server sent none.
   String _seatPriceLabel(SeatAvailability availability, String seatId) {
     final seat = availability.seats.where((s) => s.seatId == seatId).firstOrNull;
     if (availability.isCedi) {
-      return AzMoney.ghsExact(seat?.fareGhs ?? availability.fareGhs) ?? '—';
+      return AzMoney.ghsExact(seat?.fareGhs ?? availability.fareGhs) ?? 'â€”';
     }
     final fare = seat?.fare ?? availability.fareUsdc;
-    return fare > 0 ? transitFareLabel(fare) : '—';
+    return fare > 0 ? transitFareLabel(fare) : 'â€”';
   }
 
   void _syncSelection(Set<String> selected) {
