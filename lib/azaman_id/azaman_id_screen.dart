@@ -761,17 +761,21 @@ class _FieldRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                value,
-                key: valueKey,
-                style: TextStyle(
-                  color: c.textPrimary,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: tabular ? 0.4 : 0,
-                  fontFeatures: tabular
-                      ? const [FontFeature.tabularFigures()]
-                      : null,
+              _fitOneLine(
+                tabular,
+                Text(
+                  value,
+                  key: valueKey,
+                  softWrap: !tabular,
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: tabular ? 0.4 : 0,
+                    fontFeatures: tabular
+                        ? const [FontFeature.tabularFigures()]
+                        : null,
+                  ),
                 ),
               ),
             ],
@@ -782,6 +786,16 @@ class _FieldRow extends StatelessWidget {
     );
   }
 }
+
+/// An identifier is one unbroken line: it shrinks to fit rather than wrapping
+/// a single digit onto a second line at large text sizes.
+Widget _fitOneLine(bool oneLine, Widget child) => oneLine
+    ? FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: child,
+      )
+    : child;
 
 class _BusinessBlock extends StatelessWidget {
   const _BusinessBlock({required this.tone, required this.hat});
