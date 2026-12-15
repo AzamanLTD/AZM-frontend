@@ -14,6 +14,8 @@ import 'package:flutter/material.dart';
 import 'package:azaman/azaman_id/azaman_id_screen.dart';
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
 import 'package:azaman/demo/demo_catalog.dart';
+import 'package:azaman/demo/demo_fuel_screen.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/rewards/rewards_screen.dart';
 import 'package:azaman/screens/accounts_screen.dart';
 import 'package:azaman/screens/azaman_store_screen.dart';
@@ -399,7 +401,21 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     'fuel_entrance_screen.dart',
     (c) =>
         FuelEntranceScreen(isDark: Theme.of(c).brightness == Brightness.dark),
-    hint: 'Fuel has no stations on the server yet; this says so plainly.',
+    hint:
+        'In demo this shows the demo stations; the real app says not open yet.',
+    depth: DemoDepth.live,
+  ),
+  _p(
+    'fuel-stations',
+    'Fuel stations (demo)',
+    DemoGroups.fuel,
+    'demo_fuel_screen.dart',
+    (c) => DemoFuelScreen(
+      isDark: Theme.of(c).brightness == Brightness.dark,
+      tier: AzTier.lite,
+    ),
+    hint: 'Pick a station, a pump and a fuel, then pay from the wallet.',
+    depth: DemoDepth.live,
   ),
   _p(
     'waiter-floor',
