@@ -79,6 +79,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lottie/lottie.dart' hide Marker;
 import 'package:shimmer/shimmer.dart';
+import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
@@ -1840,10 +1841,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 borderRadius: BorderRadius.circular(16),
               ),
               child: const Center(
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                child: AzRiveLoader(
+                  size: 44,
+                  fallback: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
                 ),
               ),
             );
@@ -2005,13 +2009,17 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       itemCount: state.locations.length + (state.hasMore ? 1 : 0),
       itemBuilder: (ctx, i) {
         if (i >= state.locations.length) {
+          // The Rive loader; the plain spinner stays as its fallback.
           return const Center(
             child: Padding(
-              padding: EdgeInsets.all(20),
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
+              padding: EdgeInsets.all(12),
+              child: AzRiveLoader(
+                size: 44,
+                fallback: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
               ),
             ),
           );
@@ -2158,13 +2166,17 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               ),
             );
           }
+          // The Rive loader; the plain spinner stays as its fallback.
           return const Center(
             child: Padding(
-              padding: EdgeInsets.all(20),
-              child: SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
+              padding: EdgeInsets.all(12),
+              child: AzRiveLoader(
+                size: 44,
+                fallback: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
               ),
             ),
           );
