@@ -9,6 +9,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/widgets/scale_tap.dart';
 
 import '../storefront/providers/storefront_provider.dart';
 import '../storefront/core/checkout_failure_message.dart';
@@ -464,7 +465,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
 
   Widget _QtyButton({required IconData icon, required VoidCallback onTap}) {
     final colors = ref.read(themeProvider).colors;
-    return GestureDetector(
+    return ScaleTap(
       onTap: () {
         AzamanHaptics.nav();
         onTap();

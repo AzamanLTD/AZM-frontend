@@ -1098,7 +1098,8 @@ class _CartPresentation {
           notesHint: 'Kitchen notes, allergies, preferences…',
           checkoutLabel: 'Send order',
           emptyTitle: 'Your tray is waiting',
-          emptyBody: 'Pick a dish from the menu and it will land here before you send the order.',
+          emptyBody:
+              'Pick a dish from the menu and it will land here before you send the order.',
           successTitle: 'Order sent!',
           icon: Icons.restaurant_menu_outlined,
           checkoutIcon: Icons.restaurant_rounded,
@@ -1407,72 +1408,75 @@ class _SavedBasketTile extends ConsumerWidget {
       child: Material(
         color: colors.surface,
         borderRadius: BorderRadius.circular(16),
-        child: InkWell(
+        child: ScaleTap(
           key: Key('cart-saved-${basket.businessProfileId}'),
-          borderRadius: BorderRadius.circular(16),
           onTap: () {
             if (restoreSavedBasket(ref, basket.businessProfileId)) {
               AzamanHaptics.confirm();
             }
           },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Icon(
-                  HugeIconsStroke.bookmark01,
-                  size: 18,
-                  color: colors.textSecondary,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: colors.textPrimary,
+          // Opaque, so the whole tile takes the tap, as the ripple did.
+          child: ColoredBox(
+            color: Colors.transparent,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(
+                    HugeIconsStroke.bookmark01,
+                    size: 18,
+                    color: colors.textSecondary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: colors.textPrimary,
+                          ),
                         ),
-                      ),
-                      Text(
-                        '$count ${count == 1 ? 'item' : 'items'}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.textTertiary,
+                        Text(
+                          '$count ${count == 1 ? 'item' : 'items'}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.textTertiary,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                Text(
-                  'Bring back',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: colors.accent,
+                  Text(
+                    'Bring back',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: colors.accent,
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Remove $name basket',
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(
-                    HugeIconsStroke.cancel01,
-                    size: 16,
-                    color: colors.textTertiary,
+                  IconButton(
+                    tooltip: 'Remove $name basket',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      HugeIconsStroke.cancel01,
+                      size: 16,
+                      color: colors.textTertiary,
+                    ),
+                    onPressed: () {
+                      AzamanHaptics.selection();
+                      ref
+                          .read(savedBasketsProvider.notifier)
+                          .discard(basket.businessProfileId);
+                    },
                   ),
-                  onPressed: () {
-                    AzamanHaptics.selection();
-                    ref
-                        .read(savedBasketsProvider.notifier)
-                        .discard(basket.businessProfileId);
-                  },
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

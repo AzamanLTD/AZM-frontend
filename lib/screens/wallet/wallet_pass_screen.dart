@@ -16,6 +16,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -103,7 +104,12 @@ class _WalletPassScreenState extends ConsumerState<WalletPassScreen> {
         elevation: 0,
       ),
       body: _busy
-          ? Center(child: CircularProgressIndicator(color: colors.accent))
+          ? Center(
+              child: AzRiveLoader(
+                accent: colors.accent,
+                fallback: CircularProgressIndicator(color: colors.accent),
+              ),
+            )
           : _passData == null
           ? Center(
               child: Column(
