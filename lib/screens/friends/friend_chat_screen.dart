@@ -551,7 +551,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
   /// state; the transfer message arrives exactly once through the
   /// backend-created TRANSFER_SENT record.
   Future<void> _openSendComposer() async {
-    // Launch edition: sending in a chat waits; show the calm state instead.
+    // Launch edition: sending in a chat waits; show the breakable glass instead.
     if (_sendWaits()) return;
     // The SAME money gate as the /send route: a chat entry must never land
     // on a live composer while money is locked (it pushed past
@@ -575,7 +575,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
     }
   }
 
-  /// True (after showing Coming soon) while the launch edition holds sending
+  /// True (after showing the glass) while the launch edition holds sending
   /// and requesting back. The composer and the request sheet are not built.
   bool _sendWaits() {
     if (!ref.read(launchEditionProvider)) return false;

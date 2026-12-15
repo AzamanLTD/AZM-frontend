@@ -1,0 +1,276 @@
+// =============================================================================
+// AZAMAN — THE "GET EARLY ACCESS" SHEET
+//
+// What waits behind the glass, and what the soft hints open. One simple form:
+//
+//   [Notify me]  ->  Saving…  ->  You're on the list
+//                             ->  Could not save. Try again.
+//
+// "You're on the list" appears only after the server confirmed (see
+// early_access_signup.dart). Two tones: the mode's upper tone, the feature's
+// colour on the button, a squircle tile, no glow.
+// =============================================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/launch/early_access_signup.dart';
+import 'package:azaman/launch/glass/glass_feature_style.dart';
+import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+
+/// Opens the early-access sheet for [feature]. Completes when it is closed.
+Future<void> showEarlyAccessSheet(BuildContext context, LaunchFeature feature) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: const Color(0x66000000),
+    builder: (_) => EarlyAccessSheet(feature: feature),
+  );
+}
+
+class EarlyAccessSheet extends ConsumerWidget {
+  const EarlyAccessSheet({super.key, required this.feature});
+
+  final LaunchFeature feature;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
+    final style = GlassFeatureStyle.of(feature);
+    final phase = ref.watch(earlyAccessSignupProvider).phaseOf(feature);
+    final ink = tone.upper.textPrimary;
+    final second = tone.upper.textSecondary;
+
+    return Semantics(
+      scopesRoute: true,
+      explicitChildNodes: true,
+      label: 'Get early access to ${feature.title}',
+      child: Container(
+        key: const ValueKey('early-access-sheet'),
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        padding: const EdgeInsets.fromLTRB(22, 12, 22, 14),
+        decoration: ShapeDecoration(
+          color: tone.upperFill,
+          shape: ContinuousRectangleBorder(
+            borderRadius: BorderRadius.circular(64),
+          ),
+          shadows: const [
+            BoxShadow(
+              color: Color(0x40000000),
+              blurRadius: 28,
+              offset: Offset(0, 10),
+            ),
+          ],
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: ink.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              ExcludeSemantics(
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  alignment: Alignment.center,
+                  decoration: ShapeDecoration(
+                    color: style.accent,
+                    shape: ContinuousRectangleBorder(
+                      borderRadius: BorderRadius.circular(36),
+                    ),
+                  ),
+                  child: Icon(style.icon, size: 26, color: Colors.white),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Get early access',
+                key: const ValueKey('early-access-title'),
+                style: AzText.display.copyWith(color: ink, fontSize: 28),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                style.sheetLine,
+                key: const ValueKey('early-access-line'),
+                style: AzText.body.copyWith(color: second),
+              ),
+              const SizedBox(height: 18),
+              if (phase == SignupPhase.joined)
+                _OnTheList(feature: feature, ink: ink, second: second)
+              else ...[
+                _NotifyButton(
+                  accent: style.accent,
+                  busy: phase == SignupPhase.saving,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    ref.read(earlyAccessSignupProvider.notifier).join(feature);
+                  },
+                ),
+                if (phase == SignupPhase.failed) ...[
+                  const SizedBox(height: 10),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      EarlyAccessCopy.failed,
+                      key: const ValueKey('early-access-failed'),
+                      textAlign: TextAlign.center,
+                      style: AzText.body.copyWith(color: ink),
+                    ),
+                  ),
+                ],
+              ],
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.center,
+                child: Semantics(
+                  button: true,
+                  label: phase == SignupPhase.joined ? 'Done' : 'Not now',
+                  excludeSemantics: true,
+                  child: ScaleTap(
+                    onTap: () => Navigator.of(context).maybePop(),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: 48,
+                        minWidth: 48,
+                      ),
+                      child: Center(
+                        widthFactor: 1,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: Text(
+                            phase == SignupPhase.joined ? 'Done' : 'Not now',
+                            key: const ValueKey('early-access-close'),
+                            style: AzText.button.copyWith(color: second),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NotifyButton extends StatelessWidget {
+  const _NotifyButton({
+    required this.accent,
+    required this.busy,
+    required this.onTap,
+  });
+
+  final Color accent;
+  final bool busy;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = busy ? EarlyAccessCopy.saving : EarlyAccessCopy.notifyMe;
+    return Semantics(
+      button: true,
+      enabled: !busy,
+      label: label,
+      excludeSemantics: true,
+      child: ScaleTap(
+        onTap: busy ? null : onTap,
+        child: Container(
+          key: const ValueKey('early-access-notify'),
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          decoration: ShapeDecoration(
+            color: busy ? accent.withValues(alpha: 0.6) : accent,
+            shape: ContinuousRectangleBorder(
+              borderRadius: BorderRadius.circular(40),
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!busy) ...[
+                const Icon(
+                  HugeIconsStroke.notification01,
+                  size: 20,
+                  color: Colors.white,
+                ),
+                const SizedBox(width: 8),
+              ],
+              Text(label, style: AzText.button.copyWith(color: Colors.white)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown only after the server confirmed.
+class _OnTheList extends StatelessWidget {
+  const _OnTheList({
+    required this.feature,
+    required this.ink,
+    required this.second,
+  });
+
+  final LaunchFeature feature;
+  final Color ink;
+  final Color second;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      label:
+          '${EarlyAccessCopy.onTheList}. We will tell you when '
+          '${feature.title} opens.',
+      excludeSemantics: true,
+      child: Row(
+        key: const ValueKey('early-access-joined'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(HugeIconsStroke.checkmarkCircle02, color: ink),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  EarlyAccessCopy.onTheList,
+                  style: AzText.title.copyWith(color: ink),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'We will tell you when ${feature.title} opens.',
+                  style: AzText.body.copyWith(color: second),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -39,11 +39,11 @@ enum LaunchFeature {
 
   const LaunchFeature(this.id, this.title);
 
-  /// Stable id used in the `/coming-soon/:feature` address and in the saved
-  /// early-access interest.
+  /// Stable id used in the `/coming-soon/:feature` address and in the
+  /// early-access sign-up.
   final String id;
 
-  /// The plain name shown on the Coming soon page.
+  /// The plain name shown on the locked screen and in the early-access sheet.
   final String title;
 
   static LaunchFeature? byId(String? id) {
@@ -107,7 +107,7 @@ abstract final class LaunchEdition {
 final launchEditionServerProvider = StateProvider<bool?>((ref) => null);
 
 /// True while the app is in the launch edition: the waiting features show
-/// Coming soon instead of opening.
+/// the breakable glass instead of opening.
 final launchEditionProvider = Provider<bool>((ref) {
   final server = ref.watch(launchEditionServerProvider);
   if (server != null) return server;
