@@ -802,37 +802,60 @@ class DemoSeedData {
   }
 
   // ── /finance/transactions ────────────────────────────────────────────
-  static Map<String, dynamic> financeTransactions() => {
-    'data': [
-      {
-        'id': 't-1',
-        'type': 'DEPOSIT_CRYPTO',
-        'amount': 200.00,
-        'currency': 'USDC',
-        'status': 'COMPLETED',
-        'createdAt': _hoursAgo(48),
-        'description': 'Polygon USDC deposit',
+  // The real answer's shape (`transactions`, `amountUsdc`, `metadata`), at the
+  // demo rate of 15.42 cedis to the dollar. Cedi is the recorded truth; the
+  // dollar figure is what the ledger stores beside it.
+  static Map<String, dynamic> financeTransactions() {
+    const rate = 15.42;
+    Map<String, dynamic> row(
+      String id,
+      String type,
+      double ghs,
+      int hoursAgo, {
+      bool out = false,
+      String status = 'COMPLETED',
+      String? who,
+      String? provider,
+      String? note,
+      double feeGhs = 0,
+    }) => {
+      'id': id,
+      'type': type,
+      'amountUsdc': double.parse((ghs / rate).toStringAsFixed(2)),
+      'feeUsdc': double.parse((feeGhs / rate).toStringAsFixed(2)),
+      'status': status,
+      'createdAt': _hoursAgo(hoursAgo),
+      'providerRef': 'AZM-${id.toUpperCase()}-REF',
+      'metadata': {
+        'direction': out ? 'out' : 'in',
+        'amountGhs': ghs,
+        'rateAtInitiation': rate,
+        'provider': ?provider,
+        'counterparty': ?who,
+        'description': ?note,
       },
-      {
-        'id': 't-2',
-        'type': 'WITHDRAWAL',
-        'amount': 500.00,
-        'currency': 'GHS',
-        'status': 'PENDING',
-        'createdAt': _hoursAgo(4),
-        'description': 'MTN MoMo withdrawal',
-      },
-      {
-        'id': 't-3',
-        'type': 'TRADE',
-        'amount': 1542.00,
-        'currency': 'GHS',
-        'status': 'IN_PROGRESS',
-        'createdAt': _hoursAgo(20),
-        'description': 'P2P trade with crypto_gh',
-      },
-    ],
-  };
+    };
+    return {
+      'success': true,
+      'transactions': [
+        row('t-01', 'INTERNAL_TRANSFER', 48.00, 1, out: true, who: 'Chef Abby\'s Kitchen', note: 'Order AZM-1001'),
+        row('t-02', 'WITHDRAWAL_FIAT', 500.00, 4, out: true, status: 'PENDING', provider: 'MTN MoMo', feeGhs: 5),
+        row('t-03', 'INTERNAL_TRANSFER', 200.00, 9, who: 'Bella Owusu', note: 'For the susu'),
+        row('t-04', 'SUSU_CONTRIBUTION', 150.00, 26, out: true, who: 'Susu Circle - August'),
+        row('t-05', 'INTERNAL_TRANSFER', 35.00, 30, out: true, who: 'Kofi Mensah', note: 'Lunch'),
+        row('t-06', 'DEPOSIT_FIAT', 1000.00, 52, provider: 'Vodafone Cash'),
+        row('t-07', 'BUSINESS_INVOICE_PAYMENT', 320.00, 75, out: true, who: 'Accra Fuel Co.', note: 'Fuel'),
+        row('t-08', 'AZM_REWARD', 12.50, 100, note: 'Store voucher cashback'),
+        row('t-09', 'SUSU_PAYOUT', 1800.00, 170, who: 'Susu Circle - July'),
+        row('t-10', 'WITHDRAWAL_FIAT', 300.00, 190, out: true, status: 'FAILED', provider: 'AirtelTigo Money'),
+        row('t-11', 'INTERNAL_TRANSFER', 80.00, 240, out: true, who: 'Ama Boateng', note: 'Cinema'),
+        row('t-12', 'DEPOSIT_FIAT', 600.00, 330, provider: 'MTN MoMo'),
+        row('t-13', 'BUSINESS_INVOICE_PAYMENT', 95.00, 380, out: true, who: 'Bus to Kumasi', note: 'Ticket'),
+      ],
+      'hasMore': false,
+      'nextCursor': null,
+    };
+  }
 
   // ── /notifications ──────────────────────────────────────────────────
   static Map<String, dynamic> notifications() => {
