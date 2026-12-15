@@ -44,6 +44,13 @@ class Seat3dBody {
     this.frontPad = 0,
     this.rearPad = 0,
     this.sidePad = 0,
+    this.lengthM = 0,
+    this.widthM = 0,
+    this.noseLen = 0.7,
+    this.noseNarrow = 0.9,
+    this.tailLen = 0.3,
+    this.tailNarrow = 0.96,
+    this.doors = const [],
   });
 
   /// Folder name under [seat3dAssetRoot], e.g. "van_hiace".
@@ -79,6 +86,29 @@ class Seat3dBody {
   final double rearPad;
   final double sidePad;
 
+  /// The outside of the vehicle, metres (0 = work it out from the cabin).
+  final double lengthM;
+  final double widthM;
+
+  /// How the top-down outline narrows at the front and the rear: the length
+  /// of the taper in metres and the width left at the tip (1 = square end).
+  final double noseLen;
+  final double noseNarrow;
+  final double tailLen;
+  final double tailNarrow;
+
+  /// Doors drawn on the outline: side (`right` is the kerb side), and the
+  /// stretch of the cabin they span as fractions from the front (0) to the
+  /// rear (1).
+  final List<Seat3dDoor> doors;
+
+  /// Outside length and width, with a sensible figure when the manifest has
+  /// none.
+  double get outerLength =>
+      lengthM > 0 ? lengthM : (cabinXMax - cabinXMin) + frontPad + 0.3;
+  double get outerWidth =>
+      widthM > 0 ? widthM : (cabinYMax - cabinYMin) + 2 * sidePad + 0.12;
+
   double get degreesPerFrame => 360.0 / frames;
 
   String framePath(int index) =>
@@ -112,8 +142,42 @@ class Seat3dBody {
       frontPad: n(entry['frontPad']),
       rearPad: n(entry['rearPad']),
       sidePad: n(entry['sidePad']),
+      lengthM: n(manifest['length_m']),
+      widthM: n(manifest['width_m']),
+      noseLen: n(entry['noseLen'], 0.7),
+      noseNarrow: n(entry['noseNarrow'], 0.9),
+      tailLen: n(entry['tailLen'], 0.3),
+      tailNarrow: n(entry['tailNarrow'], 0.96),
+      doors: [
+        for (final d in (entry['doors'] as List? ?? const []))
+          if (d is Map<String, dynamic>) Seat3dDoor.fromJson(d),
+      ],
     );
   }
+}
+
+/// A door on the outline of the top view.
+@immutable
+class Seat3dDoor {
+  const Seat3dDoor({
+    required this.right,
+    required this.from,
+    required this.to,
+    this.sliding = false,
+  });
+
+  /// The kerb side (right-hand side of a left-hand-drive vehicle).
+  final bool right;
+  final double from;
+  final double to;
+  final bool sliding;
+
+  factory Seat3dDoor.fromJson(Map<String, dynamic> j) => Seat3dDoor(
+    right: '${j['side']}'.toLowerCase() != 'left',
+    from: (j['from'] as num?)?.toDouble() ?? 0.2,
+    to: (j['to'] as num?)?.toDouble() ?? 0.5,
+    sliding: j['sliding'] == true,
+  );
 }
 
 String _squash(String? s) =>
