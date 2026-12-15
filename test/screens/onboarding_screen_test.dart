@@ -20,10 +20,12 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/onboarding_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// Records what the screen actually sent, so the completion contract is
 /// asserted from the wire rather than from the widget tree.
@@ -39,6 +41,9 @@ Future<void> _pump(
   required _Recorder recorder,
   int status = 200,
   String body = '{"success":true}',
+  // The tests below pin the contract with the full edition's four goals.
+  // The launch edition's own list is covered by the tests at the end.
+  bool launchEdition = false,
 }) async {
   final client = MockClient((request) async {
     recorder.requests.add(request);
@@ -69,6 +74,7 @@ Future<void> _pump(
       overrides: [
         apiClientProvider.overrideWith((ref) => ApiClient(client: client)),
         themeProvider.overrideWith((ref) => ThemeProvider()),
+        launchEditionProvider.overrideWith((ref) => launchEdition),
       ],
       child: MaterialApp.router(routerConfig: router),
     ),
@@ -213,6 +219,9 @@ void main() {
     final recorder = _Recorder();
     await _pump(tester, recorder: recorder);
 
+    // Below the fold on a short test viewport: scroll it into reach first.
+    await tester.ensureVisible(find.text('Decide later'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Decide later'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -253,6 +262,7 @@ void main() {
             ),
           ),
           themeProvider.overrideWith((ref) => ThemeProvider()),
+          launchEditionProvider.overrideWith((ref) => false),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
@@ -271,6 +281,65 @@ void main() {
       find.text('Could not save your setup. Check your connection.'),
       findsOneWidget,
     );
+  });
+  group('launch edition on', () {
+    testWidgets('offers only what the app opens with', (tester) async {
+      await _pump(tester, recorder: _Recorder(), launchEdition: true);
+
+      for (final offered in <String>[
+        'Eat',
+        'Shop',
+        'Stay',
+        'Ride',
+        'Business',
+      ]) {
+        expect(find.text(offered), findsOneWidget);
+      }
+      // Features that wait for the licence are not offered, and neither is
+      // the USDC copy that came with them.
+      for (final waiting in <String>[
+        'P2P trading',
+        'Remittances',
+        'Susu savings',
+      ]) {
+        expect(find.text(waiting), findsNothing);
+      }
+      expect(find.textContaining('USDC'), findsNothing);
+    });
+
+    testWidgets('is two-tone and posts the chosen launch goal', (tester) async {
+      final recorder = _Recorder();
+      await _pump(tester, recorder: recorder, launchEdition: true);
+
+      expect(find.byType(AzTwoToneFrame), findsOneWidget);
+      expect(find.byKey(const ValueKey('two_tone_upper')), findsOneWidget);
+      expect(find.byKey(const ValueKey('two_tone_lower')), findsOneWidget);
+
+      await tester.tap(find.text('Stay'));
+      await tester.pumpAndSettle();
+      // Five choices and the header: the button is a short scroll away.
+      await tester.ensureVisible(
+        find.widgetWithText(ElevatedButton, 'Continue'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Continue'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(recorder.body['primaryUseCase'], 'Stay');
+      expect(find.text('PHONE VERIFICATION DESTINATION'), findsOneWidget);
+    });
+
+    testWidgets('every choice is at least 48dp tall', (tester) async {
+      await _pump(tester, recorder: _Recorder(), launchEdition: true);
+      for (final label in <String>['Eat', 'Shop', 'Stay', 'Ride', 'Business']) {
+        final card = find.ancestor(
+          of: find.text(label),
+          matching: find.byType(AzFrameCard),
+        );
+        expect(tester.getSize(card).height, greaterThanOrEqualTo(48));
+      }
+    });
   });
 }
 

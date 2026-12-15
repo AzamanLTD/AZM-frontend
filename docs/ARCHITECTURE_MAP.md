@@ -71,7 +71,7 @@ Gateway files to be introduced by later parts (all return `AzGatewayResult` and 
 
 | Finding | Evidence | Action |
 |---------|----------|--------|
-| `lib/screens/messages_hub_screen.dart` `MessagesHubScreen` duplicates the inbox + story rail | Only referenced from `lib/router/app_router.dart:279`; the tab root is `FriendsHubScreen` | Deprecated. Not deleted in F1; C1 re-points the route to `FriendsHubScreen`, a follow-up removes the file |
+| `lib/screens/messages_hub_screen.dart` `MessagesHubScreen` duplicated the inbox + story rail | Was referenced by nothing; the tab root is `FriendsHubScreen` | Removed |
 | Story rail rendered three ways | `friends_hub_screen.dart` horizontal `ListView.builder`; `messages_hub_screen.dart`; `widgets/marketplace/marketplace_status_rail.dart` `MarketplaceExpandedStories` | C1 introduces one `StoryRailStrip` for chat; M1 reuses `MarketplaceExpandedStories` for merchant stories |
 | Three-dot in personal chat is a placeholder | `friend_chat_screen.dart:606` `IconButton(icon: Icon(Icons.more_vert), onPressed: _openChatProfile)` | G1 replaces with a real `ChatActionsSheet` built from gateway capabilities |
 | `Inbox` header hardcodes `fontSize: 28, w800` | `friends_hub_screen.dart:336` | C1 → `AzText` title tier |

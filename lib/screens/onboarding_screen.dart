@@ -20,6 +20,13 @@
 //   • 'Later' posts the same call with a null use case, which is what the old
 //     Skip button did: the field is useful, not a gate.
 //
+// Two-tone like the rest of the app (AzTwoToneFrame): the question sits on the
+// upper tone with the marketplace doodles, the choices on the lower tone. While
+// the launch edition is on, the goals offered are the ones the app opens with
+// (Eat, Shop, Stay, Ride and running a business); P2P trading, Remittances and
+// Susu wait with the licence, so they are not offered. With the edition off the
+// original four goals are back, exactly as they were.
+//
 // Not here, deliberately: no deposit prompt, no KYC at first login, no
 // permissions. Phone verification follows on its own screen, and contacts and
 // location are offered there as separate optional choices.
@@ -28,10 +35,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
+import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/route_registry.dart';
-import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -44,24 +54,55 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String? _selectedUseCase;
   bool _isCompleting = false;
 
-  static const List<_UseCase> _useCases = <_UseCase>[
+  /// The goals offered while the launch edition is on: only what the app
+  /// opens with. Nothing here needs a licence.
+  static const List<_UseCase> _launchUseCases = <_UseCase>[
     _UseCase(
-      icon: Icons.swap_horiz,
+      icon: HugeIconsStroke.restaurant01,
+      label: 'Eat',
+      desc: 'Order food and book a table',
+    ),
+    _UseCase(
+      icon: HugeIconsStroke.shoppingBag01,
+      label: 'Shop',
+      desc: 'Buy from shops near you',
+    ),
+    _UseCase(
+      icon: HugeIconsStroke.bed,
+      label: 'Stay',
+      desc: 'Book hotels and rooms',
+    ),
+    _UseCase(
+      icon: HugeIconsStroke.taxi,
+      label: 'Ride',
+      desc: 'Book a seat on a trip',
+    ),
+    _UseCase(
+      icon: HugeIconsStroke.store01,
+      label: 'Business',
+      desc: 'Take orders and payments',
+    ),
+  ];
+
+  /// The full edition's goals, as they were before the launch edition.
+  static const List<_UseCase> _fullUseCases = <_UseCase>[
+    _UseCase(
+      icon: HugeIconsStroke.exchange01,
       label: 'P2P trading',
       desc: 'Buy and sell USDC',
     ),
     _UseCase(
-      icon: Icons.savings_outlined,
+      icon: HugeIconsStroke.piggyBank,
       label: 'Susu savings',
       desc: 'Save with a circle',
     ),
     _UseCase(
-      icon: Icons.send_outlined,
+      icon: HugeIconsStroke.moneySend01,
       label: 'Remittances',
       desc: 'Send money home',
     ),
     _UseCase(
-      icon: Icons.storefront_outlined,
+      icon: HugeIconsStroke.store01,
       label: 'Business',
       desc: 'Take payments',
     ),
@@ -104,126 +145,133 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final launch = ref.watch(launchEditionProvider);
+    final useCases = launch ? _launchUseCases : _fullUseCases;
 
     return Scaffold(
-      backgroundColor: colors.background,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: constraints.maxHeight - 56,
+      body: AzTwoToneFrame(
+        title: 'Welcome',
+        showBack: false,
+        doodles: DoodlePage.marketplace,
+        scrollKey: const ValueKey('onboarding-scroll'),
+        upper: (context, tone) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // The step's own heading wraps at large text; the frame's
+              // one-line title would clip it.
+              Semantics(
+                header: true,
+                child: Text(
+                  'Set up your account',
+                  style: TextStyle(
+                    color: tone.upper.textPrimary,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                  ),
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Set up your account',
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 26,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.4,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'What will you mostly use Azaman for? This decides what we '
-                    'show you first. You can change it later.',
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 15,
-                      height: 1.45,
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  for (final useCase in _useCases) ...[
-                    _UseCaseTile(
-                      useCase: useCase,
-                      colors: colors,
-                      selected: _selectedUseCase == useCase.label,
-                      onTap: _isCompleting
-                          ? null
-                          : () => setState(
-                              () => _selectedUseCase = useCase.label,
-                            ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: ElevatedButton(
-                      onPressed: _isCompleting || _selectedUseCase == null
-                          ? null
-                          : () =>
-                                _completeOnboarding(useCase: _selectedUseCase),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: colors.accent,
-                        foregroundColor: colors.isDark
-                            ? Colors.black
-                            : Colors.white,
-                        disabledBackgroundColor: colors.accent.withValues(
-                          alpha: 0.3,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        elevation: 0,
-                      ),
-                      child: _isCompleting
-                          ? SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.5,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  colors.isDark ? Colors.black : Colors.white,
-                                ),
-                              ),
-                            )
-                          : const Text(
-                              'Continue',
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 0.3,
-                              ),
-                            ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Center(
-                    child: TextButton(
-                      onPressed: _isCompleting
-                          ? null
-                          : () => _completeOnboarding(),
-                      child: Text(
-                        'Decide later',
-                        style: TextStyle(
-                          color: colors.textTertiary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Center(
-                    child: Text(
-                      'Next: confirm your phone number.',
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 10),
+              Text(
+                'What will you mostly use Azaman for? This decides what we '
+                'show you first. You can change it later.',
+                style: TextStyle(
+                  color: tone.upper.textSecondary,
+                  fontSize: 15,
+                  height: 1.45,
+                ),
               ),
-            ),
+            ],
+          ),
+        ),
+        lower: (context, tone) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final useCase in useCases) ...[
+                _UseCaseTile(
+                  useCase: useCase,
+                  tone: tone,
+                  selected: _selectedUseCase == useCase.label,
+                  onTap: _isCompleting
+                      ? null
+                      : () => setState(() => _selectedUseCase = useCase.label),
+                ),
+                const SizedBox(height: 10),
+              ],
+              const SizedBox(height: 14),
+              SizedBox(
+                height: 52,
+                child: ElevatedButton(
+                  onPressed: _isCompleting || _selectedUseCase == null
+                      ? null
+                      : () => _completeOnboarding(useCase: _selectedUseCase),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: tone.lowerInk,
+                    foregroundColor: tone.lowerFill,
+                    disabledBackgroundColor: tone.lowerInk.withValues(
+                      alpha: 0.22,
+                    ),
+                    disabledForegroundColor: tone.lowerFill.withValues(
+                      alpha: 0.7,
+                    ),
+                    shape: ContinuousRectangleBorder(
+                      borderRadius: BorderRadius.circular(40),
+                    ),
+                    elevation: 0,
+                  ),
+                  child: _isCompleting
+                      ? SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              tone.lowerFill,
+                            ),
+                          ),
+                        )
+                      : const Text(
+                          'Continue',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Center(
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    foregroundColor: tone.lowerSecondaryInk,
+                  ),
+                  onPressed: _isCompleting ? null : () => _completeOnboarding(),
+                  child: Text(
+                    'Decide later',
+                    style: TextStyle(
+                      color: tone.lowerSecondaryInk,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              Center(
+                child: Text(
+                  'Next: confirm your phone number.',
+                  style: TextStyle(
+                    color: tone.lowerSecondaryInk,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -234,71 +282,60 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 class _UseCaseTile extends StatelessWidget {
   const _UseCaseTile({
     required this.useCase,
-    required this.colors,
+    required this.tone,
     required this.selected,
     required this.onTap,
   });
 
   final _UseCase useCase;
-  final AzamanColors colors;
+  final AzTwoTone tone;
   final bool selected;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            color: selected
-                ? colors.accent.withValues(alpha: 0.10)
-                : colors.softSurface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: selected ? colors.accent : colors.divider,
-              width: selected ? 1.6 : 1,
+    final ink = tone.lowerInk;
+    return AzFrameCard(
+      onTap: onTap,
+      semanticLabel: '${useCase.label}. ${useCase.desc}',
+      outline: selected ? ink : null,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Row(
+          children: [
+            Icon(
+              useCase.icon,
+              size: 24,
+              color: selected ? ink : tone.lowerSecondaryInk,
             ),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                useCase.icon,
-                size: 22,
-                color: selected ? colors.accent : colors.textSecondary,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      useCase.label,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    useCase.label,
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      useCase.desc,
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 12.5,
-                      ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    useCase.desc,
+                    style: TextStyle(
+                      color: tone.lowerSecondaryInk,
+                      fontSize: 12.5,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              if (selected)
-                Icon(Icons.check_circle, size: 20, color: colors.accent),
-            ],
-          ),
+            ),
+            if (selected)
+              Icon(HugeIconsStroke.checkmarkCircle02, size: 22, color: ink),
+          ],
         ),
       ),
     );
