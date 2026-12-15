@@ -780,7 +780,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       onArchive: () => _toggleArchive(e),
       onSend: e.kind == InboxKind.friend
           ? () {
-              // Launch edition: the swipe shows Coming soon, not a composer.
+              // Launch edition: the swipe shows the glass, not a composer.
               if (ref.read(launchEditionProvider)) {
                 _openRow.value = null;
                 context.push(AzRoutes.comingSoon(LaunchFeature.send.id));

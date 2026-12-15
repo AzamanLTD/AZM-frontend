@@ -74,7 +74,7 @@ class WalletModulesRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = homeColors(context, ref);
     // Launch edition: the three pills stay, but they carry no figure (no
-    // numbers are read for a feature that waits) and open Coming soon.
+    // numbers are read for a feature that waits) and open the glass.
     final waiting = ref.watch(launchEditionProvider);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
@@ -171,7 +171,7 @@ class _SusuBubble extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // Launch edition: no Susu list is read and no figure is shown; the pill
-    // opens the hub address, which lands on Coming soon.
+    // opens the hub address, which lands on the glass.
     final waiting = ref.watch(launchEditionProvider);
     final groups = waiting
         ? const <SusuSummary>[]

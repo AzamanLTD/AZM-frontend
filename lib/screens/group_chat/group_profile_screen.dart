@@ -22,6 +22,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/launch/glass/glass_hint.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -106,6 +108,13 @@ class GroupProfileScreen extends ConsumerWidget {
                       susuGroupId: init?.susuGroupId ?? group.susuGroupId ?? '',
                       meUserId: me?.id,
                       colors: colors,
+                    )
+                  else if (ref.watch(launchEditionProvider))
+                    // Launch edition: starting a Susu waits. A quiet hint
+                    // opens early access instead of the setup sheet.
+                    const GlassHintRow(
+                      feature: LaunchFeature.susu,
+                      label: 'Start a Susu group — opening soon',
                     )
                   else if (iAmAdmin)
                     _InitiateCta(

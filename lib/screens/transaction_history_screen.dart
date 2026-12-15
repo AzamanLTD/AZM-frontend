@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:intl/intl.dart';
+
+import 'package:azaman/launch/glass/glass_hint.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
@@ -280,6 +283,13 @@ class _TransactionHistoryScreenState
                 fontWeight: FontWeight.w500,
               ),
             ),
+            // Launch edition: a soft hint, only on a truly empty history.
+            if (_searchQuery.isEmpty)
+              const GlassHintRow(
+                feature: LaunchFeature.save,
+                label: 'Save towards a goal — opening soon',
+                margin: EdgeInsets.fromLTRB(24, 20, 24, 0),
+              ),
           ],
         ),
       );

@@ -29,6 +29,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:azaman/launch/glass/glass_hint.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/config.dart';
@@ -127,6 +128,12 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
                 : Column(
                     children: [
                       _header(profile, colors),
+                      // Launch edition: a quiet hint, no lock.
+                      const GlassHintRow(
+                        feature: LaunchFeature.bills,
+                        label: 'Split a bill together — opening soon',
+                        margin: EdgeInsets.fromLTRB(20, 12, 20, 0),
+                      ),
                       Container(
                         margin: const EdgeInsets.fromLTRB(20, 12, 20, 8),
                         padding: const EdgeInsets.all(4),
@@ -291,7 +298,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   /// Send to this friend: the shared money stage, behind the money lock.
   void _send(ChatProfileResponse profile) {
     AzamanHaptics.nav();
-    // Launch edition: sending waits; show the calm state instead.
+    // Launch edition: sending waits; show the breakable glass instead.
     if (ref.read(launchEditionProvider)) {
       context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
       return;
