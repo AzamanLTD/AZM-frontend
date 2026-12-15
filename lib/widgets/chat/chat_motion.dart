@@ -280,3 +280,36 @@ class ChatTicks extends ConsumerWidget {
     );
   }
 }
+
+// ── Reaction chip ───────────────────────────────────────────────────────────
+
+/// A reaction chip landing on the shelf under a bubble: it pops in with a small
+/// spring (Full) or fades (Lite). Only a reaction that arrives while the bubble
+/// is on screen animates; the ones loaded with the history are [animate] false.
+class ChatReactionPop extends StatelessWidget {
+  const ChatReactionPop({
+    super.key,
+    required this.animate,
+    required this.tier,
+    required this.child,
+  });
+
+  final bool animate;
+  final AzTier tier;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!animate || tier == AzTier.still) return child;
+    final full = tier == AzTier.full;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Duration(milliseconds: full ? 420 : 140),
+      curve: full ? Curves.elasticOut : Curves.easeOut,
+      builder: (context, v, child) => full
+          ? Transform.scale(scale: 0.5 + 0.5 * v, child: child)
+          : Opacity(opacity: v.clamp(0.0, 1.0), child: child),
+      child: child,
+    );
+  }
+}
