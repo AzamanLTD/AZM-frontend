@@ -56,6 +56,16 @@ class _Route {
   final int hour;
   final int soonHours;
 
+  /// Rows of four seats the vehicle really has. A Sprinter (5 rows, 20 seats)
+  /// and a HiAce (3 rows, 12 seats) match the bodies the 3D seat view draws; a
+  /// Urvan and a Yutong coach have no 3D body, so they show the top view only.
+  int get rows => switch (model) {
+    'Sprinter 450' => 5,
+    'HiAce' => 3,
+    'Urvan' => 6,
+    _ => 10,
+  };
+
   String get bizId => profile == 'transit-001'
       ? DemoMarketplaceSeed.transitBizId
       : DemoMarketplaceSeed.transit2BizId;
@@ -376,7 +386,7 @@ Map<String, dynamic> _seatMap(DemoTrip trip) {
   final booked = rides.bookedSeats(trip.id);
   final hold = rides.holdOf(trip.id);
   final seats = <Map<String, dynamic>>[];
-  for (var row = 1; row <= 10; row++) {
+  for (var row = 1; row <= trip.route.rows; row++) {
     for (var col = 0; col < 4; col++) {
       final id = '$row${String.fromCharCode(65 + col)}';
       final tier = DemoTrip.tierOfRow(row);
@@ -423,7 +433,7 @@ Map<String, dynamic> _departure(DemoTrip t) {
   final rides = DemoRides.current;
   final booked = rides.bookedSeats(t.id).length;
   var free = 0;
-  for (var row = 1; row <= 10; row++) {
+  for (var row = 1; row <= t.route.rows; row++) {
     for (var col = 1; col <= 4; col++) {
       if (!t.takenBeforeYou(row, col)) free++;
     }
@@ -449,7 +459,7 @@ Map<String, dynamic> _departure(DemoTrip t) {
       'model': t.route.model,
     },
     'seats': {
-      'total': 40,
+      'total': t.route.rows * 4,
       'left': free,
       'soldOut': free <= 0,
       'nearlyFull': free > 0 && free <= 6,
