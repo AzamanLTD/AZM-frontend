@@ -41,6 +41,7 @@ import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
+import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:flutter/services.dart';
 
@@ -892,6 +893,13 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                                               msg.localId ||
                                           _highlightedMessageId == msg.id,
                                       message: msg,
+                                      joinsOlder: ChatRun.joins(msg, prevMsg),
+                                      joinsNewer: ChatRun.joins(
+                                        msg,
+                                        i > 0
+                                            ? chatState.messages[i - 1]
+                                            : null,
+                                      ),
                                       myUserId: myUserId,
                                       showAvatar: false,
                                       showSenderName: false,
@@ -899,9 +907,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                                           setState(() => _replyTo = m),
                                       onReact: (id, emoji) => ref
                                           .read(
-                                            premiumChatProvider(
-                                              params,
-                                            ).notifier,
+                                            premiumChatProvider(params)
+                                                .notifier,
                                           )
                                           .reactToMessage(id, emoji),
                                       onEdit: (m) => _showEditDialog(
@@ -912,16 +919,14 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                                       ),
                                       onDelete: (id) => ref
                                           .read(
-                                            premiumChatProvider(
-                                              params,
-                                            ).notifier,
+                                            premiumChatProvider(params)
+                                                .notifier,
                                           )
                                           .deleteMessage(id),
                                       onRetry: () => ref
                                           .read(
-                                            premiumChatProvider(
-                                              params,
-                                            ).notifier,
+                                            premiumChatProvider(params)
+                                                .notifier,
                                           )
                                           .retryMessage(msg.localId),
                                     ),

@@ -19,6 +19,7 @@ import 'package:azaman/screens/chat/message_search_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
+import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
@@ -335,6 +336,11 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                                   PremiumMessageBubble(
                                     key: ValueKey(msg.localId),
                                     message: msg,
+                                    joinsOlder: ChatRun.joins(msg, prevMsg),
+                                    joinsNewer: ChatRun.joins(
+                                      msg,
+                                      i > 0 ? chatState.messages[i - 1] : null,
+                                    ),
                                     myUserId:
                                         int.tryParse(_myUserId ?? '0') ?? 0,
                                     showAvatar: true,

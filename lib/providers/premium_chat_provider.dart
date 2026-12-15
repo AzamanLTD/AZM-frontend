@@ -2,6 +2,8 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+import 'package:azaman/config.dart';
+import 'package:azaman/demo/demo_chat_peer.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -102,6 +104,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   final Map<String, Timer> _ackTimers = {};
   Timer? _disappearSweepTimer;
 
+  /// Demo mode only: stands in for the chat server's delivered / read /
+  /// typing events (see demo_chat_peer.dart). Null in every real build path.
+  DemoChatPeer? _demoPeer;
+
   PremiumChatNotifier(this._ref, this._params)
     : super(const PremiumChatState()) {
     _init();
@@ -194,6 +200,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   void dispose() {
     _typingTimer?.cancel();
     _disappearSweepTimer?.cancel();
+    _demoPeer?.dispose();
     _leaveRoom();
     _unsubscribeFromSocket();
     super.dispose();
@@ -628,6 +635,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             : DateTime.now();
         if (serverId.isNotEmpty) {
           _updateMessage(localId, (m) => m.upgradeWithAck(serverId, ts));
+          if (AppConfig.demoMode) _playDemoPeer(localId);
         } else {
           _markFailed(localId);
         }
@@ -945,6 +953,30 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final list = List<ChatMessage>.from(state.messages);
     list[idx] = fn(list[idx]);
     state = state.copyWith(messages: list);
+  }
+
+  /// Demo mode: the simulated server confirms delivery, shows the peer typing,
+  /// marks the message read and lets a short reply land.
+  void _playDemoPeer(String localId) {
+    final lastIncoming = state.messages
+        .where((m) => !m.isMe && (m.senderUsername ?? '').isNotEmpty)
+        .firstOrNull;
+    _demoPeer ??= DemoChatPeer(
+      peerName: lastIncoming?.senderUsername ?? 'Bella',
+      peerId: lastIncoming?.senderId ?? '2',
+      onStatus: (id, status) => _updateMessage(id, (m) {
+        m.status = status;
+        return m;
+      }),
+      onTyping: (typing) {
+        final updated = Set<String>.from(state.typingUserIds);
+        typing ? updated.add('demo-peer') : updated.remove('demo-peer');
+        state = state.copyWith(typingUserIds: updated);
+      },
+      onReply: (reply) =>
+          state = state.copyWith(messages: [reply, ...state.messages]),
+    );
+    _demoPeer!.play(localId);
   }
 
   void _markFailed(String localId) {
