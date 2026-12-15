@@ -669,7 +669,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
 
   void _onAction(InboxAction a) {
     // Launch edition: sending and requesting wait. Tickets and groups open.
-    if (ref.read(launchEditionProvider) &&
+    if (ref.read(featureLockedProvider(LaunchFeature.send)) &&
         (a == InboxAction.send ||
             a == InboxAction.request ||
             a == InboxAction.scan)) {
@@ -782,7 +782,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       onSend: e.kind == InboxKind.friend
           ? () {
               // Launch edition: the swipe shows the glass, not a composer.
-              if (ref.read(launchEditionProvider)) {
+              if (ref.read(featureLockedProvider(LaunchFeature.send))) {
                 _openRow.value = null;
                 context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
                 return;

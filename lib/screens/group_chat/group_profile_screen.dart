@@ -109,7 +109,7 @@ class GroupProfileScreen extends ConsumerWidget {
                       meUserId: me?.id,
                       colors: colors,
                     )
-                  else if (ref.watch(launchEditionProvider))
+                  else if (ref.watch(featureLockedProvider(LaunchFeature.susu)))
                     // Launch edition: starting a Susu waits. A quiet hint
                     // opens early access instead of the setup sheet.
                     const GlassHintRow(

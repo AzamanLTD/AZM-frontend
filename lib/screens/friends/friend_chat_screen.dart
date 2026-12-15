@@ -578,7 +578,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
   /// True (after showing the glass) while the launch edition holds sending
   /// and requesting back. The composer and the request sheet are not built.
   bool _sendWaits() {
-    if (!ref.read(launchEditionProvider)) return false;
+    if (!ref.read(featureLockedProvider(LaunchFeature.send))) return false;
     context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
     return true;
   }
