@@ -191,6 +191,7 @@ class _StayFacadeHeroState extends State<StayFacadeHero>
     vsync: this,
     duration: const Duration(seconds: 40),
   );
+  bool _driftPlayed = false;
 
   @override
   void dispose() {
@@ -202,8 +203,9 @@ class _StayFacadeHeroState extends State<StayFacadeHero>
   Widget build(BuildContext context) {
     return AzRenderTierBuilder(
       builder: (context, tier) {
-        if (tier == AzTier.full && !_drift.isAnimating) {
-          _drift.repeat();
+        if (tier == AzTier.full && !_driftPlayed) {
+          _driftPlayed = true;
+          _drift.repeat(count: 1);
         } else if (tier != AzTier.full && _drift.isAnimating) {
           _drift.stop();
         }
@@ -302,7 +304,7 @@ class _MotesState extends State<_Motes> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(seconds: 14),
-  )..repeat();
+  )..repeat(count: 2);
 
   @override
   void dispose() {

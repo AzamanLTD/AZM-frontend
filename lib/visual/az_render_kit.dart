@@ -148,6 +148,7 @@ class _AzRenderTurntableState extends State<AzRenderTurntable>
   double _dragRemainder = 0;
   bool _touched = false;
   bool _precached = false;
+  bool _swayPlayed = false;
   bool _broken = false;
   late final AnimationController _sway = AnimationController(
     vsync: this,
@@ -203,8 +204,11 @@ class _AzRenderTurntableState extends State<AzRenderTurntable>
     return AzRenderTierBuilder(
       builder: (context, tier) {
         final still = tier == AzTier.still;
-        if (tier == AzTier.full && !_touched && !_sway.isAnimating) {
-          _sway.repeat(reverse: true);
+        // One slow sweep there and back, then it rests: ambient motion
+        // never runs for ever.
+        if (tier == AzTier.full && !_touched && !_swayPlayed) {
+          _swayPlayed = true;
+          _sway.repeat(reverse: true, count: 2);
         } else if (tier != AzTier.full && _sway.isAnimating) {
           _sway.stop();
         }
@@ -238,7 +242,8 @@ class _AzRenderTurntableState extends State<AzRenderTurntable>
                 child: AnimatedBuilder(
                   animation: _sway,
                   builder: (context, _) {
-                    final swaying = tier == AzTier.full && !_touched;
+                    final swaying =
+                        tier == AzTier.full && !_touched && _sway.isAnimating;
                     final shown = swaying
                         ? (n * 0.25 + _sway.value * (n * 0.5)).floor().clamp(
                             0,
