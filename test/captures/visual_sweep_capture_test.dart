@@ -33,7 +33,10 @@ import 'package:azaman/screens/home_screen.dart';
 import 'package:azaman/screens/loyalty_cards_screen.dart';
 import 'package:azaman/screens/marketplace/cart_screen.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
-import 'package:azaman/screens/messages_hub_screen.dart';
+import 'package:azaman/screens/friends/friends_hub_screen.dart';
+import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/screens/onboarding_screen.dart';
 import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/screens/settings_screen.dart';
@@ -160,6 +163,54 @@ class _QuietSearch extends BusinessSearchNotifier {
   }) async {}
 }
 
+class _FakeFriends extends FriendProvider {
+  _FakeFriends(super.ref, {required int count}) {
+    isLoading = false;
+    friends = [
+      for (var i = 0; i < count; i++)
+        {
+          'friendshipId': 'f$i',
+          'unreadCount': i == 0 ? 3 : 0,
+          'friend': {
+            'id': 100 + i,
+            'username': const ['ama', 'kwame', 'efua'][i % 3],
+          },
+          'latestMessage': {
+            'content':
+                'Message number $i, a little longer so it has to truncate',
+            'createdAt': DateTime(2026, 12, 14, 9, i).toIso8601String(),
+          },
+        },
+    ];
+  }
+
+  @override
+  Future<void> refreshAll() async {}
+  @override
+  Future<void> fetchFriends() async {}
+  @override
+  Future<void> fetchUnreadCount() async {}
+}
+
+class _FakeFeed extends StoryFeedNotifier {
+  _FakeFeed() {
+    state = const AsyncValue.data([]);
+  }
+  @override
+  Future<void> load() async {}
+}
+
+class _FakeGroups extends GroupListNotifier {
+  @override
+  Future<List<GroupSummary>> build() async => const [];
+}
+
+List<Override> _inbox(int count) => [
+  friendProvider.overrideWith((ref) => _FakeFriends(ref, count: count)),
+  storyFeedProvider.overrideWith((ref) => _FakeFeed()),
+  groupListProvider.overrideWith(() => _FakeGroups()),
+];
+
 class _Screen {
   const _Screen(this.name, this.build, [this.overrides = _none]);
   final String name;
@@ -253,7 +304,12 @@ void main() {
   ];
   final screens = <_Screen>[
     _Screen('home', () => const AzamanHomePage()),
-    _Screen('chat_inbox', () => const MessagesHubScreen()),
+    _Screen('chat_inbox', () => const FriendsHubScreen(), () => _inbox(6)),
+    _Screen(
+      'chat_inbox_empty',
+      () => const FriendsHubScreen(),
+      () => _inbox(0),
+    ),
     _Screen(
       'chat',
       () => const FriendChatScreen(
