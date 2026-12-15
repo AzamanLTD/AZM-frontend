@@ -299,7 +299,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   void _send(ChatProfileResponse profile) {
     AzamanHaptics.nav();
     // Launch edition: sending waits; show the breakable glass instead.
-    if (ref.read(launchEditionProvider)) {
+    if (ref.read(featureLockedProvider(LaunchFeature.send))) {
       context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
       return;
     }

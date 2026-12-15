@@ -198,7 +198,9 @@ GoRouter _buildAppRouter() => GoRouter(
     // public route and is covered too). The screen behind it is never built.
     if (LaunchEdition.active) {
       final waiting = launchFeatureForPath(path);
-      if (waiting != null) return AzRoutes.comingSoon(waiting.id);
+      if (waiting != null && LaunchEdition.isLocked(waiting)) {
+        return AzRoutes.comingSoon(waiting.id);
+      }
     }
     // A referral link has no page: hold its code for sign-up, then go to
     // the start (splash / sign-in).

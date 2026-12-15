@@ -6,8 +6,12 @@
 // =============================================================================
 
 import 'dart:async';
+
+import 'package:azaman/launch/early_access_signup.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/launch_edition_sync.dart';
 import 'package:azaman/router/pending_deep_link.dart';
+
 import 'dart:convert';
 import 'dart:isolate';
 
@@ -293,6 +297,11 @@ class AzamanApp extends ConsumerWidget {
     // Written during build on purpose, so it is already right for the first
     // link the router sees after this frame.
     LaunchEdition.active = ref.watch(launchEditionProvider);
+    LaunchEdition.serverLocked = ref.watch(lockedFeaturesServerProvider);
+    // Reads the server's launch-edition setting (cached on the phone), and the
+    // early-access lists the signed-in member already joined.
+    ref.watch(launchEditionSyncProvider);
+    ref.read(earlyAccessSignupProvider);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(

@@ -20,12 +20,18 @@ class _Repo implements EarlyAccessRepository {
   _Repo(this.onJoin);
   final Future<void> Function() onJoin;
   int calls = 0;
+  void Function(EarlyAccessContact?)? onContact;
+  Set<LaunchFeature> joined = <LaunchFeature>{};
 
   @override
-  Future<void> join(LaunchFeature feature) {
+  Future<void> join(LaunchFeature feature, {EarlyAccessContact? contact}) {
     calls++;
+    onContact?.call(contact);
     return onJoin();
   }
+
+  @override
+  Future<Set<LaunchFeature>> mine() async => joined;
 }
 
 void main() {
@@ -50,6 +56,7 @@ void main() {
     bool reduceMotion = false,
     double textScale = 1.0,
     EarlyAccessRepository? repo,
+    bool signedIn = true,
     List<Override> extra = const [],
   }) async {
     tester.view.physicalSize = const Size(1170, 2400);
@@ -60,6 +67,7 @@ void main() {
       overrides: [
         themeProvider.overrideWith((ref) => tp),
         if (repo != null) earlyAccessRepositoryProvider.overrideWithValue(repo),
+        earlyAccessSignedInProvider.overrideWithValue(signedIn),
         ...extra,
       ],
     );
@@ -363,6 +371,72 @@ void main() {
       expect(find.text("You're on the list"), findsWidgets);
       expect(find.byKey(const ValueKey('early-access-joined')), findsOneWidget);
       expect(find.text('Saving…'), findsNothing);
+      expect(find.byKey(const ValueKey('early-access-notify')), findsNothing);
+    });
+
+    testWidgets('signed out: asks for an email or phone, sends it once', (
+      tester,
+    ) async {
+      EarlyAccessContact? sent;
+      final repo = _Repo(() async {});
+      repo.onContact = (c) => sent = c;
+      await pumpApp(
+        tester,
+        const LaunchGlassScreen(feature: LaunchFeature.save),
+        tier: AzTierOverride.still,
+        repo: repo,
+        signedIn: false,
+      );
+      await openSheet(tester);
+      expect(
+        find.byKey(const ValueKey('early-access-contact')),
+        findsOneWidget,
+      );
+
+      // Nothing typed: nothing is sent, and it says why.
+      await tester.tap(find.byKey(const ValueKey('early-access-notify')));
+      await tester.pump();
+      expect(repo.calls, 0);
+      expect(
+        find.text('Check your email or phone number and try again.'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.byKey(const ValueKey('early-access-contact')),
+        'Ama@Example.com',
+      );
+      await tester.tap(find.byKey(const ValueKey('early-access-notify')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(repo.calls, 1);
+      expect(sent?.email, 'ama@example.com');
+      expect(find.byKey(const ValueKey('early-access-joined')), findsOneWidget);
+    });
+
+    testWidgets('signed in: no contact field is shown', (tester) async {
+      await pumpApp(
+        tester,
+        const LaunchGlassScreen(feature: LaunchFeature.save),
+        tier: AzTierOverride.still,
+        repo: _Repo(() async {}),
+      );
+      await openSheet(tester);
+      expect(find.byKey(const ValueKey('early-access-contact')), findsNothing);
+    });
+
+    testWidgets('already joined on the server: no re-prompt', (tester) async {
+      final repo = _Repo(() async {});
+      repo.joined = {LaunchFeature.bills};
+      await pumpApp(
+        tester,
+        const LaunchGlassScreen(feature: LaunchFeature.bills),
+        tier: AzTierOverride.still,
+        repo: repo,
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      await openSheet(tester);
+      expect(find.byKey(const ValueKey('early-access-joined')), findsOneWidget);
       expect(find.byKey(const ValueKey('early-access-notify')), findsNothing);
     });
 
