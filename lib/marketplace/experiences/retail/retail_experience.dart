@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/shop/shop_storefront_render.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -909,7 +910,19 @@ class _RetailQuickLookSheetState extends ConsumerState<RetailQuickLookSheet> {
                       ),
                     ],
                   ),
-                  if (image != null)
+                  if (shopCanSpin(widget.product.imageUrls))
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(AzRadius.lg),
+                      child: AspectRatio(
+                        aspectRatio: 1.2,
+                        child: ShopProductSpin(
+                          photoUrls: widget.product.imageUrls,
+                          productName: widget.product.name,
+                          fallback: const _RetailImageFallback(),
+                        ),
+                      ),
+                    )
+                  else if (image != null)
                     ClipRRect(
                       borderRadius: BorderRadius.circular(AzRadius.lg),
                       child: AspectRatio(
