@@ -43,8 +43,9 @@ import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/stories/inbox_story_rail_sliver.dart';
 import 'package:azaman/widgets/stories/story_morph_overlay.dart';
 import 'package:azaman/widgets/stories/story_rail_compact.dart';
+import 'package:azaman/widgets/stories/story_rail_slot.dart';
 import 'package:azaman/widgets/stories/story_rail_strip.dart'
-    show StoryRailMetrics, StoryPersonActions;
+    show StoryRailMetrics, StoryRailStrip, StoryPersonActions;
 import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/widgets/stories/story_rail_snap_physics.dart';
 
@@ -80,12 +81,10 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   /// Starts OPEN — the rail's default state (UX pass C).
   final ValueNotifier<bool> _railOpenNotifier = ValueNotifier<bool>(true);
 
-  /// The title's place, where the collapsed stories sit; and the scroll
-  /// view's frame. The story morph flies between the two.
+  /// The title's place, where the collapsed stories sit; and the row right
+  /// under it, where they open. The story morph flies between the two.
   final GlobalKey _titleSlotKey = GlobalKey(debugLabel: 'inbox_title_slot');
-  final GlobalKey _scrollAnchorKey = GlobalKey(
-    debugLabel: 'inbox_scroll_frame',
-  );
+  final GlobalKey _railSlotKey = GlobalKey(debugLabel: 'inbox_story_slot');
 
   /// The one row left open by a swipe; opening another closes it.
   final ValueNotifier<String?> _openRow = ValueNotifier<String?>(null);
@@ -530,7 +529,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                 child: StoryMorphOverlay(
                   scroll: _inboxScroll,
                   railScroll: _railHScroll,
-                  rowAnchor: _scrollAnchorKey,
+                  rowAnchor: _railSlotKey,
                   stackAnchor: _titleSlotKey,
                 ),
               ),
@@ -651,6 +650,19 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
               ],
             ),
           ),
+          // The open story row: the row directly under the collapsed stories
+          // (the title's place). It opens here and pushes the search field
+          // and everything under it down; it does not travel past them.
+          _isSearching
+              ? const SizedBox.shrink()
+              : StoryRailSlot(
+                  key: _railSlotKey,
+                  listenable: _inboxScroll,
+                  progress: () => StoryMorphOverlay.progressOf(_inboxScroll),
+                  extent: StoryRailMetrics.height,
+                  dragScroll: _inboxScroll,
+                  child: _buildStoryRow(),
+                ),
           const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -1218,12 +1230,48 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
           ),
         ),
         Positioned.fill(
-          child: KeyedSubtree(
-            key: _scrollAnchorKey,
+          child: InboxRailViewport(
+            controller: _inboxScroll,
             child: _buildInboxScroll(tone, entries, travel),
           ),
         ),
       ],
+    );
+  }
+
+  /// The open story row, shown in the header's story slot.
+  Widget _buildStoryRow() {
+    return StoryRailStrip(
+      onOpenGroup: (groups, i) =>
+          StoryViewerScreen.open(context, groups: groups, initialGroupIndex: i),
+      onCreate: _pickAndCreateStory,
+      controller: _railHScroll,
+      // The story hold dial's left (profile) and right (message):
+      // reachable when the author is someone you have a chat with.
+      personActions: StoryPersonActions(
+        canReach: (g) => _friendEntryFor(g.authorId) != null,
+        openProfile: (g) {
+          final e = _friendEntryFor(g.authorId);
+          if (e == null) return;
+          pushWithVerticalTransition(
+            context,
+            ChatProfileScreen(
+              friendshipId: e.id,
+              fallbackUsername: e.title,
+              // From a story there is no chat underneath: Message
+              // replaces the profile with the conversation.
+              onMessage: () {
+                Navigator.of(context).pop();
+                _openEntry(e);
+              },
+            ),
+          );
+        },
+        message: (g) {
+          final e = _friendEntryFor(g.authorId);
+          if (e != null) _openEntry(e);
+        },
+      ),
     );
   }
 
@@ -1252,45 +1300,9 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
         // Before center → negative offsets → the OPEN detent sits at
         // minScrollExtent, where the controller starts (UX pass C). The
         // story row belongs to the upper tone.
-        DecoratedSliver(
-          decoration: BoxDecoration(color: tone.upperFill),
-          sliver: InboxStoryRailSliver(
-            controller: _inboxScroll,
-            onOpenGroup: (groups, i) => StoryViewerScreen.open(
-              context,
-              groups: groups,
-              initialGroupIndex: i,
-            ),
-            onCreate: _pickAndCreateStory,
-            railScroll: _railHScroll,
-            // The story hold dial's left (profile) and right (message):
-            // reachable when the author is someone you have a chat with.
-            personActions: StoryPersonActions(
-              canReach: (g) => _friendEntryFor(g.authorId) != null,
-              openProfile: (g) {
-                final e = _friendEntryFor(g.authorId);
-                if (e == null) return;
-                pushWithVerticalTransition(
-                  context,
-                  ChatProfileScreen(
-                    friendshipId: e.id,
-                    fallbackUsername: e.title,
-                    // From a story there is no chat underneath: Message
-                    // replaces the profile with the conversation.
-                    onMessage: () {
-                      Navigator.of(context).pop();
-                      _openEntry(e);
-                    },
-                  ),
-                );
-              },
-              message: (g) {
-                final e = _friendEntryFor(g.authorId);
-                if (e != null) _openEntry(e);
-              },
-            ),
-          ),
-        ),
+        // The row itself lives in the header (see [_buildStoryRow]); this
+        // keeps its extent in the scroll range.
+        const InboxStoryRailSliver(),
         // Center → offset 0 at the top of the viewport.
         SliverMainAxisGroup(
           key: _centerKey,

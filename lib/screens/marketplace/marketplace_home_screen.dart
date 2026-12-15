@@ -45,6 +45,13 @@ import 'package:azaman/providers/marketplace_search_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/widgets/stories/story_rail_collapse.dart';
+import 'package:azaman/widgets/stories/story_morph_overlay.dart';
+import 'package:azaman/widgets/stories/story_rail_slot.dart';
+import 'package:azaman/widgets/stories/story_rail_compact.dart'
+    show StoryRailCompact;
+import 'package:azaman/providers/marketplace_extensions_provider.dart'
+    show followingListProvider;
+import 'package:azaman/widgets/story_ring.dart' show StoryRingCounts;
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -139,6 +146,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   late final AnimationController _storyPinCtrl;
   late final CurvedAnimation _storyPinCurve;
   bool _storyPinHeld = false;
+
+  /// The collapsed stories' place in the header (title row) and the row
+  /// right under it, where they open: the shared story morph flies between
+  /// the two, as it does in Chat.
+  final GlobalKey _storyStackKey = GlobalKey(debugLabel: 'market_story_stack');
+  final GlobalKey _storySlotKey = GlobalKey(debugLabel: 'market_story_slot');
+  final ScrollController _storyRowScroll = ScrollController();
   // Live results while typing: debounce the already-updated provider text
   // into the existing search plumbing.
   Timer? _debounce;
@@ -302,6 +316,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     _storyPinCurve.dispose();
     _storyPinCtrl.dispose();
     _scrollCtrl.dispose();
+    _storyRowScroll.dispose();
     super.dispose();
   }
 
@@ -764,6 +779,15 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 _header(panelColors),
+                                // The open story row: the row directly under
+                                // the collapsed stories (the title's place).
+                                // It opens here and pushes the search field
+                                // and everything under it down. A fixed slot,
+                                // so the search field keeps its element (and
+                                // focus). Stories stay above the selectors
+                                // and feed while Mix is active: Mix is an
+                                // in-place mode of THIS page.
+                                _storyRail(),
                                 // An entrance reached through a porthole
                                 // opens with that vertical's own hero in
                                 // place of the blank upper tone.
@@ -812,48 +836,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // ── Stories: smooth scroll-driven height (Telegram-
-                          //    style), still on the upper tone. 2026-10-20:
-                          //    Stories stay in their normal position ABOVE the
-                          //    selectors/feed while Mix is active — Mix is an
-                          //    in-place mode of THIS page, not a separate page.
-                          if (_entranceVertical == null)
-                            ColoredBox(
-                              color: panelFill,
-                              child: SizedBox(
-                                // Testable seam: this box's height IS the rail's
-                                // collapsed extent — the child inside the
-                                // OverflowBox always lays out at full height and
-                                // is clipped away, so assertions must read HERE.
-                                key: const ValueKey(
-                                  'marketplace_story_rail_extent',
-                                ),
-                                height:
-                                    StoryRailCollapse.extentPx *
-                                    storyExpandRatio,
-                                width: double.infinity,
-                                child: ClipRect(
-                                  child: OverflowBox(
-                                    alignment: Alignment.topCenter,
-                                    minHeight: StoryRailCollapse.extentPx,
-                                    maxHeight: StoryRailCollapse.extentPx,
-                                    child: Opacity(
-                                      opacity: storyExpandRatio.clamp(0.0, 1.0),
-                                      child: MarketplaceExpandedStories(
-                                        onOpenBusiness: (bizId) {
-                                          _openBusinessStories(context, bizId);
-                                        },
-                                        onBrowsePressed: () {
-                                          setState(
-                                            () => _selectedCategory = null,
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
                           // The two tones meet softly, like Home's blend: no
                           // hard edge, no corner radius.
                           Container(
@@ -908,6 +890,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 ],
               ),
             ),
+            // The collapsed stories and the open row are one set of avatars:
+            // between the two they fly (the same morph Chat uses).
+            if (_entranceVertical == null)
+              Positioned.fill(child: _storyMorph(storyExpandRatio)),
           ],
         ),
       ),
@@ -1176,6 +1162,57 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }
   }
 
+  // ── The story row and its morph (shared with Chat) ─────────────────────────
+
+  /// The open row, in the slot directly under the header row.
+  Widget _storyRail() {
+    if (_entranceVertical != null) return const SizedBox.shrink();
+    return StoryRailSlot(
+      key: _storySlotKey,
+      // Testable seam: the slot's height IS the rail's current extent.
+      progress: () => _storyRailRatio(context),
+      extent: StoryRailCollapse.extentPx,
+      heightKey: const ValueKey('marketplace_story_rail_extent'),
+      child: MarketplaceExpandedStories(
+        controller: _storyRowScroll,
+        onOpenBusiness: (bizId) {
+          _openBusinessStories(context, bizId);
+        },
+        onBrowsePressed: () {
+          setState(() => _selectedCategory = null);
+        },
+      ),
+    );
+  }
+
+  /// The avatars that fly between the collapsed stack and the open row: the
+  /// followed businesses, as both presentations show them.
+  Widget _storyMorph(double ratio) {
+    final following = ref.watch(followingListProvider).valueOrNull ?? const [];
+    final unseen = following.where(businessHasUnseenStory).length;
+    return StoryMorphOverlay(
+      progress: ratio,
+      railScroll: _storyRowScroll,
+      rowAnchor: _storySlotKey,
+      stackAnchor: _storyStackKey,
+      layout: StoryMorphLayout.marketplace,
+      collapsedLabel: unseen > 0 ? '$unseen new' : 'Stories',
+      items: [
+        for (var i = 0; i < following.length; i++)
+          StoryMorphItem(
+            avatarUrl: following[i]['logoUrl']?.toString(),
+            counts: StoryRingCounts.fromUnseenFlag(
+              businessHasUnseenStory(following[i]),
+            ),
+            label: following[i]['businessName']?.toString() ?? '',
+            slot: i < 2 ? i : 2,
+            fades: i >= 3,
+            cullable: i >= 3,
+          ),
+      ],
+    );
+  }
+
   // ── Header (title + actions) ────────────────────────────────────────────────
 
   Widget _header(AzamanColors colors) {
@@ -1183,9 +1220,16 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // collapsed on scroll, the collapsed story avatars take the title's
     // place (tap to expand them in place — the feed is never dragged back
     // to the top).
-    final storyExpandRatio = _storyRailRatio(context);
-    final storyCollapsedOpacity = (1.0 - storyExpandRatio).clamp(0.0, 1.0);
-    final showCollapsedStories = storyCollapsedOpacity > 0.5;
+    // An entrance has no story row, so its title never gives way.
+    final storyExpandRatio = _entranceVertical == null
+        ? _storyRailRatio(context)
+        : 1.0;
+    // Like Chat's title place: the title shows when the row is open, the
+    // collapsed stack when it is closed; between the two the morph flies the
+    // avatars, so neither shows.
+    final titleOpacity = ((storyExpandRatio - 0.5) / 0.5).clamp(0.0, 1.0);
+    final stackHidden =
+        StoryMorphOverlay.inFlight(storyExpandRatio) || storyExpandRatio > 0.5;
 
     // Review A1 — the collapsed story affordance renders with the
     // CompactStoryRail's OWN AzSpace.xl (20) horizontal padding, exactly
@@ -1208,31 +1252,53 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               ),
             ),
           Expanded(
-            child: showCollapsedStories
-                ? MarketplaceCollapsedAvatars(
-                    // WORKSTREAM F1 — expand IN PLACE.
-                    onTap: () => _pinStoriesOpen(context),
-                  )
-                : Padding(
-                    padding: const EdgeInsets.only(left: 20),
-                    // Never truncated: on a narrow phone the title scales
-                    // down a touch instead of losing letters.
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                        'Marketplace',
-                        key: const ValueKey('marketplace-title'),
-                        maxLines: 1,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 27,
-                          letterSpacing: -0.5,
+            child: SizedBox(
+              height: StoryRailCompact.height,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Opacity(
+                    opacity: titleOpacity,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 20),
+                      // Never truncated: on a narrow phone the title scales
+                      // down a touch instead of losing letters.
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          'Marketplace',
+                          key: const ValueKey('marketplace-title'),
+                          maxLines: 1,
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 27,
+                            letterSpacing: -0.5,
+                          ),
                         ),
                       ),
                     ),
                   ),
+                  if (_entranceVertical == null)
+                    // The stack's place: the morph's anchor, shown only
+                    // when the row is closed.
+                    KeyedSubtree(
+                      key: _storyStackKey,
+                      child: Opacity(
+                        opacity: stackHidden ? 0 : 1,
+                        child: IgnorePointer(
+                          ignoring: stackHidden,
+                          child: MarketplaceCollapsedAvatars(
+                            // WORKSTREAM F1 — expand IN PLACE.
+                            onTap: () => _pinStoriesOpen(context),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(width: 6),
 

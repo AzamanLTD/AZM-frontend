@@ -8,6 +8,7 @@ import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/screens/friends/friends_hub_screen.dart';
 import 'package:azaman/widgets/stories/story_rail_compact.dart';
+import 'package:azaman/widgets/stories/story_rail_slot.dart';
 import 'package:azaman/widgets/stories/story_rail_strip.dart';
 
 class _FakeFriends extends FriendProvider {
@@ -94,6 +95,8 @@ Future<ScrollController> _pump(
   bool reducedMotion = false,
   int friends = 20,
   bool settle = true,
+  Size size = const Size(360, 720),
+  double textScale = 1.0,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -104,7 +107,8 @@ Future<ScrollController> _pump(
       ],
       child: MediaQuery(
         data: MediaQueryData(
-          size: const Size(360, 720),
+          size: size,
+          textScaler: TextScaler.linear(textScale),
           disableAnimations: reducedMotion,
         ),
         child: const MaterialApp(home: FriendsHubScreen()),
@@ -121,12 +125,52 @@ Future<ScrollController> _pump(
 final _scroll = find.byKey(const ValueKey('inbox_scroll'));
 
 void main() {
+  // M2: the open row is the row directly under the collapsed stories' place
+  // (the title row), at every phone size and at large text; the search field
+  // is pushed below it, and closing the row brings the search field back up
+  // under the title row.
+  for (final c in <(String, Size, double)>[
+    ('360x640', const Size(360, 640), 1.0),
+    ('390x844', const Size(390, 844), 1.0),
+    ('412x915', const Size(412, 915), 1.0),
+    ('390x844 large text', const Size(390, 844), 1.5),
+  ]) {
+    testWidgets('the story row opens under the title row at ${c.$1}', (
+      tester,
+    ) async {
+      final ctrl = await _pump(tester, size: c.$2, textScale: c.$3);
+      Rect slot() => tester.getRect(find.byType(StoryRailSlot));
+      Rect field() => tester.getRect(find.byType(TextField));
+      final titleRow = tester.getRect(
+        find.byKey(const ValueKey('inbox_story_rail_compact')),
+      );
+      expect(slot().top, closeTo(titleRow.bottom, 1.0));
+      expect(slot().height, closeTo(StoryRailMetrics.height, 0.5));
+      expect(field().top, greaterThanOrEqualTo(slot().bottom - 1));
+      final openFieldTop = field().top;
+
+      await tester.drag(_scroll, const Offset(0, -150));
+      await tester.pumpAndSettle();
+      expect(ctrl.offset, 0);
+      expect(slot().height, 0);
+      expect(
+        field().top,
+        closeTo(openFieldTop - StoryRailMetrics.height, 1.0),
+        reason: 'the search field comes back up as the row closes',
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'UX C — OPEN AT REST on the FIRST frame: no initial-position jump',
     (tester) async {
       // One frame painted, nothing settled yet.
       final c = await _pump(tester, settle: false);
-      final viewport = tester.getRect(_scroll);
+      final slot = tester.getRect(find.byType(StoryRailSlot));
+      final title = tester.getRect(
+        find.byKey(const ValueKey('inbox_story_rail_compact')),
+      );
       final rail = tester.getRect(
         find.byKey(
           const ValueKey('inbox_story_rail_list'),
@@ -135,19 +179,23 @@ void main() {
       );
 
       // The position started AT the open detent — the rail is already fully
-      // visible above the message rows in the very first painted frame.
+      // visible in the very first painted frame.
       expect(c.offset, -StoryRailMetrics.height);
       expect(c.position.minScrollExtent, -StoryRailMetrics.height);
+      // M2: the open row is the row DIRECTLY under the collapsed stories'
+      // place, and the search field sits below it (pushed down), not above.
       expect(
         rail.top,
-        closeTo(viewport.top, 1.0),
-        reason: 'the open rail must be the resting composition, not a jump',
+        closeTo(title.bottom, 1.0),
+        reason: 'the open rail opens into the row under the stories place',
       );
+      expect(rail.top, closeTo(slot.top, 0.5));
+      expect(rail.height, closeTo(StoryRailMetrics.height, 1.0));
       expect(
-        rail.bottom,
-        lessThanOrEqualTo(viewport.top + StoryRailMetrics.height + 1),
+        tester.getRect(find.byType(TextField)).top,
+        greaterThanOrEqualTo(rail.bottom - 1),
+        reason: 'the search field is pushed below the open rail',
       );
-
       // Nothing later moves it — the rest stays open.
       await tester.pumpAndSettle();
       expect(c.offset, closeTo(-StoryRailMetrics.height, 0.5));
@@ -229,8 +277,12 @@ void main() {
           skipOffstage: false,
         ),
       );
-      final viewport = tester.getRect(_scroll);
-      expect(rail.bottom, lessThanOrEqualTo(viewport.top + 0.01));
+      expect(
+        tester.getSize(find.byType(StoryRailSlot)).height,
+        0,
+        reason: 'the row has closed into the collapsed stories',
+      );
+      expect(rail.height, closeTo(StoryRailMetrics.height, 1.0));
     },
   );
 
