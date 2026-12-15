@@ -1,0 +1,679 @@
+// =============================================================================
+// AZAMAN — DEMO CATALOG: SCREENS THE APP PUSHES (NO ADDRESS)
+//
+// These screens are opened from inside another screen with Navigator.push, so
+// the router has no address for them. Each gets a builder here with demo
+// arguments, which is how the menu's "Jump to a screen" opens them. The ones
+// that need a model object nobody can build outside its owning screen are named
+// in [demoPushedNotListed] with the screen that opens them; the coverage test
+// accepts only those two lists.
+// =============================================================================
+
+import 'package:flutter/material.dart';
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:azaman/data/demo_seed_data.dart';
+import 'package:azaman/data/demo_seed_marketplace.dart';
+import 'package:azaman/demo/demo_extras.dart';
+import 'package:azaman/demo/demo_fixtures.dart';
+import 'package:azaman/marketplace/shop/shop_aisles_screen.dart';
+import 'package:azaman/marketplace/shop/shop_order_screen.dart';
+import 'package:azaman/marketplace/shop/shop_shelf_wall_screen.dart';
+import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
+import 'package:azaman/models/story_model.dart';
+import 'package:azaman/photo_studio/photo_studio_screen.dart';
+import 'package:azaman/photo_studio/product_photos_screen.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/rewards/voucher_code_screen.dart';
+import 'package:azaman/screens/chat/media_viewer_screen.dart';
+import 'package:azaman/screens/marketplace/catalog_storefront_screen.dart';
+import 'package:azaman/screens/marketplace/dinein_restaurant_ordering_screen.dart';
+import 'package:azaman/screens/marketplace/receipt_screen.dart';
+import 'package:azaman/screens/qr_scanner_screen.dart';
+import 'package:azaman/screens/susu/susu_warning_screen.dart';
+import 'package:azaman/screens/susu/vouch_form_screen.dart';
+import 'package:azaman/screens/trade_summary_screen.dart';
+import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
+
+import 'package:azaman/azaman_id/azaman_id_screen.dart';
+import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
+import 'package:azaman/demo/demo_catalog.dart';
+import 'package:azaman/demo/demo_fuel_screen.dart';
+import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/rewards/rewards_screen.dart';
+import 'package:azaman/screens/accounts_screen.dart';
+import 'package:azaman/screens/azaman_store_screen.dart';
+import 'package:azaman/screens/azm_rewards_screen.dart';
+import 'package:azaman/screens/call/call_history_screen.dart';
+import 'package:azaman/screens/call/call_screen.dart';
+import 'package:azaman/screens/change_password_screen.dart';
+import 'package:azaman/screens/chat/starred_messages_screen.dart';
+import 'package:azaman/screens/chat_profile_screen.dart';
+import 'package:azaman/screens/contacts_screen.dart';
+import 'package:azaman/screens/friends/friend_chat_screen.dart';
+import 'package:azaman/screens/group_chat/group_chat_screen.dart';
+import 'package:azaman/screens/group_chat/group_create_screen.dart';
+import 'package:azaman/screens/group_chat/group_list_screen.dart';
+import 'package:azaman/screens/group_chat/group_profile_screen.dart';
+import 'package:azaman/screens/kyc_verification_screen.dart';
+import 'package:azaman/screens/labs_screen.dart';
+import 'package:azaman/screens/marketplace/table_booking_screen.dart';
+import 'package:azaman/screens/p2p/p2p_marketplace_screen.dart';
+import 'package:azaman/screens/person_profile_screen.dart';
+import 'package:azaman/screens/pouch_preview_screen.dart';
+import 'package:azaman/screens/profile_screen.dart';
+import 'package:azaman/screens/saved_momo_accounts_screen.dart';
+import 'package:azaman/screens/saved_wallets_screen.dart';
+import 'package:azaman/screens/share_profile_screen.dart';
+import 'package:azaman/screens/smart_route/smart_route_create_screen.dart';
+import 'package:azaman/screens/smart_route/smart_route_list_screen.dart';
+import 'package:azaman/screens/support_screen.dart';
+import 'package:azaman/screens/susu/legacy_susu_dashboard_screen.dart';
+import 'package:azaman/screens/susu/susu_config_screen.dart';
+import 'package:azaman/screens/susu/susu_credit_score_screen.dart';
+import 'package:azaman/screens/theme_picker_screen.dart';
+import 'package:azaman/screens/tickets/ticket_dashboard_screen.dart';
+import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
+import 'package:azaman/screens/trade_accounts_screen.dart';
+import 'package:azaman/screens/trades_tab_screen.dart';
+import 'package:azaman/screens/vault/shared_vault_screen.dart';
+import 'package:azaman/screens/vault/vault_create_screen.dart';
+import 'package:azaman/screens/vault/vault_detail_screen.dart';
+import 'package:azaman/screens/vault/vault_list_screen.dart';
+import 'package:azaman/screens/vendor_analytics_screen.dart';
+import 'package:azaman/screens/vendor_deposit_screen.dart';
+import 'package:azaman/screens/vendor_settings_screen.dart';
+import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
+import 'package:azaman/screens/worker/floor/waiter_table_screen.dart';
+import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
+import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
+import 'package:azaman/screens/worker/portal_companion_screen.dart';
+
+DemoScreen _p(
+  String id,
+  String title,
+  String group,
+  String file,
+  Widget Function(BuildContext) builder, {
+  String? hint,
+  DemoDepth depth = DemoDepth.seeded,
+}) => DemoScreen(
+  id: id,
+  title: title,
+  group: group,
+  builder: builder,
+  files: [file],
+  hint: hint,
+  depth: depth,
+);
+
+final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
+  _p(
+    'azaman-id',
+    'Azaman ID',
+    DemoGroups.account,
+    'azaman_id_screen.dart',
+    (_) => const AzamanIdScreen(),
+    hint: 'Switch discoverable off and on; scan or type an ID.',
+    depth: DemoDepth.live,
+  ),
+  _p(
+    'kyc',
+    'Identity check',
+    DemoGroups.account,
+    'kyc_verification_screen.dart',
+    (_) => const KycVerificationScreen(),
+    hint:
+        'Submit the form: pending, then verified. Pick the state in the DEMO menu.',
+    depth: DemoDepth.live,
+  ),
+  _p(
+    'rewards',
+    'Rewards',
+    DemoGroups.rewards,
+    'rewards_screen.dart',
+    (_) => const RewardsScreen(),
+    depth: DemoDepth.live,
+  ),
+  _p(
+    'azm-rewards',
+    'Azaman rewards',
+    DemoGroups.rewards,
+    'azm_rewards_screen.dart',
+    (_) => const AzmRewardsScreen(),
+  ),
+  _p(
+    'accounts',
+    'Accounts',
+    DemoGroups.account,
+    'accounts_screen.dart',
+    (_) => const AccountsScreen(),
+  ),
+  _p(
+    'azaman-store',
+    'Azaman store',
+    DemoGroups.market,
+    'azaman_store_screen.dart',
+    (_) => const AzamanStoreScreen(),
+  ),
+  _p(
+    'call-history',
+    'Call history',
+    DemoGroups.chat,
+    'call_history_screen.dart',
+    (_) => const CallHistoryScreen(),
+  ),
+  _p(
+    'call',
+    'Call',
+    DemoGroups.chat,
+    'call_screen.dart',
+    (_) => const CallScreen(peerId: 2, peerName: 'Bella'),
+    hint: 'An outgoing call screen; no live audio in demo.',
+  ),
+  _p(
+    'change-password',
+    'Change password',
+    DemoGroups.account,
+    'change_password_screen.dart',
+    (_) => const ChangePasswordScreen(),
+  ),
+  _p(
+    'contacts',
+    'Contacts',
+    DemoGroups.chat,
+    'contacts_screen.dart',
+    (_) => const ContactsScreen(),
+  ),
+  _p(
+    'starred',
+    'Starred messages',
+    DemoGroups.chat,
+    'starred_messages_screen.dart',
+    (_) => const StarredMessagesScreen(),
+  ),
+  _p(
+    'chat-profile',
+    'Chat profile',
+    DemoGroups.chat,
+    'chat_profile_screen.dart',
+    (_) =>
+        const ChatProfileScreen(friendshipId: '101', fallbackUsername: 'Bella'),
+  ),
+  _p(
+    'friend-chat',
+    'Chat with Bella',
+    DemoGroups.chat,
+    'friend_chat_screen.dart',
+    (_) => const FriendChatScreen(
+      friendshipId: '101',
+      friendUsername: 'Bella',
+      friendId: 2,
+    ),
+  ),
+  _p(
+    'person-profile',
+    'Person profile',
+    DemoGroups.chat,
+    'person_profile_screen.dart',
+    (_) => const PersonProfileScreen(userId: 2, username: 'Bella'),
+  ),
+  _p(
+    'group-list',
+    'Groups',
+    DemoGroups.chat,
+    'group_list_screen.dart',
+    (_) => const GroupListScreen(),
+  ),
+  _p(
+    'group-create',
+    'New group',
+    DemoGroups.chat,
+    'group_create_screen.dart',
+    (_) => const GroupCreateScreen(),
+  ),
+  _p(
+    'group-chat',
+    'Group chat',
+    DemoGroups.chat,
+    'group_chat_screen.dart',
+    (_) => const GroupChatScreen(groupId: 'group-1'),
+  ),
+  _p(
+    'group-profile',
+    'Group profile',
+    DemoGroups.chat,
+    'group_profile_screen.dart',
+    (_) => const GroupProfileScreen(groupId: 'group-1'),
+  ),
+  _p(
+    'ticket-dashboard',
+    'Tickets',
+    DemoGroups.chat,
+    'ticket_dashboard_screen.dart',
+    (_) => const TicketDashboardScreen(
+      friendshipId: '101',
+      friendUsername: 'Bella',
+    ),
+  ),
+  _p(
+    'ticket-workspace',
+    'Ticket',
+    DemoGroups.chat,
+    'ticket_workspace_screen.dart',
+    (_) => const TicketWorkspaceScreen(
+      ticketId: 'ticket-1',
+      friendUsername: 'Bella',
+    ),
+  ),
+  _p(
+    'labs',
+    'Labs',
+    DemoGroups.account,
+    'labs_screen.dart',
+    (_) => const LabsScreen(),
+  ),
+  _p(
+    'theme-picker',
+    'Themes',
+    DemoGroups.account,
+    'theme_picker_screen.dart',
+    (_) => const ThemePickerScreen(),
+  ),
+  _p(
+    'profile',
+    'Profile',
+    DemoGroups.account,
+    'profile_screen.dart',
+    (_) => const ProfileScreen(),
+  ),
+  _p(
+    'share-profile',
+    'Share my profile',
+    DemoGroups.account,
+    'share_profile_screen.dart',
+    (_) => const ShareProfileScreen(),
+  ),
+  _p(
+    'support',
+    'Support',
+    DemoGroups.account,
+    'support_screen.dart',
+    (_) => const SupportScreen(),
+  ),
+  _p(
+    'pouch-preview',
+    'Pouch',
+    DemoGroups.home,
+    'pouch_preview_screen.dart',
+    (_) => const PouchPreviewScreen(),
+  ),
+  _p(
+    'saved-momo',
+    'Saved mobile money',
+    DemoGroups.money,
+    'saved_momo_accounts_screen.dart',
+    (_) => const SavedMomoAccountsScreen(),
+  ),
+  _p(
+    'saved-wallets',
+    'Saved wallets',
+    DemoGroups.money,
+    'saved_wallets_screen.dart',
+    (_) => const SavedWalletsScreen(),
+  ),
+  _p(
+    'p2p',
+    'Trade market',
+    DemoGroups.money,
+    'p2p_marketplace_screen.dart',
+    (_) => const P2PMarketplaceScreen(),
+  ),
+  _p(
+    'trade-accounts',
+    'Trade accounts',
+    DemoGroups.money,
+    'trade_accounts_screen.dart',
+    (_) => const TradeAccountsScreen(),
+  ),
+  _p(
+    'trades-tab',
+    'My trades',
+    DemoGroups.money,
+    'trades_tab_screen.dart',
+    (_) => const TradesTabScreen(),
+  ),
+  _p(
+    'smart-route-list',
+    'Smart routes',
+    DemoGroups.money,
+    'smart_route_list_screen.dart',
+    (_) => const SmartRouteListScreen(),
+  ),
+  _p(
+    'smart-route-create',
+    'New smart route',
+    DemoGroups.money,
+    'smart_route_create_screen.dart',
+    (_) => const SmartRouteCreateScreen(),
+  ),
+  _p(
+    'vault-list',
+    'Vaults',
+    DemoGroups.savings,
+    'vault_list_screen.dart',
+    (_) => const VaultListScreen(),
+  ),
+  _p(
+    'vault-create',
+    'New vault',
+    DemoGroups.savings,
+    'vault_create_screen.dart',
+    (_) => const VaultCreateScreen(),
+  ),
+  _p(
+    'vault-detail',
+    'Vault',
+    DemoGroups.savings,
+    'vault_detail_screen.dart',
+    (_) => const VaultDetailScreen(vaultId: 'v-1'),
+  ),
+  _p(
+    'shared-vault',
+    'Shared vault',
+    DemoGroups.savings,
+    'shared_vault_screen.dart',
+    (_) => const SharedVaultScreen(),
+  ),
+  _p(
+    'susu-config',
+    'Set up a Susu',
+    DemoGroups.savings,
+    'susu_config_screen.dart',
+    (_) => const SusuConfigScreen(groupChatId: 'group-1'),
+  ),
+  _p(
+    'susu-credit',
+    'Susu credit score',
+    DemoGroups.savings,
+    'susu_credit_score_screen.dart',
+    (_) => const SusuCreditScoreScreen(),
+  ),
+  _p(
+    'susu-legacy',
+    'Susu dashboard',
+    DemoGroups.savings,
+    'legacy_susu_dashboard_screen.dart',
+    (_) => const LegacySusuDashboardScreen(susuGroupId: 'susu-1'),
+  ),
+  _p(
+    'table-booking',
+    'Book a table',
+    DemoGroups.eat,
+    'table_booking_screen.dart',
+    (_) => const TableBookingScreen(
+      bizId: 'BIZ-REST-001',
+      businessName: "Chef Abby's",
+    ),
+    hint: 'Pick a time and book; try a party of six on an evening.',
+    depth: DemoDepth.live,
+  ),
+  _p(
+    'fuel-entrance',
+    'Fuel entrance',
+    DemoGroups.fuel,
+    'fuel_entrance_screen.dart',
+    (c) =>
+        FuelEntranceScreen(isDark: Theme.of(c).brightness == Brightness.dark),
+    hint:
+        'In demo this shows the demo stations; the real app says not open yet.',
+    depth: DemoDepth.live,
+  ),
+  _p(
+    'fuel-stations',
+    'Fuel stations (demo)',
+    DemoGroups.fuel,
+    'demo_fuel_screen.dart',
+    (c) => DemoFuelScreen(
+      isDark: Theme.of(c).brightness == Brightness.dark,
+      tier: AzTier.lite,
+    ),
+    hint: 'Pick a station, a pump and a fuel, then pay from the wallet.',
+    depth: DemoDepth.live,
+  ),
+  _p(
+    'waiter-floor',
+    'Waiter floor',
+    DemoGroups.worker,
+    'waiter_floor_screen.dart',
+    (_) => const WaiterFloorScreen(),
+  ),
+  _p(
+    'waiter-table',
+    'Waiter table',
+    DemoGroups.worker,
+    'waiter_table_screen.dart',
+    (_) => const WaiterTableScreen(tabId: 'tab-demo-001'),
+  ),
+  _p(
+    'front-desk',
+    'Front desk',
+    DemoGroups.worker,
+    'front_desk_screen.dart',
+    (_) => const FrontDeskScreen(),
+  ),
+  _p(
+    'my-rooms',
+    'My rooms',
+    DemoGroups.worker,
+    'my_rooms_screen.dart',
+    (_) => const MyRoomsScreen(),
+  ),
+  _p(
+    'portal-companion',
+    'Portal companion',
+    DemoGroups.worker,
+    'portal_companion_screen.dart',
+    (_) => const PortalCompanionScreen(),
+  ),
+  _p(
+    'vendor-analytics',
+    'Vendor analytics',
+    DemoGroups.business,
+    'vendor_analytics_screen.dart',
+    (_) => const VendorAnalyticsScreen(),
+  ),
+  _p(
+    'vendor-deposit',
+    'Vendor deposit',
+    DemoGroups.business,
+    'vendor_deposit_screen.dart',
+    (_) => const VendorDepositScreen(),
+  ),
+  _p(
+    'vendor-settings',
+    'Vendor settings',
+    DemoGroups.business,
+    'vendor_settings_screen.dart',
+    (_) => const VendorSettingsScreen(),
+  ),
+  _p(
+    'media-viewer',
+    'Photo viewer',
+    DemoGroups.chat,
+    'media_viewer_screen.dart',
+    (_) => MediaViewerScreen(
+      items: const [
+        MediaViewerItem(
+          url: DemoMedia.rCover,
+          type: 'IMAGE',
+          caption: 'Jollof at Chef Abby\'s',
+        ),
+        MediaViewerItem(url: DemoMedia.rAlt, type: 'IMAGE'),
+      ],
+      heroTag: 'demo-media',
+    ),
+  ),
+  _p(
+    'qr-scanner',
+    'Scan a code',
+    DemoGroups.money,
+    'qr_scanner_screen.dart',
+    (_) => const QrScannerScreen(),
+    hint: 'Needs the camera.',
+  ),
+  _p(
+    'receipt',
+    'Receipt',
+    DemoGroups.orders,
+    'receipt_screen.dart',
+    (_) => ReceiptScreen(
+      invoice: DemoFixtures.invoice(),
+      businessName: "Chef Abby's",
+    ),
+  ),
+  _p(
+    'dinein-ordering',
+    'Order at your table',
+    DemoGroups.eat,
+    'dinein_restaurant_ordering_screen.dart',
+    (_) => DineInRestaurantOrderingScreen(tab: DemoFixtures.dineInTab()),
+  ),
+  _p(
+    'shop-aisles',
+    'Walk the aisles',
+    DemoGroups.shop,
+    'shop_aisles_screen.dart',
+    (_) => ShopAislesScreen(
+      businessProfileId: 'retail-001',
+      businessName: 'Mr. Price',
+      retailOf: DemoFixtures.retailOf,
+    ),
+  ),
+  _p(
+    'shop-shelf',
+    'A shelf',
+    DemoGroups.shop,
+    'shop_shelf_wall_screen.dart',
+    (_) => ShopShelfWallScreen(
+      businessProfileId: 'retail-001',
+      businessName: 'Mr. Price',
+      shelfKey: 'more',
+      title: 'More from Mr. Price',
+      retailOf: DemoFixtures.retailOf,
+    ),
+  ),
+  _p(
+    'shop-order',
+    'A shop order',
+    DemoGroups.orders,
+    'shop_order_screen.dart',
+    (_) => const ShopOrderScreen(orderId: 'ord-demo-h2'),
+  ),
+  _p(
+    'shop-staff-orders',
+    'Shop work: orders',
+    DemoGroups.worker,
+    'shop_staff_orders_screen.dart',
+    (_) => const ShopStaffOrdersScreen(canWork: true, storeName: 'Mr. Price'),
+  ),
+  _p(
+    'catalog-storefront',
+    'Catalogue store page',
+    DemoGroups.market,
+    'catalog_storefront_screen.dart',
+    (_) => Consumer(
+      builder: (context, ref, _) => CatalogStorefrontScreen(
+        business: DemoFixtures.business(DemoMarketplaceSeed.retail2BizId),
+        sections: const [],
+        uncategorisedProducts: DemoFixtures.products('retail-002'),
+        colors: ref.watch(themeProvider).colors,
+        catalogLabel: 'Products',
+        productRowBuilder: (p) =>
+            ListTile(title: Text(p.name), subtitle: Text(p.description ?? '')),
+      ),
+    ),
+  ),
+  _p(
+    'story-viewer',
+    'Story viewer',
+    DemoGroups.stories,
+    'story_viewer_screen.dart',
+    (_) => StoryViewerScreen(
+      groups: [
+        for (final g in (DemoSeedData.storiesFeed()['groups'] as List))
+          StoryGroup.fromJson(Map<String, dynamic>.from(g as Map)),
+      ],
+    ),
+  ),
+  _p(
+    'susu-warning',
+    'Susu warning',
+    DemoGroups.savings,
+    'susu_warning_screen.dart',
+    (_) => const SusuWarningScreen(
+      susuGroupId: 'susu-1',
+      contributionUsdc: 20,
+      frequency: 'WEEKLY',
+      totalCycles: 10,
+    ),
+  ),
+  _p(
+    'vouch-form',
+    'Vouch for a friend',
+    DemoGroups.savings,
+    'vouch_form_screen.dart',
+    (_) => VouchFormScreen(vouch: DemoFixtures.vouch()),
+  ),
+  _p(
+    'voucher-code',
+    'Voucher code',
+    DemoGroups.rewards,
+    'voucher_code_screen.dart',
+    (_) => VoucherCodeScreen(voucher: DemoFixtures.voucher()),
+    depth: DemoDepth.live,
+  ),
+  _p(
+    'trade-summary',
+    'Trade summary',
+    DemoGroups.money,
+    'trade_summary_screen.dart',
+    (_) => TradeSummaryScreen(tradeData: DemoFixtures.trade()),
+  ),
+  _p(
+    'photo-studio',
+    'Photo Studio',
+    DemoGroups.business,
+    'photo_studio_screen.dart',
+    (_) => const _DemoPhotoStudio(),
+  ),
+  _p(
+    'product-photos',
+    'Product photos',
+    DemoGroups.business,
+    'product_photos_screen.dart',
+    (_) => const ProductPhotosScreen(),
+  ),
+];
+
+/// Screens with no builder above, each with how a member reaches it. They need
+/// a model object that only the screen that opens them can build; they are
+/// shown through that screen in demo.
+const Map<String, String> demoPushedNotListed = <String, String>{};
+
+/// The studio needs a photo on disk; the story editor's demo photo serves.
+class _DemoPhotoStudio extends StatelessWidget {
+  const _DemoPhotoStudio();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Object?>(
+    future: storyEditorExtra(),
+    builder: (context, snap) {
+      final data = snap.data;
+      if (data is! Map) return const Scaffold(body: SizedBox.shrink());
+      return PhotoStudioScreen(photoPath: (data['mediaFile'] as File).path);
+    },
+  );
+}

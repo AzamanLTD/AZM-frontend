@@ -11,6 +11,8 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/config.dart';
+import 'package:azaman/demo/demo_fuel_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/marketplace/portholes/vertical_entrance_hero.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -29,6 +31,8 @@ class FuelEntranceScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Demo mode shows demo stations; the real app keeps the honest page.
+    if (AppConfig.demoMode) return DemoFuelScreen(isDark: isDark, tier: tier);
     final upper = isDark ? const Color(0xFF0B0D12) : Colors.white;
     final ink = isDark ? Colors.white : const Color(0xFF14171F);
     final lower = Color.lerp(PortholeVertical.fuel.color, Colors.black, .35)!;
