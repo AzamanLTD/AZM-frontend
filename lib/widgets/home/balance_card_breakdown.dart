@@ -546,7 +546,7 @@ class _BalanceCardBreakdownState extends State<BalanceCardBreakdown> {
                           iconSize: 18,
                           onPressed: widget.onFlipBackRequested,
                           icon: Icon(
-                            HugeIconsSolid.arrowLeft01,
+                            HugeIconsStroke.arrowLeft01,
                             size: 18,
                             color: colors.textSecondary,
                           ),

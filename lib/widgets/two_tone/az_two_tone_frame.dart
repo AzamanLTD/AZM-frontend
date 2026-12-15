@@ -403,17 +403,20 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final tone = AzTwoToneScope.maybeOf(context)!;
     return Padding(
-      padding: EdgeInsets.fromLTRB(showBack ? 12 : 20, 10, 16, 6),
+      // The round buttons are 48dp targets around a 40dp disc, so the
+      // padding gives up the same 4dp the target takes: the header keeps
+      // its height and the discs keep their places.
+      padding: EdgeInsets.fromLTRB(showBack ? 8 : 20, 6, 12, 2),
       child: Row(
         children: [
           if (showBack) ...[
             AzFrameIconButton(
               key: const ValueKey('two_tone_back'),
-              icon: HugeIconsSolid.arrowLeft01,
+              icon: HugeIconsStroke.arrowLeft01,
               label: 'Back',
               onTap: onBack ?? () => Navigator.of(context).maybePop(),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 6),
           ],
           Expanded(
             child: Semantics(
@@ -431,7 +434,7 @@ class _Header extends StatelessWidget {
             ),
           ),
           for (var i = 0; i < actions.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
+            if (i > 0) const SizedBox(width: 0),
             actions[i],
           ],
         ],
@@ -469,15 +472,22 @@ class AzFrameIconButton extends StatelessWidget {
             HapticFeedback.selectionClick();
             onTap();
           },
-          child: Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: tone.chipFill,
-              shape: BoxShape.circle,
+          // A 48dp target around the 40dp disc.
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: Center(
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: tone.chipFill,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, color: tone.upper.textPrimary, size: 19),
+              ),
             ),
-            alignment: Alignment.center,
-            child: Icon(icon, color: tone.upper.textPrimary, size: 19),
           ),
         ),
       ),

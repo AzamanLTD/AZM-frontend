@@ -92,7 +92,7 @@ class _StoryHighlightsScreenState extends ConsumerState<StoryHighlightsScreen> {
         backgroundColor: colors.surface,
         title: Text('Highlights', style: TextStyle(color: colors.textPrimary)),
         leading: IconButton(
-          icon: Icon(HugeIconsSolid.arrowLeft01, color: colors.textPrimary),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         actions: [

@@ -999,7 +999,7 @@ class _ActiveTradeScreenState extends ConsumerState<ActiveTradeScreen> {
         backgroundColor: colors.surface,
         iconTheme: IconThemeData(color: colors.textPrimary),
         leading: IconButton(
-          icon: Icon(HugeIconsSolid.arrowLeft01, color: colors.textPrimary),
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           onPressed: () {
             // BUGFIX (2026-05-31): pop only if there's a real route
             // underneath this one. The previous `pushNamedAndRemoveUntil`
