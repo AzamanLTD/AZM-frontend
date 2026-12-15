@@ -148,7 +148,9 @@ class StoryRailStrip extends ConsumerWidget {
               AzDialDirection.up: AzHoldDialAction(
                 icon: Icons.auto_awesome_rounded,
                 label: 'New stories',
-                onSelect: unseen == null ? null : () => onOpenGroup([unseen], 0),
+                onSelect: unseen == null
+                    ? null
+                    : () => onOpenGroup([unseen], 0),
               ),
               AzDialDirection.down: AzHoldDialAction(
                 icon: Icons.history_rounded,
@@ -210,12 +212,20 @@ class _RailItem extends StatelessWidget {
         children: [
           child,
           const SizedBox(height: StoryRailMetrics.labelGap),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: AzText.caption.copyWith(color: labelColor),
+          // The label sits in a fixed 16dp slot that the story morph's
+          // geometry depends on, so it keeps its designed size: at large text
+          // sizes it used to overflow the slot (a debug stripe in tests, a
+          // clipped baseline on a phone). The avatar's semantics still carry
+          // the full name.
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.0,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: AzText.caption.copyWith(color: labelColor),
+            ),
           ),
         ],
       ),
