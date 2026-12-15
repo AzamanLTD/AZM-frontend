@@ -240,9 +240,11 @@ class _ConversationOnboardingScreenState
     final showGreeter = scale < 1.3 && !short;
     final upperInk = upperColors.textPrimary;
     // On a tall phone the greeter takes the room the thread would leave
-    // empty. Decided from the full height, not the keyboard's, so the mark
-    // never jumps when the keyboard opens.
-    final tall = mq.size.height > 720;
+    // empty while it is still short (the name and sign-in questions); later
+    // the thread needs the room. Decided from the full height, not the
+    // keyboard's, so the mark never jumps when the keyboard opens.
+    final tall =
+        mq.size.height > 720 && s.step.index <= ConvStep.signIn.index;
 
     final mood = switch (s.handlePhase) {
       HandleCheckPhase.free => 1,
