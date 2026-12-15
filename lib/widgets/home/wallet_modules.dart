@@ -430,7 +430,8 @@ class ModuleProgressArcPainter extends CustomPainter {
       old.progress != progress || old.color != color || old.track != track;
 }
 
-/// The feed lines: four soft curves from one point under the card selector
+/// The feed lines: three soft curves (one per pill) from one point under
+/// the card selector
 /// to each pill's top centre, with an occasional light travelling down them.
 class ModuleFeedLines extends StatefulWidget {
   const ModuleFeedLines({super.key, required this.line, required this.glow});
@@ -553,7 +554,7 @@ class ModuleBracketPainter extends CustomPainter {
     for (final p in paths) {
       canvas.drawPath(p, base);
     }
-    // The root: a small node where the four lines leave the card.
+    // The root: a small node where the three lines leave the card.
     canvas.drawCircle(
       Offset(size.width / 2, 1.5),
       2.2,
