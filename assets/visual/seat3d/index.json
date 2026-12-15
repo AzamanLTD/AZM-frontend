@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "note": "Bodies for the Ride 3D seat view. Frames and manifest.json come from AZM-assets (tools/run_seat3d.sh). models: catalogue model fragments this body is the real picture of. minSeats/maxSeats: the passenger-seat range it stands for when the vehicle's model is unknown. frontPad/rearPad/sidePad: metres of the cabin kept clear of seats (bonnet, boot, doors).",
+  "bodies": [
+    { "key": "sedan_corolla", "models": ["corolla"], "minSeats": 1, "maxSeats": 5, "frontPad": 0.95, "rearPad": 0.6, "sidePad": 0.12 },
+    { "key": "mpv_voxy", "models": ["voxy"], "minSeats": 6, "maxSeats": 8, "frontPad": 0.75, "rearPad": 0.4, "sidePad": 0.12 },
+    { "key": "van_hiace", "models": ["hiace"], "minSeats": 9, "maxSeats": 15, "frontPad": 0.7, "rearPad": 0.3, "sidePad": 0.1 },
+    { "key": "van_h1", "models": ["h-1", "h1", "starex"], "minSeats": 0, "maxSeats": 0, "frontPad": 0.7, "rearPad": 0.3, "sidePad": 0.1 },
+    { "key": "van_sprinter", "models": ["sprinter"], "minSeats": 16, "maxSeats": 22, "frontPad": 0.75, "rearPad": 0.3, "sidePad": 0.1 }
+  ]
+}

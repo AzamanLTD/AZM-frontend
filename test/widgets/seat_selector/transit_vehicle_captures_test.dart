@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_picker.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/marketplace/experiences/transit/transit_experience.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
@@ -287,6 +288,7 @@ void main() {
                 home: RepaintBoundary(
                   child: TransitSeatSelectionScreen(
                     tripId: trip.id,
+                    initialSeatView: RideSeatView.top,
                     holdGateway: _FixedHoldGateway(),
                     holdClock: () => _now,
                   ),

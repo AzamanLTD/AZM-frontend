@@ -25,6 +25,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_picker.dart';
 import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway.dart';
 import 'package:azaman/marketplace/experiences/transit/transit_boarding.dart';
 import 'package:azaman/models/marketplace_booking_models.dart' as booking;
@@ -126,6 +127,7 @@ Future<void> _pumpScreen(
       child: MaterialApp(
         home: TransitSeatSelectionScreen(
           tripId: 'trip-1',
+          initialSeatView: RideSeatView.top,
           holdGateway: gateway,
           holdClock: clock,
         ),
