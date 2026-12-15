@@ -1,0 +1,189 @@
+// =============================================================================
+// AZAMAN — SEAT 3D CATALOGUE
+//
+// Which cutaway turntable a vehicle gets in the Ride seat picker, and how its
+// cabin is framed. All of it is data: `assets/visual/seat3d/index.json` lists
+// the bodies (one folder of WebP frames plus a manifest.json each, rendered in
+// AZM-assets by `blender/render_seat_turntable.py`). A new vehicle ships as a
+// folder and one index entry; no Dart changes.
+//
+// A real make and model gets its own body or none (a near miss is never shown:
+// a Nissan Urvan does not borrow the HiAce). A vehicle the catalogue does not
+// know by model is matched by its seat count, which the server states.
+// =============================================================================
+
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show AssetBundle, rootBundle;
+
+import 'package:azaman/visual/az_vehicle_catalogue.dart';
+
+const String seat3dAssetRoot = 'assets/visual/seat3d';
+
+/// One rendered body: the frames, the projection and the cabin it frames.
+@immutable
+class Seat3dBody {
+  const Seat3dBody({
+    required this.key,
+    required this.frames,
+    required this.frameWidth,
+    required this.frameHeight,
+    required this.elevationDeg,
+    required this.worldAcrossWidth,
+    required this.centreHeight,
+    required this.cabinXMin,
+    required this.cabinXMax,
+    required this.cabinYMin,
+    required this.cabinYMax,
+    required this.floorZ,
+    this.models = const [],
+    this.minSeats = 0,
+    this.maxSeats = 0,
+    this.frontPad = 0,
+    this.rearPad = 0,
+    this.sidePad = 0,
+  });
+
+  /// Folder name under [seat3dAssetRoot], e.g. "van_hiace".
+  final String key;
+  final int frames;
+  final double frameWidth;
+  final double frameHeight;
+  final double elevationDeg;
+
+  /// World metres across the frame width (orthographic scale).
+  final double worldAcrossWidth;
+
+  /// World height (m) at the vertical centre of every frame.
+  final double centreHeight;
+
+  /// The cabin floor in the car frame (+x forward, +y left), metres.
+  final double cabinXMin;
+  final double cabinXMax;
+  final double cabinYMin;
+  final double cabinYMax;
+  final double floorZ;
+
+  /// Catalogue model fragments this body is the real picture of ("hiace").
+  final List<String> models;
+
+  /// The passenger-seat range this body stands for when the model is unknown.
+  /// A body with maxSeats 0 is only ever chosen by its model.
+  final int minSeats;
+  final int maxSeats;
+
+  /// Metres kept clear of seats at the front (bonnet), rear (boot) and sides.
+  final double frontPad;
+  final double rearPad;
+  final double sidePad;
+
+  double get degreesPerFrame => 360.0 / frames;
+
+  String framePath(int index) =>
+      '$seat3dAssetRoot/$key/${key}_${index.toString().padLeft(4, '0')}.webp';
+
+  /// Reads a manifest.json written by render_seat_turntable.py, with the
+  /// index entry's matching and framing data.
+  factory Seat3dBody.fromJson(
+    Map<String, dynamic> manifest, {
+    Map<String, dynamic> entry = const {},
+  }) {
+    double n(dynamic v, [double d = 0]) => v is num ? v.toDouble() : d;
+    final x = (manifest['cabin_x_m'] as List).map(n).toList();
+    final y = (manifest['cabin_y_m'] as List).map(n).toList();
+    return Seat3dBody(
+      key: (entry['key'] ?? manifest['name']) as String,
+      frames: (manifest['frames'] as num).toInt(),
+      frameWidth: n(manifest['width']),
+      frameHeight: n(manifest['height']),
+      elevationDeg: n(manifest['elevation_deg']),
+      worldAcrossWidth: n(manifest['world_units_across_width']),
+      centreHeight: n(manifest['image_centre_height_m']),
+      cabinXMin: x.reduce(math.min),
+      cabinXMax: x.reduce(math.max),
+      cabinYMin: y.reduce(math.min),
+      cabinYMax: y.reduce(math.max),
+      floorZ: n(manifest['cabin_floor_z_m']),
+      models: [for (final m in (entry['models'] as List? ?? const [])) '$m'],
+      minSeats: (entry['minSeats'] as num?)?.toInt() ?? 0,
+      maxSeats: (entry['maxSeats'] as num?)?.toInt() ?? 0,
+      frontPad: n(entry['frontPad']),
+      rearPad: n(entry['rearPad']),
+      sidePad: n(entry['sidePad']),
+    );
+  }
+}
+
+String _squash(String? s) =>
+    (s ?? '').toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+/// The set of bodies the app ships, and the rule that picks one.
+@immutable
+class Seat3dCatalogue {
+  const Seat3dCatalogue(this.bodies);
+
+  final List<Seat3dBody> bodies;
+
+  static const empty = Seat3dCatalogue([]);
+
+  /// The body for a vehicle, or null when it gets the top view only.
+  ///
+  /// [passengerSeats] is the number of bookable seats the server sent.
+  Seat3dBody? bodyFor({
+    String? make,
+    String? model,
+    required int passengerSeats,
+  }) {
+    if (bodies.isEmpty || passengerSeats <= 0) return null;
+    final real = azRealVehicleFor(make: make, model: model);
+    if (real != null) {
+      final md = _squash(real.model);
+      for (final b in bodies) {
+        if (b.models.any((m) => md.contains(_squash(m)))) return b;
+      }
+      // A real model we have no body for (a coach): top view only, never a
+      // different vehicle's body.
+      return null;
+    }
+    // Some model the catalogue does not know: only the seat count is known.
+    Seat3dBody? best;
+    for (final b in bodies) {
+      if (b.maxSeats == 0) continue;
+      if (passengerSeats < b.minSeats || passengerSeats > b.maxSeats) continue;
+      if (best == null || b.maxSeats < best.maxSeats) best = b;
+    }
+    return best;
+  }
+
+  /// Reads index.json and every body's manifest from [bundle].
+  static Future<Seat3dCatalogue> load({AssetBundle? bundle}) async {
+    final b = bundle ?? rootBundle;
+    try {
+      final index =
+          jsonDecode(await b.loadString('$seat3dAssetRoot/index.json'))
+              as Map<String, dynamic>;
+      final out = <Seat3dBody>[];
+      for (final raw in index['bodies'] as List) {
+        final entry = raw as Map<String, dynamic>;
+        final key = entry['key'] as String;
+        try {
+          final manifest =
+              jsonDecode(
+                    await b.loadString('$seat3dAssetRoot/$key/manifest.json'),
+                  )
+                  as Map<String, dynamic>;
+          out.add(Seat3dBody.fromJson(manifest, entry: entry));
+        } catch (_) {
+          // A body whose files are missing is left out: that vehicle gets
+          // the top view, the rest still work.
+        }
+      }
+      return Seat3dCatalogue(out);
+    } catch (_) {
+      // No catalogue: the picker shows the top view only.
+      return Seat3dCatalogue.empty;
+    }
+  }
+}

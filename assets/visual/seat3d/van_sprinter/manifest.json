@@ -1,0 +1,30 @@
+{
+  "name": "van_sprinter",
+  "kind": "seat_turntable",
+  "frames": 36,
+  "width": 384,
+  "height": 288,
+  "pattern": "van_sprinter_{frame:04d}.png",
+  "degrees_per_frame": 10.0,
+  "rotation": "yaw counter-clockwise seen from above; frame 0 faces screen right",
+  "projection": "orthographic; car frame +x forward, +y left, +z up, origin on the ground under the body centre",
+  "elevation_deg": 46.0,
+  "world_units_across_width": 10.493,
+  "image_centre_height_m": 0.8384,
+  "length_m": 6.88,
+  "width_m": 2.14,
+  "height_m": 2.62,
+  "cabin_x_m": [
+    -3.28,
+    3.28
+  ],
+  "cabin_y_m": [
+    -0.946,
+    0.946
+  ],
+  "cabin_floor_z_m": 0.47,
+  "belt_z_m": 0.56,
+  "engine": "BLENDER_EEVEE",
+  "samples": 24,
+  "alpha": "straight, transparent background"
+}

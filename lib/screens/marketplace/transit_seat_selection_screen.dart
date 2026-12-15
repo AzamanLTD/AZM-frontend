@@ -36,6 +36,10 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/marketplace/booking_success_sheet.dart';
 import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
+import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_picker.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 
 class TransitSeatSelectionScreen extends ConsumerStatefulWidget {
   final String tripId;
@@ -57,9 +61,14 @@ class TransitSeatSelectionScreen extends ConsumerStatefulWidget {
   })?
   secondFactorPrompt;
 
+  /// Which view of the seat map opens first. null opens the 3D view when the
+  /// vehicle has a body, and the top view otherwise.
+  final RideSeatView? initialSeatView;
+
   const TransitSeatSelectionScreen({
     super.key,
     required this.tripId,
+    this.initialSeatView,
     this.holdGateway,
     this.holdClock,
     this.secondFactorPrompt,
@@ -326,6 +335,16 @@ class _TransitSeatSelectionScreenState
     });
   }
 
+  /// One seat's price as the trip states it; "—" when the server sent none.
+  String _seatPriceLabel(SeatAvailability availability, String seatId) {
+    final seat = availability.seats.where((s) => s.seatId == seatId).firstOrNull;
+    if (availability.isCedi) {
+      return AzMoney.ghsExact(seat?.fareGhs ?? availability.fareGhs) ?? '—';
+    }
+    final fare = seat?.fare ?? availability.fareUsdc;
+    return fare > 0 ? transitFareLabel(fare) : '—';
+  }
+
   void _syncSelection(Set<String> selected) {
     // Selection callbacks can arrive while the selector rebuilds its layout.
     // Always cross the frame boundary before writing shared Riverpod state.
@@ -566,6 +585,8 @@ class _TransitSeatSelectionScreenState
     final availabilityAsync = ref.watch(
       seatAvailabilityProvider(widget.tripId),
     );
+    final seat3dCatalogue =
+        ref.watch(seat3dCatalogueProvider).valueOrNull ?? Seat3dCatalogue.empty;
     final selected = ref.watch(selectedSeatsProvider);
     final booking = ref.watch(bookingActionProvider);
     final quote = selected.isEmpty
@@ -628,27 +649,51 @@ class _TransitSeatSelectionScreenState
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-                  child: BusSeatSelector(
-                    key: ValueKey(
-                      '${widget.tripId}-${availability.tripStatus}-${availability.seats.length}',
+                  child: RideSeatPicker(
+                    body: seat3dCatalogue.bodyFor(
+                      make: trip?.vehicleMake,
+                      model: trip?.vehicleModel,
+                      passengerSeats: layout.totalSeats,
                     ),
                     layout: layout,
                     controller: _seatController,
-                    accentColor: colors.accent,
-                    surfaceColor: colors.surface,
-                    cardColor: colors.card,
-                    dividerColor: colors.divider,
-                    textPrimary: colors.textPrimary,
-                    textSecondary: colors.textSecondary,
-                    textTertiary: colors.textTertiary,
-                    successColor: colors.success,
-                    dangerColor: colors.danger,
-                    backgroundColor: colors.background,
-                    showMinimap: true,
-                    showLegend: true,
-                    showCheckoutDock: false,
-                    cabinLighting: const CabinLighting(),
-                    onSelectionChanged: _syncSelection,
+                    tier: azTierOf(context, ref),
+                    initialView: widget.initialSeatView,
+                    colors: RideSeatPickerColors(
+                      accent: colors.accent,
+                      onAccent: colors.accent.computeLuminance() > 0.5
+                          ? Colors.black
+                          : Colors.white,
+                      surface: colors.surface,
+                      card: colors.card,
+                      divider: colors.divider,
+                      textPrimary: colors.textPrimary,
+                      textSecondary: colors.textSecondary,
+                      textTertiary: colors.textTertiary,
+                    ),
+                    priceFor: (id) => _seatPriceLabel(availability, id),
+                    topView: BusSeatSelector(
+                      key: ValueKey(
+                        '${widget.tripId}-${availability.tripStatus}-${availability.seats.length}',
+                      ),
+                      layout: layout,
+                      controller: _seatController,
+                      accentColor: colors.accent,
+                      surfaceColor: colors.surface,
+                      cardColor: colors.card,
+                      dividerColor: colors.divider,
+                      textPrimary: colors.textPrimary,
+                      textSecondary: colors.textSecondary,
+                      textTertiary: colors.textTertiary,
+                      successColor: colors.success,
+                      dangerColor: colors.danger,
+                      backgroundColor: colors.background,
+                      showMinimap: true,
+                      showLegend: true,
+                      showCheckoutDock: false,
+                      cabinLighting: const CabinLighting(),
+                      onSelectionChanged: _syncSelection,
+                    ),
                   ),
                 ),
               ),

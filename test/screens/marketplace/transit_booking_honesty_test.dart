@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_picker.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -181,6 +182,7 @@ Future<_FakeService> _pump(
         theme: ThemeProvider.getThemeData(AzamanTheme.light),
         home: TransitSeatSelectionScreen(
           tripId: 'trip-1',
+          initialSeatView: RideSeatView.top,
           holdGateway: const DemoTransitHoldGateway(),
           secondFactorPrompt: ({required kind, errorText}) async {
             asked?.add(kind);

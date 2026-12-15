@@ -1,0 +1,30 @@
+{
+  "name": "mpv_voxy",
+  "kind": "seat_turntable",
+  "frames": 36,
+  "width": 384,
+  "height": 288,
+  "pattern": "mpv_voxy_{frame:04d}.png",
+  "degrees_per_frame": 10.0,
+  "rotation": "yaw counter-clockwise seen from above; frame 0 faces screen right",
+  "projection": "orthographic; car frame +x forward, +y left, +z up, origin on the ground under the body centre",
+  "elevation_deg": 46.0,
+  "world_units_across_width": 7.4315,
+  "image_centre_height_m": 0.592,
+  "length_m": 4.88,
+  "width_m": 1.89,
+  "height_m": 1.85,
+  "cabin_x_m": [
+    -2.305,
+    2.305
+  ],
+  "cabin_y_m": [
+    -0.821,
+    0.821
+  ],
+  "cabin_floor_z_m": 0.43,
+  "belt_z_m": 0.56,
+  "engine": "BLENDER_EEVEE",
+  "samples": 24,
+  "alpha": "straight, transparent background"
+}
