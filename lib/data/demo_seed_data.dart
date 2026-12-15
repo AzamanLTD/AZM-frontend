@@ -267,6 +267,26 @@ class DemoSeedData {
               'createdAt': _hoursAgo(26, 30),
               'status': 'DELIVERED',
             },
+            {
+              'id': 'm103-5',
+              'senderId': 4,
+              'senderUsername': 'Ibrah',
+              'content': '',
+              'messageType': 'IMAGE',
+              'mediaUrl':
+                  'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/15f5c05c3_generated_image.png',
+              'createdAt': _hoursAgo(26),
+              'status': 'DELIVERED',
+            },
+            {
+              'id': 'm103-6',
+              'senderId': 4,
+              'senderUsername': 'Ibrah',
+              'content': 'Booked it for Saturday.',
+              'messageType': 'TEXT',
+              'createdAt': _hoursAgo(25, 50),
+              'status': 'DELIVERED',
+            },
           ],
           'hasMore': false,
         };

@@ -42,6 +42,7 @@ import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
+import 'package:azaman/widgets/chat/chat_recap.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:flutter/services.dart';
 
@@ -940,6 +941,15 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                       left: 0,
                       right: 0,
                       child: ChatToneBlend(tone: tone),
+                    ),
+                    Positioned.fill(
+                      child: ChatRecapPill(
+                        recap: ChatRecap.from(
+                          chatState.messages,
+                          hasMore: chatState.hasMore,
+                        ),
+                        tone: tone,
+                      ),
                     ),
                   ],
                 ),

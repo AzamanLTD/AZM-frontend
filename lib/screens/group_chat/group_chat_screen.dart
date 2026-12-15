@@ -20,6 +20,7 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
+import 'package:azaman/widgets/chat/chat_recap.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
@@ -381,6 +382,20 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                       left: 0,
                       right: 0,
                       child: ChatToneBlend(tone: tone),
+                    ),
+                    Positioned.fill(
+                      child: Consumer(
+                        builder: (context, ref, _) {
+                          final chat = ref.watch(premiumChatProvider(params));
+                          return ChatRecapPill(
+                            recap: ChatRecap.from(
+                              chat.messages,
+                              hasMore: chat.hasMore,
+                            ),
+                            tone: tone,
+                          );
+                        },
+                      ),
                     ),
                   ],
                 ),
