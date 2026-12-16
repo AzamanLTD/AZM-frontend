@@ -49,6 +49,7 @@ import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/router/deep_link.dart';
 import 'package:azaman/router/route_depth.dart';
 import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:azaman/screens/marketplace/hotel_booking_screen.dart';
 import 'package:azaman/screens/marketplace/dinein_tab_screen.dart';
 import 'package:azaman/screens/marketplace/business_stories_screen.dart'; // Commented if not exists yet
@@ -1577,9 +1578,19 @@ void handleNotificationTap({
       appRouter.push(AzRoutes.proofOfResidency);
       break;
     default:
-      // Unknown action — no-op so a future BE-only rollout doesn't crash
-      // older clients in the wild.
-      break;
+      {
+        // An action this switch has no case for may still be one the bell
+        // already knows (a payment request, a bill, a store order, a transit
+        // notice), so a tap on the push opens the same place the bell would.
+        // One it does not know stays a no-op, so a future BE-only rollout
+        // doesn't crash older clients in the wild.
+        final route = NotificationActionDispatcher.routeForAction(
+          action,
+          actionPayload,
+        );
+        if (route != null) appRouter.push(route);
+        break;
+      }
   }
 }
 

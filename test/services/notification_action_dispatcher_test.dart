@@ -478,6 +478,65 @@ void main() {
       );
     });
   });
+
+  group('routeForAction (a tapped push opens what the bell would)', () {
+    test('a payment request opens the requests screen', () {
+      expect(
+        NotificationActionDispatcher.routeForAction(
+          'OPEN_PAYMENT_REQUESTS',
+          const {},
+        ),
+        '/payment-requests',
+      );
+    });
+
+    test('a store order notice opens the business notifications', () {
+      expect(
+        NotificationActionDispatcher.routeForAction(
+          'VIEW_BUSINESS_ORDER',
+          const {'orderId': 'o1'},
+        ),
+        '/business/notifications',
+      );
+    });
+
+    test('a transit notice opens the trips tab', () {
+      expect(
+        NotificationActionDispatcher.routeForAction('OPEN_TRANSIT_TRIPS', null),
+        '/bookings?tab=trips',
+      );
+    });
+
+    test('an action the app does not know opens nothing', () {
+      expect(
+        NotificationActionDispatcher.routeForAction('SOMETHING_NEW', const {}),
+        isNull,
+      );
+    });
+
+    test('an action that needs an id it was not given opens nothing', () {
+      expect(
+        NotificationActionDispatcher.routeForAction('OPEN_TRADE', const {}),
+        isNull,
+      );
+    });
+
+    test('home is left alone: the app is already there', () {
+      expect(
+        NotificationActionDispatcher.routeForAction('OPEN_HOME', const {}),
+        isNull,
+      );
+    });
+
+    test('a route in the payload cannot override an unknown action', () {
+      expect(
+        NotificationActionDispatcher.routeForAction('SOMETHING_NEW', const {
+          'route': '/bills',
+        }),
+        isNull,
+      );
+    });
+  });
 }
 
 class _ParityRow {
