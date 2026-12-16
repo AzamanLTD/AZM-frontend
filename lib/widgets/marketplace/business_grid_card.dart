@@ -41,6 +41,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -770,12 +771,7 @@ class BusinessGridCard extends ConsumerWidget {
         ? business.cuisineTypes.take(2).join(', ')
         : businessGridSubtitle(business, follows: _follows(ref, business));
     // Line 2: only facts the server sent: hours, price level.
-    final facts = <String>[
-      if (open != null)
-        open.caption == 'Today'
-            ? open.value
-            : '${open.value} \u00b7 ${open.caption}',
-    ];
+    final facts = businessGridFacts(business, open: open);
 
     return _ShopOpener(
       business: business,
@@ -920,6 +916,101 @@ class BusinessGridCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The facts line under a place card, per vertical, from real fields only:
+/// Eat and Shop show hours then prep time or items; Stay the lowest nightly
+/// price and rooms free; Ride the next departure and seats left; Fuel the
+/// price per litre and pumps free. A fact the server did not send shows as
+/// "label \u2014" (never 0). The line is empty when nothing at all is known,
+/// so a bare card stays bare.
+List<String> businessGridFacts(
+  BusinessProfile business, {
+  BusinessGridOpenStat? open,
+}) {
+  final f = business.cardFacts;
+  String hours() => open == null
+      ? 'Hours \u2014'
+      : open.caption == 'Today'
+      ? open.value
+      : '${open.value} \u00b7 ${open.caption}';
+  String two(int n) => n.toString().padLeft(2, '0');
+  final pieces = <(String, bool)>[]; // (text, known)
+  switch (business.category) {
+    case 'FOOD_BEVERAGE':
+      pieces
+        ..add((hours(), open != null))
+        ..add(
+          f?.prepMins == null
+              ? ('Prep \u2014', false)
+              : ('${f!.prepMins} min', true),
+        );
+    case 'RETAIL':
+    case 'TECHNOLOGY':
+      final items =
+          f?.itemCount ??
+          (business.products.isNotEmpty ? business.products.length : null);
+      pieces
+        ..add((hours(), open != null))
+        ..add(
+          items == null
+              ? ('Items \u2014', false)
+              : ('$items ${items == 1 ? 'item' : 'items'}', true),
+        );
+    case 'HOSPITALITY':
+      pieces
+        ..add(
+          f?.nightlyFromGhs == null
+              ? ('Price \u2014', false)
+              : (
+                  'From ${AzMoney.ghs(f!.nightlyFromGhs!, decimals: f.nightlyFromGhs! % 1 == 0 ? 0 : 2)} / night',
+                  true,
+                ),
+        )
+        ..add(
+          f?.roomsFree == null
+              ? ('Rooms \u2014', false)
+              : (
+                  '${f!.roomsFree} ${f.roomsFree == 1 ? 'room' : 'rooms'} free',
+                  true,
+                ),
+        );
+    case 'LOGISTICS':
+      final at = f?.nextDepartureAt?.toLocal();
+      pieces
+        ..add(
+          at == null
+              ? ('Next \u2014', false)
+              : ('Next ${two(at.hour)}:${two(at.minute)}', true),
+        )
+        ..add(
+          f?.seatsLeft == null
+              ? ('Seats \u2014', false)
+              : (
+                  '${f!.seatsLeft} ${f.seatsLeft == 1 ? 'seat' : 'seats'} left',
+                  true,
+                ),
+        );
+    case 'FUEL':
+      pieces
+        ..add(
+          f?.pricePerLitreGhs == null
+              ? ('Price \u2014', false)
+              : ('${AzMoney.ghs(f!.pricePerLitreGhs!)} / L', true),
+        )
+        ..add(
+          f?.pumpsFree == null
+              ? ('Pumps \u2014', false)
+              : (
+                  '${f!.pumpsFree} ${f.pumpsFree == 1 ? 'pump' : 'pumps'} free',
+                  true,
+                ),
+        );
+    default:
+      if (open != null) pieces.add((hours(), true));
+  }
+  if (!pieces.any((p) => p.$2)) return const [];
+  return [for (final p in pieces) p.$1];
 }
 
 /// The label on a card's picture, from facts the server sent: closed now
