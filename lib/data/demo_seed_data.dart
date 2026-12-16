@@ -143,8 +143,7 @@ class DemoSeedData {
         'content': '',
         'createdAt': _hoursAgo(28),
         'messageType': 'IMAGE',
-        'mediaUrl':
-            'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/15f5c05c3_generated_image.png',
+        'mediaUrl': 'art:stay:1',
       },
       'unreadCount': 1,
     },
@@ -152,6 +151,16 @@ class DemoSeedData {
 
   // ── /friends/chat/{id}/messages ──────────────────────────────────────
   static Map<String, dynamic> friendMessages(String friendshipId) {
+    // The real route answers with the friend alongside the messages; the
+    // thread header reads the picture and presence from it.
+    final match = friends().where(
+      (f) => '${f['friendshipId']}' == friendshipId,
+    );
+    final friend = match.isEmpty ? null : match.first['friend'];
+    return {..._friendMessagesBody(friendshipId), 'friend': ?friend};
+  }
+
+  static Map<String, dynamic> _friendMessagesBody(String friendshipId) {
     switch (friendshipId) {
       case '101':
         return {
@@ -164,8 +173,7 @@ class DemoSeedData {
               'senderUsername': 'Bella',
               'content': '',
               'messageType': 'IMAGE',
-              'mediaUrl':
-                  'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/15f5c05c3_generated_image.png',
+              'mediaUrl': 'art:eat:2',
               'createdAt': _hoursAgo(30),
               'status': 'READ',
             },
@@ -394,8 +402,7 @@ class DemoSeedData {
               'senderUsername': 'Ibrah',
               'content': '',
               'messageType': 'IMAGE',
-              'mediaUrl':
-                  'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/15f5c05c3_generated_image.png',
+              'mediaUrl': 'art:ride:3',
               'createdAt': _hoursAgo(27, 55),
               'status': 'DELIVERED',
             },
@@ -430,8 +437,7 @@ class DemoSeedData {
               'senderUsername': 'Ibrah',
               'content': '',
               'messageType': 'IMAGE',
-              'mediaUrl':
-                  'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/15f5c05c3_generated_image.png',
+              'mediaUrl': 'art:shop:4',
               'createdAt': _hoursAgo(26),
               'status': 'DELIVERED',
             },
@@ -985,7 +991,8 @@ class DemoSeedData {
         'id': 'n-2',
         'category': 'MONEY',
         'title': 'New payment request',
-        'body': 'Lamar requested GH\u20B5 120.00 from you for the weekend trip.',
+        'body':
+            'Lamar requested GH\u20B5 120.00 from you for the weekend trip.',
         'isRead': false,
         'actionPayload': {
           'route': '/payment-requests',
@@ -1475,8 +1482,7 @@ class DemoSeedData {
         'stories': [
           {
             'id': 's-1',
-            'mediaUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/15f5c05c3_generated_image.png',
+            'mediaUrl': 'art:eat:5',
             'mediaType': 'IMAGE',
             'caption': 'Friday vibes at the spot',
             'durationSeconds': 5,
@@ -1486,8 +1492,7 @@ class DemoSeedData {
           },
           {
             'id': 's-1b',
-            'mediaUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/2a2ea44bb_generated_image.png',
+            'mediaUrl': 'art:eat:6',
             'mediaType': 'IMAGE',
             'caption': 'Dinner was unreal',
             'durationSeconds': 5,
@@ -1508,8 +1513,7 @@ class DemoSeedData {
         'stories': [
           {
             'id': 's-2',
-            'mediaUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/b9d199e58_generated_image.png',
+            'mediaUrl': 'art:ride:7',
             'mediaType': 'IMAGE',
             'caption': 'New office setup',
             'durationSeconds': 5,
@@ -1519,8 +1523,7 @@ class DemoSeedData {
           },
           {
             'id': 's-2b',
-            'mediaUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/344b96f6b_generated_image.png',
+            'mediaUrl': 'art:ride:8',
             'mediaType': 'IMAGE',
             'caption': 'Late night grind',
             'durationSeconds': 5,
@@ -1541,8 +1544,7 @@ class DemoSeedData {
         'stories': [
           {
             'id': 's-3',
-            'mediaUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/344b96f6b_generated_image.png',
+            'mediaUrl': 'art:shop:9',
             'mediaType': 'IMAGE',
             'caption': 'New rates just dropped!',
             'durationSeconds': 5,
@@ -1552,8 +1554,7 @@ class DemoSeedData {
           },
           {
             'id': 's-3b',
-            'mediaUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/344b96f6b_generated_image.png',
+            'mediaUrl': 'art:shop:10',
             'mediaType': 'IMAGE',
             'caption': 'USDC pairs now live',
             'durationSeconds': 5,
@@ -1572,8 +1573,7 @@ class DemoSeedData {
       {
         'id': 'biz-1',
         'name': "Chef Abby's",
-        'logoUrl':
-            'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/eded2b264_generated_image.png',
+        'logoUrl': 'art:logo:eat:1',
         'accentColor': '#F59E0B',
         'verified': true,
         'rating': 4.8,
@@ -1584,8 +1584,7 @@ class DemoSeedData {
       {
         'id': 'biz-2',
         'name': 'Advenr',
-        'logoUrl':
-            'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/9eab4badd_generated_image.png',
+        'logoUrl': 'art:logo:ride:2',
         'accentColor': '#4F8EF7',
         'verified': true,
         'rating': 4.6,
@@ -1596,8 +1595,7 @@ class DemoSeedData {
       {
         'id': 'biz-3',
         'name': 'Mr. Price',
-        'logoUrl':
-            'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/348cc5c1f_generated_image.png',
+        'logoUrl': 'art:logo:shop:3',
         'accentColor': '#00D97E',
         'verified': false,
         'rating': 4.3,
