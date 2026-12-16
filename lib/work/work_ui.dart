@@ -104,6 +104,10 @@ String workTabLabel(Workplace? w, {StaffAccess? access}) {
       }
       return 'Floor';
     case 'shop':
+      if (access != null && !access.canUseTill) {
+        if (access.canViewStock) return 'Stock';
+        if (access.canSeeOrders) return 'Pickups';
+      }
       return 'Till';
     case 'stay':
       return 'Front desk';
@@ -124,6 +128,10 @@ IconData workTabIcon(Workplace? w, {StaffAccess? access}) {
       }
       return HugeIconsStroke.diningTable;
     case 'shop':
+      if (access != null && !access.canUseTill) {
+        if (access.canViewStock) return HugeIconsStroke.package;
+        if (access.canSeeOrders) return HugeIconsStroke.shoppingBag01;
+      }
       return HugeIconsStroke.cashier;
     case 'stay':
       return HugeIconsStroke.hotel01;

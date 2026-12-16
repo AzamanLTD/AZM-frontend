@@ -46,6 +46,7 @@
 
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/handlers/work_eat_handlers.dart';
+import 'package:azaman/demo/handlers/work_shop_handlers.dart';
 import 'package:azaman/demo/demo_state.dart';
 
 const _bucketName = 'work';
@@ -932,7 +933,7 @@ List<Map<String, Object?>> _summaryRows(_Job j) {
 Map<String, dynamic> _openItems(_Job j, DemoState state) {
   final items = switch (j.vertical) {
     'Eat' => eatOpenItems(state),
-    'Shop' => ['Till drawer not counted', '2 pickups waiting to be collected'],
+    'Shop' => workShopOpenItems(state),
     'Stay' => ['Room 204: check-out not settled', '1 guest request still open'],
     'Ride' => ['Accra to Kumasi 18:30: 3 passengers not boarded'],
     _ => ['Pump 3: closing meter reading not recorded'],
@@ -1013,6 +1014,8 @@ DemoReply? workHandler(DemoCall call) {
 
   final eat = eatHandler(call);
   if (eat != null) return eat;
+  final shop = workShopHandler(call);
+  if (shop != null) return shop;
 
   final job = _jobFor(call);
   final get = call.method == 'GET';

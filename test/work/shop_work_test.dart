@@ -1,0 +1,631 @@
+// Work mode, Shop: the phone till, the stock list and the count, against the
+// demo store (one set of products and counts, so the three screens agree).
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/demo/demo_server.dart';
+import 'package:azaman/demo/demo_state.dart';
+import 'package:azaman/demo/handlers/work_shop_handlers.dart';
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/shop/work_pickups_tab.dart';
+import 'package:azaman/work/shop/work_shop_tab.dart';
+import 'package:azaman/work/shop/work_stock_tab.dart';
+import 'package:azaman/work/shop/work_till_tab.dart';
+import 'package:azaman/work/work_tabs.dart';
+import 'package:azaman/work/work_ui.dart';
+
+ApiClient _demoApi() => ApiClient(
+  client: MockClient((req) async {
+    final path = req.url.path.replaceFirst(RegExp(r'^.*/api'), '');
+    final endpoint = req.url.hasQuery ? '$path?${req.url.query}' : path;
+    final body = req.body.isEmpty
+        ? <String, dynamic>{}
+        : Map<String, dynamic>.from(jsonDecode(req.body) as Map);
+    final http.Response? res = switch (req.method) {
+      'GET' => await DemoServer.get(endpoint),
+      'POST' => await DemoServer.post(endpoint, body),
+      'PATCH' => await DemoServer.patch(endpoint, body),
+      _ => null,
+    };
+    return res ?? http.Response('{"success":false}', 404);
+  }),
+);
+
+const _biz = 'AZB-SHOP01';
+
+TillService _svc() => TillService(_demoApi());
+
+Future<void> _frames(WidgetTester tester, [int n = 8]) async {
+  for (var i = 0; i < n; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _real(WidgetTester tester, [int ms = 250]) =>
+    tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
+
+StaffAccess _access(Set<String> rights) => StaffAccess(
+  business: BusinessProfile.fromJson({
+    'id': 'b1',
+    'bizId': _biz,
+    'businessName': 'Madina Mart',
+    'category': 'RETAIL',
+  }),
+  permissions: rights,
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const secureStorage = MethodChannel(
+    'plugins.it_nomads.com/flutter_secure_storage',
+  );
+  setUp(() {
+    DemoState.instance.reset();
+    DemoState.instance.workMode = true;
+    demoApproveAfter = const Duration(seconds: 7);
+    SocketService.instance.disconnect();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(secureStorage, (call) async => null);
+  });
+
+  group('money and the basket', () {
+    test('cedis are read exactly and unknown shows a dash', () {
+      expect(pesewasOf('52.50'), 5250);
+      expect(pesewasOf('5'), isNull);
+      expect(pesewasOf(null), isNull);
+      expect(ghsText(5250), contains('52.50'));
+      expect(ghsText(null), '—');
+      expect(ghsText(0), contains('0.00'));
+    });
+
+    test('add, count up, count down and the sale key', () {
+      const water = TillProduct(
+        id: 'a',
+        name: 'Water',
+        pesewas: 500,
+        soldOut: false,
+      );
+      const gari = TillProduct(
+        id: 'b',
+        name: 'Gari',
+        pesewas: 1800,
+        soldOut: false,
+        left: 2,
+      );
+      final cart = TillCart();
+      expect(cart.add(water), isTrue);
+      final k1 = cart.state.saleKey;
+      expect(cart.add(water), isTrue);
+      expect(
+        cart.state.saleKey,
+        isNot(k1),
+        reason: 'a changed basket is a new sale',
+      );
+      expect(cart.state.pesewas, 1000);
+      expect(cart.add(gari), isTrue);
+      expect(cart.add(gari), isTrue);
+      expect(cart.add(gari), isFalse, reason: 'only 2 left on the shelf');
+      expect(cart.state.count, 4);
+      cart.change(water, -1);
+      cart.change(water, -1);
+      expect(cart.state.lines.length, 1);
+      cart.clear();
+      expect(cart.state.isEmpty, isTrue);
+    });
+
+    test('a sold-out product and one with no cedi price are never added', () {
+      const out = TillProduct(
+        id: 'a',
+        name: 'Bread',
+        pesewas: 1200,
+        soldOut: true,
+      );
+      const nope = TillProduct(
+        id: 'b',
+        name: 'Tin',
+        pesewas: null,
+        soldOut: false,
+      );
+      final cart = TillCart();
+      expect(cart.add(out), isFalse);
+      expect(cart.add(nope), isFalse);
+      expect(cart.state.isEmpty, isTrue);
+    });
+  });
+
+  group('the demo store', () {
+    test('the shelf, a lookup and low stock agree', () async {
+      final shelf = await _svc().shelf(_biz);
+      expect(shelf.length, 12);
+      expect(shelf.firstWhere((p) => p.name == 'Bread').soldOut, isTrue);
+      final found = await _svc().lookup('6001002');
+      expect(found?.name, 'Gari 1kg');
+      expect(await _svc().lookup('0000000'), isNull);
+      final low = await _svc().lowStock();
+      expect(
+        low.map((e) => e.name),
+        containsAll(['Gari 1kg', 'Coke 50cl', 'Cooking oil 1l', 'Bread']),
+      );
+      expect(
+        low.length,
+        4,
+        reason: 'Bread is out; Tin tomato is uncounted, not low',
+      );
+      final tin = await _svc().lookup('6001005');
+      expect(tin?.stock, isNull, reason: 'not counted yet is unknown, never 0');
+    });
+
+    test(
+      'a cash sale gives change, takes stock off, and a retry is the same sale',
+      () async {
+        final shelf = await _svc().shelf(_biz);
+        final water = shelf.firstWhere((p) => p.name == 'Bottled water 75cl');
+        final lines = [TillLine(water, 2)];
+        final r = await _svc().cash(lines: lines, given: 2000, key: 'k1');
+        expect(r.pesewas, 1000);
+        expect(r.change, 1000);
+        expect(r.orderRef, startsWith('POS-'));
+        final again = await _svc().cash(lines: lines, given: 2000, key: 'k1');
+        expect(again.orderRef, r.orderRef);
+        final after = await _svc().lookup('6001001');
+        expect(after?.stock, 46, reason: 'taken off once, not twice');
+      },
+    );
+
+    test('short cash and too many units are refused in words', () async {
+      final shelf = await _svc().shelf(_biz);
+      final milo = shelf.firstWhere((p) => p.name == 'Milo 400g');
+      final gari = shelf.firstWhere((p) => p.name == 'Gari 1kg');
+      await expectLater(
+        _svc().cash(lines: [TillLine(milo, 1)], given: 1000, key: 'k2'),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.message,
+            'message',
+            contains('Insufficient'),
+          ),
+        ),
+      );
+      await expectLater(
+        _svc().cash(lines: [TillLine(gari, 5)], given: 99999, key: 'k3'),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.message,
+            'message',
+            contains('Only 4'),
+          ),
+        ),
+      );
+    });
+
+    test(
+      'a Mobile Money prompt waits, and only a server PAID is a sale',
+      () async {
+        demoApproveAfter = const Duration(milliseconds: 300);
+        final shelf = await _svc().shelf(_biz);
+        final rice = shelf.firstWhere((p) => p.name == 'Rice 5kg');
+        await expectLater(
+          _svc().startIntent(
+            lines: [TillLine(rice, 1)],
+            method: 'MOMO',
+            phone: '12',
+            key: 'x',
+          ),
+          throwsA(isA<ApiException>()),
+        );
+        final i = await _svc().startIntent(
+          lines: [TillLine(rice, 1)],
+          method: 'MOMO',
+          phone: '0244123456',
+          key: 'x1',
+        );
+        expect(i.waiting, isTrue);
+        expect(i.customerLabel, contains('024 *** 3456'));
+        expect((await _svc().intent(i.id)).waiting, isTrue);
+        expect(
+          (await _svc().lookup('6001006'))?.stock,
+          15,
+          reason: 'nothing is taken before payment',
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        final paid = await _svc().intent(i.id);
+        expect(paid.paid, isTrue);
+        expect(paid.orderRef, startsWith('POS-'));
+        expect((await _svc().lookup('6001006'))?.stock, 14);
+        await expectLater(
+          _svc().cancelIntent(i.id),
+          throwsA(isA<ApiException>()),
+        );
+      },
+    );
+
+    test(
+      'a waiting prompt can be cancelled and shows in the end-of-shift items',
+      () async {
+        final shelf = await _svc().shelf(_biz);
+        final sugar = shelf.firstWhere((p) => p.name == 'Sugar 1kg');
+        final i = await _svc().startIntent(
+          lines: [TillLine(sugar, 1)],
+          method: 'AZAMAN_CODE',
+          key: 'x2',
+        );
+        expect(
+          workShopOpenItems(DemoState.instance).join(' '),
+          contains('1 payment prompt'),
+        );
+        await _svc().cancelIntent(i.id);
+        expect((await _svc().intent(i.id)).status, 'CANCELLED');
+        expect(workShopOpenItems(DemoState.instance), isEmpty);
+      },
+    );
+
+    test(
+      'a count is applied with the right, and sent to a manager without it',
+      () async {
+        final saved = await _svc().setCount('sp5', 12);
+        expect(saved.stock, 12);
+        expect((await _svc().lowStock()).length, 4);
+        await _svc().sendCount('sp2', 20);
+        expect(
+          (await _svc().lookup('6001002'))?.stock,
+          4,
+          reason: 'a request changes nothing',
+        );
+      },
+    );
+
+    test('Shop access: rights decide which views a role sees', () {
+      expect(
+        shopViewsFor(_access({'orders.manage', 'retail.view', 'orders.view'})),
+        [ShopView.till, ShopView.stock, ShopView.pickups],
+      );
+      expect(shopViewsFor(_access({'retail.view'})), [ShopView.stock]);
+      expect(shopViewsFor(_access({'shifts.view'})), isEmpty);
+    });
+  });
+
+  group('screens', () {
+    Future<void> pump(WidgetTester tester, Widget child) async {
+      tester.view.physicalSize = const Size(390, 2200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            themeProvider.overrideWith((ref) => ThemeProvider()),
+            apiClientProvider.overrideWithValue(_demoApi()),
+          ],
+          child: MaterialApp(
+            home: Scaffold(body: SingleChildScrollView(child: child)),
+          ),
+        ),
+      );
+      await _real(tester);
+      await _frames(tester, 6);
+    }
+
+    testWidgets(
+      'till: tiles add to the basket and cash records a sale with change',
+      (tester) async {
+        await pump(tester, WorkTillTab(tone: WorkTone.of(null), bizId: _biz));
+        expect(find.text('Bottled water 75cl'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('till-tile-sp1')));
+        await tester.tap(find.byKey(const ValueKey('till-tile-sp1')));
+        await tester.tap(find.byKey(const ValueKey('till-tile-sp3')));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('till-total')), findsOneWidget);
+        expect(
+          tester.widget<Text>(find.byKey(const ValueKey('till-total'))).data,
+          contains('52.50'),
+        );
+        await tester.tap(find.byKey(const ValueKey('till-charge')));
+        await _frames(tester);
+        expect(find.byKey(const ValueKey('tender-total')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('tender-cash')));
+        await _frames(tester);
+        await tester.tap(find.byKey(const ValueKey('cash-chip-GH₵ 100')));
+        await tester.pump();
+        expect(
+          tester.widget<Text>(find.byKey(const ValueKey('cash-change'))).data,
+          contains('47.50'),
+        );
+        await tester.tap(find.byKey(const ValueKey('cash-confirm')));
+        await _real(tester);
+        await _frames(tester);
+        expect(find.byKey(const ValueKey('intent-paid')), findsOneWidget);
+        expect(find.byKey(const ValueKey('receipt-ref')), findsOneWidget);
+        expect(
+          tester.widget<Text>(find.byKey(const ValueKey('receipt-cash'))).data,
+          contains('47.50'),
+        );
+        await tester.tap(find.byKey(const ValueKey('receipt-new')));
+        await _frames(tester);
+        expect(
+          find.byKey(const ValueKey('till-total')),
+          findsNothing,
+          reason: 'a new sale starts empty',
+        );
+      },
+    );
+
+    testWidgets(
+      'till: a sold-out product and an unknown code say so and add nothing',
+      (tester) async {
+        await pump(tester, WorkTillTab(tone: WorkTone.of(null), bizId: _biz));
+        await tester.tap(find.byKey(const ValueKey('till-tile-sp12')));
+        await tester.pump();
+        expect(find.text('Bread is sold out.'), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const ValueKey('till-search')),
+          '9999999',
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await _real(tester);
+        await _frames(tester, 3);
+        expect(
+          find.textContaining('No product in this store has the code 9999999'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('till-total')), findsNothing);
+      },
+    );
+
+    testWidgets('till: a typed barcode adds the product', (tester) async {
+      await pump(tester, WorkTillTab(tone: WorkTone.of(null), bizId: _biz));
+      await tester.enterText(
+        find.byKey(const ValueKey('till-search')),
+        '6001003',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await _real(tester);
+      await _frames(tester, 3);
+      expect(find.byKey(const ValueKey('till-line-sp3')), findsOneWidget);
+    });
+
+    testWidgets(
+      'till: a MoMo prompt waits (not paid) and turns to Paid only when the server says',
+      (tester) async {
+        demoApproveAfter = const Duration(milliseconds: 600);
+        await pump(
+          tester,
+          WorkTillTab(
+            tone: WorkTone.of(null),
+            bizId: _biz,
+            poll: const Duration(milliseconds: 100),
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('till-tile-sp6')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('till-charge')));
+        await _frames(tester);
+        await tester.tap(find.byKey(const ValueKey('tender-momo')));
+        await _frames(tester, 3);
+        await tester.enterText(
+          find.byKey(const ValueKey('momo-phone')),
+          '0244123456',
+        );
+        await tester.tap(find.byKey(const ValueKey('momo-send')));
+        await _real(tester, 100);
+        await _frames(tester, 3);
+        expect(find.byKey(const ValueKey('intent-waiting')), findsOneWidget);
+        expect(find.byKey(const ValueKey('intent-paid')), findsNothing);
+        await _real(tester, 800);
+        await tester.pump(const Duration(milliseconds: 150));
+        await _real(tester, 200);
+        await _frames(tester, 4);
+        expect(find.byKey(const ValueKey('intent-paid')), findsOneWidget);
+        expect(find.byKey(const ValueKey('intent-waiting')), findsNothing);
+      },
+    );
+
+    testWidgets('till: cancelling a prompt charges nothing', (tester) async {
+      await pump(tester, WorkTillTab(tone: WorkTone.of(null), bizId: _biz));
+      await tester.tap(find.byKey(const ValueKey('till-tile-sp9')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('till-charge')));
+      await _frames(tester);
+      await tester.tap(find.byKey(const ValueKey('tender-azaman')));
+      await _real(tester, 100);
+      await _frames(tester, 3);
+      expect(find.byKey(const ValueKey('intent-qr')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('intent-cancel')));
+      await _real(tester, 100);
+      await _frames(tester, 3);
+      expect(find.textContaining('Nothing was charged'), findsOneWidget);
+      expect(find.byKey(const ValueKey('intent-paid')), findsNothing);
+    });
+
+    testWidgets(
+      'stock: the low list, an uncounted product as a dash, and a saved count',
+      (tester) async {
+        await pump(
+          tester,
+          WorkStockTab(tone: WorkTone.of(null), canCount: true),
+        );
+        expect(find.text('Low 4'), findsOneWidget);
+        expect(
+          tester.widget<Text>(find.byKey(const ValueKey('stock-qty-sp2'))).data,
+          '4',
+        );
+        await tester.tap(find.byKey(const ValueKey('stock-row-sp2')));
+        await _frames(tester);
+        await tester.tap(find.byKey(const ValueKey('count-plus')));
+        await tester.tap(find.byKey(const ValueKey('count-plus')));
+        await tester.tap(find.byKey(const ValueKey('count-plus')));
+        await tester.tap(find.byKey(const ValueKey('count-plus')));
+        await tester.tap(find.byKey(const ValueKey('count-plus')));
+        await tester.tap(find.byKey(const ValueKey('count-plus')));
+        await tester.tap(find.byKey(const ValueKey('count-plus')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('count-save')));
+        await _real(tester);
+        await _frames(tester);
+        expect(
+          find.text('Low 3'),
+          findsOneWidget,
+          reason: 'Gari is now 4+7 and no longer low',
+        );
+        await tester.tap(find.byKey(const ValueKey('stock-seg-count')));
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const ValueKey('stock-code')),
+          '6001005',
+        );
+        await tester.tap(find.byKey(const ValueKey('stock-find')));
+        await _real(tester);
+        await _frames(tester, 3);
+        expect(find.text('Not counted yet'), findsOneWidget);
+        expect(
+          tester.widget<Text>(find.byKey(const ValueKey('stock-qty-sp5'))).data,
+          '—',
+        );
+      },
+    );
+
+    testWidgets(
+      'stock: without the right the count goes to a manager and says so',
+      (tester) async {
+        await pump(
+          tester,
+          WorkStockTab(tone: WorkTone.of(null), canCount: false),
+        );
+        await tester.tap(find.byKey(const ValueKey('stock-row-sp4')));
+        await _frames(tester);
+        expect(find.text('Send count to manager'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('count-save')));
+        await _real(tester);
+        await _frames(tester);
+        expect(find.textContaining('sent to a manager'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'the Shop Work tab shows Till, Stock and Pickups for a role with all three',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 2200);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        SharedPreferences.setMockInitialValues({});
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              themeProvider.overrideWith((ref) => ThemeProvider()),
+              apiClientProvider.overrideWithValue(_demoApi()),
+              staffAccessProvider.overrideWith(
+                (ref) async =>
+                    _access({'orders.manage', 'orders.view', 'retail.view'}),
+              ),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  height: 2000,
+                  child: WorkToolsTab(
+                    workplace: const Workplace(
+                      id: 'shop',
+                      businessName: 'Madina Mart',
+                      vertical: 'Shop',
+                      roleLabel: 'Cashier',
+                    ),
+                    tone: WorkTone.of(null),
+                    bottomInset: 0,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await _real(tester);
+        await _frames(tester);
+        expect(find.byKey(const ValueKey('shop-view-till')), findsOneWidget);
+        expect(find.byKey(const ValueKey('shop-view-stock')), findsOneWidget);
+        expect(find.byKey(const ValueKey('shop-view-pickups')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('shop-view-pickups')));
+        await _real(tester);
+        await _frames(tester);
+        expect(
+          find.byKey(const ValueKey('pickups-seg-collect')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'pickups: seeded orders, a wrong code is refused, the right code hands over',
+      (tester) async {
+        await pump(
+          tester,
+          WorkPickupsTab(tone: WorkTone.of(null), canWork: true),
+        );
+        expect(find.text('To collect 3'), findsOneWidget);
+        expect(find.text('Packing 2'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const ValueKey('pickup-handover-ord-mm-mm-2217')),
+        );
+        await _frames(tester);
+        await tester.enterText(
+          find.byKey(const ValueKey('handover-code')),
+          '000000',
+        );
+        await tester.tap(find.byKey(const ValueKey('handover-confirm')));
+        await _real(tester);
+        await _frames(tester, 3);
+        expect(find.byKey(const ValueKey('handover-error')), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const ValueKey('handover-code')),
+          '482915',
+        );
+        await tester.tap(find.byKey(const ValueKey('handover-confirm')));
+        await _real(tester);
+        await _frames(tester);
+        await _real(tester);
+        await _frames(tester, 3);
+        expect(
+          find.text('To collect 2'),
+          findsOneWidget,
+          reason: 'collected only after the server accepted the code',
+        );
+      },
+    );
+
+    testWidgets('pickups: packing moves one step at a time', (tester) async {
+      await pump(
+        tester,
+        WorkPickupsTab(tone: WorkTone.of(null), canWork: true),
+      );
+      await tester.tap(find.byKey(const ValueKey('pickups-seg-packing')));
+      await tester.pump();
+      expect(find.text('Accept'), findsOneWidget);
+      expect(find.text('Mark packed'), findsOneWidget);
+      await tester.tap(find.text('Mark packed'));
+      await _real(tester);
+      await _frames(tester, 4);
+      expect(find.text('Mark ready'), findsOneWidget);
+    });
+
+    testWidgets('pickups: the segments read the store orders', (tester) async {
+      await pump(
+        tester,
+        WorkPickupsTab(tone: WorkTone.of(null), canWork: true),
+      );
+      expect(find.byKey(const ValueKey('pickups-seg-collect')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pickups-seg-packing')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pickups-seg-done')), findsOneWidget);
+    });
+  });
+}
