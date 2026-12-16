@@ -864,6 +864,12 @@ class DemoSeedData {
   }
 
   // ── /notifications ──────────────────────────────────────────────────
+  // One row of every kind the Notification Center knows, so each swipe
+  // button can be tried: a message (Reply, Mute), a payment request (Pay), a
+  // transfer request with its id (Pay, Decline), a bill (Pay now), an order
+  // (Track), a susu turn (Open), a friend request (Review), a security alert
+  // (Review), a deposit and a welcome with nothing to open (Mark read,
+  // Delete), and a read story reaction.
   static Map<String, dynamic> notifications() => {
     'success': true,
     'notifications': [
@@ -873,20 +879,51 @@ class DemoSeedData {
         'title': 'Bella sent you a message',
         'body': 'Bella: Hey Pyrax! Are we still on for Friday?',
         'isRead': false,
-        'actionPayload': {'action': 'OPEN_CHAT'},
-        'createdAt': _hoursAgo(2),
+        'actionPayload': {
+          'action': 'OPEN_CHAT',
+          'conversationId': '101',
+          'friendName': 'Bella',
+          'friendId': '2',
+        },
+        'createdAt': _hoursAgo(0, 12),
       },
       {
         'id': 'n-2',
         'category': 'MONEY',
-        'title': 'Susu contribution due',
-        'body': 'Your contribution to Susu Circle - August is due soon.',
+        'title': 'New payment request',
+        'body': 'Lamar requested GH\u20B5 120.00 from you for the weekend trip.',
         'isRead': false,
-        'actionPayload': {'action': 'OPEN_SUSU', 'susuId': 'susu-1'},
-        'createdAt': _hoursAgo(5),
+        'actionPayload': {
+          'route': '/payment-requests',
+          'action': 'OPEN_PAYMENT_REQUESTS',
+          'requestId': 'pr-1',
+        },
+        'createdAt': _hoursAgo(0, 36),
       },
       {
         'id': 'n-3',
+        'category': 'MONEY',
+        'title': 'Ibrah asked you for GH\u20B5 45.00',
+        'body': 'Reason: "Lunch at Buka". Open to review and pay.',
+        'isRead': false,
+        'actionPayload': {
+          'action': 'OPEN_FRIEND_TRANSFER_REQUEST',
+          'friendshipId': '103',
+          'transferId': 'tr-1',
+        },
+        'createdAt': _hoursAgo(1, 30),
+      },
+      {
+        'id': 'n-4',
+        'category': 'MONEY',
+        'title': 'ECG bill due in 2 days',
+        'body': 'Your electricity bill of GH\u20B5 86.40 is due on Friday.',
+        'isRead': false,
+        'actionPayload': {'route': '/bills'},
+        'createdAt': _hoursAgo(3),
+      },
+      {
+        'id': 'n-5',
         'category': 'MONEY',
         'title': 'Order on its way',
         'body': 'Your order AZM-1001 is being prepared by the store.',
@@ -896,32 +933,57 @@ class DemoSeedData {
           'orderId': 'ord-1001',
           'orderRef': 'AZM-1001',
         },
-        'createdAt': _hoursAgo(7),
-      },
-      {
-        'id': 'n-4',
-        'category': 'SOCIAL',
-        'title': 'New friend request',
-        'body': 'Alfred wants to be your friend.',
-        'isRead': true,
-        'actionPayload': {'action': 'OPEN_FRIEND_REQUEST'},
-        'createdAt': _hoursAgo(28),
-      },
-      {
-        'id': 'n-5',
-        'category': 'SECURITY_ACCOUNT',
-        'title': 'New sign-in on your account',
-        'body': 'A sign-in from Accra was approved with your PIN.',
-        'isRead': true,
-        'createdAt': _hoursAgo(31),
+        'createdAt': _hoursAgo(5),
       },
       {
         'id': 'n-6',
+        'category': 'MONEY',
+        'title': 'Your susu turn is next',
+        'body': 'Your contribution to Susu Circle - August is due soon.',
+        'isRead': false,
+        'actionPayload': {'action': 'OPEN_SUSU', 'susuId': 'susu-1'},
+        'createdAt': _hoursAgo(7),
+      },
+      {
+        'id': 'n-7',
+        'category': 'SOCIAL',
+        'title': 'New friend request',
+        'body': 'Alfred wants to be your friend.',
+        'isRead': false,
+        'actionPayload': {'action': 'OPEN_FRIEND_REQUEST'},
+        'createdAt': _hoursAgo(9),
+      },
+      {
+        'id': 'n-8',
+        'category': 'SECURITY_ACCOUNT',
+        'title': 'New sign-in on your account',
+        'body': 'A sign-in from Accra was approved with your PIN.',
+        'isRead': false,
+        'createdAt': _hoursAgo(26),
+      },
+      {
+        'id': 'n-9',
+        'category': 'MONEY',
+        'title': 'Deposit received',
+        'body': 'GH\u20B5 200.00 from MTN MoMo is in your balance.',
+        'isRead': false,
+        'createdAt': _hoursAgo(29),
+      },
+      {
+        'id': 'n-10',
+        'category': 'SOCIAL',
+        'title': 'Bella liked your story',
+        'body': 'Your story from Saturday has 14 likes.',
+        'isRead': true,
+        'createdAt': _hoursAgo(52),
+      },
+      {
+        'id': 'n-11',
         'category': 'SYSTEM',
         'title': 'Welcome to Azaman',
         'body': 'Your account is ready. Explore Eat, Shop, Stay, Ride and Fuel.',
         'isRead': true,
-        'createdAt': _hoursAgo(80),
+        'createdAt': _hoursAgo(200),
       },
     ],
   };
@@ -929,7 +991,9 @@ class DemoSeedData {
   // ── /notifications/unread-count ─────────────────────────────────────
   static Map<String, dynamic> unreadNotifications() => {
     'success': true,
-    'count': 3,
+    'count': (notifications()['notifications'] as List)
+        .where((n) => (n as Map)['isRead'] == false)
+        .length,
   };
 
   // ── /savings/overview ───────────────────────────────────────────────
