@@ -9,6 +9,7 @@
 //   problem reported → held for review
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -205,7 +206,10 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
               return false;
             },
             child: ListView.builder(
-              padding: const EdgeInsets.all(16),
+              padding: navBandScrollPadding(
+                context,
+                base: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              ),
               itemCount: _orders.length + (_nextCursor != null ? 1 : 0),
               itemBuilder: (ctx, i) {
                 if (i >= _orders.length) {

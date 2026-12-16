@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/bills/bills_gateway.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -168,7 +169,10 @@ class _BillsRequestScreenState extends ConsumerState<BillsRequestScreen> {
               ),
             )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+              padding: navBandScrollPadding(
+                context,
+                base: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              ),
               children: [
                 if (isDemo) const BillsDemoBanner(),
                 if (_error != null) ...[

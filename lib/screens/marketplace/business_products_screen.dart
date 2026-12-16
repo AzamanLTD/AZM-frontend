@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -139,7 +140,10 @@ class _BusinessProductsScreenState
             )
           : GridView.builder(
               controller: _scrollCtrl,
-              padding: const EdgeInsets.all(16),
+              padding: navBandScrollPadding(
+                context,
+                base: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              ),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
                 crossAxisSpacing: 12,
@@ -155,7 +159,10 @@ class _BusinessProductsScreenState
 
   Widget _shimmerGrid(AzamanColors colors) {
     return GridView.builder(
-      padding: const EdgeInsets.all(16),
+      padding: navBandScrollPadding(
+        context,
+        base: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      ),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
         crossAxisSpacing: 12,

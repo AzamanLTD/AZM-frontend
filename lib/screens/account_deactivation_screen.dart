@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:record/record.dart';
 
@@ -169,7 +170,10 @@ class _AccountDeactivationScreenState
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: navBandScrollPadding(
+          context,
+          base: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+        ),
         children: [
           Container(
             padding: const EdgeInsets.all(20),

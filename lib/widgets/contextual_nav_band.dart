@@ -37,6 +37,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -48,6 +49,7 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
@@ -206,6 +208,21 @@ final AppShellBus appShellBus = AppShellBus();
 class ContextualNavBand extends ConsumerStatefulWidget {
   const ContextualNavBand({super.key});
 
+  /// Whether the band is on screen for [tracker]'s current route. The one
+  /// answer shared by the band and by [NavBandInsetHost], so the page's inset
+  /// can never disagree with what is drawn.
+  static bool isVisible(RouteDepthTracker tracker) =>
+      appShellBus.engaged &&
+      tracker.depth >= 1 &&
+      topRouteObserver.topRouteIsRouterPage;
+
+  /// The band's full height from the bottom edge of the screen, including the
+  /// gap under it: the bar itself plus the safe area (or the resting margin on
+  /// a device with no safe area).
+  static double heightFor(double systemBottom) =>
+      NavScrollCompression.expandedHeight +
+      (systemBottom > 0 ? systemBottom + AzSpace.sm : AzSpace.lg);
+
   @override
   ConsumerState<ContextualNavBand> createState() => _ContextualNavBandState();
 }
@@ -214,9 +231,7 @@ class _ContextualNavBandState extends ConsumerState<ContextualNavBand> {
   AzamanColors get _colors => ref.watch(themeProvider.select((t) => t.colors));
 
   bool _visible(RouteDepthTracker tracker) =>
-      appShellBus.engaged &&
-      tracker.depth >= 1 &&
-      topRouteObserver.topRouteIsRouterPage;
+      ContextualNavBand.isVisible(tracker);
 
   /// The back chevron runs the app's ONE back contract (PR-B): transient
   /// surfaces first, then the owning navigator's topmost route, then the
@@ -257,7 +272,9 @@ class _ContextualNavBandState extends ConsumerState<ContextualNavBand> {
                 duration: presence,
                 child: Padding(
                   padding: EdgeInsets.only(
-                    bottom: bottom > 0 ? bottom + AzSpace.sm : AzSpace.lg,
+                    bottom:
+                        ContextualNavBand.heightFor(bottom) -
+                        NavScrollCompression.expandedHeight,
                   ),
                   child: _buildBar(context, tracker),
                 ),
@@ -348,6 +365,135 @@ class _BandIconAction extends StatelessWidget {
           child: Center(child: Icon(icon, size: 22, color: iconColor)),
         ),
       ),
+    );
+  }
+}
+
+/// Wraps the navigator so every router page sees the band's footprint in its
+/// MediaQuery bottom padding while the band is showing.
+///
+/// The band is mounted above the navigator ([NavBandChrome]) and floats over
+/// whatever page is on top. Without this, a page lays itself out to the full
+/// screen and its last buttons end up under the band. See
+/// theme/nav_band_clearance.dart for the contract.
+class NavBandInsetHost extends StatefulWidget {
+  const NavBandInsetHost({super.key, required this.child});
+
+  /// Breathing room between a page's last control and the band's top edge.
+  static const double gap = AzSpace.sm;
+
+  /// Test-only: switches the inset off, which reproduces the app as it was
+  /// before the inset existed (the audit's "before" measurement, and a web
+  /// build made with `--dart-define=AZ_NAV_INSET_OFF=true` for comparisons).
+  @visibleForTesting
+  static bool debugInsetEnabled = !const bool.fromEnvironment(
+    'AZ_NAV_INSET_OFF',
+  );
+
+  final Widget child;
+
+  @override
+  State<NavBandInsetHost> createState() => _NavBandInsetHostState();
+}
+
+class _NavBandInsetHostState extends State<NavBandInsetHost> {
+  RouteDepthTracker? _tracker;
+
+  Listenable get _signals =>
+      Listenable.merge([_tracker!, appShellBus, topRouteObserver]);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final tracker = RouteDepthTrackerHost.of(context);
+    if (identical(tracker, _tracker)) return;
+    if (_tracker != null) _signals.removeListener(_onSignal);
+    _tracker = tracker;
+    _signals.addListener(_onSignal);
+  }
+
+  @override
+  void dispose() {
+    if (_tracker != null) _signals.removeListener(_onSignal);
+    super.dispose();
+  }
+
+  /// The router and the shell announce themselves while the frame is still
+  /// being built (the shell engages in its initState); this host sits ABOVE
+  /// them, so it may not be marked dirty then. It rebuilds right after.
+  void _onSignal() {
+    if (!mounted) return;
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      setState(() {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final visible =
+        NavBandInsetHost.debugInsetEnabled &&
+        ContextualNavBand.isVisible(_tracker!);
+    // The keyboard covers the band, so a page above it needs no extra room
+    // for the part of the band the keyboard already hides.
+    final band = visible
+        ? (ContextualNavBand.heightFor(mq.padding.bottom) +
+                  NavBandInsetHost.gap -
+                  mq.viewInsets.bottom)
+              .clamp(0.0, double.infinity)
+        : 0.0;
+    final padding = mq.padding.copyWith(
+      bottom: band > mq.padding.bottom ? band : mq.padding.bottom,
+    );
+    final viewPadding = mq.viewPadding.copyWith(
+      bottom: band > mq.viewPadding.bottom ? band : mq.viewPadding.bottom,
+    );
+    return NavBandInsetScope(
+      height: band,
+      outerPadding: mq.padding,
+      outerViewPadding: mq.viewPadding,
+      child: MediaQuery(
+        data: mq.copyWith(padding: padding, viewPadding: viewPadding),
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// The app's bottom chrome mount: the navigator (with its band inset) and the
+/// contextual band floating over it. main.dart mounts this in the
+/// MaterialApp builder; the clearance audit mounts the very same widget, so a
+/// test can never look at a different arrangement from the one that ships.
+class NavBandChrome extends StatelessWidget {
+  const NavBandChrome({
+    super.key,
+    required this.child,
+    this.overlays = const <Widget>[],
+  });
+
+  final Widget child;
+
+  /// Extra paint-nothing or full-bleed layers that ride in the same stack.
+  final List<Widget> overlays;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        NavBandInsetHost(child: child),
+        const Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: ContextualNavBand(),
+        ),
+        ...overlays,
+      ],
     );
   }
 }
