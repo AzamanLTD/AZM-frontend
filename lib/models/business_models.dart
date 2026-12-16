@@ -555,6 +555,67 @@ class BusinessStoryState {
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// BusinessCardFacts
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// The few live facts a marketplace place card shows for its vertical.
+/// Every field is optional and only ever set from the server's `cardFacts`
+/// block: a field the server did not send stays null and the card shows "—"
+/// (never 0, never a guess).
+class BusinessCardFacts {
+  /// Eat: typical kitchen time in minutes.
+  final int? prepMins;
+
+  /// Shop: items for sale.
+  final int? itemCount;
+
+  /// Stay: the lowest nightly price in cedi, and rooms free tonight.
+  final double? nightlyFromGhs;
+  final int? roomsFree;
+
+  /// Ride: the next departure and the seats left on it.
+  final DateTime? nextDepartureAt;
+  final int? seatsLeft;
+
+  /// Fuel: cedi per litre (the cheapest grade) and pumps free now.
+  final double? pricePerLitreGhs;
+  final int? pumpsFree;
+
+  const BusinessCardFacts({
+    this.prepMins,
+    this.itemCount,
+    this.nightlyFromGhs,
+    this.roomsFree,
+    this.nextDepartureAt,
+    this.seatsLeft,
+    this.pricePerLitreGhs,
+    this.pumpsFree,
+  });
+
+  static int? _count(Object? v) {
+    final n = v is num ? v : num.tryParse('$v');
+    return n == null || n < 0 ? null : n.toInt();
+  }
+
+  static double? _amount(Object? v) {
+    final n = v is num ? v.toDouble() : double.tryParse('$v');
+    return n == null || n <= 0 ? null : n;
+  }
+
+  factory BusinessCardFacts.fromJson(Map<String, dynamic> json) =>
+      BusinessCardFacts(
+        prepMins: _count(json['prepMins']),
+        itemCount: _count(json['itemCount']),
+        nightlyFromGhs: _amount(json['nightlyFromGhs']),
+        roomsFree: _count(json['roomsFree']),
+        nextDepartureAt: DateTime.tryParse('${json['nextDepartureAt']}'),
+        seatsLeft: _count(json['seatsLeft']),
+        pricePerLitreGhs: _amount(json['pricePerLitreGhs']),
+        pumpsFree: _count(json['pumpsFree']),
+      );
+}
+
 class BusinessProfile {
   final String id;
   final String bizId; // "BIZ-XXXXXXXXX"
@@ -621,6 +682,10 @@ class BusinessProfile {
   /// switches it on). False when the server doesn't say.
   final bool acceptsReservations;
 
+  /// Live facts for the place card (see [BusinessCardFacts]); null when the
+  /// server sent none.
+  final BusinessCardFacts? cardFacts;
+
   List<String> get showcaseUrls {
     if (businessMeta == null || !businessMeta!.containsKey('showcaseUrls'))
       return [];
@@ -679,6 +744,7 @@ class BusinessProfile {
     this.featured,
     this.selfServiceDineIn = false,
     this.acceptsReservations = false,
+    this.cardFacts,
     required this.username,
     this.description,
     this.website,
@@ -734,6 +800,7 @@ class BusinessProfile {
         featured: featured,
         selfServiceDineIn: selfServiceDineIn,
         acceptsReservations: acceptsReservations,
+        cardFacts: cardFacts,
         username: username,
         description: description,
         website: website,
@@ -818,6 +885,11 @@ class BusinessProfile {
       featured: json['featured'] is bool ? json['featured'] as bool : null,
       selfServiceDineIn: json['selfServiceDineIn'] == true,
       acceptsReservations: json['acceptsReservations'] == true,
+      cardFacts: json['cardFacts'] is Map<String, dynamic>
+          ? BusinessCardFacts.fromJson(
+              json['cardFacts'] as Map<String, dynamic>,
+            )
+          : null,
       storyState: json['storyState'] is Map<String, dynamic>
           ? BusinessStoryState.fromJson(
               json['storyState'] as Map<String, dynamic>,
