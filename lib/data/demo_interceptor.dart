@@ -299,6 +299,14 @@ class DemoInterceptor {
       return DemoSeedData.friendMessages(friendMsgMatch.group(1)!);
     }
 
+    // /friends/{friendshipId}/profile: the profile of the person in a thread.
+    final friendProfileMatch = RegExp(
+      r'^/friends/(\d+)/profile$',
+    ).firstMatch(path);
+    if (friendProfileMatch != null) {
+      return DemoSeedData.friendProfile(friendProfileMatch.group(1)!);
+    }
+
     // /group-chats/{groupId}/messages
     final groupMsgMatch = RegExp(
       r'^/group-chats/([^/]+)/messages$',

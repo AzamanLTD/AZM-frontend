@@ -149,6 +149,39 @@ class DemoSeedData {
     },
   ];
 
+  // ── /friends/{id}/profile ────────────────────────────────────────────
+  /// The profile of the friend in a demo thread, in the shape the real route
+  /// answers with. Only values the demo seed actually has: the counts and
+  /// rates it cannot back are left out, so the screen shows a dash.
+  static Map<String, dynamic> friendProfile(String friendshipId) {
+    final match = friends().where(
+      (f) => '${f['friendshipId']}' == friendshipId,
+    );
+    if (match.isEmpty) return {'error': 'Not found'};
+    final f = match.first['friend'] as Map<String, dynamic>;
+    return {
+      'profile': {
+        'friendshipId': friendshipId,
+        'friendSince': _hoursAgo(24 * 120),
+        'friendshipStatus': 'ACCEPTED',
+        'mutualTradesCompleted': 0,
+        'friend': {
+          'id': f['id'],
+          'username': f['username'],
+          'profilePictureUrl': f['profilePictureUrl'],
+          'kycStatus': 'VERIFIED',
+          'role': 'USER',
+          'tradesCompleted': 0,
+          'completionRate': 0,
+          'positiveReviews': 0,
+          'negativeReviews': 0,
+          'completedTransactions': 0,
+          'createdAt': _hoursAgo(24 * 200),
+        },
+      },
+    };
+  }
+
   // ── /friends/chat/{id}/messages ──────────────────────────────────────
   static Map<String, dynamic> friendMessages(String friendshipId) {
     // The real route answers with the friend alongside the messages; the
