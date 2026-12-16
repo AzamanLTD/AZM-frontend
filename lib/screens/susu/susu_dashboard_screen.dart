@@ -37,6 +37,9 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/susu_service.dart';
+import 'package:azaman/models/currency_model.dart';
+import 'package:azaman/providers/currency_provider.dart' show fxRateProvider;
+import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/susu/susu_circle_hero.dart';
 import 'package:azaman/widgets/susu/susu_wheel.dart';
@@ -119,10 +122,7 @@ class SusuDashboardScreen extends ConsumerWidget {
               if (susu.status == SusuStatus.completed)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: _CompletionCelebrationCard(
-                    susu: susu,
-                    colors: colors,
-                  ),
+                  child: _CompletionCelebrationCard(susu: susu, colors: colors),
                 ),
               if (susu.status == SusuStatus.frozenDispute)
                 Padding(
@@ -195,6 +195,22 @@ class SusuDashboardScreen extends ConsumerWidget {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Susu amounts are USDC-native; this shows them cedi first for a cedi
+/// customer (a current estimate when the rate is fresh), as USDC when the
+/// customer chose USDC or no rate is usable, and "\u2014" when the amount is
+/// unknown. Never a dollar sign, never a made-up zero.
+final susuAmountProvider = Provider<String Function(double?)>((ref) {
+  final preference = ref.watch(currencyProvider);
+  final snapshot = ref.watch(fxRateProvider).valueOrNull;
+  return (usdc) => usdc == null
+      ? '\u2014'
+      : resolveNativeAmount(
+          amountUsdc: usdc,
+          preference: preference,
+          snapshot: snapshot,
+        ).primary;
+});
+
 class _FrozenBanner extends StatelessWidget {
   final SusuDetail susu;
   final AzamanColors colors;
@@ -230,13 +246,14 @@ class _FrozenBanner extends StatelessWidget {
   }
 }
 
-class _CompletionCelebrationCard extends StatelessWidget {
+class _CompletionCelebrationCard extends ConsumerWidget {
   final SusuDetail susu;
   final AzamanColors colors;
   const _CompletionCelebrationCard({required this.susu, required this.colors});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final money = ref.watch(susuAmountProvider);
     final totalPayout = susu.contributionUsdc * susu.totalCycles;
     return Container(
           padding: const EdgeInsets.all(18),
@@ -273,7 +290,7 @@ class _CompletionCelebrationCard extends StatelessWidget {
               const SizedBox(height: 10),
               Text(
                 'This Susu group has completed all ${susu.totalCycles} cycles. '
-                'Total pool: \$${susu.contributionUsdc.toStringAsFixed(2)} × ${susu.totalCycles} = \$${totalPayout.toStringAsFixed(2)}',
+                'Total pool: ${money(susu.contributionUsdc)} x ${susu.totalCycles} = ${money(totalPayout)}',
                 style: TextStyle(
                   color: colors.textSecondary,
                   fontSize: 13,
@@ -364,7 +381,7 @@ class _AcceptContractCta extends StatelessWidget {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _UpcomingCycleCard extends StatelessWidget {
+class _UpcomingCycleCard extends ConsumerWidget {
   final SusuDetail susu;
   final List<SusuCycleView> cycles;
   final List<SusuMemberView> members;
@@ -392,7 +409,8 @@ class _UpcomingCycleCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final money = ref.watch(susuAmountProvider);
     final next = _next;
     if (next == null) {
       return Container(
@@ -471,7 +489,7 @@ class _UpcomingCycleCard extends StatelessWidget {
               Expanded(
                 child: _BalanceLine(
                   label: 'You owe',
-                  amount: '\$${susu.contributionUsdc.toStringAsFixed(2)}',
+                  amount: money(susu.contributionUsdc),
                   colors: colors,
                 ),
               ),
@@ -479,7 +497,7 @@ class _UpcomingCycleCard extends StatelessWidget {
               Expanded(
                 child: _BalanceLine(
                   label: 'Your balance',
-                  amount: '\$${meAvailableBalance.toStringAsFixed(2)}',
+                  amount: money(meAvailableBalance),
                   amountColor: ready ? colors.success : colors.warning,
                   colors: colors,
                 ),
@@ -532,7 +550,7 @@ class _UpcomingCycleCard extends StatelessWidget {
                   size: 16,
                 ),
                 label: Text(
-                  'Fund \$${shortfall.toStringAsFixed(2)} to cover cycle',
+                  'Fund ${money(shortfall)} to cover cycle',
                   style: const TextStyle(
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.3,
@@ -770,7 +788,7 @@ class _MembersRoster extends StatelessWidget {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _CycleSchedule extends StatelessWidget {
+class _CycleSchedule extends ConsumerWidget {
   final AsyncValue<List<SusuCycleView>> cycles;
   final List<SusuMemberView> members;
   final AzamanColors colors;
@@ -781,7 +799,8 @@ class _CycleSchedule extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final money = ref.watch(susuAmountProvider);
     return cycles.when(
       loading: () => const Padding(
         padding: EdgeInsets.symmetric(vertical: 20),
@@ -853,7 +872,7 @@ class _CycleSchedule extends StatelessWidget {
                         children: [
                           Text(
                             '@${winner?.displayName ?? '—'}'
-                            ' · \$${(c.payoutAmount ?? 0).toStringAsFixed(2)}',
+                            ' · ${money(c.payoutAmount)}',
                             style: TextStyle(
                               color: colors.textPrimary,
                               fontSize: 12.5,
