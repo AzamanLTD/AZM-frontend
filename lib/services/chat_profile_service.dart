@@ -22,8 +22,12 @@ class ChatProfileFriend {
   final String? profilePictureUrl;
   final String kycStatus;
   final String? role;
-  final int tradesCompleted;
-  final double completionRate;
+
+  /// Null when the server did not say: unknown is shown as "—", never as 0.
+  final int? tradesCompleted;
+
+  /// 0..1, or null when the server did not say (shown as "—", never 0%).
+  final double? completionRate;
   final int positiveReviews;
   final int negativeReviews;
   final String? loyaltyTier;
@@ -41,8 +45,6 @@ class ChatProfileFriend {
     required this.id,
     required this.username,
     required this.kycStatus,
-    required this.tradesCompleted,
-    required this.completionRate,
     required this.positiveReviews,
     required this.negativeReviews,
     required this.createdAt,
@@ -53,6 +55,8 @@ class ChatProfileFriend {
     this.loyaltyTier,
     this.completedTransactionsBreakdown,
     this.rating,
+    this.tradesCompleted,
+    this.completionRate,
   });
 
   factory ChatProfileFriend.fromJson(Map<String, dynamic> json) {
@@ -65,12 +69,13 @@ class ChatProfileFriend {
       profilePictureUrl: json['profilePictureUrl']?.toString(),
       kycStatus: (json['kycStatus'] ?? 'UNVERIFIED').toString(),
       role: json['role']?.toString(),
-      tradesCompleted: json['tradesCompleted'] is int
-          ? json['tradesCompleted']
-          : int.tryParse('${json['tradesCompleted'] ?? 0}') ?? 0,
+      // A missing or unreadable figure is unknown (null), not zero.
+      tradesCompleted: json['tradesCompleted'] is num
+          ? (json['tradesCompleted'] as num).toInt()
+          : int.tryParse('${json['tradesCompleted'] ?? ''}'),
       completionRate: json['completionRate'] is num
           ? (json['completionRate'] as num).toDouble()
-          : double.tryParse(json['completionRate'].toString()) ?? 0.0,
+          : double.tryParse('${json['completionRate'] ?? ''}'),
       positiveReviews: json['positiveReviews'] is int
           ? json['positiveReviews']
           : int.tryParse('${json['positiveReviews'] ?? 0}') ?? 0,
@@ -258,9 +263,10 @@ class ReceiptItem {
 // add the three columns themselves.
 // ─────────────────────────────────────────────────────────────────────────────
 class TrustBreakdown {
-  final int tradesCompleted;
-  final int completedTransfers;
-  final int closedTickets;
+  /// Each count is null when it is not known, and shown as "\u2014".
+  final int? tradesCompleted;
+  final int? completedTransfers;
+  final int? closedTickets;
 
   const TrustBreakdown({
     required this.tradesCompleted,
@@ -268,10 +274,18 @@ class TrustBreakdown {
     required this.closedTickets,
   });
 
-  int get total => tradesCompleted + completedTransfers + closedTickets;
+  /// The sum, or null while any part is unknown: a partial sum would pass for
+  /// the whole.
+  int? get total {
+    final t = tradesCompleted;
+    final c = completedTransfers;
+    final k = closedTickets;
+    if (t == null || c == null || k == null) return null;
+    return t + c + k;
+  }
 
   factory TrustBreakdown.fromJson(Map<String, dynamic> json) {
-    int parse(dynamic v) => v is int ? v : int.tryParse('${v ?? 0}') ?? 0;
+    int? parse(dynamic v) => v is num ? v.toInt() : int.tryParse('${v ?? ''}');
     return TrustBreakdown(
       tradesCompleted: parse(json['tradesCompleted']),
       completedTransfers: parse(json['completedTransfers']),

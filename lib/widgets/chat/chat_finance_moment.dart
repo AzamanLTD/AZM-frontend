@@ -54,9 +54,14 @@ class ChatFinancePerson {
     this.shareGhs,
     this.isYou = false,
     this.requestId,
+    this.avatarUrl,
   });
 
   final String name;
+
+  /// The person's picture, when the server sent one. Without it the row falls
+  /// back to the calm initials tile.
+  final String? avatarUrl;
 
   /// This person's part, an exact cedi string, or null when unknown.
   final String? shareGhs;
@@ -160,6 +165,9 @@ class ChatFinanceData {
         };
         final part = p['amountGhs']?.toString().trim();
         final rid = p['requestId']?.toString().trim();
+        final pic = (p['avatarUrl'] ?? p['profilePictureUrl'] ?? p['avatar'])
+            ?.toString()
+            .trim();
         people.add(
           ChatFinancePerson(
             name: name,
@@ -167,6 +175,7 @@ class ChatFinanceData {
             shareGhs: (part == null || part.isEmpty) ? null : part,
             isYou: p['you'] == true,
             requestId: (rid == null || rid.isEmpty) ? null : rid,
+            avatarUrl: (pic == null || pic.isEmpty) ? null : pic,
           ),
         );
       }
@@ -497,6 +506,7 @@ class _ShareRow extends StatelessWidget {
           children: [
             ChatAvatar(
               name: person.name,
+              imageUrl: person.avatarUrl,
               size: 32,
               fallbackFill: tone.incomingFill,
               fallbackInk: tone.incomingInk,
@@ -522,6 +532,8 @@ class _ShareRow extends StatelessWidget {
                         : waiting
                         ? 'Waiting'
                         : '—',
+                    maxLines: 1,
+                    softWrap: false,
                     style: TextStyle(
                       color: paid
                           ? (tone.isDark
@@ -535,43 +547,51 @@ class _ShareRow extends StatelessWidget {
                 ],
               ),
             ),
-            Text(
-              part,
-              style: TextStyle(
-                color: tone.incomingInk,
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            if (canPay) ...[
-              const SizedBox(width: 8),
-              GestureDetector(
-                key: const Key('chat-share-pay'),
-                behavior: HitTestBehavior.opaque,
-                onTap: busy ? null : () => onPay!(person),
-                child: Container(
-                  constraints: const BoxConstraints(
-                    minHeight: 40,
-                    minWidth: 64,
-                  ),
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: BoxDecoration(
-                    color: busy ? tone.incomingMeta : tone.incomingInk,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    'Pay',
-                    style: TextStyle(
-                      color: tone.incomingFill,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                    ),
+            // The amount and the viewer's Pay pill stack on the right, so
+            // the name and status keep the room they need on a narrow phone.
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  part,
+                  style: TextStyle(
+                    color: tone.incomingInk,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              ),
-            ],
+                if (canPay) ...[
+                  const SizedBox(height: 6),
+                  GestureDetector(
+                    key: const Key('chat-share-pay'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: busy ? null : () => onPay!(person),
+                    child: Container(
+                      constraints: const BoxConstraints(
+                        minHeight: 40,
+                        minWidth: 64,
+                      ),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      decoration: BoxDecoration(
+                        color: busy ? tone.incomingMeta : tone.incomingInk,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'Pay',
+                        style: TextStyle(
+                          color: tone.incomingFill,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ],
         ),
       ),

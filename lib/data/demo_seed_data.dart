@@ -171,8 +171,8 @@ class DemoSeedData {
           'profilePictureUrl': f['profilePictureUrl'],
           'kycStatus': 'VERIFIED',
           'role': 'USER',
-          'tradesCompleted': 0,
-          'completionRate': 0,
+          // Trades and completion rate are left out on purpose: the demo has
+          // no such history, so the profile shows "\u2014", not an invented 0.
           'positiveReviews': 0,
           'negativeReviews': 0,
           'completedTransactions': 0,
@@ -270,7 +270,6 @@ class DemoSeedData {
               'id': 'm101-4',
               'senderId': 2,
               'senderUsername': 'Bella',
-              'content': '',
               'messageType': 'TRANSFER_COMPLETED',
               'content': 'For the speaker rental',
               'metadata': {
@@ -322,16 +321,32 @@ class DemoSeedData {
                 'title': 'Friday dinner at Republic Bar',
                 'amountGhs': '480.00',
                 'people': [
-                  {'name': 'Bella', 'status': 'PAID', 'amountGhs': '120.00'},
+                  {
+                    'name': 'Bella',
+                    'avatarUrl': avatarFor('Bella'),
+                    'status': 'PAID',
+                    'amountGhs': '120.00',
+                  },
                   {
                     'name': demoUsername,
+                    'avatarUrl': demoAvatar,
                     'status': 'PENDING',
                     'amountGhs': '120.00',
                     'you': true,
                     'requestId': 'demo-share-1',
                   },
-                  {'name': 'Lamar', 'status': 'PAID', 'amountGhs': '120.00'},
-                  {'name': 'Ibrah', 'status': 'PENDING', 'amountGhs': '120.00'},
+                  {
+                    'name': 'Lamar',
+                    'avatarUrl': avatarFor('Lamar'),
+                    'status': 'PAID',
+                    'amountGhs': '120.00',
+                  },
+                  {
+                    'name': 'Ibrah',
+                    'avatarUrl': avatarFor('Ibrah'),
+                    'status': 'PENDING',
+                    'amountGhs': '120.00',
+                  },
                 ],
               },
               'createdAt': _hoursAgo(1, 20),
@@ -444,7 +459,6 @@ class DemoSeedData {
               'id': 'm102-4',
               'senderId': 3,
               'senderUsername': 'Lamar',
-              'content': '',
               'messageType': 'TRANSFER_COMPLETED',
               'content': 'Susu contribution - August',
               'metadata': {
@@ -506,7 +520,6 @@ class DemoSeedData {
               'id': 'm103-3',
               'senderId': 1,
               'senderUsername': demoUsername,
-              'content': '',
               'messageType': 'TRANSFER_COMPLETED',
               'content': 'Team meetup deposit',
               'metadata': {
