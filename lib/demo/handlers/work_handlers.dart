@@ -46,6 +46,7 @@
 
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/handlers/work_eat_handlers.dart';
+import 'package:azaman/demo/handlers/work_fuel_handlers.dart';
 import 'package:azaman/demo/handlers/work_ride_handlers.dart';
 import 'package:azaman/demo/handlers/work_shop_handlers.dart';
 import 'package:azaman/demo/handlers/work_stay_handlers.dart';
@@ -142,6 +143,15 @@ const _transitRights = [
   'transit.cargo.view',
   'transit.cargo.manage',
   'transit.maintenance.manage',
+];
+
+// PROPOSED keys: the backend has no fuel permissions yet (see
+// work_fuel_handlers.dart). Demo only.
+const _fuelRights = [
+  'fuel.pumps.attend',
+  'fuel.sales.view',
+  'fuel.shifts.manage',
+  'fuel.reconcile',
 ];
 
 const _retailRights = [
@@ -343,7 +353,7 @@ const _jobs = <_Job>[
     category: 'OTHER',
     title: 'General manager',
     department: 'Forecourt',
-    rights: [..._commonRights, ..._orderRights],
+    rights: [..._commonRights, ..._orderRights, ..._fuelRights],
     team: [
       ('Kwame Asare', 'STAFF', 'Pumps 1-4'),
       ('Akosua Danso', 'STAFF', 'Shop till'),
@@ -361,6 +371,9 @@ const _jobs = <_Job>[
       'feedback.give',
       'notifications.view',
       'orders.view',
+      'fuel.pumps.attend',
+      'fuel.sales.view',
+      'fuel.shifts.manage',
     ],
   ),
 ];
@@ -938,6 +951,7 @@ Map<String, dynamic> _openItems(_Job j, DemoState state) {
     'Shop' => workShopOpenItems(state),
     'Stay' => workStayOpenItems(state),
     'Ride' => workRideOpenItems(state),
+    'Fuel' => workFuelOpenItems(state),
     _ => ['Pump 3: closing meter reading not recorded'],
   };
   return {
@@ -1022,6 +1036,8 @@ DemoReply? workHandler(DemoCall call) {
   if (stay != null) return stay;
   final ride = workRideHandler(call);
   if (ride != null) return ride;
+  final fuel = workFuelHandler(call);
+  if (fuel != null) return fuel;
 
   final job = _jobFor(call);
   final get = call.method == 'GET';
