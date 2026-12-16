@@ -21,6 +21,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -652,7 +653,10 @@ class MyReservationsView extends ConsumerWidget {
         return RefreshIndicator(
           onRefresh: () => ref.refresh(myReservationsProvider.future),
           child: ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            padding: navBandScrollPadding(
+              context,
+              base: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            ),
             itemCount: sorted.length,
             separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, i) => _ReservationCard(
@@ -1062,7 +1066,10 @@ class MyBillsView extends ConsumerWidget {
         await ref.read(myInvoicesProvider.notifier).load();
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        padding: navBandScrollPadding(
+          context,
+          base: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        ),
         children: [
           if (tabs.isNotEmpty) ...[
             Padding(

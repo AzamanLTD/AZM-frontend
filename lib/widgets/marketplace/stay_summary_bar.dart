@@ -91,112 +91,117 @@ class StaySummaryBar extends StatelessWidget {
         ? '${nightly.label} a night'
         : 'No price set';
 
-    return Container(
-      margin: const EdgeInsets.fromLTRB(
-        AzSpace.lg,
-        AzSpace.sm,
-        AzSpace.lg,
-        AzSpace.lg,
-      ),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AzSpace.lg,
-        vertical: AzSpace.md,
-      ),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: AzRadius.brXxl,
-        border: Border.all(color: colors.divider.withValues(alpha: 0.6)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  room == null
-                      ? 'Choose a room and dates'
-                      : '${room!.displayType} · Room ${room!.roomNumber}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AzText.bodyS.copyWith(color: colors.textSecondary),
-                ),
-                const SizedBox(height: AzSpace.xxs),
-                Semantics(
-                  liveRegion: true,
-                  label: 'Stay total $totalText',
-                  child: AnimatedSwitcher(
-                    duration: AzMotion.of(context).travel
-                        ? MotionTokens.control
-                        : Duration.zero,
-                    // One line: a long total shrinks rather than wraps.
-                    child: FittedBox(
-                      key: ValueKey(totalText),
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        totalText,
-                        key: const ValueKey('stay-summary-total'),
-                        style: AzText.title.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w800,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+    // SafeArea so the bar rides above the floating nav band (the pushed
+    // page publishes the band in its bottom padding).
+    return SafeArea(
+      top: false,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(
+          AzSpace.lg,
+          AzSpace.sm,
+          AzSpace.lg,
+          AzSpace.lg,
+        ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AzSpace.lg,
+          vertical: AzSpace.md,
+        ),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: AzRadius.brXxl,
+          border: Border.all(color: colors.divider.withValues(alpha: 0.6)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    room == null
+                        ? 'Choose a room and dates'
+                        : '${room!.displayType} · Room ${room!.roomNumber}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AzText.bodyS.copyWith(color: colors.textSecondary),
+                  ),
+                  const SizedBox(height: AzSpace.xxs),
+                  Semantics(
+                    liveRegion: true,
+                    label: 'Stay total $totalText',
+                    child: AnimatedSwitcher(
+                      duration: AzMotion.of(context).travel
+                          ? MotionTokens.control
+                          : Duration.zero,
+                      // One line: a long total shrinks rather than wraps.
+                      child: FittedBox(
+                        key: ValueKey(totalText),
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          totalText,
+                          key: const ValueKey('stay-summary-total'),
+                          style: AzText.title.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w800,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                if (unavailableReason != null || note != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    unavailableReason ?? note!,
-                    key: const ValueKey('stay-summary-note'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AzText.caption.copyWith(
-                      color: unavailableReason != null
-                          ? colors.warning
-                          : colors.textTertiary,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(width: AzSpace.md),
-          SizedBox(
-            height: 44,
-            child: FilledButton(
-              onPressed: canBook
-                  ? () {
-                      AzamanHaptics.confirm();
-                      onReserve();
-                    }
-                  : null,
-              style: FilledButton.styleFrom(
-                backgroundColor: colors.accent,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: colors.softSurface,
-                disabledForegroundColor: colors.textTertiary,
-                shape: const RoundedRectangleBorder(
-                  borderRadius: AzRadius.brMd,
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
-              ),
-              child: isBooking
-                  ? const SizedBox(
-                      height: 18,
-                      width: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
+                  if (unavailableReason != null || note != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      unavailableReason ?? note!,
+                      key: const ValueKey('stay-summary-note'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AzText.caption.copyWith(
+                        color: unavailableReason != null
+                            ? colors.warning
+                            : colors.textTertiary,
                       ),
-                    )
-                  : Text(ctaLabel, style: AzText.button),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
-        ],
+            const SizedBox(width: AzSpace.md),
+            SizedBox(
+              height: 44,
+              child: FilledButton(
+                onPressed: canBook
+                    ? () {
+                        AzamanHaptics.confirm();
+                        onReserve();
+                      }
+                    : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.accent,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: colors.softSurface,
+                  disabledForegroundColor: colors.textTertiary,
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: AzRadius.brMd,
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
+                ),
+                child: isBooking
+                    ? const SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Text(ctaLabel, style: AzText.button),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

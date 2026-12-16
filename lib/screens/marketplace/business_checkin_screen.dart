@@ -200,7 +200,8 @@ class _BusinessCheckInScreenState extends ConsumerState<BusinessCheckInScreen>
             ..._buildCornerBrackets(colors, context),
             // Mode toggle pill at bottom
             Positioned(
-              bottom: 32,
+              // Above the floating nav band the page sits under.
+              bottom: 32 + MediaQuery.paddingOf(context).bottom,
               left: 0,
               right: 0,
               child: Center(

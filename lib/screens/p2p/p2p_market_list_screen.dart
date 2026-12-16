@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/marketplace_provider.dart';
@@ -212,7 +213,9 @@ class _P2PMarketListScreenState extends ConsumerState<P2PMarketListScreen> {
                 );
               },
             ),
-            const SliverToBoxAdapter(child: SizedBox(height: 32)),
+            SliverToBoxAdapter(
+              child: SizedBox(height: navBandClearance(context) + kNavBandGap),
+            ),
           ],
         ),
       ),
@@ -318,10 +321,7 @@ class _P2PMarketListScreenState extends ConsumerState<P2PMarketListScreen> {
           content: Text(
             e is TradeInitiationException
                 ? e.message
-                : moneyOutFailureText(
-                    e,
-                    action: 'trade',
-                  ),
+                : moneyOutFailureText(e, action: 'trade'),
           ),
           backgroundColor: e is SecondFactorCancelled
               ? null

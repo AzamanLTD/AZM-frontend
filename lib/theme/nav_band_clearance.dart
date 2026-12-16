@@ -61,3 +61,83 @@ EdgeInsets navBandScrollPadding(
 }) => base.copyWith(
   bottom: base.bottom + navBandClearance(context) + kNavBandGap,
 );
+
+// =============================================================================
+// THE PUSHED-PAGE BAND INSET  (Nav-band clearance, 2026-12-16)
+//
+// Everything above covers the SHELL tabs, where the Scaffold publishes the
+// band's height. A page PUSHED over the shell has no such Scaffold: the
+// contextual band (back chevron + title) is mounted in the MaterialApp builder
+// ABOVE the navigator, so it floats over the page and the page knew nothing
+// about it. Buttons and last rows ended under it and could not be tapped.
+//
+// The builder now wraps the navigator in a [NavBandInsetScope] and raises the
+// MediaQuery bottom padding and view padding by the band's footprint whenever
+// the band is showing. Every SafeArea, every scrollable that takes the default
+// padding, every Scaffold floating action button and every dock that wraps
+// itself in a SafeArea then sits above the band with no change of its own. A
+// page that lays out with explicit padding reads [navBandScrollPadding] or
+// [navBandClearance], which now carry the same number.
+//
+// The shell page itself owns its own bottom nav and is exempt
+// ([NavBandInsetExempt]); the band is hidden whenever an imperative route
+// (sheet, dialog, sibling screen) covers the page, and the inset goes with it.
+// =============================================================================
+
+/// How much of the bottom edge the contextual band covers right now.
+///
+/// [height] is zero when the band is hidden, when the shell owns the screen, or
+/// when the keyboard has pushed it off screen. [outerPadding] and
+/// [outerViewPadding] are the MediaQuery values BEFORE the band's share was
+/// added, so a page that owns its own bottom can take them back.
+class NavBandInsetScope extends InheritedWidget {
+  const NavBandInsetScope({
+    super.key,
+    required this.height,
+    required this.outerPadding,
+    required this.outerViewPadding,
+    required super.child,
+  });
+
+  final double height;
+  final EdgeInsets outerPadding;
+  final EdgeInsets outerViewPadding;
+
+  static NavBandInsetScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<NavBandInsetScope>();
+
+  @override
+  bool updateShouldNotify(NavBandInsetScope oldWidget) =>
+      height != oldWidget.height ||
+      outerPadding != oldWidget.outerPadding ||
+      outerViewPadding != oldWidget.outerViewPadding;
+}
+
+/// The band's current footprint on a pushed page; 0 away from the band.
+double navBandInset(BuildContext context) =>
+    NavBandInsetScope.maybeOf(context)?.height ?? 0;
+
+/// For a page that draws its own bottom bar (the shell with its Home / Chat /
+/// Market pill): hands the page back the MediaQuery it would have had without
+/// the contextual band, so the band's inset never double-counts there.
+class NavBandInsetExempt extends StatelessWidget {
+  const NavBandInsetExempt({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = NavBandInsetScope.maybeOf(context);
+    if (scope == null || scope.height == 0) return child;
+    final mq = MediaQuery.of(context);
+    return MediaQuery(
+      data: mq.copyWith(
+        padding: mq.padding.copyWith(bottom: scope.outerPadding.bottom),
+        viewPadding: mq.viewPadding.copyWith(
+          bottom: scope.outerViewPadding.bottom,
+        ),
+      ),
+      child: child,
+    );
+  }
+}

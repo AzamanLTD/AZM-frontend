@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -213,7 +214,10 @@ class _NotificationPreferencesScreenState
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: navBandScrollPadding(
+          context,
+          base: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+        ),
         children: [
           // ── Channels ──────────────────────────────────────────────
           _sectionHeader('Delivery Channels', colors),
