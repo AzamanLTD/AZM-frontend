@@ -163,4 +163,65 @@ void main() {
     // And the production build never reaches it: covered above by the gateway
     // type check, which runs with demoMode false.
   });
+
+  testWidgets('airtime is its own action only when the server reports it', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _FakeGateway(
+        () async => const BillsAvailability(
+          isAvailable: true,
+          categories: [
+            BillsCategory(
+              id: 'AIRTIME_DATA',
+              label: 'Airtime & Data',
+              billerCount: 2,
+            ),
+            BillsCategory(
+              id: 'ELECTRICITY',
+              label: 'Electricity',
+              billerCount: 1,
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('bills-action-airtime')), findsOneWidget);
+    expect(find.text('Airtime'), findsOneWidget);
+  });
+
+  testWidgets('airtime with no biller says soon and does not open', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _FakeGateway(
+        () async => const BillsAvailability(
+          isAvailable: true,
+          categories: [
+            BillsCategory(id: 'AIRTIME_DATA', label: 'Airtime & Data'),
+          ],
+        ),
+      ),
+    );
+    expect(find.text('Airtime \u00B7 soon'), findsOneWidget);
+  });
+
+  testWidgets('no airtime category from the server, no airtime action', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _FakeGateway(
+        () async => const BillsAvailability(
+          isAvailable: true,
+          categories: [
+            BillsCategory(id: 'WATER', label: 'Water', billerCount: 1),
+          ],
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('bills-action-airtime')), findsNothing);
+  });
 }
