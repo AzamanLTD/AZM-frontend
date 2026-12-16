@@ -111,7 +111,7 @@ void main() {
     );
 
     test('a required group must be chosen; a maximum is enforced', () {
-      expect(optionSelectionProblem(groups, {}), 'Choose Size.');
+      expect(optionSelectionProblem(groups, {}), 'Choose your size');
       expect(
         optionSelectionProblem(groups, {
           'Size': ['Large'],
@@ -199,7 +199,7 @@ void main() {
       await tester.pumpAndSettle();
       final add = find.byKey(const ValueKey('option-add'));
       expect(tester.widget<FilledButton>(add).onPressed, isNull);
-      expect(find.text('Choose Size.'), findsOneWidget);
+      expect(find.text('Choose your size'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('option-Size-Large')));
       await tester.tap(find.byKey(const ValueKey('option-Add-ons-Chicken')));

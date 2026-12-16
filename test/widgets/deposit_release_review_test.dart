@@ -479,7 +479,7 @@ void main() {
       gate.complete();
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.textContaining('Paying to: Kwame Mensah'), findsOneWidget);
+      expect(find.textContaining('Taking cash from: Kwame Mensah'), findsOneWidget);
 
       await tester.tap(find.text('Confirm'));
       await tester.pump(const Duration(milliseconds: 200));
@@ -510,7 +510,7 @@ void main() {
       await tester.tap(find.text('Add Cash').last);
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.textContaining('Paying to: Kwame Mensah'), findsOneWidget);
+      expect(find.textContaining('Taking cash from: Kwame Mensah'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pump(const Duration(milliseconds: 200));
 
@@ -537,7 +537,7 @@ void main() {
 
       // No confirmation dialog AT ALL — certainly not Kwame's name.
       expect(
-        find.textContaining('Paying to:'),
+        find.textContaining('Taking cash from:'),
         findsNothing,
         reason:
             'a failed validation for the newly selected account must '
@@ -589,7 +589,7 @@ void main() {
       gate.complete();
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.textContaining('Paying to: Ama Boateng'), findsOneWidget);
+      expect(find.textContaining('Taking cash from: Ama Boateng'), findsOneWidget);
 
       await tester.tap(find.text('Confirm'));
       await tester.pump(const Duration(milliseconds: 200));

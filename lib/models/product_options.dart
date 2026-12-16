@@ -196,7 +196,7 @@ String? optionSelectionProblem(
 ) {
   for (final g in groups) {
     final chosen = selection[g.name] ?? const [];
-    if (g.required && chosen.isEmpty) return 'Choose ${g.name}.';
+    if (g.required && chosen.isEmpty) return 'Choose your ${g.name.toLowerCase()}';
     if (chosen.length > (g.single ? 1 : g.maxSelection)) {
       return g.single
           ? 'Choose one ${g.name}.'
