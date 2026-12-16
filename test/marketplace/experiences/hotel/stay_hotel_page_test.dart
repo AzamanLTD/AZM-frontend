@@ -172,7 +172,9 @@ void main() {
     expect(find.textContaining('Hosted by The Gallery'), findsOneWidget);
   });
 
-  testWidgets('a room-type card opens booking on that type', (tester) async {
+  testWidgets('a room-type card opens its room page; Reserve books that type', (
+    tester,
+  ) async {
     HotelRoomTypeSummary? opened;
     await pump(
       tester,
@@ -186,6 +188,12 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     tester.widget<GestureDetector>(card).onTap!();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    // The card no longer books by itself: the room page opens first.
+    expect(opened, isNull);
+    expect(find.byKey(const Key('stay-room-page')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('stay-room-reserve')));
     await tester.pump();
     expect(opened?.type, 'Standard');
   });

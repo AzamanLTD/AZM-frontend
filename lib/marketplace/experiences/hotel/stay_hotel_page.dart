@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/experiences/hotel/stay_room_page.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/hotel_models.dart';
@@ -150,6 +151,22 @@ class StayHotelPage extends ConsumerStatefulWidget {
 }
 
 class _StayHotelPageState extends ConsumerState<StayHotelPage> {
+  /// A room type opens its own page; Reserve there opens the booking flow.
+  void _openRoom(HotelRoomTypeSummary type) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => StayRoomPage(
+          hotelName: widget.business.businessName,
+          type: type,
+          onReserve: () {
+            Navigator.of(context).maybePop();
+            widget.onBookRoomType(type);
+          },
+        ),
+      ),
+    );
+  }
+
   final _scroll = ScrollController();
   double _offset = 0;
   late final Future<List<BusinessReview>> _reviews = widget
@@ -234,7 +251,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                         _Rooms(
                           rooms: rooms,
                           colors: colors,
-                          onType: widget.onBookRoomType,
+                          onType: _openRoom,
                           onRetry: () => ref.invalidate(
                             storefrontHotelRoomsProvider(b.bizId),
                           ),
