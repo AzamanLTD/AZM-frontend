@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart'
+    show launchEditionServerProvider;
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/chat/chat_finance_moment.dart';
@@ -30,7 +32,7 @@ ChatFinanceData _data(Map<String, dynamic> meta) => ChatFinanceData.fromMessage(
 Widget _thread() => ProviderScope(
   overrides: [
     fixedTier(AzTier.still),
-    launchEditionProvider.overrideWithValue(false),
+    launchEditionServerProvider.overrideWith((ref) => false),
     unlockedMoneyAccess(),
   ],
   child: Consumer(
