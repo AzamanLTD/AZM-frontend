@@ -112,9 +112,10 @@ class ChatMoneyCard extends ConsumerWidget {
   };
 
   ChatDocStatus get _status => switch (status) {
-    'completed' => const ChatDocStatus.confirmed('Completed'),
+    'completed' => const ChatDocStatus.confirmed('Paid'),
     'pending' => const ChatDocStatus.waiting('Pending'),
     'declined' => const ChatDocStatus.closed('Declined'),
+    'expired' => const ChatDocStatus.closed('Expired'),
     _ => const ChatDocStatus.closed('Failed'),
   };
 

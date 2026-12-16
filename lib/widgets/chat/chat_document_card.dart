@@ -206,7 +206,11 @@ class ChatDocumentCard extends ConsumerStatefulWidget {
     this.sentAt,
     this.deliveryKey,
     this.zigzag = false,
+    this.neutral = false,
   });
+
+  /// A neutral system event (a receipt): drawn centred, not on a side.
+  final bool neutral;
 
   final ChatDocIssuer issuer;
 
@@ -253,6 +257,10 @@ class ChatDocumentCard extends ConsumerStatefulWidget {
 
   static const double maxWidth = 340;
 
+  /// A ticket is about a bubble wide: never more than this share of the
+  /// thread, so it reads as a message from one side, not a full-width banner.
+  static const double widthFactor = 0.78;
+
   @override
   ConsumerState<ChatDocumentCard> createState() => _ChatDocumentCardState();
 }
@@ -288,6 +296,9 @@ class _ChatDocumentCardState extends ConsumerState<ChatDocumentCard> {
       lineColor: dark ? const Color(0x40FFFFFF) : const Color(0x33000000),
       shadow: dark ? const Color(0x99000000) : const Color(0x40101828),
       zigzag: w.zigzag,
+      tight: w.neutral
+          ? _TightCorner.none
+          : (w.fromMe ? _TightCorner.right : _TightCorner.left),
       band: _SizeReporter(
         onHeight: (h) => _tear.value = h,
         child: _Band(
@@ -325,21 +336,36 @@ class _ChatDocumentCardState extends ConsumerState<ChatDocumentCard> {
       ),
     );
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            maxWidth: ChatDocumentCard.maxWidth,
+    // Mine on the right, theirs on the left, like message bubbles; only a
+    // neutral system event (a receipt) is centred.
+    final side = w.neutral
+        ? Alignment.center
+        : (w.fromMe ? Alignment.centerRight : Alignment.centerLeft);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final cap = box.maxWidth.isFinite
+            ? math.min(
+                ChatDocumentCard.maxWidth,
+                box.maxWidth * ChatDocumentCard.widthFactor,
+              )
+            : ChatDocumentCard.maxWidth;
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Align(
+            key: const ValueKey('chat-doc-side'),
+            alignment: side,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: cap),
+              child: _Delivered(
+                deliveryKey: w.deliveryKey,
+                tier: tier,
+                fromRight: w.fromMe,
+                child: card,
+              ),
+            ),
           ),
-          child: _Delivered(
-            deliveryKey: w.deliveryKey,
-            tier: tier,
-            fromRight: w.fromMe,
-            child: card,
-          ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -911,7 +937,12 @@ const double _kToothDepth = 6;
 
 /// The ticket outline: rounded corners, a half-circle bitten out of each side
 /// at [tear], and (for a receipt) a saw-tooth bottom edge.
-Path _ticketPath(Size size, double tear, {required bool zigzag}) {
+Path _ticketPath(
+  Size size,
+  double tear, {
+  required bool zigzag,
+  _TightCorner tight = _TightCorner.none,
+}) {
   final w = size.width;
   final h = size.height;
   const r = _kCorner;
@@ -936,10 +967,13 @@ Path _ticketPath(Size size, double tear, {required bool zigzag}) {
     }
     p.lineTo(0, y + _kNotch);
   } else {
-    p.lineTo(w, h - r);
-    p.arcToPoint(Offset(w - r, h), radius: const Radius.circular(r));
-    p.lineTo(r, h);
-    p.arcToPoint(Offset(0, h - r), radius: const Radius.circular(r));
+    // Like a bubble's tail corner: the sender-side bottom corner is tighter.
+    final rr = tight == _TightCorner.right ? _kTightCorner : r;
+    final rl = tight == _TightCorner.left ? _kTightCorner : r;
+    p.lineTo(w, h - rr);
+    p.arcToPoint(Offset(w - rr, h), radius: Radius.circular(rr));
+    p.lineTo(rl, h);
+    p.arcToPoint(Offset(0, h - rl), radius: Radius.circular(rl));
     p.lineTo(0, y + _kNotch);
   }
   p.arcToPoint(
@@ -953,22 +987,30 @@ Path _ticketPath(Size size, double tear, {required bool zigzag}) {
   return p;
 }
 
+/// Which bottom corner is drawn tight (the sender's side), if any.
+enum _TightCorner { none, left, right }
+
+const double _kTightCorner = 5;
+
 class _TicketClipper extends CustomClipper<Path> {
-  _TicketClipper(this.tear, this.zigzag) : super(reclip: tear);
+  _TicketClipper(this.tear, this.zigzag, this.tight) : super(reclip: tear);
   final ValueNotifier<double> tear;
   final bool zigzag;
+  final _TightCorner tight;
 
   @override
-  Path getClip(Size size) => _ticketPath(size, tear.value, zigzag: zigzag);
+  Path getClip(Size size) =>
+      _ticketPath(size, tear.value, zigzag: zigzag, tight: tight);
 
   @override
   bool shouldReclip(_TicketClipper old) =>
-      old.tear != tear || old.zigzag != zigzag;
+      old.tear != tear || old.zigzag != zigzag || old.tight != tight;
 }
 
 class _TicketPainter extends CustomPainter {
-  _TicketPainter(this.tear, this.paper, this.shadow, this.zigzag)
+  _TicketPainter(this.tear, this.paper, this.shadow, this.zigzag, this.tight)
     : super(repaint: tear);
+  final _TightCorner tight;
   final ValueNotifier<double> tear;
   final Color paper;
   final Color shadow;
@@ -976,14 +1018,17 @@ class _TicketPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final path = _ticketPath(size, tear.value, zigzag: zigzag);
+    final path = _ticketPath(size, tear.value, zigzag: zigzag, tight: tight);
     canvas.drawShadow(path.shift(const Offset(0, 2)), shadow, 10, false);
     canvas.drawPath(path, Paint()..color = paper);
   }
 
   @override
   bool shouldRepaint(_TicketPainter old) =>
-      old.paper != paper || old.shadow != shadow || old.zigzag != zigzag;
+      old.paper != paper ||
+      old.shadow != shadow ||
+      old.zigzag != zigzag ||
+      old.tight != tight;
 }
 
 class _TearLinePainter extends CustomPainter {
@@ -1022,7 +1067,10 @@ class _Ticket extends StatelessWidget {
     required this.zigzag,
     required this.band,
     required this.paperChild,
+    this.tight = _TightCorner.none,
   });
+
+  final _TightCorner tight;
 
   final ValueNotifier<double> tear;
   final Color paper;
@@ -1036,10 +1084,10 @@ class _Ticket extends StatelessWidget {
   Widget build(BuildContext context) {
     return CustomPaint(
       key: const ValueKey('chat-doc-card'),
-      painter: _TicketPainter(tear, paper, shadow, zigzag),
+      painter: _TicketPainter(tear, paper, shadow, zigzag, tight),
       foregroundPainter: _TearLinePainter(tear, lineColor),
       child: ClipPath(
-        clipper: _TicketClipper(tear, zigzag),
+        clipper: _TicketClipper(tear, zigzag, tight),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
