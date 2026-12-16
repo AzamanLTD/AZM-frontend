@@ -423,3 +423,88 @@ double _discount(DemoVoucher v, double total) {
 extension on DateTime {
   int get dayOfYear => difference(DateTime(year)).inDays + 1;
 }
+
+/// The AZM points contract (`/azm/history`, `/azm/summary`, `/azm/rates`),
+/// in the shape the real server sends. Demo data only: a short, fixed history
+/// whose balances add up, so the Rewards screen can be seen populated.
+DemoReply? azmHandler(DemoCall call) {
+  if (call.method != 'GET') return null;
+  final path = call.path.split('?').first;
+  if (path != '/azm/history' &&
+      path != '/azm/summary' &&
+      path != '/azm/rates') {
+    return null;
+  }
+  final now = DateTime.now();
+  // Newest first: amount, reason, source, days ago.
+  const rows = <(double, String, String, int)>[
+    (1.0, 'Daily login', 'LOGIN_STREAK', 0),
+    (5.0, 'Completed a trade', 'TRADE_COMPLETE', 1),
+    (10.0, 'A friend you invited joined', 'REFERRAL_BONUS', 3),
+    (5.0, '7-day login streak', 'LOGIN_STREAK', 6),
+    (5.0, 'Completed a trade', 'TRADE_COMPLETE', 9),
+    (5.0, 'Rare achievement unlocked', 'ACHIEVEMENT_UNLOCK', 12),
+  ];
+  const balanceNow = 12450.0;
+  if (path == '/azm/history') {
+    var after = balanceNow;
+    final rewards = <Map<String, dynamic>>[];
+    for (var i = 0; i < rows.length; i++) {
+      final r = rows[i];
+      rewards.add({
+        'id': 'azm-demo-$i',
+        'amount': r.$1,
+        'reason': r.$2,
+        'source': r.$3,
+        'balanceAfter': after,
+        'createdAt': now.subtract(Duration(days: r.$4)).toIso8601String(),
+      });
+      after -= r.$1;
+    }
+    return DemoReply.ok({
+      'data': {
+        'rewards': rewards,
+        'pagination': {'nextCursor': null, 'hasMore': false},
+      },
+    });
+  }
+  if (path == '/azm/summary') {
+    final total = rows.fold<double>(0, (s, r) => s + r.$1);
+    double sum(String s) =>
+        rows.where((r) => r.$3 == s).fold<double>(0, (a, r) => a + r.$1);
+    int count(String s) => rows.where((r) => r.$3 == s).length;
+    return DemoReply.ok({
+      'data': {
+        'totalEarned': total,
+        'currentBalance': balanceNow,
+        'bySource': {
+          for (final s in rows.map((r) => r.$3).toSet())
+            s: {'total': sum(s), 'count': count(s)},
+        },
+        'loginStreak': 7,
+        'lastLoginAt': now.toIso8601String(),
+      },
+    });
+  }
+  return DemoReply.ok({
+    'data': {
+      'rates': {
+        'tradeComplete': {'amount': 5},
+        'loginStreak': {
+          'daily': 1,
+          'bonus7Day': 5,
+          'bonus30Day': 20,
+          'bonus90Day': 50,
+        },
+        'referral': {'amount': 10},
+        'achievements': {'COMMON': 2, 'RARE': 5, 'EPIC': 10, 'LEGENDARY': 25},
+        'milestones': {
+          'volume1k': 50,
+          'volume10k': 100,
+          'volume50k': 200,
+          'volume100k': 500,
+        },
+      },
+    },
+  });
+}

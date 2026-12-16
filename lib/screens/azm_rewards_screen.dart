@@ -30,6 +30,16 @@ import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
+/// AZM points as "12,450.00 AZM": grouped thousands, two decimals.
+String azmLabel(double v) {
+  final fixed = v.abs().toStringAsFixed(2);
+  final dot = fixed.indexOf('.');
+  final whole = fixed
+      .substring(0, dot)
+      .replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+  return '${v < 0 ? '-' : ''}$whole${fixed.substring(dot)} AZM';
+}
+
 class AzmRewardsScreen extends ConsumerStatefulWidget {
   const AzmRewardsScreen({super.key});
 
@@ -128,12 +138,10 @@ class _Upper extends StatelessWidget {
           const SizedBox(height: 6),
           Semantics(
             label: 'AZM balance',
-            value: balance == null
-                ? 'not loaded'
-                : '${balance!.toStringAsFixed(1)} AZM',
+            value: balance == null ? 'not loaded' : azmLabel(balance!),
             excludeSemantics: true,
             child: Text(
-              balance == null ? '\u2014' : '${balance!.toStringAsFixed(1)} AZM',
+              balance == null ? '\u2014' : azmLabel(balance!),
               key: const ValueKey('azm-balance'),
               style: AzText.money(ink, size: 40),
             ),
@@ -395,7 +403,7 @@ class _RewardRow extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Text(
-                '+${entry.amount.toStringAsFixed(1)} AZM',
+                '+${azmLabel(entry.amount)}',
                 style: AzText.money(ink, size: 15, tracking: -0.2),
               ),
             ],

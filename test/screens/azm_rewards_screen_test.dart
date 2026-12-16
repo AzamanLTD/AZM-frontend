@@ -55,6 +55,7 @@ Future<void> _pump(WidgetTester tester, AzmRewardState s, double bal) async {
 }
 
 void main() {
+  azmLabelTests();
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
   testWidgets('a pending first load shows a dash, never 0', (tester) async {
@@ -86,7 +87,7 @@ void main() {
     );
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('azm-balance'))).data,
-      '12.5 AZM',
+      '12.50 AZM',
     );
     expect(find.text('No AZM earned yet'), findsOneWidget);
     expect(find.byKey(const ValueKey('azm-streak')), findsNothing);
@@ -113,5 +114,14 @@ void main() {
     expect(find.text('Yesterday'), findsOneWidget);
     expect(find.text('4-day login streak'), findsOneWidget);
     expect(find.byKey(const ValueKey('azm-auction')), findsOneWidget);
+  });
+}
+
+void azmLabelTests() {
+  test('AZM points group thousands and keep two decimals', () {
+    expect(azmLabel(12450), '12,450.00 AZM');
+    expect(azmLabel(1), '1.00 AZM');
+    expect(azmLabel(999.5), '999.50 AZM');
+    expect(azmLabel(1234567.891), '1,234,567.89 AZM');
   });
 }

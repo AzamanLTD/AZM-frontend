@@ -28,6 +28,7 @@ final List<DemoHandler> demoHandlers = <DemoHandler>[
   tableHandler,
   sharedBillHandler,
   rewardsHandler,
+  azmHandler,
   loyaltyHandler,
   fuelHandler,
   paymentRequestHandler,
