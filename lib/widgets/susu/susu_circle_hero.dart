@@ -16,6 +16,7 @@ import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
@@ -303,15 +304,15 @@ class _Face extends StatelessWidget {
       ),
       child: Opacity(
         opacity: pending ? 0.55 : 1,
-        child: Text(
-          member.displayName.trim().isEmpty
-              ? '?'
-              : member.displayName.trim()[0].toUpperCase(),
-          style: TextStyle(
-            color: isMe ? tone.upperFill : c.textPrimary,
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-          ),
+        // The member's own picture when there is one; the calm initial only
+        // when there is none.
+        child: ChatAvatar(
+          key: const ValueKey('susu-face-avatar'),
+          imageUrl: member.avatar,
+          name: member.displayName.trim().isEmpty ? '?' : member.displayName,
+          size: _FaceRow._size - 4,
+          fallbackFill: isMe ? c.textPrimary : tone.chipFill,
+          fallbackInk: isMe ? tone.upperFill : c.textPrimary,
         ),
       ),
     );

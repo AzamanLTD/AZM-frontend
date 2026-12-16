@@ -27,34 +27,37 @@ SusuMemberView _member(
   int id,
   String name, {
   SusuMemberStatus status = SusuMemberStatus.active,
+  String? avatar,
 }) => SusuMemberView(
   susuMemberId: 'm$id',
   userId: id,
   displayName: name,
-  avatar: null,
+  avatar: avatar,
   cycleSlot: id,
   status: status,
   role: 'MEMBER',
 );
 
-SusuDetail _susu({int totalCycles = 4, SusuStatus status = SusuStatus.active}) =>
-    SusuDetail(
-      id: 's1',
-      name: 'Circle',
-      status: status,
-      contributionUsdc: 10,
-      frequency: SusuFrequency.weekly,
-      totalCycles: totalCycles,
-      contractVersion: null,
-      contractHash: null,
-      activatedAt: null,
-      completedAt: null,
-      frozenAt: null,
-      frozenReason: null,
-      initiator: null,
-      members: const [],
-      cycles: const [],
-    );
+SusuDetail _susu({
+  int totalCycles = 4,
+  SusuStatus status = SusuStatus.active,
+}) => SusuDetail(
+  id: 's1',
+  name: 'Circle',
+  status: status,
+  contributionUsdc: 10,
+  frequency: SusuFrequency.weekly,
+  totalCycles: totalCycles,
+  contractVersion: null,
+  contractHash: null,
+  activatedAt: null,
+  completedAt: null,
+  frozenAt: null,
+  frozenReason: null,
+  initiator: null,
+  members: const [],
+  cycles: const [],
+);
 
 Future<void> _pump(
   WidgetTester tester, {
@@ -130,7 +133,10 @@ void main() {
     );
     expect(find.text('2'), findsOneWidget);
     expect(find.text('of 4 paid'), findsOneWidget);
-    expect(find.bySemanticsLabel(RegExp('2 of 4 cycles paid out')), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('2 of 4 cycles paid out')),
+      findsOneWidget,
+    );
     handle.dispose();
   });
 
@@ -146,7 +152,10 @@ void main() {
     expect(find.text('—'), findsWidgets);
     expect(find.text('of 0 paid'), findsNothing);
     expect(find.text('Cycles not set yet'), findsOneWidget);
-    expect(find.text('Members appear once the circle is active.'), findsOneWidget);
+    expect(
+      find.text('Members appear once the circle is active.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('members stand as faces, with a +N for the rest', (tester) async {
@@ -159,6 +168,22 @@ void main() {
     expect(find.byKey(const ValueKey('susu-faces')), findsOneWidget);
     expect(find.text('+2'), findsOneWidget);
     expect(find.text('M'), findsNWidgets(7));
+  });
+
+  testWidgets('a member with a picture shows it, not the initial', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      susu: _susu(),
+      members: [
+        _member(1, 'Ama', avatar: 'art:person:woman:1'),
+        _member(2, 'Kofi'),
+      ],
+      cycles: const [],
+    );
+    expect(find.text('A'), findsNothing);
+    expect(find.text('K'), findsOneWidget);
   });
 
   testWidgets('removed members are not shown', (tester) async {
