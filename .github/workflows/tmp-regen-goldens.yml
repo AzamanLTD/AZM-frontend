@@ -1,0 +1,23 @@
+name: tmp regen goldens
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/cedi-first-hub]
+    paths: [.github/workflows/tmp-regen-goldens.yml]
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test test/orders_bookings_hub_test.dart --update-goldens
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hub-goldens
+          path: test/goldens/hub/
