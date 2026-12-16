@@ -37,6 +37,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/providers/theme_provider.dart' show AzamanColors;
+import 'package:azaman/widgets/chat_avatar.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/widgets/home/home_fit.dart';
@@ -206,27 +208,10 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
       },
       child: Hero(
         tag: 'profile-avatar',
-        child: Container(
-          width: 44,
-          height: 44,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: colors.card,
-            border: Border.all(
-              color: colors.border.withValues(alpha: 0.6),
-              width: 1,
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            initials,
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.2,
-            ),
-          ),
+        child: HomeHeaderAvatar(
+          imageUrl: user?.profilePictureUrl,
+          name: username.isEmpty ? initials : username,
+          colors: colors,
         ),
       ),
     );
@@ -371,5 +356,48 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
     }
     return (parts.first.substring(0, 1) + parts[1].substring(0, 1))
         .toUpperCase();
+  }
+}
+
+/// The profile picture in the Home header: the user's own picture in a
+/// squircle, falling back to their initial on the card tone only when there
+/// is no picture (or it cannot load). Works for any user, not only the demo
+/// one, and follows [imageUrl] as it changes.
+class HomeHeaderAvatar extends StatelessWidget {
+  const HomeHeaderAvatar({
+    super.key,
+    required this.imageUrl,
+    required this.name,
+    required this.colors,
+  });
+
+  static const double size = 44;
+
+  final String? imageUrl;
+  final String name;
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = ContinuousRectangleBorder(
+      borderRadius: BorderRadius.circular(size * 0.5),
+      side: BorderSide(color: colors.border.withValues(alpha: 0.6)),
+    );
+    return SizedBox(
+      key: const ValueKey('home-header-avatar'),
+      width: size,
+      height: size,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: ShapeDecoration(shape: shape),
+        child: ChatAvatar(
+          imageUrl: imageUrl,
+          name: name,
+          size: size,
+          fallbackFill: colors.card,
+          fallbackInk: colors.textPrimary,
+        ),
+      ),
+    );
   }
 }

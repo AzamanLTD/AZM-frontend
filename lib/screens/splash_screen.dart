@@ -181,6 +181,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
           username: DemoSeedData.demoUsername,
           email: 'pyrax@demo.azaman.app',
           token: DemoSeedData.demoToken,
+          profilePictureUrl: DemoSeedData.demoAvatar,
           role: 'USER',
           azmBalance: 12450.00,
           availableBalance: 12450.00,

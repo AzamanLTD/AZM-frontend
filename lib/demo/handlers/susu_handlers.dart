@@ -21,6 +21,7 @@
 // nothing here moves the wallet.
 // =============================================================================
 
+import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
 
@@ -51,6 +52,7 @@ class _Member {
     'susuMemberId': 'sm-$id',
     'userId': id,
     'displayName': name,
+    'avatar': DemoSeedData.avatarFor(name),
     'cycleSlot': slot,
     'status': status,
     'role': role,

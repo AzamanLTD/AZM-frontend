@@ -1,11 +1,10 @@
 // =============================================================================
-// EXPERIENCE PASS §10 + 2026-10-12 Home refresh — Home avatar: initials
-// only, on the far right of the header.
+// Home header avatar (16 Dec 2026 revision of the §10 initials-only rule).
 //
-// The Home greeting header's avatar is a clean circular surface with the
-// user's INITIALS — no profile photo, no thick gradient ring, no
-// double-border. The photo stays supported elsewhere (profile, drawer,
-// P2P); this is a Home presentation decision.
+// The Home header avatar is a 44 dp squircle that shows the user's real
+// profile picture when there is one and a calm INITIAL only when there is
+// none. It keeps a subtle 1px rim and no gradient ring, and it stays on the
+// far right of the header.
 //
 // 2026-10-12: the avatar now sits on the FAR RIGHT of the header (the
 // notification bell moved to the far left) and its tap opens the shell's
@@ -30,6 +29,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/home_screen.dart';
 import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/home/home_persistent_header.dart';
 
 const _surfaceSize = Size(400, 900);
 
@@ -110,50 +110,38 @@ Future<ProviderContainer> _pumpHome(
 }
 
 void main() {
-  testWidgets('the avatar renders the initials even when a photo exists', (
-    tester,
-  ) async {
-    await _pumpHome(tester, user: _user(photo: 'https://example.com/p.png'));
-    // §10: initials-only on Home, for now — "Pyrax" => "P".
+  final avatar = find.byKey(const ValueKey('home-header-avatar'));
+
+  testWidgets('a profile picture replaces the initial', (tester) async {
+    await _pumpHome(tester, user: _user(photo: 'art:person:man:11'));
+    expect(avatar, findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byWidgetPredicate(
-          (w) =>
-              w is Container &&
-              (w.decoration is BoxDecoration &&
-                  (w.decoration as BoxDecoration).shape == BoxShape.circle &&
-                  w.constraints?.maxWidth == 44),
-        ),
-        matching: find.text('P'),
-      ),
+      find.descendant(of: avatar, matching: find.byType(AzamanNetworkImage)),
       findsOneWidget,
     );
-    // The avatar must NOT be a photo: no AzamanNetworkImage inside it.
-    expect(find.byType(AzamanNetworkImage), findsNothing);
+    expect(find.descendant(of: avatar, matching: find.text('P')), findsNothing);
+  });
+
+  testWidgets('with no picture the avatar shows the initial', (tester) async {
+    await _pumpHome(tester, user: _user());
+    expect(
+      find.descendant(of: avatar, matching: find.text('P')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('the avatar keeps its subtle 1px rim and no gradient ring', (
     tester,
   ) async {
     await _pumpHome(tester, user: _user());
-    // Exactly one border-decorated circular disc — no nested
-    // double-container, no gradient ring (§10's premium-but-understated
-    // rule).
-    final tp = ThemeProvider();
-    final disc = tester.widget<Container>(
-      find.byWidgetPredicate(
-        (w) =>
-            w is Container &&
-            (w.decoration is BoxDecoration &&
-                (w.decoration as BoxDecoration).shape == BoxShape.circle) &&
-            w.constraints?.maxWidth == 44,
-      ),
+    expect(tester.getSize(avatar), const Size(44, 44));
+    final rim = tester.widget<DecoratedBox>(
+      find.descendant(of: avatar, matching: find.byType(DecoratedBox)).first,
     );
-    final decoration = disc.decoration! as BoxDecoration;
-    expect(decoration.gradient, isNull);
-    expect(decoration.border, isNotNull);
-    expect(decoration.border!.top.width, 1.0);
-    expect(disc.constraints?.maxWidth, 44.0);
+    final deco = rim.decoration as ShapeDecoration;
+    expect(deco.gradient, isNull);
+    expect(deco.shape, isA<ContinuousRectangleBorder>());
+    expect((deco.shape as ContinuousRectangleBorder).side.width, 1.0);
   });
 
   testWidgets(
@@ -165,19 +153,10 @@ void main() {
         user: _user(),
         onOpenSettings: () => drawerRequests++,
       );
-      final avatarDisc = find.byWidgetPredicate(
-        (w) =>
-            w is Container &&
-            (w.decoration is BoxDecoration &&
-                (w.decoration as BoxDecoration).shape == BoxShape.circle &&
-                w.constraints?.maxWidth == 44),
-      );
-      expect(avatarDisc, findsOneWidget);
-      await tester.tap(avatarDisc);
+      expect(avatar, findsOneWidget);
+      await tester.tap(avatar);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      // 2026-10-12 contract: the tap routes through the shell's drawer
-      // callback — the profile ROUTE is never pushed from Home's header.
       expect(drawerRequests, 1);
       expect(find.byType(ProfileScreen), findsNothing);
     },
