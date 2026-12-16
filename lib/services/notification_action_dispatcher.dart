@@ -273,6 +273,25 @@ abstract final class NotificationActionDispatcher {
     }
   }
 
+  /// The route a tapped push, banner or cold-start notification should open
+  /// for [action], or null when there is nothing to open.
+  ///
+  /// The in-app bell resolves every notification through [resolve], but the
+  /// push path only knew a short list of action names, so a tap on a payment
+  /// request, a bill, a store order or a transit notice opened nothing. This
+  /// asks the same resolver, so a notification opens the same place from the
+  /// bell and from the lock screen. The home route is left out: the app is
+  /// already there once it has opened.
+  static String? routeForAction(String action, Map<String, dynamic>? payload) {
+    final resolved = resolve(<String, dynamic>{...?payload, 'action': action});
+    if (resolved.resolution != NotificationActionResolution.navigable) {
+      return null;
+    }
+    final route = resolved.route;
+    if (route == null || route == '/') return null;
+    return route;
+  }
+
   /// The closed allowlist of top-level routes the router mounts. These
   /// are exactly the paths `lib/router/` registers at the root — a
   /// payload `route` outside this set never navigates.

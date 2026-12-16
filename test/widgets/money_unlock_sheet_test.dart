@@ -143,7 +143,8 @@ void main() {
       find.byKey(const ValueKey('money-unlock-input')),
       '1234',
     );
-    await tester.tap(find.byKey(const ValueKey('money-unlock-submit')));
+    // The fourth digit sends the PIN by itself; no Unlock tap is needed.
+    await tester.pump();
     await tester.pumpAndSettle();
 
     expect(gateway.seenPin, '1234');
@@ -175,7 +176,8 @@ void main() {
       find.byKey(const ValueKey('money-unlock-input')),
       '0000',
     );
-    await tester.tap(find.byKey(const ValueKey('money-unlock-submit')));
+    // The fourth digit sends the PIN by itself; no Unlock tap is needed.
+    await tester.pump();
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('money-unlock-sheet')), findsOneWidget);
@@ -205,7 +207,8 @@ void main() {
       find.byKey(const ValueKey('money-unlock-input')),
       '0000',
     );
-    await tester.tap(find.byKey(const ValueKey('money-unlock-submit')));
+    // The fourth digit sends the PIN by itself; no Unlock tap is needed.
+    await tester.pump();
     await tester.pumpAndSettle();
 
     expect(
@@ -265,6 +268,34 @@ void main() {
 
     expect(gateway.smsSends, 1);
     expect(find.text('Code sent to +233 •• •• 1234'), findsOneWidget);
+  });
+
+  testWidgets('filling the boxes never asks for a text before it is asked', (
+    tester,
+  ) async {
+    final gateway = _FakeGateway(
+      acceptedPin: '1234',
+      challenge: const AppUnlockSmsChallenge(
+        challengeId: 'ch_9',
+        maskedPhone: '+233 •• •• 1234',
+      ),
+    );
+    await _openSheet(tester, gateway: gateway, capabilities: _pinOnly());
+
+    await tester.tap(find.text('Text message code'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('money-unlock-input')),
+      '123456',
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      gateway.smsSends,
+      0,
+      reason:
+          'completing the boxes must not send a text the member did not ask for',
+    );
   });
 
   testWidgets('an account with nothing configured gets the truth', (
@@ -330,7 +361,8 @@ void main() {
       find.byKey(const ValueKey('money-unlock-input')),
       '1234',
     );
-    await tester.tap(find.byKey(const ValueKey('money-unlock-submit')));
+    // The fourth digit sends the PIN by itself; no Unlock tap is needed.
+    await tester.pump();
     await tester.pumpAndSettle();
 
     expect(
@@ -367,7 +399,8 @@ void main() {
       find.byKey(const ValueKey('money-unlock-input')),
       '1234',
     );
-    await tester.tap(find.byKey(const ValueKey('money-unlock-submit')));
+    // The fourth digit sends the PIN by itself; no Unlock tap is needed.
+    await tester.pump();
     await tester.pumpAndSettle();
 
     expect(find.text('Enter your 4-digit PIN.'), findsOneWidget);
@@ -423,7 +456,7 @@ void main() {
     );
     expect(field.controller!.text, '1234', reason: 'six digits never fit');
 
-    await tester.tap(find.byKey(const ValueKey('money-unlock-submit')));
+    // Filling the fourth box sends it; the sheet closes on the server's yes.
     await tester.pumpAndSettle();
     expect(gateway.seenPin, '1234');
     expect(result?.outcome, MoneyUnlockOutcome.unlocked);

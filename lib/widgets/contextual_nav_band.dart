@@ -211,7 +211,16 @@ class ContextualNavBand extends ConsumerStatefulWidget {
   /// Whether the band is on screen for [tracker]'s current route. The one
   /// answer shared by the band and by [NavBandInsetHost], so the page's inset
   /// can never disagree with what is drawn.
-  static bool isVisible(RouteDepthTracker tracker) =>
+  ///
+  /// The band is hidden while the soft keyboard is open ([keyboardOpen]). The
+  /// keyboard covers the bottom of the screen anyway, and a band that rode up
+  /// with it (some phones resize the window) would sit on the very buttons the
+  /// keyboard leaves visible, so it steps aside until the keyboard closes.
+  static bool isVisible(
+    RouteDepthTracker tracker, {
+    bool keyboardOpen = false,
+  }) =>
+      !keyboardOpen &&
       appShellBus.engaged &&
       tracker.depth >= 1 &&
       topRouteObserver.topRouteIsRouterPage;
@@ -230,8 +239,8 @@ class ContextualNavBand extends ConsumerStatefulWidget {
 class _ContextualNavBandState extends ConsumerState<ContextualNavBand> {
   AzamanColors get _colors => ref.watch(themeProvider.select((t) => t.colors));
 
-  bool _visible(RouteDepthTracker tracker) =>
-      ContextualNavBand.isVisible(tracker);
+  bool _visible(RouteDepthTracker tracker, {required bool keyboardOpen}) =>
+      ContextualNavBand.isVisible(tracker, keyboardOpen: keyboardOpen);
 
   /// The back chevron runs the app's ONE back contract (PR-B): transient
   /// surfaces first, then the owning navigator's topmost route, then the
@@ -249,6 +258,7 @@ class _ContextualNavBandState extends ConsumerState<ContextualNavBand> {
   Widget build(BuildContext context) {
     final tracker = RouteDepthTrackerHost.of(context);
     final bottom = MediaQuery.of(context).padding.bottom;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final reduce = !AzMotion.of(context).travel;
     final presence = reduce ? Duration.zero : MotionTokens.control;
 
@@ -260,7 +270,7 @@ class _ContextualNavBandState extends ConsumerState<ContextualNavBand> {
       child: AnimatedBuilder(
         animation: Listenable.merge([tracker, appShellBus, topRouteObserver]),
         builder: (context, _) {
-          final visible = _visible(tracker);
+          final visible = _visible(tracker, keyboardOpen: keyboardOpen);
           return IgnorePointer(
             ignoring: !visible,
             child: AnimatedSlide(
@@ -438,14 +448,14 @@ class _NavBandInsetHostState extends State<NavBandInsetHost> {
     final mq = MediaQuery.of(context);
     final visible =
         NavBandInsetHost.debugInsetEnabled &&
-        ContextualNavBand.isVisible(_tracker!);
-    // The keyboard covers the band, so a page above it needs no extra room
-    // for the part of the band the keyboard already hides.
+        ContextualNavBand.isVisible(
+          _tracker!,
+          keyboardOpen: mq.viewInsets.bottom > 0,
+        );
+    // While the keyboard is open the band is hidden (see
+    // [ContextualNavBand.isVisible]), so the page needs no room for it.
     final band = visible
-        ? (ContextualNavBand.heightFor(mq.padding.bottom) +
-                  NavBandInsetHost.gap -
-                  mq.viewInsets.bottom)
-              .clamp(0.0, double.infinity)
+        ? ContextualNavBand.heightFor(mq.padding.bottom) + NavBandInsetHost.gap
         : 0.0;
     final padding = mq.padding.copyWith(
       bottom: band > mq.padding.bottom ? band : mq.padding.bottom,

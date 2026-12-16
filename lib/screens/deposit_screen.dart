@@ -976,7 +976,7 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
             style: TextStyle(color: colors.textPrimary),
           ),
           content: Text(
-            'Paying to: $_resolvedName\nIs this correct?',
+            'Taking cash from: $_resolvedName\nIs this correct?',
             style: TextStyle(color: colors.textSecondary),
           ),
           actions: [

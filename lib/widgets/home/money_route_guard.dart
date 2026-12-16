@@ -21,9 +21,15 @@
 // its restoration id and its extras untouched.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 
 class MoneyRouteGuard extends ConsumerWidget {
@@ -31,7 +37,7 @@ class MoneyRouteGuard extends ConsumerWidget {
     super.key,
     required this.child,
     this.message = 'Your money is locked',
-    this.hint = 'Go back to Home and tap the Azaman button to unlock.',
+    this.hint = 'Unlock to see this page, or go back to Home.',
   });
 
   final Widget child;
@@ -44,20 +50,73 @@ class MoneyRouteGuard extends ConsumerWidget {
     if (!locked) return child;
 
     final colors = ref.watch(themeProvider).colors;
+    final canPop = Navigator.of(context).canPop();
     return Scaffold(
       backgroundColor: colors.scaffoldBackground,
-      // Back stays available: a deep link must not strand a locked member on a
-      // page they cannot use. There is no primary action to offer here — the
-      // unlock lives on Home, and this screen says so.
+      // Back is always available, even when the link was opened cold and
+      // there is nothing to pop: then it goes to Home. The page also carries
+      // its own Unlock action, so a locked member is never stranded on it.
       appBar: AppBar(
         backgroundColor: colors.scaffoldBackground,
         elevation: 0,
-        automaticallyImplyLeading: true,
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          key: const ValueKey('money-guard-back'),
+          tooltip: 'Back',
+          icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
+          onPressed: () => canPop ? Navigator.of(context).pop() : context.go('/'),
+        ),
       ),
-      body: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28),
-        child: LockedMoneySurface(message: message, hint: hint),
+      // SafeArea carries the contextual nav band's inset (it is folded into the
+      // MediaQuery padding), so the Unlock button always clears the band.
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(28, 0, 28, kNavBandGap),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              LockedMoneySurface(message: message, hint: hint),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const ValueKey('money-guard-unlock'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colors.textPrimary,
+                    foregroundColor: colors.scaffoldBackground,
+                    minimumSize: const Size.fromHeight(52),
+                    shape: const StadiumBorder(),
+                  ),
+                  onPressed: () => _unlock(context, ref),
+                  child: Text(
+                    'Unlock',
+                    style: AzText.label.copyWith(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
+  }
+
+  /// The same unlock the Home trigger runs: one challenge at a time, a
+  /// generation-checked transition, and a refusal is never an unlock.
+  Future<void> _unlock(BuildContext context, WidgetRef ref) async {
+    final access = ref.read(moneyAccessProvider);
+    if (access.canViewMoney || access.isAuthenticating) return;
+    final attempt = access.beginUnlock();
+    final result = await runMoneyUnlockFlow(context, ref);
+    if (result.isSuccess) {
+      access.finishUnlock(attempt);
+      AzamanHaptics.confirm();
+    } else {
+      access.cancelUnlock(attempt);
+      AzamanHaptics.selection();
+    }
   }
 }

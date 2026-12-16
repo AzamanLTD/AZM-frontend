@@ -273,6 +273,9 @@ class _TransitSeatSelectionScreenState
         pending: !confirmed,
         paidTotalUsdc: result.paidTotalUsdc,
         paidTotalGhs: result.paidTotalGhs,
+        ticketBookingId: confirmed && result.bookingId.isNotEmpty
+            ? result.bookingId
+            : null,
         keepsake: trip == null || !confirmed
             ? null
             : Column(

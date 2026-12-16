@@ -372,6 +372,17 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
                     _method == AppUnlockMethod.sms,
                 hasError: _error != null,
                 onSubmitted: (_) => _submit(),
+                // The last digit sends the code: nobody should have to hunt
+                // for an Unlock button after typing four digits. A text
+                // message code is the exception until the code has been
+                // asked for, because completing the boxes then would send a
+                // text the member did not ask for.
+                onCompleted: (_) {
+                  if (_method == AppUnlockMethod.sms && _challenge == null) {
+                    return;
+                  }
+                  _submit();
+                },
               ),
               const SizedBox(height: 8),
               Center(

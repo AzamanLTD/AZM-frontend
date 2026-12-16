@@ -171,6 +171,10 @@ class ApiClient {
   Future<String> operationAccount({bool failClosed = false}) async {
     final overridden = operationAccountOverride;
     if (overridden != null) return overridden();
+    // The demo signs in without writing a stored identity, so a fail-closed
+    // read would refuse every durable order, payment and booking there. The
+    // demo has its own fixed account; nothing leaves the device.
+    if (AppConfig.demoMode) return 'demo';
     try {
       final userId = await _storage.read(key: 'user_id');
       if (userId != null && userId.trim().isNotEmpty) return userId;
