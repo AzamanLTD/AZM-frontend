@@ -38,8 +38,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/susu_service.dart';
-import 'package:azaman/models/currency_model.dart';
-import 'package:azaman/providers/currency_provider.dart' show fxRateProvider;
+import 'package:azaman/utils/friendly_date_time.dart';
 import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/susu/susu_circle_hero.dart';
@@ -197,20 +196,11 @@ class SusuDashboardScreen extends ConsumerWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Susu amounts are USDC-native; this shows them cedi first for a cedi
-/// customer (a current estimate when the rate is fresh), as USDC when the
-/// customer chose USDC or no rate is usable, and "\u2014" when the amount is
-/// unknown. Never a dollar sign, never a made-up zero.
-final susuAmountProvider = Provider<String Function(double?)>((ref) {
-  final preference = ref.watch(currencyProvider);
-  final snapshot = ref.watch(fxRateProvider).valueOrNull;
-  return (usdc) => usdc == null
-      ? '\u2014'
-      : resolveNativeAmount(
-          amountUsdc: usdc,
-          preference: preference,
-          snapshot: snapshot,
-        ).primary;
-});
+/// customer (a current estimate when the rate is fresh), "\u2014" until the
+/// rate is known, USDC only for a customer who chose USDC, and "\u2014" when
+/// the amount itself is unknown. Never a dollar sign, never a made-up zero.
+/// It is the same line the Susu hub uses, so the two never disagree.
+final susuAmountProvider = nativeAmountTextProvider;
 
 class _FrozenBanner extends StatelessWidget {
   final SusuDetail susu;
@@ -573,14 +563,7 @@ class _UpcomingCycleCard extends ConsumerWidget {
     );
   }
 
-  String _fmtDate(DateTime d) {
-    final l = d.toLocal();
-    final mo = l.month.toString().padLeft(2, '0');
-    final dy = l.day.toString().padLeft(2, '0');
-    final h = l.hour.toString().padLeft(2, '0');
-    final m = l.minute.toString().padLeft(2, '0');
-    return '$mo-$dy $h:$m';
-  }
+  String _fmtDate(DateTime d) => friendlyDateTime(d);
 }
 
 class _BalanceLine extends StatelessWidget {
@@ -877,11 +860,7 @@ class _CycleSchedule extends ConsumerWidget {
                             ),
                           ),
                           Text(
-                            c.scheduledRunAt
-                                .toLocal()
-                                .toString()
-                                .split('.')
-                                .first,
+                            friendlyDateTime(c.scheduledRunAt),
                             style: TextStyle(
                               color: colors.textTertiary,
                               fontSize: 10,

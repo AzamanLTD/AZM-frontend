@@ -14,10 +14,55 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/services/app_unlock_gateway.dart';
+import 'package:azaman/services/money_unlock.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/home/money_route_guard.dart';
 
 import '../support/money_access_test_support.dart';
+
+class _NoCapabilityGateway implements AppUnlockGateway {
+  @override
+  Future<AppUnlockCapabilities> capabilities() async =>
+      AppUnlockCapabilities.none;
+
+  @override
+  Future<void> verifyPin(String pin) async =>
+      throw const AppUnlockRefusal('PIN_INVALID');
+
+  @override
+  Future<void> verifyTotp(String token) async =>
+      throw const AppUnlockRefusal('TOTP_NOT_CONFIGURED');
+
+  @override
+  Future<AppUnlockSmsChallenge> sendSmsChallenge() async =>
+      throw const AppUnlockRefusal('PHONE_UNVERIFIED');
+
+  @override
+  Future<void> verifySmsChallenge({
+    required String challengeId,
+    required String code,
+  }) async => throw const AppUnlockRefusal('CHALLENGE_INVALID');
+}
+
+class _PassingUnlock implements MoneyUnlockCoordinator {
+  @override
+  Future<bool> get isAvailable async => true;
+
+  @override
+  Future<MoneyUnlockResult> authenticate() async =>
+      const MoneyUnlockResult(MoneyUnlockOutcome.unlocked);
+}
+
+class _FailingUnlock implements MoneyUnlockCoordinator {
+  @override
+  Future<bool> get isAvailable async => true;
+
+  @override
+  Future<MoneyUnlockResult> authenticate() async =>
+      const MoneyUnlockResult(MoneyUnlockOutcome.cancelled);
+}
 
 /// A screen that would be a leak if it ever ran while locked: it records the
 /// fact that it was built, and paints a balance as soon as it is.
@@ -64,16 +109,66 @@ void main() {
     expect(find.text('GHS 8,412.00'), findsNothing);
   });
 
-  testWidgets('locked: the surface explains itself and offers no action', (
+  testWidgets('locked: the surface explains itself and offers only unlock and back', (
     tester,
   ) async {
     await _pump(tester, unlocked: false);
 
     expect(find.byKey(const ValueKey('locked-money-surface')), findsOneWidget);
     expect(find.text('Your money is locked'), findsOneWidget);
-    expect(find.textContaining('Azaman button'), findsOneWidget);
+    // No money composer, no amount entry, no payment action.
     expect(find.byType(TextField), findsNothing);
     expect(find.byType(ElevatedButton), findsNothing);
+    // The one way forward is the Unlock action, and back is always there.
+    expect(find.byKey(const ValueKey('money-guard-unlock')), findsOneWidget);
+    expect(find.text('Unlock'), findsOneWidget);
+    expect(find.byKey(const ValueKey('money-guard-back')), findsOneWidget);
+  });
+
+  testWidgets('locked: Unlock runs the same challenge and unlocks in place', (
+    tester,
+  ) async {
+    final builds = ValueNotifier<int>(0);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          moneyUnlockCoordinatorProvider.overrideWithValue(_PassingUnlock()),
+          appUnlockGatewayProvider.overrideWithValue(_NoCapabilityGateway()),
+        ],
+        child: MaterialApp(
+          theme: ThemeProvider.getThemeData(AzamanTheme.light),
+          home: MoneyRouteGuard(child: _MoneyProbe(builds: builds)),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('money-guard-unlock')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('GHS 8,412.00'), findsOneWidget);
+  });
+
+  testWidgets('locked: a refused challenge leaves the page locked', (
+    tester,
+  ) async {
+    final builds = ValueNotifier<int>(0);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          moneyUnlockCoordinatorProvider.overrideWithValue(_FailingUnlock()),
+          appUnlockGatewayProvider.overrideWithValue(_NoCapabilityGateway()),
+        ],
+        child: MaterialApp(
+          theme: ThemeProvider.getThemeData(AzamanTheme.light),
+          home: MoneyRouteGuard(child: _MoneyProbe(builds: builds)),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('money-guard-unlock')));
+    await tester.pumpAndSettle();
+
+    expect(builds.value, 0);
+    expect(find.text('GHS 8,412.00'), findsNothing);
+    expect(find.byKey(const ValueKey('money-guard-unlock')), findsOneWidget);
   });
 
   testWidgets('locked: a tap shakes and stays exactly where it is', (

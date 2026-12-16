@@ -399,7 +399,7 @@ class _NowTile extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             title,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: AzText.title.copyWith(
               color: colors.textPrimary,

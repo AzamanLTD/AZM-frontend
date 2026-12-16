@@ -491,18 +491,40 @@ class AmountEntryEquivalent extends ConsumerWidget {
   }
 }
 
+/// One USDC-native amount as a single line of list text.
+///
+/// Cedi is authoritative: for a cedi customer the line is a cedi figure or an
+/// em dash, never the USDC amount. While the rate is loading, stale or missing
+/// the cedi figure is unknown, so it shows "\u2014" and the screen does not
+/// flip between a cedi number and a USDC one as the rate comes and goes. USDC
+/// leads only for a customer who opted into USDC. Never an invented zero.
+String nativeAmountLine({
+  required double? usdc,
+  required DisplayCurrency preference,
+  FxRateSnapshot? snapshot,
+  DateTime? now,
+}) {
+  if (usdc == null) return '\u2014';
+  final resolved = resolveNativeAmount(
+    amountUsdc: usdc,
+    preference: preference,
+    snapshot: snapshot,
+    now: now,
+  );
+  if (preference == DisplayCurrency.ghs &&
+      resolved.kind == EquivalenceKind.unavailable) {
+    return '\u2014';
+  }
+  return resolved.primary;
+}
+
 /// A USDC-native amount as one line of text for lists: cedi first for a cedi
-/// customer (a current estimate while the rate is fresh), USDC when the
-/// customer chose USDC or no rate is usable, and a dash when it is unknown.
-/// Never a dollar sign and never an invented zero.
+/// customer (a current estimate while the rate is fresh, an em dash until it
+/// is known), USDC only when the customer chose USDC, and a dash when the
+/// amount is unknown. Never a dollar sign and never an invented zero.
 final nativeAmountTextProvider = Provider<String Function(double?)>((ref) {
   final preference = ref.watch(currencyProvider);
   final snapshot = ref.watch(fxRateProvider).valueOrNull;
-  return (usdc) => usdc == null
-      ? '\u2014'
-      : resolveNativeAmount(
-          amountUsdc: usdc,
-          preference: preference,
-          snapshot: snapshot,
-        ).primary;
+  return (usdc) =>
+      nativeAmountLine(usdc: usdc, preference: preference, snapshot: snapshot);
 });
