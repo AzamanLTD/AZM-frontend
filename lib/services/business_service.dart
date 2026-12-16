@@ -672,6 +672,10 @@ class StaffAccess {
   ];
   bool get canRunTrips => can('transit.manifests.view') && canAny(crewRights);
 
+  /// A dispatcher choosing the vehicle for a trip.
+  bool get canAssignVehicles =>
+      can('transit.fleet.manage') && can('transit.drivers.manage');
+
   /// The hotel's front desk: arrivals, departures, check-in by ID check,
   /// checkout and room moves.
   bool get canRunFrontDesk => can('hotel.front_desk.manage');

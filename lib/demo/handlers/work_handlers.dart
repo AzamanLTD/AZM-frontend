@@ -46,6 +46,7 @@
 
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/handlers/work_eat_handlers.dart';
+import 'package:azaman/demo/handlers/work_ride_handlers.dart';
 import 'package:azaman/demo/handlers/work_shop_handlers.dart';
 import 'package:azaman/demo/handlers/work_stay_handlers.dart';
 import 'package:azaman/demo/demo_state.dart';
@@ -936,7 +937,7 @@ Map<String, dynamic> _openItems(_Job j, DemoState state) {
     'Eat' => eatOpenItems(state),
     'Shop' => workShopOpenItems(state),
     'Stay' => workStayOpenItems(state),
-    'Ride' => ['Accra to Kumasi 18:30: 3 passengers not boarded'],
+    'Ride' => workRideOpenItems(state),
     _ => ['Pump 3: closing meter reading not recorded'],
   };
   return {
@@ -1019,6 +1020,8 @@ DemoReply? workHandler(DemoCall call) {
   if (shop != null) return shop;
   final stay = workStayHandler(call);
   if (stay != null) return stay;
+  final ride = workRideHandler(call);
+  if (ride != null) return ride;
 
   final job = _jobFor(call);
   final get = call.method == 'GET';
