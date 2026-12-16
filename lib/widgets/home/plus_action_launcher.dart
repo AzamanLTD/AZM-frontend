@@ -24,7 +24,6 @@ import 'package:go_router/go_router.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/money_access_provider.dart';
-import 'package:azaman/services/money_unlock.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -33,6 +32,8 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/widgets/home/launcher_lock_face.dart';
+import 'package:azaman/visual/az_tier.dart';
 
 class PlusLauncherAction {
   final IconData icon;
@@ -126,6 +127,11 @@ class PlusLauncherTrigger extends ConsumerStatefulWidget {
       _PlusLauncherTriggerState();
 }
 
+/// The shackle opens and the face changes over in about 420 ms (Full); Lite is
+/// a short cross-fade.
+const Duration _kLockMorphFull = Duration(milliseconds: 420);
+const Duration _kLockMorphLite = Duration(milliseconds: 180);
+
 class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
     with TickerProviderStateMixin {
   /// The single well-owned animation clock for the cumulative logo fill.
@@ -151,19 +157,23 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
   bool get _unlockChoreographyRunning =>
       _unlockMorph.isAnimating || _fill.isAnimating || _celebrating || _filling;
 
-  /// Beat one of the unlock: 0 at rest, 1 when the lock is fully open. While it
-  /// runs the badge shrinks and fades away. It does not fill the mark — that is
-  /// beat two, the Azaman logo's OWN animation, which is what tells the member
-  /// they now have access to the transactional features.
-  late final AnimationController _unlockMorph = AnimationController(
-    vsync: this,
-    duration: MotionTokens.standard,
-    value: 0,
-  );
+  /// The face morph: 0 = the closed lock (money locked), 1 = the Azaman logo
+  /// (money unlocked). It is seeded from the persisted lock state in initState,
+  /// so the very first frame already shows the right face. An unlock plays it
+  /// forward; a re-lock plays it back. Full lifts the shackle, Lite cross-fades,
+  /// Still sets the value outright.
+  late final AnimationController _unlockMorph;
 
   @override
   void initState() {
     super.initState();
+    final unlocked = ref.read(moneyAccessProvider).canViewMoney;
+    _wasUnlocked = unlocked;
+    _unlockMorph = AnimationController(
+      vsync: this,
+      duration: _kLockMorphFull,
+      value: unlocked ? 1 : 0,
+    );
     widget.controller.addListener(_sync);
   }
 
@@ -175,45 +185,68 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
     super.dispose();
   }
 
-  /// The full unlock choreography, in the order the owner specified:
+  /// The unlock choreography:
   ///
-  ///   1. LOCKED — the closed badge sits on the mark.
-  ///   2. UNLOCKED — the badge opens (shrinks, fades).
-  ///   3. THE AZAMAN LOGO, playing its own animation — the cumulative
-  ///      bottom-up fill, the same brand motion the launcher uses when the
-  ///      actions open. It fills, holds a beat, and releases back to the idle
-  ///      mark, because the fill is also the menu-open state; the IDLE mark is
-  ///      what the unlocked trigger rests at.
+  ///   1. LOCKED: the main face is the closed lock.
+  ///   2. UNLOCKING: the shackle lifts and swings open, then the lock morphs
+  ///      into the Azaman logo (Lite: a plain cross-fade).
+  ///   3. THE AZAMAN LOGO plays its own cumulative fill (Full only), holds a
+  ///      beat and releases to the idle mark, which is where the unlocked
+  ///      trigger rests.
   ///
-  /// Reduced motion keeps the state change and drops both travels: the badge is
-  /// gone on the frame the state flips and the mark never fills.
+  /// Still keeps the state change and drops every travel: the face swaps on the
+  /// frame the state flips and the mark never fills.
   Future<void> _playUnlockMorph() async {
-    if (_unlockChoreographyRunning) return;
-    {
-      if (_reduceMotion) {
-        _unlockMorph.value = 0;
-        return;
-      }
-      await _unlockMorph.forward(from: 0);
+    if (_instantFace) {
+      _unlockMorph.value = 1;
+      return;
+    }
+    _unlockMorph.duration = _morphDuration;
+    try {
+      await _unlockMorph.forward().orCancel;
+    } on TickerCanceled {
+      return; // re-locked mid-way: the reverse owns the face now
+    }
+    if (!mounted || !_wasUnlocked || widget.controller.isOpen) return;
+    // Lite is the simple cross-fade, no logo celebration.
+    if (_tier != AzTier.full) return;
+    if (_fill.isAnimating || _filling) return;
+    _filling = true;
+    _celebrating = true;
+    try {
+      await _fill.forward(from: 0);
       if (!mounted || widget.controller.isOpen) return;
-      // Beat three: the brand mark's own animation, played exactly as the
-      // launcher plays it, so "the logo animated" means the same thing here as
-      // everywhere else in the app.
-      if (_fill.isAnimating || _filling) return;
-      _filling = true;
-      _celebrating = true;
-      try {
-        await _fill.forward(from: 0);
-        if (!mounted || widget.controller.isOpen) return;
-        await Future<void>.delayed(MotionTokens.control);
-        if (!mounted || widget.controller.isOpen) return;
-        await _fill.reverse();
-      } finally {
-        _filling = false;
-        _celebrating = false;
-      }
+      await Future<void>.delayed(MotionTokens.control);
+      if (!mounted || widget.controller.isOpen) return;
+      await _fill.reverse();
+    } finally {
+      _filling = false;
+      _celebrating = false;
     }
   }
+
+  /// Re-lock (auto-lock or manual): the logo morphs back to the closed lock.
+  Future<void> _playRelockMorph() async {
+    _interruptCelebration();
+    if (_instantFace) {
+      _unlockMorph.value = 0;
+      return;
+    }
+    _unlockMorph.duration = _morphDuration;
+    try {
+      await _unlockMorph.reverse().orCancel;
+    } on TickerCanceled {
+      return;
+    }
+  }
+
+  /// Still (reduced motion, or the member chose Still) swaps with no travel.
+  bool get _instantFace => !_travelEnabled || _tier == AzTier.still;
+
+  Duration get _morphDuration =>
+      _tier == AzTier.full ? _kLockMorphFull : _kLockMorphLite;
+
+  AzTier _tier = AzTier.lite;
 
   /// A tap during the celebration cancels it and yields to the menu, rather
   /// than being dropped on the floor.
@@ -253,9 +286,8 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
   /// The last access state this trigger rendered, so the unlock is detected as a
   /// real edge (see build).
   bool _wasUnlocked = false;
-  bool _accessSeeded = false;
 
-  bool get _reduceMotion => !_travelEnabled;
+  bool get _reduceMotion => !_travelEnabled || _tier == AzTier.still;
 
   Future<void> _playLogoFill() async {
     if (_filling || widget.controller.isOpen) return;
@@ -283,6 +315,7 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     _travelEnabled = AzMotion.of(context).travel;
+    _tier = azTierOf(context, ref);
     // WATCH, not read: the badge and the label are part of the trigger's
     // appearance, so a lock state change must repaint it.
     final access = ref.watch(moneyAccessProvider);
@@ -297,15 +330,13 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
     // same controller instance, mutated in place, so both report the new state
     // by the time a listener runs. An unlocked->unlocked "transition" is what
     // that comparison actually produces.
-    if (!_accessSeeded) {
-      _accessSeeded = true;
-      _wasUnlocked = access.canViewMoney;
-    }
     ref.listen<MoneyAccessController>(moneyAccessProvider, (_, next) {
       final unlocked = next.canViewMoney;
       final becameUnlocked = unlocked && !_wasUnlocked;
+      final becameLocked = next.isLocked && _wasUnlocked;
       _wasUnlocked = unlocked;
       if (becameUnlocked) _playUnlockMorph();
+      if (becameLocked) _playRelockMorph();
     });
 
     return AnimatedBuilder(
@@ -318,17 +349,13 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
         // After an unlock the same fill plays as the access signal, so the mark
         // reads the same way for "unlocked" as it does for "open".
         final t = open ? 1.0 : _fill.value;
-        // The lock badge is present only while the money is actually locked,
-        // and it opens (fades + shrinks) across the first half of the morph.
-        final badgeT = morph.clamp(0.0, 1.0);
-        final badgeOpacity = moneyUnlocked ? 0.0 : 1.0 - badgeT;
         return Semantics(
           button: true,
           excludeSemantics: true,
           // The trigger is icon-only — the semantic label is the entire
           // affordance. It announces the CURRENT state honestly.
           label: !moneyUnlocked
-              ? (moneyAuthenticating ? 'Unlocking' : 'Unlock your money')
+              ? (moneyAuthenticating ? 'Unlocking' : 'Money locked, tap to unlock')
               : (open ? 'Close actions' : 'Open actions'),
           child: GestureDetector(
             key: const ValueKey('plus-launcher-trigger'),
@@ -387,9 +414,7 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
             // Phase 3 glass: the trigger is an AzGlassIconButton made of
             // the same glass as the nav pill beside it (blur, rim, sheen,
             // short shadow), in the theme accent (`vivid`) so it still reads
-            // as the primary control and the onAccent mark stays legible. The
-            // lock badge sits OUTSIDE the glass circle (the glass clips to
-            // its circle; the badge overhangs the corner as before).
+            // as the primary control and the onAccent mark stays legible.
             child: SizedBox(
               width: widget.size,
               height: widget.size,
@@ -408,55 +433,27 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
                     // rotation is applied to the mark ONLY, never the
                     // clickable container (hit geometry unchanged); it does
                     // not animate.
-                    child: Transform.rotate(
-                      angle: math.pi / 4, // fixed 45° clockwise — no animation
-                      child: AzLogoMark(
-                        size: Size.square(widget.size * 0.5),
-                        outlineColor: colors.onAccent,
-                        fillColor: colors.onAccent,
-                        fill3: _cumulativeFill(0, t),
-                        fill2: _cumulativeFill(1, t),
-                        fill1: _cumulativeFill(2, t),
-                      ),
-                    ),
-                  ),
-                  // THE LOCKED LOOK. A small badge, not a different control:
-                  // the member still taps the same 54px mark, and the badge
-                  // says what that tap will do. It shrinks and fades as the
-                  // lock opens, so the unlock is visible rather than implied.
-                  if (badgeOpacity > 0)
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: IgnorePointer(
-                        child: Opacity(
-                          opacity: badgeOpacity,
-                          child: Transform.scale(
-                            scale: 1 - 0.35 * badgeT,
-                            child: Container(
-                              key: const ValueKey('plus-launcher-lock-badge'),
-                              width: widget.size * 0.34,
-                              height: widget.size * 0.34,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: colors.surface,
-                                border: Border.all(
-                                  color: colors.accent.withValues(alpha: 0.55),
-                                  width: 1,
-                                ),
-                              ),
-                              child: Center(
-                                child: Icon(
-                                  Icons.lock_rounded,
-                                  size: widget.size * 0.17,
-                                  color: colors.accent,
-                                ),
-                              ),
-                            ),
-                          ),
+                    // The MAIN FACE: the closed lock while the money is locked,
+                    // the Azaman logo once it is unlocked, and the morph between
+                    // them (see LauncherLockFace). Same box and tone either way.
+                    child: LauncherLockFace(
+                      progress: morph,
+                      tier: _tier,
+                      size: widget.size * 0.5,
+                      color: colors.onAccent,
+                      logo: Transform.rotate(
+                        angle: math.pi / 4, // fixed 45° clockwise — no animation
+                        child: AzLogoMark(
+                          size: Size.square(widget.size * 0.5),
+                          outlineColor: colors.onAccent,
+                          fillColor: colors.onAccent,
+                          fill3: _cumulativeFill(0, t),
+                          fill2: _cumulativeFill(1, t),
+                          fill1: _cumulativeFill(2, t),
                         ),
                       ),
                     ),
+                  ),
                 ],
               ),
             ),

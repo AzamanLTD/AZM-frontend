@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 import 'package:azaman/widgets/home/plus_action_launcher.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -67,11 +68,15 @@ Future<void> _pumpShell(
   WidgetTester tester, {
   required List<PlusLauncherAction> actions,
   Size size = const Size(400, 900),
+  bool unlocked = false,
 }) async {
   final controller = PlusLauncherController();
   _lastController = controller;
+  final access = MoneyAccessController();
+  if (unlocked) access.finishUnlock(access.beginUnlock());
   await tester.pumpWidget(
     ProviderScope(
+      overrides: [moneyAccessProvider.overrideWith((ref) => access)],
       child: MaterialApp(
         theme: ThemeProvider.getThemeData(AzamanTheme.light),
         home: MediaQuery(
@@ -124,7 +129,9 @@ void main() {
     // The trigger (with the mark) mounts beside a bottom bar, exactly
     // like the real shell — the §2A orientation lives in the trigger's
     // mark, not the overlay.
-    await _pumpShell(tester, actions: const []);
+    // The logo is the face of an UNLOCKED launcher; while the money is locked
+    // the closed lock takes its place (plus_launcher_lock_test.dart).
+    await _pumpShell(tester, actions: const [], unlocked: true);
 
     final logo = find.descendant(
       of: find.byType(PlusLauncherTrigger),
