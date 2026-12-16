@@ -37,6 +37,7 @@ import 'package:azaman/widgets/disappearing_message_timer_sheet.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
 import 'package:azaman/widgets/typing_indicator_bubble.dart';
+import 'package:azaman/widgets/top_edge_fade.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
@@ -51,6 +52,9 @@ import 'package:flutter/services.dart';
 /// pills) lands IN the conversation: whatever is sent or requested appears
 /// right there as its money card.
 enum ChatStartAction { send, request, ticket }
+
+/// How tall the soft fade above the composer is, in dp.
+const double _kComposerFade = 20;
 
 class FriendChatScreen extends ConsumerStatefulWidget {
   final String friendshipId;
@@ -851,91 +855,101 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                               name: widget.friendUsername,
                               failed: chatState.errorMessage != null,
                             )
-                          : ListView.builder(
-                              controller: _scrollController,
-                              reverse: true,
-                              // The top gap clears the floating Recap pill, so the oldest card
-                              // is never drawn under it.
-                              padding: const EdgeInsets.fromLTRB(4, 52, 4, 8),
-                              itemCount:
-                                  chatState.messages.length +
-                                  (chatState.hasMore ? 1 : 0),
-                              itemBuilder: (ctx, i) {
-                                if (i == chatState.messages.length) {
-                                  return const Padding(
-                                    padding: EdgeInsets.all(12),
-                                    child: Center(
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
+                          : TopEdgeFade.bottom(
+                              extent: _kComposerFade,
+                              child: ListView.builder(
+                                controller: _scrollController,
+                                reverse: true,
+                                // The top gap clears the floating Recap pill, so the oldest card
+                                // is never drawn under it.
+                                // The bottom gap equals the composer fade, so the newest
+                                // message rests fully clear of it.
+                                padding: const EdgeInsets.fromLTRB(
+                                  4,
+                                  52,
+                                  4,
+                                  8 + _kComposerFade,
+                                ),
+                                itemCount:
+                                    chatState.messages.length +
+                                    (chatState.hasMore ? 1 : 0),
+                                itemBuilder: (ctx, i) {
+                                  if (i == chatState.messages.length) {
+                                    return const Padding(
+                                      padding: EdgeInsets.all(12),
+                                      child: Center(
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
                                       ),
-                                    ),
-                                  );
-                                }
-                                final msg = chatState.messages[i];
-                                final msgDate = msg.timestamp;
-                                final prevMsg =
-                                    i < chatState.messages.length - 1
-                                    ? chatState.messages[i + 1]
-                                    : null;
-                                final showDateHeader =
-                                    prevMsg == null ||
-                                    msgDate.day != prevMsg.timestamp.day ||
-                                    msgDate.month != prevMsg.timestamp.month;
+                                    );
+                                  }
+                                  final msg = chatState.messages[i];
+                                  final msgDate = msg.timestamp;
+                                  final prevMsg =
+                                      i < chatState.messages.length - 1
+                                      ? chatState.messages[i + 1]
+                                      : null;
+                                  final showDateHeader =
+                                      prevMsg == null ||
+                                      msgDate.day != prevMsg.timestamp.day ||
+                                      msgDate.month != prevMsg.timestamp.month;
 
-                                return Column(
-                                  children: [
-                                    if (showDateHeader)
-                                      ChatDateHeader(date: msgDate),
-                                    PremiumMessageBubble(
-                                      key: ValueKey(msg.localId),
-                                      isHighlighted:
-                                          _highlightedMessageId ==
-                                              msg.localId ||
-                                          _highlightedMessageId == msg.id,
-                                      message: msg,
-                                      joinsOlder: ChatRun.joins(msg, prevMsg),
-                                      joinsNewer: ChatRun.joins(
-                                        msg,
-                                        i > 0
-                                            ? chatState.messages[i - 1]
-                                            : null,
+                                  return Column(
+                                    children: [
+                                      if (showDateHeader)
+                                        ChatDateHeader(date: msgDate),
+                                      PremiumMessageBubble(
+                                        key: ValueKey(msg.localId),
+                                        isHighlighted:
+                                            _highlightedMessageId ==
+                                                msg.localId ||
+                                            _highlightedMessageId == msg.id,
+                                        message: msg,
+                                        joinsOlder: ChatRun.joins(msg, prevMsg),
+                                        joinsNewer: ChatRun.joins(
+                                          msg,
+                                          i > 0
+                                              ? chatState.messages[i - 1]
+                                              : null,
+                                        ),
+                                        myUserId: myUserId,
+                                        showAvatar: false,
+                                        showSenderName: false,
+                                        onReply: (m) =>
+                                            setState(() => _replyTo = m),
+                                        onReact: (id, emoji) => ref
+                                            .read(
+                                              premiumChatProvider(
+                                                params,
+                                              ).notifier,
+                                            )
+                                            .reactToMessage(id, emoji),
+                                        onEdit: (m) => _showEditDialog(
+                                          context,
+                                          c,
+                                          m,
+                                          params,
+                                        ),
+                                        onDelete: (id) => ref
+                                            .read(
+                                              premiumChatProvider(
+                                                params,
+                                              ).notifier,
+                                            )
+                                            .deleteMessage(id),
+                                        onRetry: () => ref
+                                            .read(
+                                              premiumChatProvider(
+                                                params,
+                                              ).notifier,
+                                            )
+                                            .retryMessage(msg.localId),
                                       ),
-                                      myUserId: myUserId,
-                                      showAvatar: false,
-                                      showSenderName: false,
-                                      onReply: (m) =>
-                                          setState(() => _replyTo = m),
-                                      onReact: (id, emoji) => ref
-                                          .read(
-                                            premiumChatProvider(
-                                              params,
-                                            ).notifier,
-                                          )
-                                          .reactToMessage(id, emoji),
-                                      onEdit: (m) => _showEditDialog(
-                                        context,
-                                        c,
-                                        m,
-                                        params,
-                                      ),
-                                      onDelete: (id) => ref
-                                          .read(
-                                            premiumChatProvider(
-                                              params,
-                                            ).notifier,
-                                          )
-                                          .deleteMessage(id),
-                                      onRetry: () => ref
-                                          .read(
-                                            premiumChatProvider(
-                                              params,
-                                            ).notifier,
-                                          )
-                                          .retryMessage(msg.localId),
-                                    ),
-                                  ],
-                                );
-                              },
+                                    ],
+                                  );
+                                },
+                              ),
                             ),
                     ),
                     Positioned(
