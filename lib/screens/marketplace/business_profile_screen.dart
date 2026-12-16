@@ -811,6 +811,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           onOpenOrderSheet: _openCatalogView,
           onOpenCatalogView: _openCatalogView,
           onOrderProduct: (p) => _openOrderSheet(product: p),
+          onOpenProduct: (p) => _openOrderSheet(product: p),
           hostsTrayRail: false,
         ),
         const SizedBox(height: 20),

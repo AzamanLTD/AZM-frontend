@@ -26,6 +26,9 @@ class BusinessBookTab extends ConsumerStatefulWidget {
   final List<CatalogSection> menuSections;
   final List<BusinessProduct> uncategorisedProducts;
   final void Function(BusinessProduct product)? onOrderProduct;
+
+  /// Opens a product on the shop's own page (passed to the stage).
+  final void Function(BusinessProduct product)? onOpenProduct;
   final Future<void> Function(
     BusinessProduct product,
     Map<String, String> selections,
@@ -49,6 +52,7 @@ class BusinessBookTab extends ConsumerStatefulWidget {
     this.menuSections = const [],
     this.uncategorisedProducts = const [],
     this.onOrderProduct,
+    this.onOpenProduct,
     this.onDineInAddToTab,
     this.dineInContext,
     this.hostsTrayRail = true,
@@ -209,6 +213,7 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
       menuSections: widget.menuSections,
       uncategorisedProducts: widget.uncategorisedProducts,
       onOrderProduct: widget.onOrderProduct,
+      onOpenProduct: widget.onOpenProduct,
       onAddToTray: handleRestaurantOrder,
       restaurantDishesById: dishesById,
       dineInContext: blueprint.customerContext.enabled
