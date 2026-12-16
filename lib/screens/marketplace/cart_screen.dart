@@ -128,6 +128,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   static bool _choosesFulfilment(String? preset) => preset != 'DINING_JOURNEY';
 
+  /// A restaurant tray the member started in Delivery mode. The menu's
+  /// Delivery / Pickup / At a table switch is written to each line as a note,
+  /// so the tray reads it back and asks for an address only when it is a
+  /// delivery.
+  static bool _isEatDelivery(CartState cart) =>
+      cart.experiencePreset == 'DINING_JOURNEY' &&
+      cart.items.any((i) => i.notes == 'Delivery');
+
   @override
   void dispose() {
     _deliveryAddressCtrl.dispose();
@@ -208,6 +216,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Choose where to deliver.')));
+      return;
+    }
+
+    if (_isEatDelivery(cart) && _deliveryAddressCtrl.text.trim().isEmpty) {
+      AzamanHaptics.warn();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add where the food should go.')),
+      );
       return;
     }
 
@@ -587,7 +603,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   Widget build(BuildContext context) {
     final cart = ref.watch(cartProvider);
     final colors = ref.watch(themeProvider.select((t) => t.colors));
-    final presentation = _CartPresentation.fromPreset(cart.experiencePreset);
+    final presentation = _CartPresentation.fromPreset(
+      cart.experiencePreset,
+      eatDelivery: _isEatDelivery(cart),
+    );
     final motion = MotionTokens.accessibleDuration(
       context,
       MotionTokens.standard,
@@ -831,8 +850,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             ),
             const SizedBox(height: 12),
           ],
-          if (!_choosesFulfilment(cart.experiencePreset) ||
-              _fulfilment == 'DELIVERY') ...[
+          if (_isEatDelivery(cart) ||
+              (_choosesFulfilment(cart.experiencePreset) &&
+                  _fulfilment == 'DELIVERY')) ...[
             Container(
               decoration: BoxDecoration(
                 color: colors.surface,
@@ -848,7 +868,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 decoration: InputDecoration(
                   hintText: _choosesFulfilment(cart.experiencePreset)
                       ? 'Directions for the rider (optional)'
-                      : 'Delivery address (optional)',
+                      : 'Delivery address',
                   hintStyle: TextStyle(
                     color: colors.textTertiary,
                     fontSize: 14,
@@ -1089,14 +1109,21 @@ class _CartPresentation {
     required this.checkoutIcon,
   });
 
-  static _CartPresentation fromPreset(String? preset) {
+  static _CartPresentation fromPreset(
+    String? preset, {
+    bool eatDelivery = false,
+  }) {
     switch (preset) {
       case 'DINING_JOURNEY':
-        return const _CartPresentation(
+        return _CartPresentation(
           title: 'Your order tray',
           itemWord: 'Tray',
-          merchantHint: 'Your table order · ready to send to the kitchen',
-          detailsTitle: 'Where should it arrive?',
+          merchantHint: eatDelivery
+              ? 'Delivery order · ready to send to the kitchen'
+              : 'Pickup order · ready to send to the kitchen',
+          detailsTitle: eatDelivery
+              ? 'Where should it arrive?'
+              : 'Anything for the kitchen?',
           summaryTitle: 'Tray summary',
           notesHint: 'Kitchen notes, allergies, preferences…',
           checkoutLabel: 'Send order',
