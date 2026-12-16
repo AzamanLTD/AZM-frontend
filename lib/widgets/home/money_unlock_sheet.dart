@@ -10,7 +10,6 @@
 // rest of Home: one surface, one primary action, no decorative colour.
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
@@ -19,6 +18,7 @@ import 'package:azaman/services/money_unlock.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_code_boxes.dart';
 
 /// Opens the challenge sheet. Returns [MoneyUnlockOutcome.unlocked] ONLY when
 /// the backend accepted the proof.
@@ -67,6 +67,7 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
           ? null
           : widget.capabilities.configured.first);
   final _input = TextEditingController();
+  final _inputFocus = FocusNode();
   bool _busy = false;
   String? _error;
   AppUnlockSmsChallenge? _challenge;
@@ -79,6 +80,7 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
   @override
   void dispose() {
     _input.dispose();
+    _inputFocus.dispose();
     super.dispose();
   }
 
@@ -203,7 +205,12 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
       setState(() {
         _busy = false;
         _error = _messageFor(refusal);
+        // A refused code is not worth keeping: the boxes empty so the member
+        // types the whole code again instead of backspacing every digit.
+        _input.clear();
       });
+      // Back in the first box, so the member can type the code again at once.
+      _inputFocus.requestFocus();
       AzamanHaptics.selection();
       if (refusal.code == 'PIN_NOT_CONFIGURED') {
         // The server says this account has no PIN. Ask again rather than keep
@@ -349,29 +356,29 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
                   style: AzText.caption.copyWith(color: colors.textSecondary),
                 ),
               const SizedBox(height: 6),
-              TextField(
-                key: const ValueKey('money-unlock-input'),
+              // One box per digit, driven by the same controller as before.
+              // The code is dots, except an authenticator code, which the
+              // member reads off another app and may want to check.
+              AzCodeBoxes(
+                key: ValueKey('money-unlock-boxes-${_method?.name}'),
+                fieldKey: const ValueKey('money-unlock-input'),
                 controller: _input,
+                focusNode: _inputFocus,
+                length: _maxLengthFor(_method),
                 autofocus: true,
-                obscureText: _method != AppUnlockMethod.totp,
-                obscuringCharacter: '•',
-                keyboardType: TextInputType.number,
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(_maxLengthFor(_method)),
-                ],
-                style: AzText.money(colors.textPrimary, size: 20),
-                decoration: InputDecoration(
-                  hintText: _hintFor(_method ?? AppUnlockMethod.pin),
-                  hintStyle: AzText.bodyS.copyWith(color: colors.textTertiary),
-                  filled: true,
-                  fillColor: colors.softSurface,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
+                obscure: _method != AppUnlockMethod.totp,
+                oneTimeCode:
+                    _method == AppUnlockMethod.totp ||
+                    _method == AppUnlockMethod.sms,
+                hasError: _error != null,
                 onSubmitted: (_) => _submit(),
+              ),
+              const SizedBox(height: 8),
+              Center(
+                child: Text(
+                  _hintFor(_method ?? AppUnlockMethod.pin),
+                  style: AzText.bodyS.copyWith(color: colors.textTertiary),
+                ),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 8),
