@@ -91,6 +91,17 @@ class DemoState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Work mode: when on, the demo server says the member is an employee, so
+  /// the Workplace rows and the worker hub open populated. Off by default,
+  /// like a customer who works nowhere. Kept for the session.
+  bool _workMode = false;
+  bool get workMode => _workMode;
+  set workMode(bool value) {
+    if (_workMode == value) return;
+    _workMode = value;
+    notifyListeners();
+  }
+
   /// Early-access features the member joined this session (wire names).
   final Set<String> earlyAccessJoined = <String>{};
 
@@ -135,6 +146,7 @@ class DemoState extends ChangeNotifier {
     _network = DemoNetwork.normal;
     _failNext = false;
     _launchEdition = false;
+    _workMode = false;
     _changeCount = 0;
     earlyAccessJoined.clear();
     _buckets.clear();

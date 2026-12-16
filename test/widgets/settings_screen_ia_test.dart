@@ -141,8 +141,7 @@ void main() {
       // Account header card.
       '@kofi',
       'AZM-8273941',
-      // Work and business group.
-      'Vendor tools',
+      // Work and business group (the vendor tools row was removed).
       // Account and Azaman ID group.
       'Edit Profile',
       'My QR code',

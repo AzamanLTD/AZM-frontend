@@ -768,16 +768,11 @@ class _LowerSection extends ConsumerWidget {
                 _NavRow(
                   tone: tone,
                   dest: SettingsDestination.workplace,
+                  trailingText: ref
+                      .watch(currentWorkplaceProvider)
+                      ?.businessName,
                   onTap: SettingsDestination.workplace.open,
                 ),
-              _ToggleRow(
-                tone: tone,
-                icon: HugeIconsStroke.store01,
-                title: 'Vendor tools',
-                subtitle: 'Show the vendor pull tab on Home',
-                value: settings.vendorTagEnabled,
-                onChanged: settings.setVendorTagEnabled,
-              ),
             ],
           ),
 
@@ -1428,7 +1423,6 @@ class _ToggleRow extends StatelessWidget {
     );
   }
 }
-
 
 // ── Public row kit (the Profile page wears the same rows) ──────────────────
 

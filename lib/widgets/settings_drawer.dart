@@ -121,7 +121,9 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final user = ref.watch(currentUserProvider).value;
-    final username = (user?.username.isNotEmpty ?? false) ? user!.username : 'Guest';
+    final username = (user?.username.isNotEmpty ?? false)
+        ? user!.username
+        : 'Guest';
 
     // Material (not a bare ColoredBox): outside the Scaffold the rows'
     // ink still needs a sheet to print on.
@@ -137,84 +139,94 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(24, 20, 16, 12),
                 child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _Header(
-                    colors: colors,
-                    user: user,
-                    username: username,
-                    onOpenProfile: () => _go(destination: const ProfileScreen()),
-                  ),
-                  const SizedBox(height: 22),
-                  _Row(
-                    colors: colors,
-                    icon: Icons.person_outline_rounded,
-                    label: 'Profile',
-                    onTap: () => _go(destination: const ProfileScreen()),
-                  ),
-                  // Launch edition: Accounts holds only waiting features.
-                  if (!ref.watch(accountsPageWaitsProvider))
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Header(
+                      colors: colors,
+                      user: user,
+                      username: username,
+                      onOpenProfile: () =>
+                          _go(destination: const ProfileScreen()),
+                    ),
+                    const SizedBox(height: 22),
                     _Row(
                       colors: colors,
-                      icon: Icons.account_balance_wallet_outlined,
-                      label: 'Accounts',
-                      // Deposits and payout destinations: one concept.
-                      onTap: () => _go(destination: const AccountsScreen()),
+                      icon: Icons.person_outline_rounded,
+                      label: 'Profile',
+                      onTap: () => _go(destination: const ProfileScreen()),
                     ),
-                  _Row(
-                    colors: colors,
-                    icon: Icons.verified_outlined,
-                    label: 'Verification',
-                    status: _kycStatus(user?.kycStatus, colors),
-                    onTap: () => _go(destination: const KycVerificationScreen()),
-                  ),
-                  _Row(
-                    colors: colors,
-                    icon: Icons.lock_outline_rounded,
-                    label: 'Security & PIN',
-                    status: _biometricsOn
-                        ? _Status('Biometrics on', colors.textSecondary)
-                        : null,
-                    onTap: () => _go(destination: const SecuritySettingsScreen()),
-                  ),
-                  _Row(
-                    colors: colors,
-                    icon: Icons.storefront_outlined,
-                    label: 'Azaman Store',
-                    onTap: () => _go(destination: const AzamanStoreScreen()),
-                  ),
-                  _Row(
-                    colors: colors,
-                    icon: Icons.card_giftcard_outlined,
-                    label: 'Refer & Earn',
-                    onTap: () => _go(destination: const ReferralScreen()),
-                  ),
-                  // Employees only; renders nothing otherwise.
-                  _WorkplaceRow(colors: colors, onOpen: () => _go(route: AzRoutes.workerHub)),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(0, 14, 8, 14),
-                    child: Divider(height: 1, thickness: 0.6, color: colors.divider),
-                  ),
-                  _Row(
-                    colors: colors,
-                    secondary: true,
-                    icon: Icons.payments_outlined,
-                    label: 'Currency',
-                    status: _Status(
-                      ref.watch(currencyProvider).name.toUpperCase(),
-                      colors.textSecondary,
+                    // Launch edition: Accounts holds only waiting features.
+                    if (!ref.watch(accountsPageWaitsProvider))
+                      _Row(
+                        colors: colors,
+                        icon: Icons.account_balance_wallet_outlined,
+                        label: 'Accounts',
+                        // Deposits and payout destinations: one concept.
+                        onTap: () => _go(destination: const AccountsScreen()),
+                      ),
+                    _Row(
+                      colors: colors,
+                      icon: Icons.verified_outlined,
+                      label: 'Verification',
+                      status: _kycStatus(user?.kycStatus, colors),
+                      onTap: () =>
+                          _go(destination: const KycVerificationScreen()),
                     ),
-                    onTap: () => _pickCurrency(colors),
-                  ),
-                  _Row(
-                    colors: colors,
-                    secondary: true,
-                    icon: Icons.tune_rounded,
-                    label: 'All settings',
-                    onTap: () => _go(route: AzRoutes.settings),
-                  ),
-                ],
-              ),
+                    _Row(
+                      colors: colors,
+                      icon: Icons.lock_outline_rounded,
+                      label: 'Security & PIN',
+                      status: _biometricsOn
+                          ? _Status('Biometrics on', colors.textSecondary)
+                          : null,
+                      onTap: () =>
+                          _go(destination: const SecuritySettingsScreen()),
+                    ),
+                    _Row(
+                      colors: colors,
+                      icon: Icons.storefront_outlined,
+                      label: 'Azaman Store',
+                      onTap: () => _go(destination: const AzamanStoreScreen()),
+                    ),
+                    _Row(
+                      colors: colors,
+                      icon: Icons.card_giftcard_outlined,
+                      label: 'Refer & Earn',
+                      onTap: () => _go(destination: const ReferralScreen()),
+                    ),
+                    // Employees only; renders nothing otherwise.
+                    _WorkplaceRow(
+                      colors: colors,
+                      onOpen: () => _go(route: AzRoutes.workerHub),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(0, 14, 8, 14),
+                      child: Divider(
+                        height: 1,
+                        thickness: 0.6,
+                        color: colors.divider,
+                      ),
+                    ),
+                    _Row(
+                      colors: colors,
+                      secondary: true,
+                      icon: Icons.payments_outlined,
+                      label: 'Currency',
+                      status: _Status(
+                        ref.watch(currencyProvider).name.toUpperCase(),
+                        colors.textSecondary,
+                      ),
+                      onTap: () => _pickCurrency(colors),
+                    ),
+                    _Row(
+                      colors: colors,
+                      secondary: true,
+                      icon: Icons.tune_rounded,
+                      label: 'All settings',
+                      onTap: () => _go(route: AzRoutes.settings),
+                    ),
+                  ],
+                ),
               ),
             ),
             _Footer(colors: colors),
@@ -264,7 +276,10 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
             const SizedBox(height: 10),
             for (final option in const ['USDC', 'GHS'])
               ListTile(
-                title: Text(option, style: TextStyle(color: colors.textPrimary)),
+                title: Text(
+                  option,
+                  style: TextStyle(color: colors.textPrimary),
+                ),
                 onTap: () => Navigator.pop(sheet, option),
               ),
             const SizedBox(height: 8),
@@ -312,7 +327,12 @@ class _Header extends StatelessWidget {
               child: GestureDetector(
                 key: const ValueKey('profile_hero_avatar'),
                 onTap: onOpenProfile,
-                child: _Avatar(colors: colors, user: user, username: username, size: 52),
+                child: _Avatar(
+                  colors: colors,
+                  user: user,
+                  username: username,
+                  size: 52,
+                ),
               ),
             ),
             const Spacer(),
@@ -365,7 +385,10 @@ class _Header extends StatelessWidget {
               style: TextStyle(color: colors.textSecondary, fontSize: 15),
             ),
             if (azamanId != null && azamanId.isNotEmpty) ...[
-              Text('·', style: TextStyle(color: colors.textTertiary, fontSize: 15)),
+              Text(
+                '·',
+                style: TextStyle(color: colors.textTertiary, fontSize: 15),
+              ),
               GestureDetector(
                 key: const ValueKey('profile_hero_azm'),
                 behavior: HitTestBehavior.opaque,
@@ -393,7 +416,11 @@ class _Header extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 4),
-                    Icon(Icons.copy_rounded, size: 13, color: colors.textTertiary),
+                    Icon(
+                      Icons.copy_rounded,
+                      size: 13,
+                      color: colors.textTertiary,
+                    ),
                   ],
                 ),
               ),
@@ -406,7 +433,12 @@ class _Header extends StatelessWidget {
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.colors, required this.user, required this.username, required this.size});
+  const _Avatar({
+    required this.colors,
+    required this.user,
+    required this.username,
+    required this.size,
+  });
 
   final AzamanColors colors;
   final User? user;
@@ -416,17 +448,26 @@ class _Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = user?.profilePictureUrl;
-    final initial = username.trim().isEmpty ? 'A' : username.trim()[0].toUpperCase();
+    final initial = username.trim().isEmpty
+        ? 'A'
+        : username.trim()[0].toUpperCase();
     final monogram = Center(
       child: Text(
         initial,
-        style: TextStyle(color: colors.textPrimary, fontSize: size * 0.4, fontWeight: FontWeight.w800),
+        style: TextStyle(
+          color: colors.textPrimary,
+          fontSize: size * 0.4,
+          fontWeight: FontWeight.w800,
+        ),
       ),
     );
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: colors.softSurface),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: colors.softSurface,
+      ),
       clipBehavior: Clip.antiAlias,
       child: (url != null && url.isNotEmpty)
           ? AzamanNetworkImage(
@@ -480,7 +521,10 @@ class _Row extends StatelessWidget {
         highlightColor: colors.textPrimary.withValues(alpha: 0.06),
         splashColor: colors.textPrimary.withValues(alpha: 0.04),
         child: Padding(
-          padding: EdgeInsets.symmetric(vertical: secondary ? 12 : 14, horizontal: 4),
+          padding: EdgeInsets.symmetric(
+            vertical: secondary ? 12 : 14,
+            horizontal: 4,
+          ),
           child: Row(
             children: [
               Icon(icon, size: secondary ? 22 : 26, color: colors.textPrimary),
@@ -527,13 +571,17 @@ class _WorkplaceRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ref.watch(myEmployeeProvider).maybeWhen(
+    return ref
+        .watch(myEmployeeProvider)
+        .maybeWhen(
           data: (employee) => employee == null
               ? const SizedBox.shrink()
               : _Row(
                   colors: colors,
                   icon: Icons.badge_outlined,
-                  label: 'Workplace',
+                  label: ref.watch(currentWorkplaceProvider) == null
+                      ? 'Workplace'
+                      : 'Workplace · ${ref.watch(currentWorkplaceProvider)!.businessName}',
                   onTap: onOpen,
                 ),
           orElse: () => const SizedBox.shrink(),
@@ -576,7 +624,11 @@ class _Footer extends ConsumerWidget {
           const Spacer(),
           Text(
             'Azaman 3.1',
-            style: TextStyle(color: colors.textTertiary, fontSize: 11, letterSpacing: 0.6),
+            style: TextStyle(
+              color: colors.textTertiary,
+              fontSize: 11,
+              letterSpacing: 0.6,
+            ),
           ),
         ],
       ),

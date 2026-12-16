@@ -56,7 +56,6 @@ class DemoSeedData {
   static Map<String, dynamic> preferences() => {
     'data': {
       'theme': 'system',
-      'vendorTagEnabled': true,
       'shortcuts': ['deposit', 'withdraw', 'send', 'susu'],
       'notifications': {'trades': true, 'messages': true, 'marketing': false},
     },

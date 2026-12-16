@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'dart:convert';
@@ -110,7 +111,10 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
           final history = ewa['ewaHistory'] as List<dynamic>? ?? [];
 
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: navBandScrollPadding(
+              context,
+              base: const EdgeInsets.all(16),
+            ),
             children: [
               Container(
                 padding: const EdgeInsets.all(20),
@@ -142,7 +146,7 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '\$${available.toStringAsFixed(2)}',
+                      'GH₵ ${available.toStringAsFixed(2)}',
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 36,
@@ -164,7 +168,7 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                                 ),
                               ),
                               Text(
-                                '\$${accrued.toStringAsFixed(2)}',
+                                'GH₵ ${accrued.toStringAsFixed(2)}',
                                 style: TextStyle(
                                   color: colors.textPrimary,
                                   fontSize: 14,
@@ -186,7 +190,7 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                                 ),
                               ),
                               Text(
-                                '\$${withdrawn.toStringAsFixed(2)}',
+                                'GH₵ ${withdrawn.toStringAsFixed(2)}',
                                 style: TextStyle(
                                   color: colors.warning,
                                   fontSize: 14,
@@ -326,7 +330,7 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                           ),
                         ),
                         Text(
-                          '\$${amount.abs().toStringAsFixed(2)}',
+                          'GH₵ ${amount.abs().toStringAsFixed(2)}',
                           style: TextStyle(
                             color: colors.accentSecondary,
                             fontSize: 14,

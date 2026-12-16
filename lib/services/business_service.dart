@@ -152,9 +152,14 @@ class BusinessService {
   /// the employer's business and the permissions they hold there. Null for an
   /// owner, for someone with no business, and for an older backend that
   /// sends no access block.
-  Future<StaffAccess?> getStaffAccess() async {
+  Future<StaffAccess?> getStaffAccess({String? workplaceId}) async {
     try {
-      final res = await _client.get('/business/me');
+      // A person with several jobs asks for the one they picked.
+      final res = await _client.get(
+        workplaceId == null
+            ? '/business/me'
+            : '/business/me?workplace=${Uri.encodeQueryComponent(workplaceId)}',
+      );
       final body = jsonDecode(res.body);
       if (body is! Map) return null;
       final access = body['access'];
