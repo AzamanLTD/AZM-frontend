@@ -1183,6 +1183,22 @@ class DemoSeedData {
         'isRead': true,
         'createdAt': _hoursAgo(200),
       },
+      {
+        'id': 'n-12',
+        'category': 'MONEY',
+        'title': 'Order cancelled: not paid in time',
+        'body':
+            'Order AZM-0998 was released because the payment did not arrive '
+            'within 30 minutes. Nothing was charged.',
+        'isRead': false,
+        'actionPayload': {
+          'action': 'ORDER_EXPIRED',
+          'orderId': 'ord-0998',
+          'orderRef': 'AZM-0998',
+          'reason': 'payment_not_received',
+        },
+        'createdAt': _hoursAgo(27),
+      },
     ],
   };
 
