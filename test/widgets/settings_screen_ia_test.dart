@@ -75,10 +75,10 @@ void main() {
   // Preferences, Security, Support, About. Every row from those groups still
   // exists, now under these seven headers.)
   const sections = <String>[
-    'Work and business',
     'Account and Azaman ID',
     'Privacy and security',
     'Notifications',
+    'Work and business',
     'Appearance',
     'Your data',
     'Help',
