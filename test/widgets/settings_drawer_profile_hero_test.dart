@@ -209,6 +209,20 @@ void main() {
     });
   });
 
+  group('profile row', () {
+    testWidgets('the Profile row opens the same Profile screen as the photo', (
+      tester,
+    ) async {
+      await _pumpDrawer(tester, user: _verifiedUser());
+
+      await tester.tap(find.text('Profile'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(find.byType(ProfileScreen), findsOneWidget);
+    });
+  });
+
   group('declutter and regrouping', () {
     testWidgets('HQ shortcuts, Vaults and Rewards are gone from the drawer', (
       tester,
