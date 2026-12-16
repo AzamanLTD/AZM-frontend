@@ -28,6 +28,7 @@
 // here. Nothing unconfirmed is ever stored.
 // =============================================================================
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -196,7 +197,10 @@ class EarlyAccessSignup extends Notifier<EarlyAccessSignupState> {
     ref.listen<bool>(earlyAccessSignedInProvider, (_, signedIn) {
       if (signedIn) refreshMine();
     });
-    _load();
+    // Start after build has returned: the first step of _load has nothing to
+    // await in a demo session and would otherwise read `state` before the
+    // provider has one (a StateError).
+    scheduleMicrotask(_load);
     return const EarlyAccessSignupState();
   }
 

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/config.dart';
 import 'package:azaman/launch/early_access_signup.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/services/api_client.dart';
@@ -220,6 +221,29 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
     expect(asked, isFalse);
   });
+
+  test(
+    'reading the sign-up provider in a demo session never throws before build ends',
+    () async {
+      // In a demo session the first load step has nothing to await, so it used
+      // to touch `state` while build() was still running (a StateError).
+      AppConfig.enableDemoMode();
+      addTearDown(AppConfig.clearDemoModeOverrideForTest);
+      final c = containerWith(_FakeRepo((_) async {}), signedIn: false);
+
+      expect(
+        c.read(earlyAccessSignupProvider).phaseOf(LaunchFeature.save),
+        SignupPhase.idle,
+      );
+      // Let the deferred load run; it must not throw either.
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        c.read(earlyAccessSignupProvider).phaseOf(LaunchFeature.save),
+        SignupPhase.idle,
+      );
+    },
+  );
 
   group('contact parsing', () {
     test('email and phone, nothing else', () {
