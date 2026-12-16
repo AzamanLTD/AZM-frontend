@@ -13,8 +13,8 @@
 //     _controlRow()        — Places | Items · Mix · Near you
 //     Expanded(_listMode() / _mapMode() / _mixMode())
 //
-// Category selection now lives entirely in the horizontal _categoryStrip()
-// (the old side endDrawer was removed as redundant, 2026-07-06).
+// Category selection lives only in the porthole row at the top; there is no
+// bottom category strip, dial or grid (owner, 16 Dec 2026).
 // All list items are BusinessResultCard (Workstream D): the body opens
 // the business profile directly; the avatar opens the action panel. There
 // is no inline accordion in the feed.
@@ -906,9 +906,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  // ── §11: the category SPEED DIAL is the
-                                  // category system + Near You as the only
-                                  // additional control. §12: no star/featured
+                                  // The portholes above are the category
+                                  // selector; this row holds Places | Items,
+                                  // Mix and Near you. No star/featured
                                   // surface.
                                   // ── I1: the follow-onboarding spotlight card.
                                   //    Renders itself ONLY in the proven-
