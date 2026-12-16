@@ -28,7 +28,7 @@ import 'package:flutter/material.dart';
 enum TicketMotif { rings, ledger, swoops, dots, road, arches, scallops, waves }
 
 /// The strongest the motif ever gets, as line opacity.
-const double kTicketMotifMaxAlpha = 0.20;
+const double kTicketMotifMaxAlpha = 0.34;
 
 /// The line colour: the OPPOSITE of the text ink (white lines on the light
 /// tickets, black on the dark ones), so a line can only raise the contrast the
