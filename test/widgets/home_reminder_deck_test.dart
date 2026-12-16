@@ -195,18 +195,43 @@ void main() {
     addTearDown(() => DemoGuard.override(null));
     await _pumpDeck(tester, susu: [_inactiveSusu('d1')], intent: null);
     expect(find.text('Susu Circle - August'), findsOneWidget);
-    expect(find.text("Chef Abby's"), findsOneWidget);
     // TICKET PREVIEW PASS — the deck mounts the front + ONE quiet
     // preview; the rest of the order stays virtual. The dot rail
-    // carries one dot per REAL card (3).
+    // carries one dot per REAL card (7: susu, bill, request, order, ride,
+    // stay, store).
     expect(
       _cardKeys(tester).length,
       2,
       reason: 'front + one quiet preview; deeper tickets stay virtual',
     );
     expect(find.text('Coastline Suites'), findsNothing);
-    expect(_dotKeys(tester).length, 3);
+    expect(_dotKeys(tester).length, 7);
     expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(2));
+  });
+
+  testWidgets('§4 — demo build WITH a real susu signal still seeds the other '
+      'kinds, and never doubles the susu card', (tester) async {
+    DemoGuard.override(true);
+    addTearDown(() => DemoGuard.override(null));
+    await _pumpDeck(
+      tester,
+      susu: [_activeSusu(DateTime(2026, 10, 12), name: 'Early Susu')],
+    );
+    expect(find.text('Early Susu'), findsOneWidget);
+    expect(find.text('Susu Circle - August'), findsNothing);
+    expect(_dotKeys(tester).length, 7);
+  });
+
+  testWidgets('§4 — a real build with one real signal shows exactly one '
+      'card, never a seed', (tester) async {
+    DemoGuard.override(false);
+    addTearDown(() => DemoGuard.override(null));
+    await _pumpDeck(
+      tester,
+      susu: [_activeSusu(DateTime(2026, 10, 12), name: 'Early Susu')],
+    );
+    expect(_dotKeys(tester).length, 1);
+    expect(find.text('Electricity bill is due'), findsNothing);
   });
 
   testWidgets('natural geometry — band 150 (card 116 + fan 14 + dots '
