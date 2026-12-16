@@ -20,6 +20,7 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/work/eat/work_eat_tab.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
+import 'package:azaman/work/fuel/work_fuel_tab.dart';
 import 'package:azaman/work/ride/work_ride_tab.dart';
 import 'package:azaman/work/stay/work_stay_tab.dart';
 import 'package:azaman/work/work_session.dart';
@@ -717,6 +718,10 @@ class WorkToolsTab extends ConsumerWidget {
         workplace.vertical.toLowerCase() == 'shop' &&
         access != null &&
         shopViewsFor(access).isNotEmpty;
+    final fuelTools =
+        workplace.vertical.toLowerCase() == 'fuel' &&
+        access != null &&
+        fuelViewsFor(access).isNotEmpty;
     final rideTools =
         workplace.vertical.toLowerCase() == 'ride' &&
         access != null &&
@@ -730,6 +735,10 @@ class WorkToolsTab extends ConsumerWidget {
       children: [
         if (eatTools) ...[
           WorkEatSection(access: access, tone: tone),
+          const SizedBox(height: 8),
+          _Section('More tools', colors: colors),
+        ] else if (fuelTools) ...[
+          WorkFuelSection(access: access, tone: tone),
           const SizedBox(height: 8),
           _Section('More tools', colors: colors),
         ] else if (rideTools) ...[
