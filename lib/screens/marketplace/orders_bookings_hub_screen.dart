@@ -44,7 +44,10 @@ import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/models/currency_model.dart';
+import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
+import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 
 enum HubTab { orders, trips, reservations, bills }
@@ -113,6 +116,26 @@ String _day(DateTime t) {
 }
 
 /// What needs the customer now, most urgent first. Pure, for tests.
+/// "Pay GH₵ 450.00" when a cedi figure can be shown; "Pay a bill" when the
+/// bill is USDC-native and no cedi value is known (never a made-up figure).
+String _billTitle(double usdc, ResolvedNativeAmount Function(double)? show) {
+  if (show == null) return 'Pay ${storeUsdcLabel(usdc)}';
+  final r = show(usdc);
+  return r.kind == EquivalenceKind.unavailable
+      ? 'Pay a bill'
+      : 'Pay ${r.primary}';
+}
+
+/// The other denomination, kept as a secondary note: the estimate's source
+/// for a cedi customer, or the USDC amount with the cedi value as "—".
+String _billNote(double usdc, ResolvedNativeAmount Function(double)? show) {
+  if (show == null) return '';
+  final r = show(usdc);
+  return r.kind == EquivalenceKind.unavailable
+      ? ' · ${r.primary} · cedi value \u2014'
+      : ' · ${r.secondary}';
+}
+
 List<HubTask> hubTasks({
   List<Map<String, dynamic>> orders = const [],
   List<TransitBookingSummary> trips = const [],
@@ -120,6 +143,10 @@ List<HubTask> hubTasks({
   List<BusinessInvoice> invoices = const [],
   List<DineInTab> tabs = const [],
   required DateTime now,
+
+  /// How a USDC-native bill is shown (cedi first for a cedi customer). Left
+  /// null, the bill reads in its own USDC.
+  ResolvedNativeAmount Function(double usdc)? billAmount,
 }) {
   final out = <HubTask>[];
   for (final t in trips.where((t) => t.awaitsBoardingAnswer)) {
@@ -150,8 +177,16 @@ List<HubTask> hubTasks({
     out.add(
       HubTask(
         kind: HubTaskKind.payOrder,
-        title: payment.canPay ? 'Pay ${payment.totalLabel}' : 'Pay',
-        detail: '${payment.storeName} · not paid yet',
+        // A cedi order reads in cedi; an older USDC-native order is shown
+        // cedi first like a bill, with its USDC amount as the note.
+        title: !payment.canPay
+            ? 'Pay'
+            : payment.inCedi
+            ? 'Pay ${payment.totalLabel}'
+            : _billTitle(payment.totalUsdc, billAmount),
+        detail:
+            '${payment.storeName} · not paid yet'
+            '${payment.canPay && !payment.inCedi ? _billNote(payment.totalUsdc, billAmount) : ''}',
         tab: HubTab.orders,
         id: o['id']?.toString(),
       ),
@@ -223,8 +258,10 @@ List<HubTask> hubTasks({
     out.add(
       HubTask(
         kind: HubTaskKind.payBill,
-        title: 'Pay ${storeUsdcLabel(i.billTotalUsdc)}',
-        detail: '${i.businessName ?? 'A bill'} · ${i.invoiceRef}',
+        title: _billTitle(i.billTotalUsdc, billAmount),
+        detail:
+            '${i.businessName ?? 'A bill'} · ${i.invoiceRef}'
+            '${_billNote(i.billTotalUsdc, billAmount)}',
         tab: HubTab.bills,
         route: '/business-market/invoices/${i.id}',
         id: i.id,
@@ -314,6 +351,11 @@ class _OrdersBookingsHubScreenState
       invoices: ref.watch(myInvoicesProvider).invoices,
       tabs: ref.watch(myDineInTabsProvider).valueOrNull ?? const [],
       now: widget.now ?? DateTime.now(),
+      billAmount: (usdc) => resolveNativeAmount(
+        amountUsdc: usdc,
+        preference: ref.watch(currencyProvider),
+        snapshot: ref.watch(fxRateProvider).valueOrNull,
+      ),
     );
     final tone = AzTwoTone.of(ref.watch(themeProvider));
     final labels = [
@@ -416,17 +458,19 @@ class _OrdersBookingsHubScreenState
                 ),
               ),
             ),
-          Expanded(
-            child: TabBarView(
-              controller: _tabs,
-              children: [
-                StoreOrdersView(secondFactorPrompt: widget.secondFactorPrompt),
-                const MyTransitTripsView(),
-                MyReservationsView(now: widget.now),
-                if (!_billsWaits) const MyBillsView(),
-              ],
+            Expanded(
+              child: TabBarView(
+                controller: _tabs,
+                children: [
+                  StoreOrdersView(
+                    secondFactorPrompt: widget.secondFactorPrompt,
+                  ),
+                  const MyTransitTripsView(),
+                  MyReservationsView(now: widget.now),
+                  if (!_billsWaits) const MyBillsView(),
+                ],
+              ),
             ),
-          ),
           ],
         ),
       ),

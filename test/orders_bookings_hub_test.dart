@@ -29,6 +29,7 @@ import 'package:azaman/screens/marketplace/orders_bookings_hub_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
+import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/services/storefront_service.dart';
 
@@ -373,6 +374,45 @@ void main() {
       expect(tasks[3].route, '/marketplace/booking/checkin-qr/today');
       expect(tasks[4].route, isNull); // its actions are on the Orders tab
     });
+
+    test('a USDC-native bill reads in cedi first, USDC as the note', () {
+      final tasks = hubTasks(
+        now: _now,
+        invoices: [_bill(id: 'due')],
+        billAmount: (usdc) => const ResolvedNativeAmount(
+          primary: 'GH\u20B5 190.00',
+          secondary: 'current estimate \u00B7 12.50 USDC',
+          inlineLead: '',
+          inlineTail: '',
+          kind: EquivalenceKind.currentEstimate,
+          semanticsLabel: '',
+        ),
+      );
+      expect(tasks.single.title, 'Pay GH\u20B5 190.00');
+      expect(tasks.single.detail, contains('12.50 USDC'));
+      expect(tasks.single.title, isNot(contains(r'$')));
+    });
+
+    test(
+      'a USDC-native bill with no usable rate never invents a cedi figure',
+      () {
+        final tasks = hubTasks(
+          now: _now,
+          invoices: [_bill(id: 'due')],
+          billAmount: (usdc) => const ResolvedNativeAmount(
+            primary: '12.50 USDC',
+            secondary: 'GHS equivalent unavailable',
+            inlineLead: '',
+            inlineTail: '',
+            kind: EquivalenceKind.unavailable,
+            semanticsLabel: '',
+          ),
+        );
+        expect(tasks.single.title, 'Pay a bill');
+        expect(tasks.single.detail, contains('cedi value \u2014'));
+        expect(tasks.single.title, isNot(contains('0.00')));
+      },
+    );
 
     test('a table bill that is ready is a task; an open tab is not', () {
       final tasks = hubTasks(
