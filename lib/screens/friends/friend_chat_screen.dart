@@ -916,6 +916,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                                         myUserId: myUserId,
                                         showAvatar: false,
                                         showSenderName: false,
+                                        peerName: widget.friendUsername,
+                                        peerAvatar: _friendProfilePic,
+                                        onRequestAgain: _openRequestModal,
                                         onReply: (m) =>
                                             setState(() => _replyTo = m),
                                         onReact: (id, emoji) => ref

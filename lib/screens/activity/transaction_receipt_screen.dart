@@ -375,7 +375,7 @@ class _Paper extends StatelessWidget {
               ],
             ),
           ),
-          _TearLine(tone: tone),
+          ReceiptTearLine(tone: tone),
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 8, 22, 26),
             child: Column(
@@ -469,8 +469,9 @@ class _Line extends StatelessWidget {
 }
 
 /// A dashed line with a notch bitten out of each side, like a torn receipt.
-class _TearLine extends StatelessWidget {
-  const _TearLine({required this.tone});
+/// Shared with the ticket detail page.
+class ReceiptTearLine extends StatelessWidget {
+  const ReceiptTearLine({required this.tone});
   final AzTwoTone tone;
 
   @override
