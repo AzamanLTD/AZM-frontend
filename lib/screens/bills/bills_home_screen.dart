@@ -122,6 +122,14 @@ class _BillsFrame extends StatelessWidget {
     return AzTwoToneFrame(
       doodles: DoodlePage.bills,
       title: 'Bills',
+      showBack: true,
+      onBack: () {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go(AzRoutes.shell);
+        }
+      },
       titleKey: const ValueKey('bills-title'),
       scrollKey: const ValueKey('bills-scroll'),
       onRefresh: onRefresh,
@@ -359,6 +367,19 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
     );
   }
 
+  /// Airtime and data, as the server reports it (Ghana's most used bill):
+  /// a first-class action when the server lists the category, "soon" while
+  /// it has no biller to save against.
+  BillsCategory? get _airtimeCategory {
+    for (final c in widget.availability.categories) {
+      final id = c.id.toLowerCase();
+      if (id.contains('airtime') || c.label.toLowerCase().contains('airtime')) {
+        return c;
+      }
+    }
+    return null;
+  }
+
   // ── UPPER: what is owed, what is next, and the main actions ────────────
 
   Widget _buildUpper(
@@ -390,6 +411,26 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
                   onTap: () => context.push('${AzRoutes.bills}/add'),
                 ),
               ),
+              if (_airtimeCategory != null) ...[
+                SizedBox(
+                  width: 92,
+                  child: AzFrameAction(
+                    key: const ValueKey('bills-action-airtime'),
+                    icon: HugeIconsSolid.smartPhone01,
+                    label: _airtimeCategory!.billerCount > 0
+                        ? 'Airtime'
+                        : 'Airtime \u00B7 soon',
+                    semanticLabel: _airtimeCategory!.billerCount > 0
+                        ? 'Save a phone number for airtime and data'
+                        : 'Airtime and data are not available yet',
+                    onTap: _airtimeCategory!.billerCount > 0
+                        ? () => context.push(
+                            '${AzRoutes.bills}/add?category=${_airtimeCategory!.id}',
+                          )
+                        : null,
+                  ),
+                ),
+              ],
               SizedBox(
                 width: 92,
                 child: AzFrameAction(

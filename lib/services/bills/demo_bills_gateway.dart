@@ -75,6 +75,7 @@ class DemoBillsGateway implements BillsGateway {
   };
 
   static const List<BillsCategory> _categories = [
+    BillsCategory(id: 'airtime', label: 'Airtime & Data', billerCount: 2),
     BillsCategory(id: 'electricity', label: 'Electricity', billerCount: 1),
     BillsCategory(id: 'water', label: 'Water', billerCount: 1),
     BillsCategory(id: 'tv', label: 'Television', billerCount: 1),
@@ -82,6 +83,22 @@ class DemoBillsGateway implements BillsGateway {
   ];
 
   static const List<Biller> _billers = [
+    Biller(
+      id: 'mtn-airtime',
+      categoryId: 'airtime',
+      name: 'MTN airtime',
+      identifierLabel: 'Phone number',
+      canLookup: false,
+      identifierHint: '024 000 0000',
+    ),
+    Biller(
+      id: 'mtn-data',
+      categoryId: 'airtime',
+      name: 'MTN data',
+      identifierLabel: 'Phone number',
+      canLookup: false,
+      identifierHint: '024 000 0000',
+    ),
     Biller(
       id: 'ecg',
       categoryId: 'electricity',
