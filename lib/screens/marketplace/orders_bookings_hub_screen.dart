@@ -655,7 +655,7 @@ class MyReservationsView extends ConsumerWidget {
           child: ListView.separated(
             padding: navBandScrollPadding(
               context,
-              base: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              base: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             ),
             itemCount: sorted.length,
             separatorBuilder: (_, _) => const SizedBox(height: 10),
@@ -1068,7 +1068,7 @@ class MyBillsView extends ConsumerWidget {
       child: ListView(
         padding: navBandScrollPadding(
           context,
-          base: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          base: const EdgeInsets.fromLTRB(16, 12, 16, 8),
         ),
         children: [
           if (tabs.isNotEmpty) ...[
