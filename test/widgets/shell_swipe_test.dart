@@ -131,10 +131,6 @@ Future<void> _pumpShell(
 }) async {
   SharedPreferences.setMockInitialValues({
     'has_seen_flippable_card_hint': true,
-    // The drawer peek hint schedules a 900ms delay + a 2200ms show
-    // animation on first mount — suppress it, this suite is about
-    // the swipe contract.
-    'has_seen_drawer_peek_hint': true,
   });
   await tester.runAsync(_loadFonts);
   await tester.binding.setSurfaceSize(size);

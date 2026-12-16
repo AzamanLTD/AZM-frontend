@@ -174,7 +174,6 @@ class BandAuditApp {
     final tracker = RouteDepthTracker(router);
     SharedPreferences.setMockInitialValues({
       'has_seen_flippable_card_hint': true,
-      'has_seen_drawer_peek_hint': true,
     });
     await tester.runAsync(_loadFonts);
     tester.view.devicePixelRatio = 1.0;

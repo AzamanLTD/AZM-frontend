@@ -103,7 +103,6 @@ Future<void> _pumpRealApp(WidgetTester tester) async {
   router = createAppRouter();
   SharedPreferences.setMockInitialValues({
     'has_seen_flippable_card_hint': true,
-    'has_seen_drawer_peek_hint': true,
   });
   await tester.runAsync(_loadFonts);
   await tester.binding.setSurfaceSize(const Size(400, 800));
