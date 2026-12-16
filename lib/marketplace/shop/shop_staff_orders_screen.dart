@@ -135,19 +135,12 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
       );
 
   Future<void> _handOver(ShopOrderView? order, {String? prefill}) async {
-    final done = await showModalBottomSheet<ShopOrderView>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: ref.read(themeProvider).colors.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => _HandoverSheet(
-        order: order,
-        prefill: prefill,
-        scan: _scan,
-        api: ref.read(shopFulfilmentApiProvider),
-      ),
+    final done = await showShopHandoverSheet(
+      context,
+      ref,
+      order,
+      prefill: prefill,
+      scanner: _scan,
     );
     ref.invalidate(staffShopOrdersProvider);
     if (done != null && mounted) {
@@ -544,6 +537,35 @@ class _OrderTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The hand-over sheet: the customer's six-digit code or QR, then the server
+/// decides. Shared by the store orders screen and the Work mode pickups tab.
+/// Returns the order once the server has handed it over, else null.
+Future<ShopOrderView?> showShopHandoverSheet(
+  BuildContext context,
+  WidgetRef ref,
+  ShopOrderView? order, {
+  String? prefill,
+  Future<String?> Function(BuildContext)? scanner,
+}) {
+  return showModalBottomSheet<ShopOrderView>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: ref.read(themeProvider).colors.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (ctx) => _HandoverSheet(
+      order: order,
+      prefill: prefill,
+      scan: scanner ??
+          (c) => Navigator.of(c).push<String>(
+            MaterialPageRoute(builder: (_) => const _PickupScanPage()),
+          ),
+      api: ref.read(shopFulfilmentApiProvider),
+    ),
+  );
 }
 
 class _HandoverSheet extends ConsumerStatefulWidget {

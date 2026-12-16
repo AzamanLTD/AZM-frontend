@@ -1,0 +1,472 @@
+// lib/work/shop/work_stock_tab.dart
+// =============================================================================
+// STOCK (Work mode, Shop): what is running low, and counting a product.
+// Approved mock: 02-shop.png, screen 3.
+//
+// Benchmarks: Lightspeed Retail (low-stock filter) and Shopify POS (the
+// inventory stepper).
+//
+// Reads GET /business-os/retail/low-stock (retail.view). A count is applied with
+// PATCH /business-os/retail/products/:id/barcode (retail.manage); without that
+// right the count goes to a manager as a request (PROPOSED route, see
+// shop_data.dart) and says it has not been applied. A product nobody has
+// counted shows "—", never 0.
+// =============================================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/work_ui.dart';
+
+final lowStockProvider = FutureProvider.autoDispose<List<StockItem>>(
+  (ref) => ref.watch(tillServiceProvider).lowStock(),
+);
+
+class WorkStockTab extends ConsumerStatefulWidget {
+  const WorkStockTab({super.key, required this.tone, required this.canCount});
+  final WorkTone tone;
+
+  /// retail.manage: may apply a count. Others send it to a manager.
+  final bool canCount;
+
+  @override
+  ConsumerState<WorkStockTab> createState() => _WorkStockTabState();
+}
+
+class _WorkStockTabState extends ConsumerState<WorkStockTab> {
+  bool _low = true;
+  final _code = TextEditingController();
+  String? _problem;
+  StockItem? _found;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  Future<void> _find() async {
+    final code = _code.text.trim();
+    if (code.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _problem = null;
+      _found = null;
+    });
+    try {
+      final item = await ref.read(tillServiceProvider).lookup(code);
+      if (!mounted) return;
+      setState(() {
+        _found = item;
+        _problem = item == null
+            ? 'No product in this store has the code $code.'
+            : null;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _problem = tillErrorText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _adjust(StockItem item) async {
+    final saved = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) =>
+          _CountSheet(item: item, tone: widget.tone, canCount: widget.canCount),
+    );
+    ref.invalidate(lowStockProvider);
+    if (saved != null && mounted) {
+      setState(() => _found = null);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(saved)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ref.watch(themeProvider).colors;
+    final low = ref.watch(lowStockProvider);
+    final lowCount = low.valueOrNull?.length;
+
+    Widget seg(String label, bool isLow) {
+      final on = _low == isLow;
+      return Expanded(
+        child: GestureDetector(
+          key: ValueKey('stock-seg-${label.split(' ').first.toLowerCase()}'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _low = isLow),
+          child: Container(
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? widget.tone.seed : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: on ? Colors.white : colors.textSecondary,
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: colors.border),
+          ),
+          child: Row(
+            children: [
+              seg('Low ${lowCount ?? '—'}', true),
+              seg('Count', false),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (_low) ...[
+          if (low.isLoading && !low.hasValue)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 32),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (low.hasError && !low.hasValue)
+            const WorkNote(
+              kind: WorkNoteKind.warning,
+              icon: HugeIconsStroke.wifiDisconnected01,
+              text: 'Stock could not be read. Nothing is shown as counted.',
+            )
+          else if ((low.valueOrNull ?? const []).isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: Center(
+                child: Text(
+                  'Nothing is running low',
+                  style: TextStyle(color: colors.textSecondary),
+                ),
+              ),
+            )
+          else
+            for (final p in low.valueOrNull!)
+              _StockRow(
+                key: ValueKey('stock-row-${p.id}'),
+                item: p,
+                onTap: () => _adjust(p),
+              ),
+        ] else ...[
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('stock-code'),
+                  controller: _code,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => _find(),
+                  style: TextStyle(color: colors.textPrimary),
+                  decoration: InputDecoration(
+                    hintText: 'Barcode or SKU of the product',
+                    filled: true,
+                    fillColor: colors.surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 52,
+                height: 52,
+                child: Material(
+                  color: widget.tone.seed,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    key: const ValueKey('stock-find'),
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: _busy ? null : _find,
+                    child: const Icon(
+                      HugeIconsStroke.search01,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_problem != null)
+            Text(
+              _problem!,
+              key: const ValueKey('stock-problem'),
+              style: const TextStyle(color: Color(0xFFC0392B)),
+            ),
+          if (_found != null)
+            _StockRow(
+              key: const ValueKey('stock-found'),
+              item: _found!,
+              onTap: () => _adjust(_found!),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+class _StockRow extends ConsumerWidget {
+  const _StockRow({super.key, required this.item, required this.onTap});
+  final StockItem item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = ref.watch(themeProvider).colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: colors.surface,
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+          side: BorderSide(color: colors.border),
+        ),
+        child: InkWell(
+          customBorder: ContinuousRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+          ),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Icon(HugeIconsStroke.package, color: colors.textSecondary),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.name,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                        ),
+                      ),
+                      Text(
+                        item.stock == null
+                            ? 'Not counted yet'
+                            : item.threshold == null
+                            ? 'Reorder level not set'
+                            : 'Reorder at ${item.threshold}',
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (item.low)
+                  Container(
+                    margin: const EdgeInsets.only(right: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFBE3E0),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      'Low',
+                      style: TextStyle(
+                        color: Color(0xFFB03A2E),
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                Text(
+                  item.stock == null ? '—' : '${item.stock}',
+                  key: ValueKey('stock-qty-${item.id}'),
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 20,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CountSheet extends ConsumerStatefulWidget {
+  const _CountSheet({
+    required this.item,
+    required this.tone,
+    required this.canCount,
+  });
+  final StockItem item;
+  final WorkTone tone;
+  final bool canCount;
+
+  @override
+  ConsumerState<_CountSheet> createState() => _CountSheetState();
+}
+
+class _CountSheetState extends ConsumerState<_CountSheet> {
+  late int _n = widget.item.stock ?? 0;
+  bool _busy = false;
+  String? _problem;
+
+  Future<void> _save() async {
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    final svc = ref.read(tillServiceProvider);
+    try {
+      if (widget.canCount) {
+        final saved = await svc.setCount(widget.item.id, _n);
+        HapticFeedback.mediumImpact();
+        if (mounted) {
+          Navigator.of(
+            context,
+          ).pop('${widget.item.name}: ${saved.stock ?? '—'} saved');
+        }
+      } else {
+        await svc.sendCount(widget.item.id, _n);
+        if (mounted) {
+          Navigator.of(context).pop(
+            'Count of $_n sent to a manager. The stock changes when they apply it.',
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) setState(() => _problem = tillErrorText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ref.watch(themeProvider).colors;
+    Widget step(IconData icon, String key, VoidCallback f) => SizedBox(
+      width: 52,
+      height: 52,
+      child: OutlinedButton(
+        key: ValueKey(key),
+        onPressed: f,
+        style: OutlinedButton.styleFrom(
+          padding: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+        child: Icon(icon, color: colors.textPrimary),
+      ),
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: colors.background,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        20 + MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Adjust ${widget.item.name}',
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w800,
+              fontSize: 18,
+            ),
+          ),
+          if (widget.item.stock == null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Not counted yet. Count the shelf, then enter the number.',
+                style: TextStyle(color: colors.textSecondary, fontSize: 13.5),
+              ),
+            ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              step(HugeIconsStroke.minusSign, 'count-minus', () {
+                if (_n > 0) setState(() => _n--);
+              }),
+              SizedBox(
+                width: 90,
+                child: Text(
+                  '$_n',
+                  key: const ValueKey('count-value'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 30,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+              step(
+                HugeIconsStroke.plusSign,
+                'count-plus',
+                () => setState(() => _n++),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          WorkButton(
+            key: const ValueKey('count-save'),
+            label: _busy
+                ? 'Sending…'
+                : widget.canCount
+                ? 'Save count'
+                : 'Send count to manager',
+            tone: widget.tone,
+            onTap: _busy ? null : _save,
+          ),
+          if (_problem != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _problem!,
+              key: const ValueKey('count-problem'),
+              style: const TextStyle(color: Color(0xFFC0392B)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

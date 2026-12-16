@@ -50,7 +50,6 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/notification_bell.dart';
 import 'package:azaman/widgets/notification_overlay.dart';
 import 'package:azaman/widgets/scale_tap.dart';
-import 'package:azaman/widgets/glass/az_glass.dart';
 
 class HomePersistentHeader extends ConsumerStatefulWidget {
   const HomePersistentHeader({
@@ -249,39 +248,29 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
       key: const ValueKey('home-persistent-header'),
       height: HomePersistentHeader.bandHeightOf(context),
       child: Stack(
+        // The fade runs past the band's own height.
+        clipBehavior: Clip.none,
         children: [
-          // The translucent surface — mounted only once the scroll tint
-          // exists, so the resting band paints nothing at all and the
-          // blur never runs at rest.
-          Positioned.fill(
+          // The scroll surface: a plain vertical fade, never a frosted blur and
+          // never a hard edge. Mounted only once the scroll tint exists, so
+          // the resting band paints nothing at all. It is solid behind the
+          // controls and eases to nothing over [kHomeHeaderFade] dp BELOW the
+          // band, so content scrolling up under the header dissolves into the
+          // surface instead of being cut by a line.
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: -kHomeHeaderFade,
             child: IgnorePointer(
               child: ValueListenableBuilder<double>(
                 valueListenable: widget.scrollTint,
                 builder: (context, tint, _) {
                   if (tint <= 0.01) return const SizedBox.shrink();
-                  return ClipRect(
-                    child: AzGlassBackdrop.builder(
-                      sigma: 18 * tint,
-                      builder: (context, tier) {
-                        final solid = tier == AzGlassTier.solid;
-                        return DecoratedBox(
-                          key: const ValueKey('home-header-surface'),
-                          decoration: BoxDecoration(
-                            color: colors.surface.withValues(
-                              alpha: (solid ? 1 : 0.78) * tint,
-                            ),
-                            border: Border(
-                              bottom: BorderSide(
-                                color: colors.border.withValues(
-                                  alpha: 0.6 * tint,
-                                ),
-                                width: 0.5,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                  return HomeHeaderFade(
+                    key: const ValueKey('home-header-surface'),
+                    color: colors.surface,
+                    tint: tint,
                   );
                 },
               ),
@@ -356,6 +345,52 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
     }
     return (parts.first.substring(0, 1) + parts[1].substring(0, 1))
         .toUpperCase();
+  }
+}
+
+/// How far below the Home header the scroll fade reaches, in dp.
+const double kHomeHeaderFade = 20;
+
+/// The Home header's surface while content scrolls under it: [color] at
+/// strength [tint], solid down to the last [kHomeHeaderFade] dp and easing to
+/// fully transparent at the bottom. One eased gradient (smoothstep over many
+/// stops, so no visible band), no blur and no border: the edge reads as soft
+/// as the rounded corners elsewhere. Text over the solid part keeps the
+/// contrast it had on the old surface.
+class HomeHeaderFade extends StatelessWidget {
+  const HomeHeaderFade({super.key, required this.color, required this.tint});
+
+  final Color color;
+  final double tint;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, c) {
+        final h = c.maxHeight;
+        final start = h <= kHomeHeaderFade ? 0.0 : (h - kHomeHeaderFade) / h;
+        const steps = 10;
+        final solid = color.withValues(alpha: 0.94 * tint);
+        final colors = <Color>[solid];
+        final stops = <double>[0];
+        for (var k = 0; k <= steps; k++) {
+          final x = k / steps;
+          final eased = x * x * (3 - 2 * x);
+          colors.add(solid.withValues(alpha: solid.a * (1 - eased)));
+          stops.add(start + (1 - start) * x);
+        }
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: colors,
+              stops: stops,
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 

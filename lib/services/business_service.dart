@@ -693,6 +693,14 @@ class StaffAccess {
   bool get canViewKitchen => can('restaurant.kitchen.view');
   bool get canRunKitchen => can('restaurant.kitchen.manage');
 
+  /// Working the phone till: a cash sale goes through POST /business-os/pos/order
+  /// (orders.manage). A shop-specific till right is only proposed.
+  bool get canUseTill => can('orders.manage');
+
+  /// Seeing stock (low-stock list, barcode lookup), and applying a count.
+  bool get canViewStock => can('retail.view');
+  bool get canCountStock => can('retail.manage');
+
   /// Pairing this phone with the business portal as its scanner: for staff
   /// whose job involves scanning at a counter (the till, stock, tables,
   /// check-in, cargo, product photos). Someone who may only see their shifts
