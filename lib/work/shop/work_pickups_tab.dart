@@ -1,0 +1,288 @@
+// lib/work/shop/work_pickups_tab.dart
+// =============================================================================
+// PICKUPS (Work mode, Shop): orders to pack and to hand over. Approved mock:
+// 02-shop.png, screen 4.
+//
+// Benchmarks: Shopify POS pickup orders and Uber Eats merchant hand-over.
+//
+// Reads the store's orders (GET /business-os/shop/orders, the same read the
+// Store orders screen uses) and uses its hand-over sheet: the customer's six
+// digit code or QR, and the server decides. An order is "Collected" only after
+// the server accepts the code.
+// =============================================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
+import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/work/work_ui.dart';
+
+final _doneOrdersProvider = FutureProvider.autoDispose<List<ShopOrderView>>(
+  (ref) => ref.read(shopFulfilmentApiProvider).staffOrders(done: true),
+);
+
+class WorkPickupsTab extends ConsumerStatefulWidget {
+  const WorkPickupsTab({
+    super.key,
+    required this.tone,
+    required this.canWork,
+    this.scanner,
+  });
+  final WorkTone tone;
+
+  /// orders.manage: may move a step and hand over.
+  final bool canWork;
+  final Future<String?> Function(BuildContext)? scanner;
+
+  @override
+  ConsumerState<WorkPickupsTab> createState() => _WorkPickupsTabState();
+}
+
+class _WorkPickupsTabState extends ConsumerState<WorkPickupsTab> {
+  String _seg = 'collect';
+  final _busy = <String>{};
+  final _problems = <String, String>{};
+
+  bool _toCollect(ShopOrderView o) =>
+      o.stage == 'READY' || o.stage == 'OUT_FOR_DELIVERY';
+
+  Future<void> _move(ShopOrderView o) async {
+    final next = o.nextStage;
+    if (next == null) return;
+    setState(() {
+      _busy.add(o.id);
+      _problems.remove(o.id);
+    });
+    try {
+      await ref.read(shopFulfilmentApiProvider).moveStage(o.id, next);
+    } catch (e) {
+      if (mounted) _problems[o.id] = handoverRefusal(e);
+    } finally {
+      if (mounted) setState(() => _busy.remove(o.id));
+      ref.invalidate(staffShopOrdersProvider);
+    }
+  }
+
+  Future<void> _handOver(ShopOrderView o) async {
+    await showShopHandoverSheet(context, ref, o, scanner: widget.scanner);
+    ref.invalidate(staffShopOrdersProvider);
+    ref.invalidate(_doneOrdersProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ref.watch(themeProvider).colors;
+    final open = ref.watch(staffShopOrdersProvider);
+    final done = ref.watch(_doneOrdersProvider);
+    final all = open.valueOrNull;
+    final collect = all == null ? null : all.where(_toCollect).toList();
+    final packing = all == null
+        ? null
+        : all.where((o) => !_toCollect(o)).toList();
+
+    Widget seg(String key, String label, int? n) {
+      final on = _seg == key;
+      return Expanded(
+        child: GestureDetector(
+          key: ValueKey('pickups-seg-$key'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _seg = key),
+          child: Container(
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? widget.tone.seed : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(
+              n == null && key != 'done'
+                  ? '$label —'
+                  : key == 'done'
+                  ? label
+                  : '$label $n',
+              style: TextStyle(
+                color: on ? Colors.white : colors.textSecondary,
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final list = switch (_seg) {
+      'collect' => collect,
+      'packing' => packing,
+      _ => done.valueOrNull,
+    };
+    final loading = _seg == 'done'
+        ? done.isLoading && !done.hasValue
+        : open.isLoading && !open.hasValue;
+    final failed = _seg == 'done'
+        ? done.hasError && !done.hasValue
+        : open.hasError && !open.hasValue;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: colors.border),
+          ),
+          child: Row(
+            children: [
+              seg('collect', 'To collect', collect?.length),
+              seg('packing', 'Packing', packing?.length),
+              seg('done', 'Done', null),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (loading)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 32),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (failed)
+          const WorkNote(
+            kind: WorkNoteKind.warning,
+            icon: HugeIconsStroke.wifiDisconnected01,
+            text: 'Orders could not be read. Nothing is shown as collected.',
+          )
+        else if ((list ?? const []).isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            child: Center(
+              child: Text(
+                _seg == 'collect'
+                    ? 'No orders waiting to be collected'
+                    : _seg == 'packing'
+                    ? 'Nothing to pack'
+                    : 'Nothing handed over yet',
+                style: TextStyle(color: colors.textSecondary),
+              ),
+            ),
+          )
+        else
+          for (final o in list!)
+            _OrderCard(
+              key: ValueKey('pickup-${o.id}'),
+              order: o,
+              tone: widget.tone,
+              canWork: widget.canWork && _seg != 'done',
+              collect: _seg == 'collect',
+              busy: _busy.contains(o.id),
+              problem: _problems[o.id],
+              onMove: () => _move(o),
+              onHandOver: () => _handOver(o),
+            ),
+      ],
+    );
+  }
+}
+
+String _stepLabel(String? stage) => switch (stage) {
+  'ACCEPTED' => 'Accept',
+  'PACKED' => 'Mark packed',
+  'READY' => 'Mark ready',
+  'OUT_FOR_DELIVERY' => 'Send out',
+  _ => 'Next step',
+};
+
+class _OrderCard extends ConsumerWidget {
+  const _OrderCard({
+    super.key,
+    required this.order,
+    required this.tone,
+    required this.canWork,
+    required this.collect,
+    required this.busy,
+    required this.problem,
+    required this.onMove,
+    required this.onHandOver,
+  });
+  final ShopOrderView order;
+  final WorkTone tone;
+  final bool canWork, collect, busy;
+  final String? problem;
+  final VoidCallback onMove, onHandOver;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = ref.watch(themeProvider).colors;
+    final o = order;
+    final items = o.lines.fold<int>(0, (n, l) => n + l.quantity);
+    final who = o.customerName ?? 'Customer';
+    final money = o.moneyLabel;
+    final paid = o.payment == 'PAID'
+        ? 'paid'
+        : o.payment == 'AT_STORE'
+        ? 'pay at the store'
+        : 'not paid yet';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: colors.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$who · ${o.orderRef}',
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w800,
+                fontSize: 15,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$items item${items == 1 ? '' : 's'} · ${money ?? '—'} $paid',
+              style: TextStyle(color: colors.textSecondary, fontSize: 13.5),
+            ),
+            if (problem != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                problem!,
+                style: const TextStyle(
+                  color: Color(0xFFC0392B),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+            if (canWork) ...[
+              const SizedBox(height: 10),
+              if (collect)
+                WorkButton(
+                  key: ValueKey('pickup-handover-${o.id}'),
+                  label: 'Hand over',
+                  tone: tone,
+                  onTap: o.canHandOver ? onHandOver : null,
+                )
+              else if (o.nextStage != null)
+                WorkButton(
+                  key: ValueKey('pickup-move-${o.id}'),
+                  label: busy
+                      ? 'Waiting for the server…'
+                      : _stepLabel(o.nextStage),
+                  tone: tone,
+                  onTap: busy ? null : onMove,
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}

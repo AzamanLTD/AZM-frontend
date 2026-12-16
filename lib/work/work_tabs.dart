@@ -19,6 +19,7 @@ import 'package:azaman/screens/worker/worker_hub_screen.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/work/eat/work_eat_tab.dart';
+import 'package:azaman/work/shop/work_shop_tab.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_ui.dart';
 
@@ -710,11 +711,19 @@ class WorkToolsTab extends ConsumerWidget {
         workplace.vertical.toLowerCase() == 'eat' &&
         access != null &&
         (access.canWaitTables || access.canViewKitchen);
+    final shopTools =
+        workplace.vertical.toLowerCase() == 'shop' &&
+        access != null &&
+        shopViewsFor(access).isNotEmpty;
     return _Page(
       bottomInset: bottomInset,
       children: [
         if (eatTools) ...[
           WorkEatSection(access: access, tone: tone),
+          const SizedBox(height: 8),
+          _Section('More tools', colors: colors),
+        ] else if (shopTools) ...[
+          WorkShopSection(access: access, tone: tone),
           const SizedBox(height: 8),
           _Section('More tools', colors: colors),
         ] else
