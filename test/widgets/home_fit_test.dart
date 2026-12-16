@@ -314,6 +314,38 @@ void main() {
     // order and the rest is a scroll away.
     expect(g.reminders.top, greaterThan(g.pills.bottom));
     expect(g.recent.top, greaterThan(g.reminders.bottom));
+    // The greeting stays on one line at its own size: nothing about the
+    // short screen clips it.
+    expect(g.greeting.left, greaterThanOrEqualTo(0));
+    expect(g.greeting.right, lessThanOrEqualTo(viewport.width));
+  });
+
+  testWidgets('360x640: the reminders are not lost, one scroll brings the '
+      'whole deck above the nav', (tester) async {
+    const viewport = Size(360, 640);
+    await pumpHomeFit(tester, viewport: viewport, dark: true);
+    final navTop = fitNavTop(viewport.height);
+    final before = HomeFitGeometry(tester);
+    // At rest the deck starts below the point where the floating Recent pill
+    // parks, so it is out of sight rather than half hidden behind the pill.
+    expect(before.reminders.bottom, greaterThan(navTop));
+
+    // One short thumb scroll (the deck sits about 110dp below the nav).
+    await tester.drag(
+      find.byType(AzamanHomePage),
+      const Offset(0, -150),
+      warnIfMissed: false,
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    final after = HomeFitGeometry(tester);
+    // ignore: avoid_print
+    print('HOME FIT scrolled ${after.describe(viewport)}');
+    expect(
+      after.reminders.bottom,
+      lessThanOrEqualTo(navTop),
+      reason: 'scrolled, the whole reminder deck shows above the floating nav',
+    );
+    expect(after.reminders.top, greaterThan(after.header.bottom));
   });
 
   for (final viewport in const [Size(360, 800), Size(390, 844)]) {

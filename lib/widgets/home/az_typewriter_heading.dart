@@ -590,18 +590,34 @@ class _AzTypewriterHeadingState extends ConsumerState<AzTypewriterHeading> {
                     : Icon(glyph, size: 20, color: azColors.accent),
               ),
               Expanded(
-                child: Text(
-                  _machine.shownText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  // Correction C: the Home heading sits at the existing
-                  // titleXl tier (24px) — not a new arbitrary size — so
-                  // the line is calmer and never ellipsizes.
-                  style: AzText.titleXl.copyWith(
-                    fontSize: fontSize,
-                    color: azColors.textPrimary,
-                    fontWeight: FontWeight.w800,
-                  ),
+                // A long message (a reminder, an approval waiting) steps its
+                // size down to fit on one line instead of ending in "...".
+                // It is measured from the message the machine is TYPING, not
+                // the characters shown so far, so the size never changes
+                // mid-type and the footprint stays stable.
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final style = AzText.titleXl.copyWith(
+                      fontSize: fontSize,
+                      color: azColors.textPrimary,
+                      fontWeight: FontWeight.w800,
+                    );
+                    return Text(
+                      _machine.shownText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      // Correction C: the Home heading sits at the existing
+                      // titleXl tier (24px) — not a new arbitrary size.
+                      style: style.copyWith(
+                        fontSize: fittedHeadingFontSize(
+                          text: _machine.targetText,
+                          style: style,
+                          maxWidth: box.maxWidth,
+                          textScaler: MediaQuery.textScalerOf(context),
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ],
@@ -610,4 +626,30 @@ class _AzTypewriterHeadingState extends ConsumerState<AzTypewriterHeading> {
       ),
     );
   }
+}
+
+/// The smallest the heading may shrink to, so a long message stays readable.
+const double kHeadingMinFontSize = 16;
+
+/// The font size at which [text] fits [maxWidth] on one line: [style]'s own
+/// size when it already fits, stepped down in proportion when it does not,
+/// never below [kHeadingMinFontSize]. Pure and cheap (one text layout).
+double fittedHeadingFontSize({
+  required String text,
+  required TextStyle style,
+  required double maxWidth,
+  TextScaler textScaler = TextScaler.noScaling,
+}) {
+  final base = style.fontSize ?? 24;
+  if (text.isEmpty || !maxWidth.isFinite || maxWidth <= 0) return base;
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: TextDirection.ltr,
+    textScaler: textScaler,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  if (width <= maxWidth) return base;
+  return (base * maxWidth / width).clamp(kHeadingMinFontSize, base);
 }
