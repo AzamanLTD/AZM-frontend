@@ -82,9 +82,14 @@ void main() {
       expect((savings['data']['goals'] as List).length, 2);
     });
 
-    test('notifications returns 3 unread', () {
+    test('notifications answers in the real shape with 3 unread', () {
       final notifs = DemoSeedData.notifications();
-      expect((notifs['data'] as List).length, 3);
+      final rows = (notifs['notifications'] as List).cast<Map>();
+      expect(rows.where((n) => n['isRead'] == false).length, 3);
+      // The server's keys, not the old demo ones.
+      expect(rows.first.containsKey('category'), isTrue);
+      expect(notifs.containsKey('data'), isFalse);
+      expect(DemoSeedData.unreadNotifications()['count'], 3);
     });
 
     test('storefrontDiscover returns 3 businesses', () {

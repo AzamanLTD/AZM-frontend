@@ -11,12 +11,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/bills/bills_gateway.dart';
 import 'package:azaman/services/bills/demo_bills_gateway.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class BillsAddAccountScreen extends ConsumerStatefulWidget {
   const BillsAddAccountScreen({super.key, this.categoryId});
@@ -204,267 +208,288 @@ class _BillsAddAccountScreenState extends ConsumerState<BillsAddAccountScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
+    final colors = tone.lower;
     final isDemo = ref.watch(billsGatewayProvider).isDemo;
-    return Scaffold(
-      backgroundColor: colors.scaffoldBackground,
-      appBar: AppBar(
-        backgroundColor: colors.scaffoldBackground,
-        elevation: 0,
-        title: Text(
-          'Add a bill',
-          style: AzText.title.copyWith(color: colors.textPrimary),
+    return AzTwoToneFrame(
+      title: 'Add a bill',
+      showBack: true,
+      onBack: () {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go(AzRoutes.bills);
+        }
+      },
+      doodles: DoodlePage.bills,
+      upper: (context, tone) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
+        child: Text(
+          'Save a bill once and pay it in a few taps. Nothing is charged '
+          'when you save.',
+          style: TextStyle(
+            color: tone.upper.textSecondary,
+            fontSize: 15,
+            height: 1.35,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
-      body: _loadingBillers
-          ? Center(
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: colors.mutedAccent,
+      lower: (context, tone) => _loadingBillers
+          ? Padding(
+              padding: const EdgeInsets.all(48),
+              child: Center(
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.4,
+                  color: tone.lower.textPrimary,
+                ),
               ),
             )
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-              children: [
-                if (isDemo) const BillsDemoBanner(),
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (isDemo) const BillsDemoBanner(),
 
-                if (_error != null) ...[
-                  _ErrorNote(text: _error!, colors: colors),
-                  const SizedBox(height: 16),
-                ],
+                  if (_error != null) ...[
+                    _ErrorNote(text: _error!, colors: colors),
+                    const SizedBox(height: 16),
+                  ],
 
-                // ── 1. Which biller ───────────────────────────────────
-                BillsSection(
-                  title: '1 · BILLER',
-                  child: Column(
-                    children: [
-                      for (final biller in _billers ?? const <Biller>[]) ...[
-                        _ChoiceRow(
-                          label: biller.name,
-                          selected: _biller?.id == biller.id,
-                          colors: colors,
-                          onTap: () => setState(() {
-                            _biller = biller;
-                            _lookup = null;
-                            _error = null;
-                            // No provider lookup for this service means there
-                            // is nothing to press: say so at selection time and
-                            // go straight to saving an unverified reference.
-                            _lookupUnavailable = biller.canLookup
-                                ? null
-                                : '${biller.name} has no connected account '
-                                      'lookup yet, so this is saved unverified.';
-                          }),
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      if ((_billers ?? const []).isEmpty)
-                        const BillsEmptyNote(
-                          text: 'No billers are reachable right now.',
-                        ),
-                    ],
-                  ),
-                ),
-
-                // ── 2. The identifier ─────────────────────────────────
-                if (_biller != null)
+                  // ── 1. Which biller ───────────────────────────────────
                   BillsSection(
-                    title: '2 · ${_biller!.identifierLabel.toUpperCase()}',
-                    child: BillsCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          TextField(
-                            controller: _identifier,
-                            enabled: _lookup == null && !_looking,
-                            keyboardType: TextInputType.text,
-                            textCapitalization: TextCapitalization.characters,
-                            style: AzText.body.copyWith(
-                              color: colors.textPrimary,
-                            ),
-                            decoration: InputDecoration(
-                              border: InputBorder.none,
-                              isDense: true,
-                              hintText:
-                                  _biller!.identifierHint ??
-                                  'Enter the '
-                                      '${_biller!.identifierLabel.toLowerCase()}',
-                              hintStyle: AzText.body.copyWith(
-                                color: colors.textTertiary,
-                              ),
-                            ),
-                            // The save lane appears as soon as there is
-                            // something to save, so a member without provider
-                            // lookup is never left looking at an empty step.
-                            onChanged: (_) => setState(() {}),
-                            onSubmitted: (_) => _runLookup(),
+                    title: '1 · BILLER',
+                    child: Column(
+                      children: [
+                        for (final biller in _billers ?? const <Biller>[]) ...[
+                          _ChoiceRow(
+                            label: biller.name,
+                            selected: _biller?.id == biller.id,
+                            colors: colors,
+                            onTap: () => setState(() {
+                              _biller = biller;
+                              _lookup = null;
+                              _error = null;
+                              // No provider lookup for this service means there
+                              // is nothing to press: say so at selection time and
+                              // go straight to saving an unverified reference.
+                              _lookupUnavailable = biller.canLookup
+                                  ? null
+                                  : '${biller.name} has no connected account '
+                                        'lookup yet, so this is saved unverified.';
+                            }),
                           ),
-                          // Once the server has said this service has no
-                          // lookup, offering the button again would just repeat
-                          // the same refusal.
-                          if (_biller!.canLookup &&
-                              _lookup == null &&
-                              _lookupUnavailable == null) ...[
-                            const SizedBox(height: 12),
-                            BillsPrimaryButton(
-                              label: 'Look it up',
-                              busy: _looking,
-                              onPressed: _runner(_runLookup),
+                          const SizedBox(height: 8),
+                        ],
+                        if ((_billers ?? const []).isEmpty)
+                          const BillsEmptyNote(
+                            text: 'No billers are reachable right now.',
+                          ),
+                      ],
+                    ),
+                  ),
+
+                  // ── 2. The identifier ─────────────────────────────────
+                  if (_biller != null)
+                    BillsSection(
+                      title: '2 · ${_biller!.identifierLabel.toUpperCase()}',
+                      child: BillsCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TextField(
+                              controller: _identifier,
+                              enabled: _lookup == null && !_looking,
+                              keyboardType: TextInputType.text,
+                              textCapitalization: TextCapitalization.characters,
+                              style: AzText.body.copyWith(
+                                color: colors.textPrimary,
+                              ),
+                              decoration: InputDecoration(
+                                border: InputBorder.none,
+                                isDense: true,
+                                hintText:
+                                    _biller!.identifierHint ??
+                                    'Enter the '
+                                        '${_biller!.identifierLabel.toLowerCase()}',
+                                hintStyle: AzText.body.copyWith(
+                                  color: colors.textTertiary,
+                                ),
+                              ),
+                              // The save lane appears as soon as there is
+                              // something to save, so a member without provider
+                              // lookup is never left looking at an empty step.
+                              onChanged: (_) => setState(() {}),
+                              onSubmitted: (_) => _runLookup(),
                             ),
+                            // Once the server has said this service has no
+                            // lookup, offering the button again would just repeat
+                            // the same refusal.
+                            if (_biller!.canLookup &&
+                                _lookup == null &&
+                                _lookupUnavailable == null) ...[
+                              const SizedBox(height: 12),
+                              BillsPrimaryButton(
+                                label: 'Look it up',
+                                busy: _looking,
+                                onPressed: _runner(_runLookup),
+                              ),
+                            ],
                           ],
+                        ),
+                      ),
+                    ),
+
+                  // ── 3a. No lookup available: save it anyway, unverified ──
+                  if (_lookup == null &&
+                      _lookupUnavailable != null &&
+                      _identifier.text.trim().isNotEmpty)
+                    BillsSection(
+                      title: '3 · SAVE UNVERIFIED',
+                      subtitle: _lookupUnavailable,
+                      child: Column(
+                        children: [
+                          const BillsEmptyNote(
+                            text:
+                                'We can hold this reference for you, but no '
+                                'holder name will be shown until the provider '
+                                'connects account lookup. Nothing is paid by '
+                                'saving.',
+                          ),
+                          const SizedBox(height: 12),
+                          BillsCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'NAME IT (OPTIONAL)',
+                                  style: AzText.eyebrow.copyWith(
+                                    color: colors.textTertiary,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                TextField(
+                                  controller: _alias,
+                                  style: AzText.body.copyWith(
+                                    color: colors.textPrimary,
+                                  ),
+                                  decoration: InputDecoration(
+                                    border: InputBorder.none,
+                                    isDense: true,
+                                    hintText: 'My Apartment',
+                                    hintStyle: AzText.body.copyWith(
+                                      color: colors.textTertiary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                BillsReminderDayField(
+                                  value: _reminderDay,
+                                  onChanged: (d) =>
+                                      setState(() => _reminderDay = d),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          BillsPrimaryButton(
+                            label: 'Save without verification',
+                            busy: _saving,
+                            onPressed: _runner(_saveUnverified),
+                          ),
                         ],
                       ),
                     ),
-                  ),
 
-                // ── 3a. No lookup available: save it anyway, unverified ──
-                if (_lookup == null &&
-                    _lookupUnavailable != null &&
-                    _identifier.text.trim().isNotEmpty)
-                  BillsSection(
-                    title: '3 · SAVE UNVERIFIED',
-                    subtitle: _lookupUnavailable,
-                    child: Column(
-                      children: [
-                        const BillsEmptyNote(
-                          text:
-                              'We can hold this reference for you, but no '
-                              'holder name will be shown until the provider '
-                              'connects account lookup. Nothing is paid by '
-                              'saving.',
-                        ),
-                        const SizedBox(height: 12),
-                        BillsCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'NAME IT (OPTIONAL)',
-                                style: AzText.eyebrow.copyWith(
-                                  color: colors.textTertiary,
+                  // ── 3. What the provider said ─────────────────────────
+                  if (_lookup != null)
+                    BillsSection(
+                      title: '3 · CONFIRM',
+                      subtitle:
+                          'This is what ${_lookup!.billerName} returned. Check '
+                          'the name before saving.',
+                      child: Column(
+                        children: [
+                          BillsCard(
+                            child: Column(
+                              children: [
+                                BillsKeyValue(
+                                  label: 'Account holder',
+                                  value: _lookup!.holderName,
                                 ),
-                              ),
-                              const SizedBox(height: 6),
-                              TextField(
-                                controller: _alias,
-                                style: AzText.body.copyWith(
-                                  color: colors.textPrimary,
+                                BillsKeyValue(
+                                  label: _biller!.identifierLabel,
+                                  value: _lookup!.identifierMasked,
                                 ),
-                                decoration: InputDecoration(
-                                  border: InputBorder.none,
-                                  isDense: true,
-                                  hintText: 'My Apartment',
-                                  hintStyle: AzText.body.copyWith(
-                                    color: colors.textTertiary,
-                                  ),
+                                BillsKeyValue(
+                                  label: 'Biller',
+                                  value: _lookup!.billerName,
                                 ),
-                              ),
-                              const SizedBox(height: 14),
-                              BillsReminderDayField(
-                                value: _reminderDay,
-                                onChanged: (d) =>
-                                    setState(() => _reminderDay = d),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        BillsPrimaryButton(
-                          label: 'Save without verification',
-                          busy: _saving,
-                          onPressed: _runner(_saveUnverified),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                // ── 3. What the provider said ─────────────────────────
-                if (_lookup != null)
-                  BillsSection(
-                    title: '3 · CONFIRM',
-                    subtitle:
-                        'This is what ${_lookup!.billerName} returned. Check '
-                        'the name before saving.',
-                    child: Column(
-                      children: [
-                        BillsCard(
-                          child: Column(
-                            children: [
-                              BillsKeyValue(
-                                label: 'Account holder',
-                                value: _lookup!.holderName,
-                              ),
-                              BillsKeyValue(
-                                label: _biller!.identifierLabel,
-                                value: _lookup!.identifierMasked,
-                              ),
-                              BillsKeyValue(
-                                label: 'Biller',
-                                value: _lookup!.billerName,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        BillsCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'NAME IT (OPTIONAL)',
-                                style: AzText.eyebrow.copyWith(
-                                  color: colors.textTertiary,
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              TextField(
-                                controller: _alias,
-                                style: AzText.body.copyWith(
-                                  color: colors.textPrimary,
-                                ),
-                                decoration: InputDecoration(
-                                  border: InputBorder.none,
-                                  isDense: true,
-                                  hintText: 'My Apartment',
-                                  hintStyle: AzText.body.copyWith(
-                                    color: colors.textTertiary,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              BillsReminderDayField(
-                                value: _reminderDay,
-                                onChanged: (d) =>
-                                    setState(() => _reminderDay = d),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        BillsPrimaryButton(
-                          label: 'Save this bill',
-                          busy: _saving,
-                          onPressed: _runner(_save),
-                        ),
-                        const SizedBox(height: 10),
-                        TextButton(
-                          onPressed: _saving
-                              ? null
-                              : () => setState(() {
-                                  _lookup = null;
-                                  _identifier.clear();
-                                }),
-                          child: Text(
-                            'Not my account — look up another',
-                            style: AzText.bodyS.copyWith(
-                              color: colors.textSecondary,
+                              ],
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(height: 12),
+                          BillsCard(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'NAME IT (OPTIONAL)',
+                                  style: AzText.eyebrow.copyWith(
+                                    color: colors.textTertiary,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                TextField(
+                                  controller: _alias,
+                                  style: AzText.body.copyWith(
+                                    color: colors.textPrimary,
+                                  ),
+                                  decoration: InputDecoration(
+                                    border: InputBorder.none,
+                                    isDense: true,
+                                    hintText: 'My Apartment',
+                                    hintStyle: AzText.body.copyWith(
+                                      color: colors.textTertiary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                BillsReminderDayField(
+                                  value: _reminderDay,
+                                  onChanged: (d) =>
+                                      setState(() => _reminderDay = d),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          BillsPrimaryButton(
+                            label: 'Save this bill',
+                            busy: _saving,
+                            onPressed: _runner(_save),
+                          ),
+                          const SizedBox(height: 10),
+                          TextButton(
+                            onPressed: _saving
+                                ? null
+                                : () => setState(() {
+                                    _lookup = null;
+                                    _identifier.clear();
+                                  }),
+                            child: Text(
+                              'Not my account — look up another',
+                              style: AzText.bodyS.copyWith(
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
     );
   }
