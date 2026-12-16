@@ -40,6 +40,9 @@ import 'package:azaman/screens/storefront_order_history_screen.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/az_state_illustration.dart';
+import 'package:azaman/widgets/money/native_amount_display.dart'
+    show nativeAmountTextProvider;
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
@@ -416,17 +419,19 @@ class _OrdersBookingsHubScreenState
                 ),
               ),
             ),
-          Expanded(
-            child: TabBarView(
-              controller: _tabs,
-              children: [
-                StoreOrdersView(secondFactorPrompt: widget.secondFactorPrompt),
-                const MyTransitTripsView(),
-                MyReservationsView(now: widget.now),
-                if (!_billsWaits) const MyBillsView(),
-              ],
+            Expanded(
+              child: TabBarView(
+                controller: _tabs,
+                children: [
+                  StoreOrdersView(
+                    secondFactorPrompt: widget.secondFactorPrompt,
+                  ),
+                  const MyTransitTripsView(),
+                  MyReservationsView(now: widget.now),
+                  if (!_billsWaits) const MyBillsView(),
+                ],
+              ),
             ),
-          ),
           ],
         ),
       ),
@@ -562,19 +567,25 @@ class _NeedsYou extends StatelessWidget {
 
 // ── Reservations: stays and tables ──────────────────────────────────────────
 
+/// The two-tone palette for a hub body: the enclosing page's, or the theme's
+/// own when the view is used on its own.
+AzTwoTone _hubTone(BuildContext context, WidgetRef ref) =>
+    AzTwoToneScope.maybeOf(context) ?? AzTwoTone.of(ref.watch(themeProvider));
+
 class MyReservationsView extends ConsumerWidget {
   const MyReservationsView({super.key, this.now});
   final DateTime? now;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final tone = _hubTone(context, ref);
+    final colors = tone.lower;
     final list = ref.watch(myReservationsProvider);
     return list.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => ActivitySkeleton(tone: tone),
       error: (_, _) => _HubMessage(
-        colors: colors,
-        icon: Icons.hotel_outlined,
+        tone: tone,
+        scene: AzStateScene.error,
         title: 'We could not load your reservations.',
         action: 'Try again',
         onAction: () => ref.invalidate(myReservationsProvider),
@@ -582,9 +593,10 @@ class MyReservationsView extends ConsumerWidget {
       data: (items) {
         if (items.isEmpty) {
           return _HubMessage(
-            colors: colors,
-            icon: Icons.hotel_outlined,
+            tone: tone,
+            scene: AzStateScene.emptyBox,
             title: 'No reservations yet.',
+            detail: 'Tables and stays you book appear here.',
           );
         }
         // Upcoming and current first, then the rest as they came.
@@ -790,22 +802,20 @@ class _ReservationCard extends ConsumerWidget {
     return Container(
       key: ValueKey('reservation-${r.id}'),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: colors.card,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colors.divider, width: 0.6),
+        shape: activitySquircle(22),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(
-                r.isStay ? Icons.hotel_outlined : Icons.restaurant_outlined,
-                color: colors.textSecondary,
-                size: 20,
+              NameFace(
+                name: r.businessName.isEmpty ? '?' : r.businessName,
+                size: 40,
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   r.businessName,
@@ -847,7 +857,7 @@ class _ReservationCard extends ConsumerWidget {
               _money!,
               key: ValueKey('reservation-money-${r.id}'),
               style: TextStyle(
-                color: r.isPaidHeld ? colors.accent : colors.textSecondary,
+                color: r.isPaidHeld ? colors.textPrimary : colors.textSecondary,
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
                 fontFeatures: AzText.tabular,
@@ -859,10 +869,9 @@ class _ReservationCard extends ConsumerWidget {
             Container(
               key: ValueKey('reservation-idcheck-${r.id}'),
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: colors.divider, width: 0.6),
+              decoration: ShapeDecoration(
+                color: colors.textPrimary.withValues(alpha: 0.06),
+                shape: activitySquircle(16),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -972,7 +981,8 @@ class MyBillsView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final tone = _hubTone(context, ref);
+    final colors = tone.lower;
     final state = ref.watch(myInvoicesProvider);
     // Ready to pay first, then the open ones, newest first within each.
     final tabs =
@@ -986,7 +996,7 @@ class MyBillsView extends ConsumerWidget {
           return b.openedAt.compareTo(a.openedAt);
         });
     if (state.isLoading && state.invoices.isEmpty && tabs.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return ActivitySkeleton(tone: tone);
     }
     final bills =
         state.invoices.where((i) => i.status != InvoiceStatus.draft).toList()
@@ -998,8 +1008,8 @@ class MyBillsView extends ConsumerWidget {
           });
     if (bills.isEmpty && tabs.isEmpty) {
       return _HubMessage(
-        colors: colors,
-        icon: Icons.receipt_long_outlined,
+        tone: tone,
+        scene: AzStateScene.receipt,
         title: 'No bills yet.',
         detail: 'When a business sends you a bill, it shows here.',
       );
@@ -1061,19 +1071,19 @@ class _TableTabTile extends StatelessWidget {
       if (tab.tableLabel != null) 'Table ${tab.tableLabel}',
     ].join(' · ');
     return Material(
-      color: colors.surface,
-      borderRadius: BorderRadius.circular(14),
+      color: colors.card,
+      shape: activitySquircle(20),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: ValueKey('hub-table-tab-${tab.id}'),
-        borderRadius: BorderRadius.circular(14),
         onTap: () => context.push(AzRoutes.dineInTab(tab.id)),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              Icon(
-                Icons.restaurant_rounded,
-                color: ready ? colors.accent : colors.textTertiary,
+              NameFace(
+                name: tab.businessName.isEmpty ? 'Table' : tab.businessName,
+                size: 40,
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1106,7 +1116,7 @@ class _TableTabTile extends StatelessWidget {
                     ? 'Pay ${tab.money(tab.grandTotal)}'
                     : tab.money(tab.grandTotal),
                 style: TextStyle(
-                  color: ready ? colors.accent : colors.textPrimary,
+                  color: colors.textPrimary,
                   fontWeight: FontWeight.w800,
                   fontSize: 14,
                 ),
@@ -1119,13 +1129,14 @@ class _TableTabTile extends StatelessWidget {
   }
 }
 
-class _BillTile extends StatelessWidget {
+class _BillTile extends ConsumerWidget {
   const _BillTile({required this.invoice, required this.colors});
   final BusinessInvoice invoice;
   final AzamanColors colors;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final money = ref.watch(nativeAmountTextProvider);
     final unpaid = invoice.status == InvoiceStatus.sent;
     final label = switch (invoice.status) {
       InvoiceStatus.sent => 'Unpaid',
@@ -1135,15 +1146,17 @@ class _BillTile extends StatelessWidget {
     };
     return Material(
       color: colors.card,
-      borderRadius: BorderRadius.circular(16),
+      shape: activitySquircle(20),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: ValueKey('bill-${invoice.id}'),
-        borderRadius: BorderRadius.circular(16),
         onTap: () => context.push('/business-market/invoices/${invoice.id}'),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
             children: [
+              NameFace(name: invoice.businessName ?? 'Bill', size: 40),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1174,7 +1187,7 @@ class _BillTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    storeUsdcLabel(invoice.billTotalUsdc),
+                    money(invoice.billTotalUsdc),
                     style: TextStyle(
                       color: colors.textPrimary,
                       fontWeight: FontWeight.w700,
@@ -1184,7 +1197,7 @@ class _BillTile extends StatelessWidget {
                   Text(
                     label,
                     style: TextStyle(
-                      color: unpaid ? colors.warning : colors.textTertiary,
+                      color: unpaid ? colors.textPrimary : colors.textTertiary,
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1201,48 +1214,29 @@ class _BillTile extends StatelessWidget {
 
 class _HubMessage extends StatelessWidget {
   const _HubMessage({
-    required this.colors,
-    required this.icon,
+    required this.tone,
+    required this.scene,
     required this.title,
     this.detail,
     this.action,
     this.onAction,
   });
-  final AzamanColors colors;
-  final IconData icon;
+  final AzTwoTone tone;
+  final AzStateScene scene;
   final String title;
   final String? detail;
   final String? action;
   final VoidCallback? onAction;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 44, color: colors.textTertiary),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: colors.textPrimary, fontSize: 15),
-          ),
-          if (detail != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              detail!,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: colors.textSecondary, fontSize: 13),
-            ),
-          ],
-          if (action != null) ...[
-            const SizedBox(height: 12),
-            TextButton(onPressed: onAction, child: Text(action!)),
-          ],
-        ],
-      ),
+  Widget build(BuildContext context) => SingleChildScrollView(
+    child: ActivityMessage(
+      scene: scene,
+      title: title,
+      body: detail ?? '',
+      tone: tone,
+      actionLabel: action,
+      onAction: onAction,
     ),
   );
 }
