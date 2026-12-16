@@ -291,7 +291,7 @@ class BookingSuccessSheet extends ConsumerWidget {
                     ticketBookingId != null && ticketBookingId!.isNotEmpty
                         ? 'Show my ticket'
                         : 'View My Trips',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
