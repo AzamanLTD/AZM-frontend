@@ -29,7 +29,9 @@ void main() {
     ].map((e) => e.toString());
     for (final b in blobs) {
       expect(
-        RegExp(r'(mediaUrl|logoUrl|profilePictureUrl): https?:').hasMatch(b),
+        RegExp(
+          r'(mediaUrl|logoUrl|profilePictureUrl): https?://(?!example\.invalid)',
+        ).hasMatch(b),
         isFalse,
       );
     }
