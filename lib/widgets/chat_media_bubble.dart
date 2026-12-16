@@ -41,6 +41,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/config.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
@@ -127,7 +128,11 @@ class ChatMediaBubble extends ConsumerWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 String _resolveMediaUrl(String url) {
-  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+  if (url.startsWith('http://') ||
+      url.startsWith('https://') ||
+      isArtUrl(url)) {
+    return url;
+  }
   // Server returns paths like "/uploads/chat/12/image/chat-x.png".
   // The backend's apiUrl ends in /api; strip it for static asset access.
   final apiBase = AppConfig.apiUrl;
