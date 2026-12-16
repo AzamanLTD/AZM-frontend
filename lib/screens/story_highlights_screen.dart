@@ -9,6 +9,7 @@
 
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../theme/nav_band_clearance.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -261,32 +262,40 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Scrollable so large text never pushes the button off the screen.
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(HugeIconsSolid.star, size: 48, color: colors.textTertiary),
-          const SizedBox(height: 12),
-          Text(
-            'No highlights yet',
-            style: TextStyle(color: colors.textSecondary, fontSize: 16),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Save your stories to permanent collections',
-            style: TextStyle(color: colors.textTertiary, fontSize: 13),
-          ),
-          const SizedBox(height: 16),
-          TextButton.icon(
-            onPressed: onCreate,
-            icon: Icon(HugeIconsSolid.plusSign, size: 18, color: colors.accent),
-            label: Text(
-              'New Highlight',
-              style: TextStyle(color: colors.accent),
+      child: SingleChildScrollView(
+        padding: navBandScrollPadding(context),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(HugeIconsSolid.star, size: 48, color: colors.textTertiary),
+            const SizedBox(height: 12),
+            Text(
+              'No highlights yet',
+              style: TextStyle(color: colors.textSecondary, fontSize: 16),
             ),
-          ),
-        ],
-      ).animate().fadeIn(),
+            const SizedBox(height: 4),
+            Text(
+              'Save your stories to permanent collections',
+              style: TextStyle(color: colors.textTertiary, fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            TextButton.icon(
+              onPressed: onCreate,
+              icon: Icon(
+                HugeIconsSolid.plusSign,
+                size: 18,
+                color: colors.accent,
+              ),
+              label: Text(
+                'New Highlight',
+                style: TextStyle(color: colors.accent),
+              ),
+            ),
+          ],
+        ).animate().fadeIn(),
+      ),
     );
   }
 }

@@ -13,6 +13,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import '../../theme/nav_band_clearance.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:image_picker/image_picker.dart';
@@ -217,7 +218,10 @@ class _BusinessRegisterScreenState
       body: Form(
         key: _formKey,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: navBandScrollPadding(
+            context,
+            base: const EdgeInsets.all(16),
+          ),
           children: [
             Center(child: _logoPicker(colors)),
             const SizedBox(height: 20),
