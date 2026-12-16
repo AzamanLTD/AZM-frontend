@@ -26,6 +26,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
+import 'package:azaman/widgets/top_edge_fade.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
@@ -922,11 +923,15 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                   ),
                                   _controlRow(colors),
                                   Expanded(
-                                    child: _mixActive
-                                        ? _mixMode(colors)
-                                        : (_viewMode == _ViewMode.list
-                                              ? _listMode(colors)
-                                              : _mapMode(colors)),
+                                    // Listings dissolve under the control row
+                                    // instead of being cut by a hard edge.
+                                    child: TopEdgeFade(
+                                      child: _mixActive
+                                          ? _mixMode(colors)
+                                          : (_viewMode == _ViewMode.list
+                                                ? _listMode(colors)
+                                                : _mapMode(colors)),
+                                    ),
                                   ),
                                 ],
                               ),
