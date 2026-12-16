@@ -213,45 +213,6 @@ class _State extends ConsumerState<PremiumChatInput> {
             ),
           ),
 
-        // ── Money pills (Revolut): Request and Send, one tap from the field.
-        // Drawn only when the caller offers the action, so anything held back
-        // (the launch edition) simply is not here.
-        ListenableBuilder(
-          listenable: _voice,
-          builder: (context, _) =>
-              (!_hasText &&
-                  !_voice.active &&
-                  (widget.onRequestMoney != null || widget.onSendMoney != null))
-              ? Padding(
-                  key: const ValueKey('chat_money_pills'),
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
-                  child: Row(
-                    children: [
-                      if (widget.onRequestMoney != null)
-                        _MoneyPill(
-                          label: 'Request',
-                          icon: Icons.call_received_rounded,
-                          filled: false,
-                          colors: c,
-                          onTap: widget.onRequestMoney!,
-                        ),
-                      if (widget.onRequestMoney != null &&
-                          widget.onSendMoney != null)
-                        const SizedBox(width: 8),
-                      if (widget.onSendMoney != null)
-                        _MoneyPill(
-                          label: 'Send',
-                          icon: Icons.north_east_rounded,
-                          filled: true,
-                          colors: c,
-                          onTap: widget.onSendMoney!,
-                        ),
-                    ],
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
-
         // ── Composer: three separate shapes ──────────────────────────────
         // A round glass + (attachments and money), a rounded glass field,
         // and a round accent mic (or send, once there is text). They sit
@@ -533,68 +494,6 @@ class ChatReplyPreview extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// A quick money action above the composer: 36 high, fully round.
-class _MoneyPill extends StatelessWidget {
-  const _MoneyPill({
-    required this.label,
-    required this.icon,
-    required this.filled,
-    required this.colors,
-    required this.onTap,
-  });
-  final String label;
-  final IconData icon;
-  final bool filled;
-  final AzamanColors colors;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final fill = filled ? colors.accent : Colors.transparent;
-    final ink = filled ? colors.onAccent : colors.accent;
-    return Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
-      child: Material(
-        color: fill,
-        shape: StadiumBorder(
-          side: BorderSide(
-            color: filled
-                ? Colors.transparent
-                : colors.accent.withValues(alpha: 0.5),
-          ),
-        ),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 40, minWidth: 48),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 16, color: ink),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
