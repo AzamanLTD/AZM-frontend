@@ -260,7 +260,7 @@ void main() {
       expect(
         (tester.widget(find.byKey(const Key('convert_from_balance'))) as Text)
             .data,
-        'USDC balance ${AzMoney.amount(12450)}',
+        '${AzMoney.amount(12450)} USDC',
       );
       expect(
         (tester.widget(find.byKey(const Key('convert_from_balance_ghs')))

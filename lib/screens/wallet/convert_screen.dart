@@ -567,7 +567,7 @@ class _UsdcBalanceLine extends ConsumerWidget {
             const SizedBox(width: 4),
             Flexible(
               child: Text(
-                'USDC balance ${AzMoney.amount(balance)}',
+                '${AzMoney.amount(balance)} USDC',
                 key: const Key('convert_from_balance'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
