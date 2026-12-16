@@ -11,7 +11,7 @@
 //
 // One gesture vocabulary, shared with the dial and the dropdown:
 //   launch  → satellites ride kPopSpring / kHouseSpring (satelliteScale /
-//             satelliteTravel, reused from category_speed_dial.dart)
+//             satelliteTravel, reused from radial_fan.dart)
 //   merge   → goo-rim merging via paintGoo + drawNeck + squirclePath
 //   gate    → LiquidReveal (nothing is tappable before it is readable)
 //   haptics → pick fires AzamanHaptics.confirm() EXACTLY once; opening and
@@ -24,12 +24,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 
-import 'category_speed_dial.dart'
+import 'radial_fan.dart'
     show measureSatellitePill, satelliteScale, satelliteTravel, solveRadialFan;
 import 'liquid_engine.dart';
 import 'liquid_placement.dart';
 
-// Satellite dims mirror category_speed_dial.dart's satellites so the burst
+// Satellite dims mirror radial_fan.dart's satellites so the burst
 // is indistinguishable from the dial's. `measureSatellitePill` measures
 // with those same dims — keep the two files' numbers in sync.
 // (Audit 2026-09-29: these MUST be top-level, not State-class statics —
@@ -278,7 +278,7 @@ class _LauncherGooPainter extends CustomPainter {
 
 /// One interactive satellite: flies from the anchor to its slot, gated by
 /// LiquidReveal (untappable until readable), fires exactly one confirm on
-/// pick. Mirror of `_SatellitePill` in category_speed_dial.dart.
+/// pick. Mirror of `_SatellitePill` in radial_fan.dart.
 class _LauncherSatellite extends StatelessWidget {
   final AnimationController controller;
   final ArcSlot slot;

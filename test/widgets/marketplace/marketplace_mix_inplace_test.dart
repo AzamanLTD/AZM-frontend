@@ -5,13 +5,14 @@
 //   • the Mix button TOGGLES the mode in place — NO route is pushed
 //   • entering Mix defaults to ALL: the gateway receives a NULL category
 //     (the param is omitted — no invented server value, no silent Eat)
-//   • inside Mix the dial IS the category selector; its "Stay" (REAL_ESTATE)
-//     translates through the ONE boundary to discovery HOSPITALITY
-//   • taxonomy BUBBLES render only for a selected category (no rail in All)
-//   • exiting restores the pre-Mix dial selection — the marketplace list
+//   • on a vertical's entrance the Items side of Places | Items is the
+//     category-limited feed; a Stay entrance (REAL_ESTATE wire) translates
+//     through the ONE boundary to discovery HOSPITALITY
+//   • taxonomy BUBBLES render only for a selected category (no rail in Mix)
+//   • exiting restores the pre-Mix selection — the marketplace list
 //     underneath never changed
-//   • the die: one short grow+twist on activation; reduced motion lands
-//     settled with no animation
+//   • the Mix pill eases to its selected state once and settles; reduced
+//     motion lands at once
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -25,23 +26,6 @@ import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/screens/marketplace/marketplace_mix_screen.dart';
 import 'package:azaman/widgets/marketplace/marketplace_status_rail.dart';
 import 'package:azaman/services/business_service.dart';
-import 'package:azaman/marketplace/portholes/porthole_row.dart';
-
-/// The category dial's own labels: the portholes above it carry the same
-/// words, so a bare `find.text` would match both.
-Finder _dialText(String label) => find.byElementPredicate((e) {
-  final w = e.widget;
-  if (w is! Text || w.data != label) return false;
-  var inPortholes = false;
-  e.visitAncestorElements((a) {
-    if (a.widget is PortholeRow) {
-      inPortholes = true;
-      return false;
-    }
-    return true;
-  });
-  return !inPortholes;
-}, description: 'the dial label "$label"');
 
 class _FakeGateway implements MarketplaceMixGateway {
   Future<MixDiscoveryPage> Function(
@@ -106,6 +90,7 @@ MixOffer _offer(String productId) => MixOffer(
 Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   WidgetTester tester, {
   bool disableAnimations = false,
+  String? initialCategory,
 }) async {
   final gateway = _FakeGateway()
     ..behavior = (cat, tax, cursor) async =>
@@ -124,30 +109,13 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
           ).copyWith(disableAnimations: disableAnimations),
           child: child!,
         ),
-        home: const MarketplaceHomeScreen(),
+        home: MarketplaceHomeScreen(initialCategory: initialCategory),
       ),
     ),
   );
   // initState's post-frame seeding search + one-shot timers elapse here.
   await tester.pump(const Duration(milliseconds: 600));
   return (gateway, search);
-}
-
-AnimationController _dieController(WidgetTester tester) {
-  // The die's CustomPaint is the direct CHILD of its AnimatedBuilder, so
-  // walk UP to the NEAREST AnimatedBuilder ancestor — that one owns the
-  // grow+twist controller (outer builders belong to other widgets).
-  final ctx = tester.element(find.byKey(const ValueKey('mix_die')));
-  AnimationController? controller;
-  ctx.visitAncestorElements((el) {
-    final w = el.widget;
-    if (w is AnimatedBuilder) {
-      controller = w.animation as AnimationController;
-      return false; // stop at the nearest one — the die's own
-    }
-    return true;
-  });
-  return controller!;
 }
 
 void main() {
@@ -193,22 +161,18 @@ void main() {
     expect(search.searchedCategories, hasLength(1));
   });
 
-  testWidgets('inside Mix the dial IS the selector: "Stay" (REAL_ESTATE) '
+  testWidgets('on a Stay entrance Items is the category feed: REAL_ESTATE '
       'translates through the boundary to HOSPITALITY', (tester) async {
-    final (gateway, _) = await _pumpHome(tester);
+    final (gateway, _) = await _pumpHome(
+      tester,
+      initialCategory: 'REAL_ESTATE',
+    );
 
-    await tester.tap(find.byKey(const ValueKey('marketplace-mix-entry')));
+    await tester.tap(find.byKey(const ValueKey('marketplace-items')));
     await tester.pumpAndSettle();
 
-    // Open the dial fan and pick Stay.
-    await tester.tap(find.byKey(const ValueKey('marketplace-category-dial')));
-    await tester.pumpAndSettle();
-    await tester.tap(_dialText('Stay'));
-    await tester.pumpAndSettle();
-
-    // ALL load + the Stay selection: the discovery wire is HOSPITALITY —
-    // REAL_ESTATE would be a 422 at the canonical endpoint.
-    expect(gateway.calls, hasLength(2));
+    // The discovery wire is HOSPITALITY — REAL_ESTATE would be a 422 at the
+    // canonical endpoint.
     expect(gateway.calls.last.$1, 'HOSPITALITY');
 
     // The taxonomy bubbles for Stay render (ROOMS is Hospitality-scoped).
@@ -219,13 +183,16 @@ void main() {
   });
 
   testWidgets('taxonomy bubbles appear only for a selected category — '
-      'All has NO rail', (tester) async {
-    final (gateway, _) = await _pumpHome(tester);
+      'the Mix shuffle across every vertical has NO rail', (tester) async {
+    final (gateway, _) = await _pumpHome(
+      tester,
+      initialCategory: 'FOOD_BEVERAGE',
+    );
 
     await tester.tap(find.byKey(const ValueKey('marketplace-mix-entry')));
     await tester.pumpAndSettle();
 
-    // All mode: no bubbles at all.
+    // Mix (every vertical): no bubbles at all.
     expect(
       find.byKey(const ValueKey('mix_taxonomy_bubble_rail')),
       findsNothing,
@@ -235,10 +202,8 @@ void main() {
       findsNothing,
     );
 
-    // Select Eat: the five food chips (+ Services) appear.
-    await tester.tap(find.byKey(const ValueKey('marketplace-category-dial')));
-    await tester.pumpAndSettle();
-    await tester.tap(_dialText('Eat'));
+    // Items on the Eat entrance: the five food chips (+ Services) appear.
+    await tester.tap(find.byKey(const ValueKey('marketplace-items')));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('mix_taxonomy_bubble_rail')),
@@ -256,29 +221,23 @@ void main() {
     expect(gateway.calls.last.$2, ['MEALS']);
   });
 
-  testWidgets('exiting Mix restores the pre-Mix dial selection exactly', (
+  testWidgets('exiting Mix restores the pre-Mix selection exactly', (
     tester,
   ) async {
-    final (gateway, _) = await _pumpHome(tester);
+    final (gateway, _) = await _pumpHome(tester, initialCategory: 'RETAIL');
 
-    // Select Retail in the NORMAL marketplace first.
-    await tester.tap(find.byKey(const ValueKey('marketplace-category-dial')));
+    // Items on the Shop entrance, widen to the Mix shuffle, then leave.
+    await tester.tap(find.byKey(const ValueKey('marketplace-items')));
     await tester.pumpAndSettle();
-    await tester.tap(_dialText('Shop'));
-    await tester.pumpAndSettle();
-
-    // Enter Mix, pick a different category inside it, then leave.
+    expect(gateway.calls.last.$1, 'RETAIL');
     await tester.tap(find.byKey(const ValueKey('marketplace-mix-entry')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('marketplace-category-dial')));
-    await tester.pumpAndSettle();
-    await tester.tap(_dialText('Stay'));
-    await tester.pumpAndSettle();
-
+    expect(gateway.calls.last.$1, isNull);
     await tester.tap(find.byKey(const ValueKey('marketplace-mix-entry')));
-    await tester.pumpAndSettle();
+    // The entrance hero animates for ever, so the page never "settles".
+    await tester.pump(const Duration(milliseconds: 500));
 
-    // The dial is back on Shop and the normal marketplace list is back.
+    // The normal Shop list is back.
     expect(find.byKey(const ValueKey('mix_inplace_feed')), findsNothing);
     // The mix feed state survives underneath (provider is app-scoped) but
     // no more discovery requests fired after exiting.
@@ -291,37 +250,39 @@ void main() {
     );
   });
 
-  testWidgets('the die plays ONE short grow+twist on activation, then '
-      'settles — and never animates while inactive', (tester) async {
-    await _pumpHome(tester);
+  Color pillBorder(WidgetTester tester) {
+    final box = tester.widget<AnimatedContainer>(
+      find.descendant(
+        of: find.byKey(const ValueKey('marketplace-mix-entry')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    return ((box.decoration! as BoxDecoration).border! as Border).top.color;
+  }
 
-    // Idle: settled, no animation.
-    expect(_dieController(tester).isAnimating, isFalse);
-    expect(_dieController(tester).value, 1.0);
+  testWidgets('the Mix pill eases to its selected state once, then '
+      'settles — and never animates while idle', (tester) async {
+    await _pumpHome(tester);
+    final idle = pillBorder(tester);
 
     await tester.tap(find.byKey(const ValueKey('marketplace-mix-entry')));
     await tester.pump(const Duration(milliseconds: 60));
-
-    // Mid activation: the one-shot grow+twist is running…
-    expect(_dieController(tester).isAnimating, isTrue);
+    expect(tester.hasRunningAnimations, isTrue);
 
     await tester.pumpAndSettle();
-    // …and lands settled. No loop.
-    expect(_dieController(tester).isAnimating, isFalse);
-    expect(_dieController(tester).value, 1.0);
+    expect(pillBorder(tester), isNot(idle));
+    expect(tester.hasRunningAnimations, isFalse);
   });
 
-  testWidgets('reduced motion: the die lands settled with NO animation', (
+  testWidgets('reduced motion: the Mix pill lands selected at once', (
     tester,
   ) async {
     await _pumpHome(tester, disableAnimations: true);
+    final idle = pillBorder(tester);
 
     await tester.tap(find.byKey(const ValueKey('marketplace-mix-entry')));
-    await tester.pump(const Duration(milliseconds: 60));
-
-    // AzMotion is the authoritative resolver: no scale tween, no twist.
-    expect(_dieController(tester).isAnimating, isFalse);
-    expect(_dieController(tester).value, 1.0);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(pillBorder(tester), isNot(idle));
     await tester.pumpAndSettle();
   });
 
@@ -344,31 +305,18 @@ void main() {
     expect(find.byType(MarketplaceExpandedStories), findsOneWidget);
   });
 
-  testWidgets('the divider separates the dial from the Mix control — not '
-      'inside the Mix pill', (tester) async {
+  testWidgets('Mix sits in the left cluster and Near you at the far end, '
+      'with free row width between them', (tester) async {
     await _pumpHome(tester);
 
-    final divider = find.byKey(const ValueKey('marketplace-dial-mix-divider'));
-    expect(divider, findsOneWidget);
-
-    final dialRight = tester
-        .getTopRight(find.byKey(const ValueKey('marketplace-category-dial')))
-        .dx;
-    final dividerDx = tester.getTopLeft(divider).dx;
-    final mixLeft = tester
-        .getTopLeft(find.byKey(const ValueKey('marketplace-mix-entry')))
-        .dx;
-
-    expect(
-      dividerDx > dialRight,
-      isTrue,
-      reason: 'the divider must sit AFTER the category dial',
+    final mix = tester.getRect(
+      find.byKey(const ValueKey('marketplace-mix-entry')),
     );
-    expect(
-      dividerDx < mixLeft,
-      isTrue,
-      reason: 'the divider must sit BEFORE the Mix control',
+    final near = tester.getRect(
+      find.byKey(const ValueKey('marketplace-near-you')),
     );
+    expect(mix.left, lessThan(30));
+    expect(near.left, greaterThan(mix.right + 8));
   });
 
   testWidgets(
@@ -383,7 +331,7 @@ void main() {
 
       expect(scaleOf().scale, 1.0);
 
-      // Hold: the whole pill (die + label) dips.
+      // Hold: the whole pill (icon + label) dips.
       final gesture = await tester.startGesture(tester.getCenter(entry));
       await tester.pumpAndSettle();
       expect(scaleOf().scale, lessThan(1.0));

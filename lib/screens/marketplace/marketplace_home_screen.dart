@@ -10,7 +10,7 @@
 //                             AUTHORITATIVE marketplace search provider
 //     stories rail         — scroll-collapsing (Telegram-style)
 //   LOWER AREA (the chosen card colour's tone, as on Home)
-//     _controlRow()        — category dial · Mix · Near You
+//     _controlRow()        — Places | Items · Mix · Near you
 //     Expanded(_listMode() / _mapMode() / _mixMode())
 //
 // Category selection now lives entirely in the horizontal _categoryStrip()
@@ -27,7 +27,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
 import 'package:azaman/models/business_models.dart';
-import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/glass/az_glass_surface.dart';
@@ -64,14 +63,13 @@ import 'package:azaman/widgets/marketplace/follow_onboarding_sheet.dart';
 import 'package:azaman/widgets/marketplace/follow_onboarding_spotlight.dart';
 import 'package:azaman/marketplace/mix/mix_models.dart';
 import 'package:azaman/providers/marketplace_mix_provider.dart';
-import 'package:azaman/widgets/liquid/category_speed_dial.dart';
 import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
 import 'package:azaman/marketplace/portholes/porthole_row.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/marketplace/portholes/vertical_entrance_chips.dart';
 import 'package:azaman/marketplace/portholes/vertical_entrance_hero.dart';
 import 'package:azaman/visual/az_tier.dart';
-import 'package:azaman/widgets/marketplace/discovery/mix_dice.dart';
+import 'package:azaman/widgets/marketplace/marketplace_control_row.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_feed_surface.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_local_first_rails.dart';
 import 'package:azaman/widgets/marketplace/discovery/mix_taxonomy_bubble_rail.dart';
@@ -106,7 +104,7 @@ class MarketplaceHomeScreen extends ConsumerStatefulWidget {
 
   /// Wire value of the vertical to open with: `'RETAIL'`, `'FOOD_BEVERAGE'`,
   /// `'LOGISTICS'`, `'HOSPITALITY'` or `'REAL_ESTATE'` (the wire the in-app
-  /// category dial itself sends for Hotels). `null` or an unknown value opens
+  /// hotel launcher itself sends for Hotels). `null` or an unknown value opens
   /// the marketplace unfiltered ("All").
   ///
   /// Added for the TASK-010b vertical launcher and future deep links.
@@ -207,14 +205,15 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   // below the category selector is the cross-store discovery feed.
   bool _mixActive = false;
 
-  /// Whole-button press cue for the Mix entry pill (visual only — the
-  /// mode still toggles on a completed tap).
-  bool _mixEntryPressed = false;
-
-  /// The dial's selection before Mix was entered — restored on exit so
+  /// The category selection before Mix was entered — restored on exit so
   /// the normal marketplace view returns exactly as it was (the list
   /// beneath never changed, so no re-fire is needed).
   String? _preMixDialWire;
+
+  /// True while the in-place items feed is limited to this entrance's
+  /// vertical (the Items side of Places | Items); false for the Mix shuffle
+  /// across every vertical.
+  bool _mixScoped = false;
 
   // Location
   Position? _position;
@@ -332,7 +331,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   /// Wire values a launcher or deep link may use to open the marketplace with a
   /// vertical already selected. Includes `REAL_ESTATE` because that is the wire
-  /// the in-app category dial itself sends for Hotels (`_controlRow`).
+  /// the hotel launcher itself sends for Hotels.
   static const Set<String> _launchableCategoryWires = <String>{
     'FOOD_BEVERAGE',
     'RETAIL',
@@ -341,7 +340,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     'REAL_ESTATE',
   };
 
-  /// Normalises [MarketplaceHomeScreen.initialCategory] into a wire the dial
+  /// Normalises [MarketplaceHomeScreen.initialCategory] into a wire the marketplace
   /// already understands, or `null` for "open unfiltered".
   ///
   /// Why an allowlist rather than `BusinessCategories.fromWire`: `fromWire`
@@ -585,22 +584,71 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     if (_searchActive) _clearSearch();
   }
 
-  /// Toggles the in-place Mix mode. Entering: the dial renders ALL and the
+  /// Items side of Places | Items: the items feed limited to this entrance's
+  /// vertical. From the Mix shuffle it narrows to the vertical in place.
+  void _showItems() {
+    if (_mixActive && _mixScoped) return;
+    if (!_mixActive) {
+      _toggleMixMode(scoped: true);
+      return;
+    }
+    AzamanHaptics.toggle();
+    setState(() {
+      _mixScoped = true;
+      _selectedCategory = _preMixDialWire;
+    });
+    ref
+        .read(marketplaceMixProvider.notifier)
+        .selectCategory(MixDialCategoryBoundary.dialToMix(_selectedCategory));
+    // While Near you rides along, it narrows with the feed.
+    if (_nearYouActive) _fireNearby();
+  }
+
+  /// The Mix pill: the items feed across every vertical. Pressing it while
+  /// it is on leaves Mix; from the vertical's Items it widens to every
+  /// vertical in place.
+  void _showMix() {
+    if (!_mixActive) {
+      _toggleMixMode();
+      return;
+    }
+    if (!_mixScoped) {
+      _toggleMixMode();
+      return;
+    }
+    AzamanHaptics.toggle();
+    setState(() {
+      _mixScoped = false;
+      _selectedCategory = null;
+    });
+    ref.read(marketplaceMixProvider.notifier).selectCategory(null);
+    if (_nearYouActive) _fireNearby();
+  }
+
+  /// Toggles the in-place Mix mode. Entering: the feed is ALL verticals (Mix) or this vertical (Items) and the
   /// unfiltered discovery feed loads (the provider's null category). No
   /// navigation happens — the mode lives inside this screen.
-  void _toggleMixMode() {
+  void _toggleMixMode({bool scoped = false}) {
     AzamanHaptics.toggle();
     if (!_mixActive) {
       _preMixDialWire = _selectedCategory;
       setState(() {
         _mixActive = true;
-        _selectedCategory = null; // the dial renders All — Mix's default
+        _mixScoped = scoped && _selectedCategory != null;
+        // Mix shuffles across every vertical; Items stays in this one.
+        if (!_mixScoped) _selectedCategory = null;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
         // Entering Mix defaults to ALL: the UNFILTERED discovery feed (the
         // gateway omits the category parameter entirely).
-        await ref.read(marketplaceMixProvider.notifier).selectCategory(null);
+        await ref
+            .read(marketplaceMixProvider.notifier)
+            .selectCategory(
+              _mixScoped
+                  ? MixDialCategoryBoundary.dialToMix(_selectedCategory)
+                  : null,
+            );
         // WORKSTREAM H — pressing Mix co-activates Near You when a valid
         // foreground location is ALREADY available. The resolve is SILENT:
         // it never asks for permission, so pressing Mix can't surprise
@@ -636,7 +684,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       final mixOwnedNearYou = _nearYouFromMix;
       setState(() {
         _mixActive = false;
-        // Restore the pre-Mix dial selection — the marketplace list
+        _mixScoped = false;
+        // Restore the pre-Mix category selection — the marketplace list
         // underneath never changed, so the view returns exactly as left.
         _selectedCategory = _preMixDialWire;
         // WORKSTREAM H exit restoration: if MIX was what turned the
@@ -903,7 +952,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   // ── The in-place MIX MODE surface ──────────────────────────────────────
 
   /// Mix active: the server-canonical subcategory BUBBLES for the selected
-  /// category sit immediately below the category selector (the dial), and
+  /// category sit immediately below the control row, and
   /// the shared state-honest discovery feed fills the rest. The bottom
   /// clearance is the shell tab's live nav-band inset — never a guess.
   Widget _mixMode(AzamanColors colors) {
@@ -1562,273 +1611,26 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
-  // UX-CORRECTION §1 — the category set is EXACTLY All / Shop / Ride /
-  // Stay / Eat (All is a REAL selectable state, wire null, and the
-  // default). Services and Wellness are removed: no other user-facing
-  // satellite exists.
-  /// The category dial. Colour comes from the SHARED card palettes through
-  /// the fixed vertical mapping (Shop->azadark, Stay->azablue, Eat->azagreen,
-  /// Ride->azared) in lib/theme/balance_card_brand.dart — one palette system
-  /// for the card and the Marketplace, never two disconnected colour tables.
-  ///
-  /// Resolved per brightness because a solid pill has to read on both the
-  /// light canvas and the near-black one; the mapping itself is fixed and
-  /// never consults the user's applied balance card.
-  List<CategoryDialItem> _dialCategoriesFor(bool isDark) {
-    Color accentFor(MarketplaceVertical v) =>
-        verticalAccentFor(v, isDark).accent;
-    return [
-      // "All" stays the quiet neutral pill — it is a real selectable state.
-      const CategoryDialItem(
-        wire: null,
-        icon: Icons.apps_rounded,
-        label: 'All',
-      ),
-      CategoryDialItem(
-        wire: 'FOOD_BEVERAGE',
-        icon: Icons.restaurant_rounded,
-        label: 'Eat',
-        accent: accentFor(MarketplaceVertical.eat),
-      ),
-      CategoryDialItem(
-        wire: 'RETAIL',
-        icon: Icons.shopping_bag_rounded,
-        label: 'Shop',
-        accent: accentFor(MarketplaceVertical.shop),
-      ),
-      CategoryDialItem(
-        wire: 'LOGISTICS',
-        icon: Icons.directions_bus_rounded,
-        label: 'Ride',
-        accent: accentFor(MarketplaceVertical.ride),
-      ),
-      CategoryDialItem(
-        wire: 'REAL_ESTATE',
-        icon: Icons.apartment_rounded,
-        label: 'Stay',
-        accent: accentFor(MarketplaceVertical.stay),
-      ),
-    ];
-  }
-
-  // EXPERIENCE PASS §11 — the category SPEED DIAL is THE category system.
-  // The radial fan / goo-morph arms remain the visual grammar; the old row
-  // of standalone category buttons (correction H) is gone — the spec
-  // explicitly rejects a second flat control row. Near You stays as the
-  // ONLY additional control, with a location icon in the same visual
-  // language, driving the existing near-you map machinery.
+  // The row under the portholes: Places | Items (on an entrance), Mix and
+  // Near you. The portholes are the category selector, so there is no
+  // category dial any more.
   Widget _controlRow(AzamanColors colors) {
-    // G2 — the pill reads the PROXIMITY FEED state, never the view mode.
-    final nearYou = _nearYouActive;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      // MARKETPLACE MIX overflow fix (rebase audit): the Mix entry pill made
-      // the row's natural width exceed phone content widths (16px over at
-      // 360dp). The strip stays PIXEL-IDENTICAL whenever the row fits —
-      // ConstrainedBox minWidth stretches the row to the full available
-      // width, so the dial/Mix/Near-You grammar is unchanged — and only
-      // when the controls would overflow does it become horizontally
-      // scrollable (every control stays reachable; nothing is dropped or
-      // shrunk).
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          return SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            physics: const ClampingScrollPhysics(),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minWidth: constraints.maxWidth),
-              // spaceBetween (NOT a flex Spacer — a Spacer is illegal in a
-              // horizontal scrollable's unbounded width) keeps the dial+Mix
-              // cluster at the left edge and Near You pinned to the right
-              // edge exactly as the old Spacer did whenever the strip fits.
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // UX-CORRECTION: the dial is COMPACT — intrinsic pill width, no
-                  // Expanded stretch. The radial fan anchors to the pill's real
-                  // box; a stretched slot made the whole empty row-width part of
-                  // the anchor (and the fan fanned off a rect the eye doesn't
-                  // see). The dial and the Mix pill form the LEFT cluster that
-                  // spaceBetween pins to the row's leading edge.
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      CategorySpeedDial(
-                        key: const ValueKey('marketplace-category-dial'),
-                        categories: _dialCategoriesFor(colors.isDark),
-                        selectedWire: _selectedCategory,
-                        colors: colors,
-                        onSelected: (wire) async {
-                          AzamanHaptics.toggle();
-                          setState(() => _selectedCategory = wire);
-                          if (_mixActive) {
-                            // Inside Mix the dial is the CATEGORY SELECTOR: translate
-                            // through the ONE dial↔discovery boundary (the dial's
-                            // REAL_ESTATE "Stay" is the discovery endpoint's
-                            // HOSPITALITY; the mismatch can never build an invalid
-                            // query and never silently defaults to Eat).
-                            await ref
-                                .read(marketplaceMixProvider.notifier)
-                                .selectCategory(
-                                  MixDialCategoryBoundary.dialToMix(wire),
-                                );
-                            // WORKSTREAM H: while Mix co-activated the
-                            // proximity feed, the dial is BOTH feeds'
-                            // category selector — the nearby search
-                            // re-fires with the same wire, so the rails
-                            // and the discovery feed never disagree.
-                            if (_nearYouActive) _fireNearby();
-                          } else {
-                            _fireSearch();
-                          }
-                        },
-                      ),
-                      // 2026-10-20: the faint vertical divider separates the
-                      // CATEGORY DIAL from the MIX CONTROL — it no longer
-                      // lives inside the Mix pill between its die and label.
-                      // One 1px rule + 8px breathing space on each side:
-                      // the cluster stays usable at 320dp without clipping.
-                      const SizedBox(width: 8),
-                      Container(
-                        key: const ValueKey('marketplace-dial-mix-divider'),
-                        width: 1,
-                        height: 18,
-                        color: colors.divider.withValues(alpha: 0.7),
-                      ),
-                      const SizedBox(width: 8),
-                      // MARKETPLACE MIX — the in-place cross-store mode. The button
-                      // TOGGLES the mode inside this screen (no route is pushed); the
-                      // custom-painted isometric die is its mark, separated from the
-                      // label by a faint vertical divider with breathing space around
-                      // it. Same control-row grammar as Near You — additive slot, no
-                      // other control moves.
-                      GestureDetector(
-                        key: const ValueKey('marketplace-mix-entry'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _toggleMixMode,
-                        // Whole-button pressed feedback: the entire pill
-                        // (die + label together) dips on pointer-down and
-                        // springs back — visual only; nothing commits
-                        // before the completed tap.
-                        onTapDown: (_) =>
-                            setState(() => _mixEntryPressed = true),
-                        onTapUp: (_) =>
-                            setState(() => _mixEntryPressed = false),
-                        onTapCancel: () =>
-                            setState(() => _mixEntryPressed = false),
-                        child: AnimatedScale(
-                          scale: _mixEntryPressed ? 0.96 : 1.0,
-                          duration: const Duration(milliseconds: 110),
-                          curve: Curves.easeOutCubic,
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 200),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 7,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _mixActive
-                                  ? colors.accent.withValues(alpha: 0.12)
-                                  : colors.card,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: _mixActive
-                                    ? colors.accent
-                                    : colors.divider,
-                                width: _mixActive ? 1.2 : 0.5,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                // The die: breathing space around it, then
-                                // the label. (The vertical divider used to
-                                // sit here, inside the pill — it now separates
-                                // the dial from this control.)
-                                Padding(
-                                  padding: const EdgeInsets.all(2),
-                                  child: MixDie(active: _mixActive),
-                                ),
-                                const SizedBox(width: 7),
-                                Text(
-                                  'Mix',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: _mixActive
-                                        ? colors.accent
-                                        : colors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  // 2026-10-06 VISUAL PASS — Near You moves to the FAR END of the
-                  // control row: it reads as the secondary location/filter
-                  // utility, visually belonging to the row's end rather than to the
-                  // category fan. The dial is NOT stretched to force the
-                  // alignment; spaceBetween takes the free row width between the
-                  // clusters (a flex Spacer is illegal inside a horizontal
-                  // scrollable, where the strip can exceed the viewport).
-                  // Near You — the ONLY control outside the category selector
-                  // (location icon, same pill language). Toggling off returns to
-                  // the list view.
-                  GestureDetector(
-                    key: const ValueKey('marketplace-near-you'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _toggleNearYou,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: nearYou
-                            ? colors.accent.withValues(alpha: 0.12)
-                            : colors.card,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: nearYou ? colors.accent : colors.divider,
-                          width: nearYou ? 1.2 : 0.5,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.near_me_rounded,
-                            size: 14,
-                            color: nearYou
-                                ? colors.accent
-                                : colors.textTertiary,
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            'Near You',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: nearYou
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                              color: nearYou
-                                  ? colors.accent
-                                  : colors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
+      padding: const EdgeInsets.only(top: 2, bottom: 2),
+      child: MarketplaceControlRow(
+        key: const ValueKey('marketplace-control-row'),
+        colors: colors,
+        tier: azTierOf(context, ref),
+        vertical: _entranceVertical,
+        itemsOn: _mixActive && _mixScoped,
+        mixOn: _mixActive && !_mixScoped,
+        nearYouOn: _nearYouActive,
+        onPlaces: () {
+          if (_mixActive) _toggleMixMode();
         },
+        onItems: () => _showItems(),
+        onMix: () => _showMix(),
+        onNearYou: _toggleNearYou,
       ),
     );
   }

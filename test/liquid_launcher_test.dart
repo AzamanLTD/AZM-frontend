@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:azaman/widgets/liquid/category_speed_dial.dart'
+import 'package:azaman/widgets/liquid/radial_fan.dart'
     show
         kDialGooBody,
         kDialGooRim,

@@ -161,6 +161,7 @@ BusinessLocation _nearbyRow(String id, String name, {double? distanceKm}) =>
 Future<_FakeNearbyNotifier> _pumpHome(
   WidgetTester tester, {
   required NearbyLocationResolver resolver,
+  String? initialCategory,
 }) async {
   final nearby = _FakeNearbyNotifier();
   await tester.pumpWidget(
@@ -172,7 +173,10 @@ Future<_FakeNearbyNotifier> _pumpHome(
         nearbySearchProvider.overrideWith((ref) => nearby),
       ],
       child: MaterialApp(
-        home: MarketplaceHomeScreen(locationResolver: resolver),
+        home: MarketplaceHomeScreen(
+          locationResolver: resolver,
+          initialCategory: initialCategory,
+        ),
       ),
     ),
   );
@@ -257,29 +261,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
   });
 
-  testWidgets('H4 — a dial category re-fires the nearby feed in Mix', (
+  testWidgets('H4 — narrowing Mix to a vertical re-fires the nearby feed', (
     tester,
   ) async {
     final ledger = _PromptLedger();
     final nearby = await _pumpHome(
       tester,
       resolver: _SilentRecordingResolver(ledger),
+      initialCategory: 'FOOD_BEVERAGE',
     );
 
+    // The Mix shuffle across every vertical fires the nearby feed once.
     await _enterMix(tester);
     expect(nearby.searchNearbyCalls, 1);
 
-    // Pick a dial category through the real fan's speed-dial entry. The
-    // category dial opens a radial fan; its first option is a category.
-    await tester.tap(find.byKey(const ValueKey('marketplace-category-dial')));
+    // Items on the Eat entrance narrows the feed to Eat: the SAME nearby
+    // feed re-fires with that vertical's wire, so the rails and the
+    // discovery feed never disagree.
+    await tester.tap(find.byKey(const ValueKey('marketplace-items')));
     await tester.pump(const Duration(milliseconds: 400));
-
-    // H4 re-fire: the SAME nearby feed re-fires with the dial wire.
-    expect(
-      nearby.searchNearbyCalls,
-      1,
-      reason: 'fan only OPENED — nothing re-fired yet',
-    );
+    expect(nearby.searchNearbyCalls, 2);
+    expect(nearby.lastCategory, 'FOOD_BEVERAGE');
     await tester.pump(const Duration(milliseconds: 600));
   });
 

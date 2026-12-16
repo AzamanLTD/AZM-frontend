@@ -78,7 +78,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/liquid/category_speed_dial.dart'
+import 'package:azaman/widgets/liquid/radial_fan.dart'
     show kDialGooBody, kDialGooRim;
 import 'package:azaman/widgets/liquid/dial_goo_painter.dart';
 import 'package:azaman/widgets/liquid/liquid_engine.dart';
