@@ -110,6 +110,9 @@ String workTabLabel(Workplace? w, {StaffAccess? access}) {
       }
       return 'Till';
     case 'stay':
+      if (access != null && !access.canRunFrontDesk && access.canKeepRooms) {
+        return 'Rooms';
+      }
       return 'Front desk';
     case 'ride':
       return 'Trips';
