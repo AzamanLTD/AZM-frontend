@@ -1,42 +1,123 @@
+// =============================================================================
+// NOTIFICATION HUB — the two-tone inbox.
+//
+// Upper tone: how many are waiting for you (a dash while there is nothing
+// to count from), and category chips with their counts. Lower tone: the list
+// grouped by day, one rounded card per day, squircle category icons, an
+// unread dot (no glow), and an action word on every row that really opens
+// something. A row opens only what its payload names; informational rows say
+// nothing more. Swiping a row left marks it read (it springs back).
+// =============================================================================
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:flutter_animate/flutter_animate.dart';
-import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/providers/notification_provider.dart';
-import 'package:azaman/models/notification_model.dart';
-import 'package:azaman/router/app_router.dart' show handleNotificationTap;
-import 'package:azaman/services/notification_action_dispatcher.dart';
-import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
-import 'package:azaman/widgets/az_pull_to_refresh.dart';
-import 'package:azaman/widgets/glass/az_glass.dart';
 
-({IconData icon, Color color}) _notifStyle(
-  NotificationCategory category,
-  AzamanColors colors,
-) {
+import 'package:azaman/models/notification_model.dart';
+import 'package:azaman/providers/notification_provider.dart';
+import 'package:azaman/router/app_router.dart' show handleNotificationTap;
+import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/screens/activity/activity_widgets.dart';
+import 'package:azaman/services/notification_action_dispatcher.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_state_illustration.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+
+/// The category groups the chips filter on.
+enum _Group { all, money, security, social, chat, system }
+
+extension on _Group {
+  String get label => switch (this) {
+    _Group.all => 'All',
+    _Group.money => 'Money',
+    _Group.security => 'Security',
+    _Group.social => 'Social',
+    _Group.chat => 'Chat',
+    _Group.system => 'System',
+  };
+
+  bool has(AppNotification n) => switch (this) {
+    _Group.all => true,
+    _Group.money => n.category == NotificationCategory.money,
+    _Group.security => n.category == NotificationCategory.securityAccount,
+    _Group.social => n.category == NotificationCategory.social,
+    _Group.chat => n.category == NotificationCategory.chat,
+    _Group.system =>
+      n.category == NotificationCategory.system ||
+          n.category == NotificationCategory.adminSystem ||
+          n.category == NotificationCategory.vendorPriority ||
+          n.category == NotificationCategory.general,
+  };
+}
+
+IconData _categoryIcon(NotificationCategory category) {
   switch (category) {
     case NotificationCategory.securityAccount:
-      return (icon: HugeIconsSolid.lockKey, color: colors.danger);
+      return HugeIconsStroke.lockKey;
     case NotificationCategory.vendorPriority:
-      return (icon: HugeIconsSolid.store01, color: colors.success);
+      return HugeIconsStroke.store01;
     case NotificationCategory.adminSystem:
     case NotificationCategory.system:
-      return (icon: HugeIconsSolid.shield01, color: colors.textTertiary);
+      return HugeIconsStroke.shield01;
     case NotificationCategory.money:
-      return (
-        icon: HugeIconsSolid.moneyReceiveFlow01,
-        color: const Color(0xFFFFD700),
-      );
+      return HugeIconsStroke.moneyReceiveFlow01;
     case NotificationCategory.social:
-      return (icon: HugeIconsSolid.userGroup, color: const Color(0xFF9C59FF));
+      return HugeIconsStroke.userGroup;
     case NotificationCategory.chat:
-      return (icon: HugeIconsSolid.message01, color: const Color(0xFF3B97F7));
+      return HugeIconsStroke.message01;
     case NotificationCategory.general:
-      return (icon: HugeIconsSolid.notification01, color: colors.accent);
+      return HugeIconsStroke.notification01;
   }
+}
+
+/// The word on a row that opens something, or null when it only informs.
+String? _actionWord(AppNotification n) {
+  final action = NotificationActionDispatcher.resolve(n.actionPayload);
+  if (action.resolution == NotificationActionResolution.informational ||
+      action.resolution == NotificationActionResolution.unsupportedAction) {
+    return null;
+  }
+  return switch (n.actionPayload?['action']?.toString()) {
+    'OPEN_ORDER' => 'Track',
+    'OPEN_SUSU' || 'OPEN_SUSU_INVITE' => 'Open',
+    'OPEN_FRIEND_REQUEST' => 'Review',
+    'OPEN_CHAT' || 'OPEN_FRIEND_CHAT' => 'Reply',
+    _ => 'Open',
+  };
+}
+
+String _dayLabel(DateTime dt, DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  final date = DateTime(dt.year, dt.month, dt.day);
+  if (date == today) return 'Today';
+  if (date == today.subtract(const Duration(days: 1))) return 'Yesterday';
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return '${dt.day} ${months[dt.month - 1]}';
+}
+
+String _timeAgo(DateTime dt, DateTime now) {
+  final diff = now.difference(dt);
+  if (diff.inMinutes < 1) return 'Just now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes} min ago';
+  if (diff.inHours < 24) return '${diff.inHours} h ago';
+  return '${diff.inDays} d ago';
 }
 
 class NotificationHubScreen extends ConsumerStatefulWidget {
@@ -47,117 +128,172 @@ class NotificationHubScreen extends ConsumerStatefulWidget {
       _NotificationHubScreenState();
 }
 
-class _NotificationHubScreenState extends ConsumerState<NotificationHubScreen>
-    with TickerProviderStateMixin {
-  late TabController _tabController;
-  static const int _tabCount =
-      6; // All / Money / Security / Social / Chat / System
+class _NotificationHubScreenState extends ConsumerState<NotificationHubScreen> {
+  _Group _group = _Group.all;
   bool _markingAllRead = false;
 
   @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: _tabCount, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _tabController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
-    final allNotifications = ref.watch(notificationProvider);
+    final all = ref.watch(notificationProvider);
     final unreadCount = ref.watch(unreadCountProvider);
+    final shown = [
+      for (final n in all)
+        if (_group.has(n)) n,
+    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final now = DateTime.now();
 
-    // Derived category lists
-    final moneyNotifs = allNotifications
-        .where((n) => n.category == NotificationCategory.money)
-        .toList();
-    final securityNotifs = allNotifications
-        .where((n) => n.category == NotificationCategory.securityAccount)
-        .toList();
-    final socialNotifs = allNotifications
-        .where((n) => n.category == NotificationCategory.social)
-        .toList();
-    final chatNotifs = allNotifications
-        .where((n) => n.category == NotificationCategory.chat)
-        .toList();
-    final systemNotifs = allNotifications
-        .where(
-          (n) =>
-              n.category == NotificationCategory.system ||
-              n.category == NotificationCategory.adminSystem ||
-              n.category == NotificationCategory.vendorPriority,
-        )
-        .toList();
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: PreferredSize(
-        preferredSize: Size.fromHeight(
-          56 + MediaQuery.of(context).padding.top + 48,
-        ),
-        child: ClipRect(
-          child: AzGlassBackdrop.builder(
-            sigma: 16,
-            builder: (context, tier) {
-              final solid = tier == AzGlassTier.solid;
-              return AppBar(
-                title: Text(
-                  'Notifications',
+    return AzTwoToneFrame(
+      title: 'Notifications',
+      showBack: true,
+      onBack: () {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go(AzRoutes.shell);
+        }
+      },
+      doodles: DoodlePage.home,
+      onRefresh: () => ref.read(notificationProvider.notifier).refresh(),
+      actions: [
+        if (unreadCount > 0)
+          AzFrameIconButton(
+            key: const ValueKey('notifications-mark-all'),
+            icon: HugeIconsStroke.checkmarkCircle01,
+            label: 'Mark all read',
+            onTap: _markingAllRead ? () {} : _onMarkAllRead,
+          ),
+      ],
+      upper: (context, tone) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  all.isEmpty
+                      ? 'Unread'
+                      : (unreadCount > 0 ? 'Waiting for you' : 'Nothing waiting'),
                   style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.3,
+                    color: tone.upper.textSecondary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
-                backgroundColor: colors.surface.withValues(
-                  alpha: solid ? 1 : 0.7,
-                ),
-                elevation: 0,
-                iconTheme: IconThemeData(color: colors.textPrimary),
-                actions: [
-                  if (unreadCount > 0)
-                    _MarkAllReadAction(
-                      colors: colors,
-                      busy: _markingAllRead,
-                      onTap: _onMarkAllRead,
-                    ),
-                ],
-                bottom: PreferredSize(
-                  preferredSize: const Size.fromHeight(48),
-                  child: _buildTabBar(
-                    colors,
-                    allNotifications.length,
-                    moneyNotifs.length,
-                    securityNotifs.length,
-                    socialNotifs.length,
-                    chatNotifs.length,
-                    systemNotifs.length,
+                const SizedBox(height: 6),
+                Text(
+                  all.isEmpty
+                      ? '\u2014'
+                      : (unreadCount > 0
+                            ? '$unreadCount unread'
+                            : 'All caught up'),
+                  style: AzText.money(
+                    tone.upper.textPrimary,
+                    size: 36,
+                    weight: FontWeight.w600,
+                    tracking: -0.6,
+                    height: 1.1,
                   ),
                 ),
-              );
+              ],
+            ),
+          ),
+          ActivityChips(
+            labels: [
+              for (final g in _Group.values)
+                () {
+                  final c = all.where(g.has).length;
+                  return c > 0 && g != _Group.all ? '${g.label} $c' : g.label;
+                }(),
+            ],
+            selected: _group.index,
+            tone: tone,
+            onSelect: (i) {
+              AzamanHaptics.toggle();
+              setState(() => _group = _Group.values[i]);
             },
           ),
-        ),
-      ),
-      body: TabBarView(
-        controller: _tabController,
-        physics: const NeverScrollableScrollPhysics(),
-        children: [
-          _buildNotificationList(context, colors, allNotifications),
-          _buildNotificationList(context, colors, moneyNotifs),
-          _buildNotificationList(context, colors, securityNotifs),
-          _buildNotificationList(context, colors, socialNotifs),
-          _buildNotificationList(context, colors, chatNotifs),
-          _buildNotificationList(context, colors, systemNotifs),
+          const SizedBox(height: 4),
         ],
       ),
+      lower: (context, tone) {
+        if (shown.isEmpty) {
+          return ActivityMessage(
+            scene: AzStateScene.emptyBox,
+            title: all.isEmpty ? 'No notifications yet' : 'Nothing in ${_group.label}',
+            body: all.isEmpty
+                ? 'New activity on your money, orders and chats shows up here.'
+                : 'Try another category.',
+            tone: tone,
+          );
+        }
+        final groups = <String, List<AppNotification>>{};
+        for (final n in shown) {
+          groups.putIfAbsent(_dayLabel(n.createdAt, now), () => []).add(n);
+        }
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final entry in groups.entries) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 10, 6, 10),
+                  child: Text(
+                    entry.key,
+                    style: TextStyle(
+                      color: tone.lower.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Container(
+                  clipBehavior: Clip.antiAlias,
+                  decoration: ShapeDecoration(
+                    color: tone.lowerCard,
+                    shape: ContinuousRectangleBorder(
+                      borderRadius: BorderRadius.circular(44),
+                    ),
+                  ),
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < entry.value.length; i++) ...[
+                        if (i > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 76),
+                            child: Divider(
+                              height: 1,
+                              thickness: 0.5,
+                              color: tone.lowerTrack,
+                            ),
+                          ),
+                        _NotificationRow(
+                          notification: entry.value[i],
+                          tone: tone,
+                          now: now,
+                          onTap: () => _open(entry.value[i]),
+                          onSwipeRead: () => ref
+                              .read(notificationProvider.notifier)
+                              .markAsRead(entry.value[i].id),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
+  }
+
+  void _open(AppNotification n) {
+    AzamanHaptics.nav();
+    ref.read(notificationProvider.notifier).markAsRead(n.id);
+    _navigateFromNotification(context, n);
   }
 
   Future<void> _onMarkAllRead() async {
@@ -172,16 +308,14 @@ class _NotificationHubScreenState extends ConsumerState<NotificationHubScreen>
     if (!mounted) return;
     setState(() => _markingAllRead = false);
 
-    final colors = ref.read(themeProvider).colors;
     if (updated == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(
+        const SnackBar(
+          content: Text(
             "Couldn't reach the server. We'll retry next time you open this screen.",
           ),
-          backgroundColor: colors.danger,
           behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 3),
+          duration: Duration(seconds: 3),
         ),
       );
     } else if (updated > 0) {
@@ -191,362 +325,11 @@ class _NotificationHubScreenState extends ConsumerState<NotificationHubScreen>
           content: Text(
             'Marked $updated notification${updated == 1 ? '' : 's'} as read.',
           ),
-          backgroundColor: colors.success,
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 2),
         ),
       );
     }
-  }
-
-  Widget _buildTabBar(
-    AzamanColors colors,
-    int allCount,
-    int moneyCount,
-    int securityCount,
-    int socialCount,
-    int chatCount,
-    int systemCount,
-  ) {
-    final tabs = [
-      ('All', allCount, Icons.notifications_outlined),
-      ('Money', moneyCount, Icons.monetization_on_outlined),
-      ('Security', securityCount, Icons.security_outlined),
-      ('Social', socialCount, Icons.people_outline),
-      ('Chat', chatCount, Icons.chat_bubble_outline),
-      ('System', systemCount, Icons.info_outline),
-    ];
-    return SizedBox(
-      height: 44,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        itemCount: tabs.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 6),
-        itemBuilder: (_, i) {
-          final tab = tabs[i];
-          final isSelected = _tabController.index == i;
-          return GestureDetector(
-            onTap: () {
-              AzamanHaptics.toggle();
-              setState(() => _tabController.animateTo(i));
-            },
-            child: AnimatedContainer(
-              duration: 250.ms,
-              curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              decoration: BoxDecoration(
-                color: isSelected ? colors.accent : colors.softSurface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: isSelected ? colors.accent : colors.divider,
-                  width: isSelected ? 1.5 : 0.5,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    tab.$3,
-                    size: 13,
-                    color: isSelected ? Colors.white : colors.textSecondary,
-                  ),
-                  const SizedBox(width: 5),
-                  Text(
-                    tab.$1,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: isSelected ? Colors.white : colors.textSecondary,
-                    ),
-                  ),
-                  if (tab.$2 > 0) ...[
-                    const SizedBox(width: 5),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? Colors.white.withValues(alpha: 0.3)
-                            : colors.accent.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '${tab.$2}',
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w800,
-                          color: isSelected ? Colors.white : colors.accent,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildNotificationList(
-    BuildContext context,
-    AzamanColors colors,
-    List<AppNotification> notifications,
-  ) {
-    if (notifications.isEmpty) {
-      return _premiumEmptyState(colors);
-    }
-
-    // Group by date
-    final groups = <String, List<AppNotification>>{};
-    for (final n in notifications) {
-      final key = _dateGroupKey(n.createdAt);
-      groups.putIfAbsent(key, () => []).add(n);
-    }
-
-    return AzPullToRefresh(
-      color: colors.accent,
-      onRefresh: () => ref.read(notificationProvider.notifier).refresh(),
-      child: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
-        itemCount: groups.length,
-        itemBuilder: (context, groupIndex) {
-          final entry = groups.entries.elementAt(groupIndex);
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Date header
-              Padding(
-                padding: EdgeInsets.only(
-                  top: groupIndex > 0 ? 20.0 : 0.0,
-                  bottom: 10.0,
-                ),
-                child: Text(
-                  entry.key,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    color: colors.textTertiary,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-              ).animate().fadeIn(duration: 200.ms),
-              // Notification tiles
-              ...entry.value.map((n) => _premiumNotificationTile(n, colors)),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  String _dateGroupKey(DateTime dt) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final yesterday = today.subtract(const Duration(days: 1));
-    final date = DateTime(dt.year, dt.month, dt.day);
-    if (date == today) return 'TODAY';
-    if (date == yesterday) return 'YESTERDAY';
-    return '${dt.day} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][dt.month - 1]}';
-  }
-
-  String _formatTimeAgo(DateTime dt) {
-    final diff = DateTime.now().difference(dt);
-    if (diff.inMinutes < 1) return 'Just now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    return '${diff.inDays}d ago';
-  }
-
-  Widget _premiumEmptyState(AzamanColors colors) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          // Animated bell icon
-          Container(
-                width: 80,
-                height: 80,
-                decoration: BoxDecoration(
-                  color: colors.accentSurface,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.notifications_none_rounded,
-                  size: 36,
-                  color: colors.accent,
-                ),
-              )
-              .animate(onPlay: (c) => c.repeat(reverse: true))
-              .scale(
-                begin: const Offset(1, 1),
-                end: const Offset(1.05, 1.05),
-                duration: 1500.ms,
-                curve: Curves.easeInOut,
-              ),
-          const SizedBox(height: 16),
-          Text(
-            'All caught up!',
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-              color: colors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'You have no unread notifications',
-            style: TextStyle(fontSize: 13, color: colors.textTertiary),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _premiumNotificationTile(AppNotification notif, AzamanColors colors) {
-    final style = _notifStyle(notif.category, colors);
-
-    return Dismissible(
-          key: ValueKey(notif.id),
-          direction: DismissDirection.endToStart,
-          background: Container(
-            alignment: Alignment.centerRight,
-            padding: const EdgeInsets.only(right: 20),
-            decoration: BoxDecoration(
-              color: colors.danger.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(
-              Icons.delete_outline_rounded,
-              color: colors.danger,
-              size: 22,
-            ),
-          ),
-          confirmDismiss: (_) async {
-            AzamanHaptics.warn();
-            ref.read(notificationProvider.notifier).markAsRead(notif.id);
-            // Note: Full delete not in scope currently, this marks read or triggers action
-            return true;
-          },
-          child: GestureDetector(
-            onTap: () {
-              AzamanHaptics.nav();
-              ref.read(notificationProvider.notifier).markAsRead(notif.id);
-              _navigateFromNotification(context, notif);
-            },
-            child: PremiumGlassContainer(
-              blur: 8,
-              opacity: notif.isRead ? 0.03 : 0.06,
-              borderRadius: 14,
-              padding: const EdgeInsets.all(14),
-              margin: const EdgeInsets.only(bottom: 8),
-              enableShadow: false,
-              border: Border.all(
-                color: notif.isRead
-                    ? colors.divider
-                    : colors.accent.withValues(alpha: 0.15),
-                width: notif.isRead ? 0.5 : 1,
-              ),
-              child: Row(
-                children: [
-                  // Category icon with glow
-                  Container(
-                    width: 40,
-                    height: 40,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: style.color.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(11),
-                      boxShadow: notif.isRead
-                          ? null
-                          : [
-                              BoxShadow(
-                                color: style.color.withValues(alpha: 0.1),
-                                blurRadius: 8,
-                              ),
-                            ],
-                    ),
-                    child: Icon(style.icon, color: style.color, size: 18),
-                  ),
-                  const SizedBox(width: 12),
-                  // Content
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                notif.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: colors.textPrimary,
-                                  fontSize: 14,
-                                  fontWeight: notif.isRead
-                                      ? FontWeight.w600
-                                      : FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            if (!notif.isRead) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: BoxDecoration(
-                                  color: colors.accent,
-                                  shape: BoxShape.circle,
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: colors.accent.withValues(
-                                        alpha: 0.4,
-                                      ),
-                                      blurRadius: 4,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          notif.body,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: colors.textTertiary,
-                            fontSize: 12,
-                            height: 1.3,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _formatTimeAgo(notif.createdAt),
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: colors.textTertiary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        )
-        .animate()
-        .fadeIn(delay: 50.ms, duration: 250.ms)
-        .slideX(begin: 0.1, end: 0, delay: 50.ms, duration: 250.ms);
   }
 
   void _navigateFromNotification(
@@ -590,75 +373,172 @@ class _NotificationHubScreenState extends ConsumerState<NotificationHubScreen>
     // BUGFIX (2026-05-31): navigation uses `context.push` (not `context.go`)
     // so the imperative MainWrapper stack survives the deep-link and back
     // pops to a live screen.
-    void deepLink() {
-      final router = GoRouter.of(context);
-      // Close the notification hub first so the back-stack ends up as
-      // [MainWrapper → destination], not [MainWrapper → NotificationHub
-      // → destination].
-      if (Navigator.of(context).canPop()) {
-        Navigator.of(context).pop();
-      }
-      // Defer the push to the next frame so the pop above completes first.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        router.push(route);
-      });
+    final router = GoRouter.of(context);
+    // Close the notification hub first so the back-stack ends up as
+    // [MainWrapper → destination], not [MainWrapper → NotificationHub
+    // → destination].
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
     }
-
-    deepLink();
+    // Defer the push to the next frame so the pop above completes first.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      router.push(route);
+    });
   }
 }
 
-// =============================================================================
-// Local presentation helpers
-// =============================================================================
-
-class _MarkAllReadAction extends StatelessWidget {
-  final AzamanColors colors;
-  final bool busy;
-  final VoidCallback onTap;
-
-  const _MarkAllReadAction({
-    required this.colors,
-    required this.busy,
+class _NotificationRow extends StatelessWidget {
+  const _NotificationRow({
+    required this.notification,
+    required this.tone,
+    required this.now,
     required this.onTap,
+    required this.onSwipeRead,
   });
+
+  final AppNotification notification;
+  final AzTwoTone tone;
+  final DateTime now;
+  final VoidCallback onTap;
+  final VoidCallback onSwipeRead;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: TextButton.icon(
-        onPressed: busy ? null : onTap,
-        icon: busy
-            ? SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation(colors.accent),
+    final n = notification;
+    final lower = tone.lower;
+    final action = _actionWord(n);
+    final row = Semantics(
+      button: true,
+      label:
+          '${n.isRead ? '' : 'Unread. '}${n.title}. ${n.body}'
+          '${action == null ? '' : '. $action'}',
+      excludeSemantics: true,
+      child: ScaleTap(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 76),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: ShapeDecoration(
+                    color: lower.textPrimary.withValues(
+                      alpha: n.isRead ? 0.07 : 0.14,
+                    ),
+                    shape: activitySquircle(44),
+                  ),
+                  child: Icon(
+                    _categoryIcon(n.category),
+                    size: 22,
+                    color: n.isRead ? tone.lowerSecondaryInk : lower.textPrimary,
+                  ),
                 ),
-              )
-            : Icon(
-                HugeIconsSolid.checkmarkCircle01,
-                size: 18,
-                color: colors.accent,
-              ),
-        label: Text(
-          'Mark all read',
-          style: TextStyle(
-            color: busy ? colors.textTertiary : colors.accent,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              n.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: lower.textPrimary,
+                                fontSize: 16,
+                                fontWeight: n.isRead
+                                    ? FontWeight.w500
+                                    : FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (!n.isRead) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              key: const ValueKey('notification-unread-dot'),
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: lower.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        n.body,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: tone.lowerSecondaryInk,
+                          fontSize: 14,
+                          height: 1.3,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Text(
+                            _timeAgo(n.createdAt, now),
+                            style: TextStyle(
+                              color: tone.lowerSecondaryInk,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const Spacer(),
+                          if (action != null)
+                            Text(
+                              action,
+                              style: TextStyle(
+                                color: lower.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        style: TextButton.styleFrom(
-          minimumSize: const Size(0, 36),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
       ),
     );
+    if (n.isRead) return row;
+    return Dismissible(
+      key: ValueKey('notification-${n.id}'),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 24),
+        color: tone.chipFill,
+        child: Text(
+          'Mark read',
+          style: TextStyle(
+            color: lower.textPrimary,
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      confirmDismiss: (_) async {
+        AzamanHaptics.toggle();
+        onSwipeRead();
+        return false;
+      },
+      child: row,
+    );
   }
 }
-
-// Removed _NotificationTile as it is replaced by _premiumNotificationTile
