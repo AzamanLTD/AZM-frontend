@@ -35,7 +35,6 @@ import 'package:azaman/screens/friends/friends_hub_screen.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/settings_drawer.dart';
 import 'package:azaman/widgets/settings/az_reveal_drawer.dart';
-import 'package:azaman/widgets/drawer_peek_hint.dart';
 import 'package:azaman/widgets/liquid/liquid_launcher.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 import 'package:azaman/widgets/shell_swipe_detector.dart';
@@ -637,12 +636,8 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     });
   }
 
-  void _openSettingsDrawer() {
-    _drawer.open();
-  }
-
   /// The Home avatar opens the one Profile page (the same screen the drawer
-  /// and Settings open). The drawer stays on its swipe and its peek hint.
+  /// and Settings open). The drawer stays on its swipe.
   void _openProfile() {
     appRouter.push(AzRoutes.profile);
   }
@@ -1011,10 +1006,10 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
                           if (_pages[index] != null) _buildPage(index),
                       ],
                     ),
-                    // The vendor pull tab is no longer mounted: the vendor piece
-                    // was taken out of the app (owner, 16 Dec 2026). The widget
-                    // file stays; nothing shows it and there is no setting.
-                    DrawerPeekHint(onOpenDrawer: _openSettingsDrawer),
+                    // No edge hint is mounted: the vendor pull tab was taken out
+                    // (owner, 16 Dec 2026) and so was the drawer peek hint (owner,
+                    // 16 Dec 2026). The swipe from the
+                    // right edge opens the settings drawer.
                     // NEW-HOME §8: the floating + action launcher, topmost in the
                     // shell stack. It means "things I can DO" (Recent Activity is
                     // "things that HAPPENED"). The + sits beside the bottom nav;

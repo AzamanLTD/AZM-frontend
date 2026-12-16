@@ -52,7 +52,6 @@ const double _dpr = 3.0;
 /// capture; NOT part of the shell's layout contract.
 const Map<String, Object> _seededPrefs = {
   'has_seen_flippable_card_hint': true,
-  'has_seen_drawer_peek_hint': true,
 };
 
 bool _fontsLoaded = false;
