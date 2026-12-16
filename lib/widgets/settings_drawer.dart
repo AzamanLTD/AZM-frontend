@@ -56,6 +56,8 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/qr_profile_popup.dart';
 import 'package:azaman/widgets/settings/az_reveal_drawer.dart';
+import 'package:azaman/work/work_on_shift_card.dart';
+import 'package:azaman/work/work_shell_screen.dart';
 
 class SettingsDrawer extends ConsumerStatefulWidget {
   const SettingsDrawer({super.key});
@@ -115,6 +117,14 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
     }
   }
 
+  /// Opens Work mode over the app, after the drawer closes.
+  void _openWork() {
+    HapticFeedback.lightImpact();
+    final root = Navigator.of(context, rootNavigator: true);
+    _close();
+    openWorkMode(root.context);
+  }
+
   // ── build ────────────────────────────────────────────────────────────
 
   @override
@@ -148,6 +158,8 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                       onOpenProfile: () =>
                           _go(destination: const ProfileScreen()),
                     ),
+                    // Employees only; renders nothing otherwise.
+                    WorkOnShiftCard(onClose: _close),
                     const SizedBox(height: 22),
                     _Row(
                       colors: colors,
@@ -197,7 +209,7 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                     // Employees only; renders nothing otherwise.
                     _WorkplaceRow(
                       colors: colors,
-                      onOpen: () => _go(route: AzRoutes.workerHub),
+                      onOpen: _openWork,
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(0, 14, 8, 14),

@@ -160,6 +160,11 @@ class _Job {
     required this.team,
     required this.shiftLabels,
     required this.salary,
+    this.today,
+    this.device,
+    this.theme,
+    this.staffTitle = 'Staff',
+    this.staffRights = const [],
   });
 
   final String id;
@@ -173,7 +178,43 @@ class _Job {
   final List<String> shiftLabels;
   final double salary;
 
+  /// Today's scheduled shift as (start hour, end hour, label), or null for a
+  /// job with no shift today (staff may still clock in there).
+  final (int, int, String)? today;
+
+  /// Whether the workplace has a presence device: true, false, or null for
+  /// "the server does not say".
+  final bool? device;
+
+  /// The business's own Work colour; null keeps Seal blue.
+  final String? theme;
+
+  /// The same member as plain staff (Work role: Staff in the demo menu).
+  final String staffTitle;
+  final List<String> staffRights;
+
   String get bizId => 'biz-$id';
+
+  bool get highest => title == 'General manager';
+
+  /// This job held as plain staff, with only that role's rights.
+  _Job asStaff() => _Job(
+    id: id,
+    name: name,
+    vertical: vertical,
+    category: category,
+    title: staffTitle,
+    department: department,
+    rights: staffRights,
+    team: team,
+    shiftLabels: shiftLabels,
+    salary: salary * 0.4,
+    today: today,
+    device: device,
+    theme: theme,
+    staffTitle: staffTitle,
+    staffRights: staffRights,
+  );
 }
 
 const _jobs = <_Job>[
@@ -192,6 +233,18 @@ const _jobs = <_Job>[
     ],
     shiftLabels: ['Lunch service', 'Lunch and dinner', 'Dinner service'],
     salary: 3800,
+    today: (8, 16, 'Lunch service'),
+    device: true,
+    staffTitle: 'Waiter',
+    staffRights: [
+      'shifts.view',
+      'feedback.give',
+      'notifications.view',
+      'orders.view',
+      'restaurant.menu.view',
+      'restaurant.kitchen.view',
+      'restaurant.dinein.manage',
+    ],
   ),
   _Job(
     id: 'shop',
@@ -208,6 +261,18 @@ const _jobs = <_Job>[
     ],
     shiftLabels: ['Opening', 'Day', 'Closing'],
     salary: 3400,
+    // No shift today and no presence device: clock-in still works.
+    today: null,
+    device: false,
+    staffTitle: 'Cashier',
+    staffRights: [
+      'shifts.view',
+      'feedback.give',
+      'notifications.view',
+      'orders.view',
+      'orders.manage',
+      'retail.view',
+    ],
   ),
   _Job(
     id: 'stay',
@@ -224,6 +289,20 @@ const _jobs = <_Job>[
     ],
     shiftLabels: ['Morning', 'Day', 'Night'],
     salary: 4200,
+    today: (14, 22, 'Day'),
+    device: true,
+    theme: '#0E8A8A',
+    staffTitle: 'Receptionist',
+    staffRights: [
+      'shifts.view',
+      'feedback.give',
+      'notifications.view',
+      'reservations.view',
+      'reservations.manage',
+      'hotel.rooms.view',
+      'hotel.guests.view',
+      'hotel.front_desk.manage',
+    ],
   ),
   _Job(
     id: 'ride',
@@ -240,6 +319,18 @@ const _jobs = <_Job>[
     ],
     shiftLabels: ['Early trips', 'Day', 'Evening trips'],
     salary: 3900,
+    today: (6, 14, 'Early trips'),
+    device: true,
+    theme: '#1F8A4C',
+    staffTitle: 'Counter clerk',
+    staffRights: [
+      'shifts.view',
+      'feedback.give',
+      'notifications.view',
+      'transit.trips.view',
+      'transit.manifests.view',
+      'transit.manifests.manage',
+    ],
   ),
   _Job(
     id: 'fuel',
@@ -256,12 +347,28 @@ const _jobs = <_Job>[
     ],
     shiftLabels: ['Morning pumps', 'Day', 'Night pumps'],
     salary: 3600,
+    today: (6, 14, 'Morning pumps'),
+    // The server does not say whether this station has a device.
+    device: null,
+    theme: '#C4501B',
+    staffTitle: 'Pump attendant',
+    staffRights: [
+      'shifts.view',
+      'feedback.give',
+      'notifications.view',
+      'orders.view',
+    ],
   ),
 ];
 
+List<_Job> _heldJobs() => DemoState.instance.workStaffRole
+    ? [for (final j in _jobs) j.asStaff()]
+    : _jobs;
+
 _Job _jobFor(DemoCall call) {
   final id = call.query['workplace'];
-  return _jobs.firstWhere((j) => j.id == id, orElse: () => _jobs.first);
+  final all = _heldJobs();
+  return all.firstWhere((j) => j.id == id, orElse: () => all.first);
 }
 
 // ── The employee ────────────────────────────────────────────────────────────
@@ -282,7 +389,7 @@ Map<String, dynamic> _employee(_Job j) => {
   'id': 'emp-${j.id}',
   'businessProfileId': j.bizId,
   'userId': 'demo-user',
-  'role': 'MANAGER',
+  'role': j.highest ? 'MANAGER' : 'STAFF',
   'status': 'ACTIVE',
   'title': j.title,
   'department': j.department,
@@ -326,7 +433,27 @@ Map<String, dynamic> _shift(
   'isLate': false,
 };
 
-List<Map<String, dynamic>> _shifts(_Job j) => [
+/// Today's row in the member's own week: live while clocked in, scheduled
+/// before the clock-in, finished after the clock-out.
+Map<String, dynamic>? _todayRow(_Job j, DemoState state) {
+  final live = _currentShift(j, state);
+  if (live != null) return live;
+  final t = j.today;
+  if (t == null) return null;
+  final c = _clock(state, j);
+  return _shift(
+    j,
+    'today',
+    0,
+    t.$1,
+    t.$2,
+    c != null && c['outAt'] != null ? 'CLOCKED_OUT' : 'SCHEDULED',
+    t.$3,
+  );
+}
+
+List<Map<String, dynamic>> _shifts(_Job j, DemoState state) => [
+  ?_todayRow(j, state),
   _shift(j, 's1', -2, 8, 16, 'CLOCKED_OUT', j.shiftLabels[0]),
   _shift(j, 's2', -1, 8, 16, 'CLOCKED_OUT', j.shiftLabels[0]),
   _shift(j, 's3', 1, 10, 18, 'SCHEDULED', j.shiftLabels[1]),
@@ -399,10 +526,10 @@ List<Map<String, dynamic>> _timeOff(_Job j, DemoState state) => [
       Map<String, dynamic>.from(v.value as Map),
 ];
 
-Map<String, dynamic> _dashboard(_Job j) => {
+Map<String, dynamic> _dashboard(_Job j, DemoState state) => {
   'employee': _employee(j),
   'nextShift': _shift(j, 's3', 1, 10, 18, 'SCHEDULED', j.shiftLabels[1]),
-  'currentShift': null,
+  'currentShift': _currentShift(j, state),
   'teamOnDuty': [
     for (final (name, role, label) in j.team)
       {'name': name, 'role': role, 'shiftLabel': label},
@@ -777,6 +904,181 @@ Map<String, dynamic> _manifests(DemoState state) {
   };
 }
 
+// ── Clock-in, today's numbers and open items ────────────────────────────────
+//
+// The demo server plays the part of the employer's server: it records the
+// clock-in, answers with ITS time, and reports the shift while it is open. The
+// answers for open items, today's numbers, announcements and the shift
+// summary follow the PROPOSED contract in lib/work/work_session.dart; the real
+// backend has no such routes yet, so a real server leaves those parts as "—".
+
+Map<String, Object?>? _clock(DemoState s, _Job j) {
+  final v = s.bucket(_bucketName)['clock-${j.id}'];
+  return v is Map ? Map<String, Object?>.from(v) : null;
+}
+
+bool _isIn(Map<String, Object?>? c) => c != null && c['outAt'] == null;
+
+/// Today's scheduled shift as the workplaces list reports it. Gone once the
+/// member has clocked out of it.
+Map<String, dynamic>? _todayShift(_Job j, DemoState s) {
+  final t = j.today;
+  if (t == null) return null;
+  final c = _clock(s, j);
+  if (c != null && c['outAt'] != null) return null;
+  return {
+    'id': '${j.id}-today',
+    'startTime': _day(0, t.$1).toIso8601String(),
+    'endTime': _day(0, t.$2).toIso8601String(),
+    'shiftLabel': t.$3,
+  };
+}
+
+Map<String, dynamic>? _currentShift(_Job j, DemoState s) {
+  final c = _clock(s, j);
+  if (!_isIn(c)) return null;
+  final inAt = DateTime.parse(c!['inAt'] as String);
+  final t = j.today;
+  final start = t != null ? _day(0, t.$1) : inAt;
+  final end = t != null ? _day(0, t.$2) : inAt.add(const Duration(hours: 8));
+  return {
+    'id': c['shiftId'],
+    'businessProfileId': j.bizId,
+    'employeeId': 'emp-${j.id}',
+    'shiftDate': _day(0, 0).toIso8601String(),
+    'startTime': start.toIso8601String(),
+    'endTime': end.toIso8601String(),
+    'status': 'CLOCKED_IN',
+    'shiftLabel': t?.$3 ?? 'Unscheduled shift',
+    'breakMinutes': 30,
+    'isLate': false,
+    'clockedInAt': inAt.toIso8601String(),
+  };
+}
+
+_Job _jobNamed(String? id, DemoCall call) {
+  final all = _heldJobs();
+  return all.firstWhere((j) => j.id == id, orElse: () => _jobFor(call));
+}
+
+/// The demo employer clocks a member in at the time it receives the request.
+/// For a shift that began earlier today it stamps the start plus two minutes,
+/// so the timer and the summary of a demo walk-through read like a real day
+/// (the mock's 08:02). A real server stamps the moment it receives the call.
+DateTime _stampIn(_Job j) {
+  final now = DateTime.now();
+  final t = j.today;
+  if (t == null) return now;
+  final stamp = _day(0, t.$1, 2);
+  return now.isAfter(stamp) ? stamp : now;
+}
+
+List<Map<String, Object?>> _summaryRows(_Job j) {
+  switch (j.vertical) {
+    case 'Eat':
+      return [
+        {'label': 'Tables served', 'value': '14'},
+        {'label': 'Orders taken', 'value': '31'},
+        {'label': 'Sales taken', 'value': 'GH₵ 2,340.00'},
+        {'label': 'Tips', 'value': null},
+      ];
+    case 'Shop':
+      return [
+        {'label': 'Sales rung', 'value': '23'},
+        {'label': 'Items sold', 'value': '57'},
+        {'label': 'Sales taken', 'value': 'GH₵ 1,184.50'},
+        {'label': 'Cash in hand', 'value': null},
+      ];
+    case 'Stay':
+      return [
+        {'label': 'Guests checked in', 'value': '6'},
+        {'label': 'Guests checked out', 'value': '5'},
+        {'label': 'Requests handled', 'value': '9'},
+      ];
+    case 'Ride':
+      return [
+        {'label': 'Trips boarded', 'value': '3'},
+        {'label': 'Seats sold', 'value': '41'},
+        {'label': 'Counter sales', 'value': 'GH₵ 2,050.00'},
+        {'label': 'Cash in hand', 'value': null},
+      ];
+    default:
+      return [
+        {'label': 'Pump sales', 'value': '38'},
+        {'label': 'Litres sold', 'value': null},
+        {'label': 'Tips', 'value': null},
+      ];
+  }
+}
+
+Map<String, dynamic> _openItems(_Job j) {
+  final items = switch (j.vertical) {
+    'Eat' => [
+      'Table 7: bill GH₵ 186.00 not paid',
+      'Ticket #0412 ready, not served',
+    ],
+    'Shop' => ['Till drawer not counted', '2 pickups waiting to be collected'],
+    'Stay' => ['Room 204: check-out not settled', '1 guest request still open'],
+    'Ride' => ['Accra to Kumasi 18:30: 3 passengers not boarded'],
+    _ => ['Pump 3: closing meter reading not recorded'],
+  };
+  return {
+    'success': true,
+    'items': [
+      for (final t in items) {'text': t},
+    ],
+    'handOver': [
+      for (final (i, m) in j.team.indexed)
+        {'id': 'h$i', 'name': m.$1, 'until': i == 0 ? '22:00' : '18:00'},
+    ].take(2).toList(),
+  };
+}
+
+Map<String, dynamic> _workToday(_Job j) {
+  final metrics = switch (j.vertical) {
+    'Eat' => [
+      {'label': 'Tables', 'value': '5'},
+      {'label': 'Orders', 'value': '14'},
+      {'label': 'Tips', 'value': null},
+    ],
+    'Shop' => [
+      {'label': 'Sales', 'value': '23'},
+      {'label': 'Items', 'value': '57'},
+      {'label': 'Cash', 'value': null},
+    ],
+    'Stay' => [
+      {'label': 'Arrivals', 'value': '4'},
+      {'label': 'In house', 'value': '17'},
+      {'label': 'Requests', 'value': '3'},
+    ],
+    'Ride' => [
+      {'label': 'Trips', 'value': '3'},
+      {'label': 'Seats sold', 'value': '41'},
+      {'label': 'Cash', 'value': null},
+    ],
+    _ => [
+      {'label': 'Pumps', 'value': '4'},
+      {'label': 'Sales', 'value': '38'},
+      {'label': 'Litres', 'value': null},
+    ],
+  };
+  final announced = j.vertical == 'Eat' || j.vertical == 'Shop';
+  return {
+    'success': true,
+    'metrics': metrics,
+    if (announced)
+      'announcement': {
+        'by': 'Efua A.',
+        'role': 'Manager',
+        'text': j.vertical == 'Eat'
+            ? 'Special today: waakye plate GH₵ 45.00. Staff meal at 11:30.'
+            : 'New stock is in the back room. Shelve it before noon.',
+      },
+    if (j.vertical == 'Eat')
+      'target': {'label': 'Drinks upsell', 'done': 6, 'of': 10},
+  };
+}
+
 // ── The handler ─────────────────────────────────────────────────────────────
 
 DemoReply? workHandler(DemoCall call) {
@@ -801,12 +1103,16 @@ DemoReply? workHandler(DemoCall call) {
     return DemoReply.ok({
       'success': true,
       'workplaces': [
-        for (final j in _jobs)
+        for (final j in _heldJobs())
           {
             'id': j.id,
             'businessName': j.name,
             'vertical': j.vertical,
             'roleLabel': j.title,
+            'highestRole': j.highest,
+            'todayShift': _todayShift(j, state),
+            'hasPresenceDevice': j.device,
+            'themeHex': j.theme,
           },
       ],
     });
@@ -826,9 +1132,12 @@ DemoReply? workHandler(DemoCall call) {
       case '/business-os/employees/me':
         return DemoReply.ok({'success': true, 'employee': _employee(job)});
       case '/business-os/employees/my-dashboard':
-        return DemoReply.ok({'success': true, 'dashboard': _dashboard(job)});
+        return DemoReply.ok({
+          'success': true,
+          'dashboard': _dashboard(job, state),
+        });
       case '/business-os/employees/my-shifts':
-        return DemoReply.ok({'success': true, 'shifts': _shifts(job)});
+        return DemoReply.ok({'success': true, 'shifts': _shifts(job, state)});
       case '/business-os/employees/my-payroll':
         return DemoReply.ok({'success': true, 'records': _payroll(job)});
       case '/business-os/employees/my-earnings':
@@ -849,6 +1158,10 @@ DemoReply? workHandler(DemoCall call) {
         });
       case '/business-os/employees/shifts/open':
         return DemoReply.ok({'success': true, 'swaps': const []});
+      case '/business-os/employees/work/open-items':
+        return DemoReply.ok(_openItems(job));
+      case '/business-os/employees/work/today':
+        return DemoReply.ok(_workToday(job));
       // Stay
       case '/business-os/hotel/front-desk':
         return DemoReply.ok({'success': true, ..._frontDesk(state)});
@@ -885,6 +1198,58 @@ DemoReply? workHandler(DemoCall call) {
   }
 
   final b = state.bucket(_bucketName);
+
+  // Clock in and out. A scheduled shift has its own path; with no shift the
+  // PROPOSED unscheduled paths are used. Both answer with the server's time.
+  final clockPath = RegExp(
+    r'^/business-os/employees/(?:shifts/([^/]+)/)?clock-(in|out)$',
+  ).firstMatch(path);
+  if (call.method == 'POST' && clockPath != null) {
+    final shiftId = clockPath.group(1);
+    final j = _jobNamed(
+      shiftId?.split('-').first ?? call.body['workplace']?.toString(),
+      call,
+    );
+    final key = 'clock-${j.id}';
+    final existing = _clock(state, j);
+    if (clockPath.group(2) == 'in') {
+      if (!_isIn(existing)) {
+        final used = existing != null;
+        final id = (j.today != null && !used && shiftId != null)
+            ? shiftId
+            : '${j.id}-open-${DateTime.now().millisecondsSinceEpoch}';
+        b[key] = {'shiftId': id, 'inAt': _stampIn(j).toIso8601String()};
+        state.poke();
+      }
+      final cur = _currentShift(j, state)!;
+      return DemoReply.ok({
+        'success': true,
+        'serverTime': cur['clockedInAt'],
+        'shift': cur,
+      });
+    }
+    if (!_isIn(existing)) {
+      return DemoReply.error(
+        409,
+        'You are not clocked in.',
+        code: 'NOT_CLOCKED_IN',
+      );
+    }
+    final out = DateTime.now();
+    final cur = _currentShift(j, state)!;
+    b[key] = {...existing!, 'outAt': out.toIso8601String()};
+    state.poke();
+    return DemoReply.ok({
+      'success': true,
+      'serverTime': out.toIso8601String(),
+      'shift': {
+        ...cur,
+        'status': 'CLOCKED_OUT',
+        'clockedOutAt': out.toIso8601String(),
+      },
+      'summary': {'rows': _summaryRows(j)},
+    });
+  }
 
   if (call.method == 'POST' && path == '/business-os/employees/time-off') {
     final id = 'timeoff-${job.id}-${b.length + 1}';

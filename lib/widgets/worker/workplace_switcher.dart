@@ -42,6 +42,18 @@ void refreshWorkerData(WidgetRef ref) {
   ref.invalidate(myTimeOffProvider);
 }
 
+/// The same, for code that holds a container rather than a widget ref.
+void refreshWorkerContainer(ProviderContainer c) {
+  c.invalidate(myEmployeeProvider);
+  c.invalidate(workerDashboardProvider);
+  c.invalidate(staffAccessProvider);
+  c.invalidate(myShiftsProvider);
+  c.invalidate(myPayrollProvider);
+  c.invalidate(myEwaProvider);
+  c.invalidate(myFeedbackProvider);
+  c.invalidate(myTimeOffProvider);
+}
+
 class WorkplaceSwitcher extends ConsumerWidget {
   const WorkplaceSwitcher({super.key, required this.colors});
 

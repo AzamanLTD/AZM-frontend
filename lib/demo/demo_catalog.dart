@@ -994,11 +994,15 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
   // ── Work mode ────────────────────────────────────────────────────────────
   _r(
     'worker-hub',
-    'Work hub',
+    'Work mode',
     DemoGroups.worker,
     AzRoutes.workerHub,
     AzRoutes.workerHub,
-    files: ['worker_hub_screen.dart'],
+    files: [
+      'worker_hub_screen.dart',
+      'work_shell_screen.dart',
+      'work_clock_screen.dart',
+    ],
   ),
   _r(
     'worker-shifts',

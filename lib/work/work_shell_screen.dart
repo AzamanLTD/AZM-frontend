@@ -1,0 +1,539 @@
+// =============================================================================
+// WORK SHELL — the employee's Work mode, one screen, two tones
+//
+// Upper tone: the business's Work colour, with who you are at work and the
+// shift timer. Lower tone: the page for the tab you are on. The tabs follow
+// plan F.1: Today, a Work tab renamed for the role (Floor, Till, Front desk,
+// Trips, Pumps), Team and Me.
+//
+// A General manager (the highest role) lands on My Business first, with On
+// Shift one tap away on the header's switch. Everyone else lands on Today.
+// Staff may clock in with no scheduled shift and with no presence device at the
+// workplace (owner decisions, 16 Dec 2026).
+// =============================================================================
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/models/employee_models.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/widgets/worker/workplace_switcher.dart';
+import 'package:azaman/work/work_clock_screen.dart';
+import 'package:azaman/work/work_session.dart';
+import 'package:azaman/work/work_sheets.dart';
+import 'package:azaman/work/work_tabs.dart';
+import 'package:azaman/work/work_ui.dart';
+
+/// Opens Work mode over the app (no router page, so the app's own bottom band
+/// does not sit under Work mode's tab band).
+Future<void> openWorkMode(BuildContext context) {
+  return Navigator.of(context, rootNavigator: true).push(
+    MaterialPageRoute<void>(
+      settings: const RouteSettings(name: 'work-mode'),
+      builder: (_) => const WorkShellScreen(),
+    ),
+  );
+}
+
+/// The job the shell shows: the picked one from the workplaces list, else one
+/// built from the employee record when a server does not list workplaces.
+final workShellWorkplaceProvider = Provider<Workplace?>((ref) {
+  final session = ref.watch(workSessionProvider);
+  final listed = ref.watch(currentWorkplaceProvider);
+  if (session.isOnShift && session.workplace != null) return session.workplace;
+  if (listed != null) return listed;
+  final emp = ref.watch(workerDashboardProvider).valueOrNull?.employee;
+  if (emp == null) return null;
+  return Workplace(
+    id: '',
+    businessName: emp.businessName ?? 'Workplace',
+    vertical: _verticalOfCategory(emp.businessCategory),
+    roleLabel: emp.title ?? _roleName(emp.role),
+    highestRole: emp.role == EmployeeRole.manager,
+  );
+});
+
+String _verticalOfCategory(String? c) {
+  switch (c) {
+    case 'FOOD_BEVERAGE':
+      return 'Eat';
+    case 'RETAIL':
+      return 'Shop';
+    case 'HOSPITALITY':
+      return 'Stay';
+    case 'LOGISTICS':
+      return 'Ride';
+    default:
+      return '';
+  }
+}
+
+String _roleName(EmployeeRole r) {
+  final n = r.name;
+  return n.isEmpty ? 'Staff' : n[0].toUpperCase() + n.substring(1);
+}
+
+class WorkShellScreen extends ConsumerStatefulWidget {
+  const WorkShellScreen({super.key});
+
+  @override
+  ConsumerState<WorkShellScreen> createState() => _WorkShellScreenState();
+}
+
+class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
+  int _tab = 0;
+
+  /// Null until decided: the first frame that knows the role and the shift.
+  bool? _business;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ref.watch(themeProvider).colors;
+    final w = ref.watch(workShellWorkplaceProvider);
+    final session = ref.watch(workSessionProvider);
+    final dashAsync = ref.watch(workerDashboardProvider);
+
+    // The server's word wins: a clocked-in shift it reports puts us on shift.
+    ref.listen(workerDashboardProvider, (_, next) {
+      final dash = next.valueOrNull;
+      if (dash?.currentShift != null) {
+        ref
+            .read(workSessionProvider.notifier)
+            .hydrate(ref.read(workShellWorkplaceProvider), dash!.currentShift);
+      }
+    });
+
+    final tone = WorkTone.of(w);
+
+    if (dashAsync.isLoading && w == null) {
+      return Scaffold(
+        backgroundColor: tone.upper,
+        body: const Center(
+          child: CircularProgressIndicator(color: Colors.white),
+        ),
+      );
+    }
+    if (w == null) {
+      return Scaffold(
+        backgroundColor: colors.background,
+        appBar: AppBar(
+          backgroundColor: colors.background,
+          elevation: 0,
+          leading: const BackButton(),
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: Text(
+              'You are not an active employee',
+              style: TextStyle(color: colors.textSecondary, fontSize: 15),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // A General manager lands on My Business first; On Shift is one tap away.
+    _business ??= w.highestRole && !session.isOnShift;
+    final business = (_business ?? false) && w.highestRole;
+
+    final tabs = [
+      const WorkTabItem('Today', HugeIconsStroke.home01),
+      WorkTabItem(workTabLabel(w), workTabIcon(w)),
+      const WorkTabItem('Team', HugeIconsStroke.userGroup),
+      const WorkTabItem('Me', HugeIconsStroke.user),
+    ];
+
+    final bottom = MediaQuery.of(context).padding.bottom;
+
+    return Scaffold(
+      backgroundColor: tone.upper,
+      body: Stack(
+        children: [
+          Column(
+            children: [
+              _Header(
+                workplace: w,
+                tone: tone,
+                session: session,
+                business: business,
+                onBack: () => Navigator.of(context).maybePop(),
+                onSwitchMode: w.highestRole
+                    ? (b) => setState(() => _business = b)
+                    : null,
+                onSwitchWorkplace: () => _chooseWorkplace(w),
+                hero: (!business && _tab == 0)
+                    ? WorkTodayHero(workplace: w, tone: tone)
+                    : null,
+              ),
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  decoration: BoxDecoration(
+                    color: colors.background,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(30),
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: business
+                      ? WorkMyBusinessTab(
+                          workplace: w,
+                          tone: tone,
+                          bottomInset: 24 + bottom,
+                          onStartShift: () => _startShift(w),
+                        )
+                      : IndexedStack(
+                          index: _tab,
+                          children: [
+                            WorkTodayTab(
+                              workplace: w,
+                              tone: tone,
+                              bottomInset: 100 + bottom,
+                              onStartShift: () => _startShift(w),
+                              onEndShift: _endShift,
+                            ),
+                            WorkToolsTab(
+                              workplace: w,
+                              tone: tone,
+                              bottomInset: 100 + bottom,
+                            ),
+                            WorkTeamTab(
+                              workplace: w,
+                              tone: tone,
+                              bottomInset: 100 + bottom,
+                            ),
+                            WorkMeTab(
+                              workplace: w,
+                              tone: tone,
+                              bottomInset: 100 + bottom,
+                            ),
+                          ],
+                        ),
+                ),
+              ),
+            ],
+          ),
+          if (!business)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 12 + bottom,
+              child: WorkTabBand(
+                items: tabs,
+                index: _tab,
+                tone: tone,
+                onChanged: (i) => setState(() => _tab = i),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _chooseWorkplace(Workplace current) async {
+    final all = ref.read(myWorkplacesProvider).valueOrNull ?? const [];
+    if (all.length < 2) return;
+    final session = ref.read(workSessionProvider);
+    final choice = await showWorkplaceChooser(
+      context,
+      workplaces: all,
+      preselectId: current.id,
+      onShiftAtId: session.isOnShift ? session.workplace?.id : null,
+    );
+    if (choice == null || !mounted) return;
+    if (session.isOnShift) return;
+    ref.read(activeWorkplaceProvider.notifier).state = choice.workplace.id;
+    refreshWorkerData(ref);
+    setState(() {
+      _tab = 0;
+      _business = choice.action == WorkChoiceAction.myBusiness
+          ? true
+          : (choice.workplace.highestRole ? false : null);
+    });
+    if (choice.action == WorkChoiceAction.clockIn) {
+      await _startShift(choice.workplace);
+    }
+  }
+
+  Future<void> _startShift(Workplace w) async {
+    final n = ref.read(workSessionProvider.notifier);
+    setState(() => _business = false);
+    n.clockIn(w);
+    await openWorkClock(context);
+    // Back from the clock page: a refusal or a cancel leaves us off shift.
+    if (!mounted) return;
+    if (ref.read(workSessionProvider).phase == WorkPhase.clockInRefused) {
+      n.dismiss();
+    }
+  }
+
+  Future<void> _endShift() async {
+    final res = await showEndShiftSheet(context);
+    if (res == null || !mounted) return;
+    final n = ref.read(workSessionProvider.notifier);
+    n.endShift(handOverTo: res.handOverTo);
+    await openWorkClock(context, clockOut: true);
+    if (!mounted) return;
+    if (ref.read(workSessionProvider).phase == WorkPhase.off) {
+      // Summary read and closed: leave Work mode.
+      Navigator.of(context).maybePop();
+    }
+  }
+}
+
+// ── Header ───────────────────────────────────────────────────────────────────
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.workplace,
+    required this.tone,
+    required this.session,
+    required this.business,
+    required this.onBack,
+    required this.onSwitchMode,
+    required this.onSwitchWorkplace,
+    this.hero,
+  });
+
+  final Widget? hero;
+  final Workplace workplace;
+  final WorkTone tone;
+  final WorkSession session;
+  final bool business;
+  final VoidCallback onBack;
+  final ValueChanged<bool>? onSwitchMode;
+  final VoidCallback onSwitchWorkplace;
+
+  @override
+  Widget build(BuildContext context) {
+    final onShift = session.isOnShift;
+    final eyebrow = business
+        ? 'MY BUSINESS · ${workplace.businessName.toUpperCase()}'
+        : '${onShift ? 'AT WORK' : 'WORK MODE'} · ${workplace.businessName.toUpperCase()}';
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 18),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  key: const ValueKey('work-back'),
+                  tooltip: 'Back',
+                  iconSize: 22,
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  onPressed: onBack,
+                  icon: Icon(HugeIconsStroke.arrowLeft01, color: tone.onUpper),
+                ),
+                Expanded(
+                  child: InkWell(
+                    key: const ValueKey('work-header-workplace'),
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: onSwitchWorkplace,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 52),
+                      child: Row(
+                        children: [
+                          WorkBadge(
+                            vertical: workplace.vertical,
+                            size: 44,
+                            fill: tone.upperSoft,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  eyebrow,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: tone.onUpperMuted,
+                                    fontSize: 10.5,
+                                    letterSpacing: 1.2,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    workplace.roleLabel,
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      color: tone.onUpper,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _TimerPill(session: session, tone: tone),
+                const SizedBox(width: 8),
+              ],
+            ),
+            if (onSwitchMode != null) ...[
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: _ModeSwitch(
+                  business: business,
+                  tone: tone,
+                  onChanged: onSwitchMode!,
+                ),
+              ),
+            ],
+            if (hero != null) ...[const SizedBox(height: 14), hero!],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TimerPill extends StatelessWidget {
+  const _TimerPill({required this.session, required this.tone});
+  final WorkSession session;
+  final WorkTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = session.isOnShift;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 36),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: tone.upperSoft,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: on ? const Color(0xFF34C77B) : const Color(0xFF8FA3C7),
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (on && session.confirmedAt != null)
+            WorkTicker(
+              builder: (_, now) => Text(
+                workElapsed(now.difference(session.confirmedAt!)),
+                key: const ValueKey('work-timer'),
+                style: TextStyle(
+                  color: tone.onUpper,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            )
+          else
+            Text(
+              on ? '—' : 'Off shift',
+              key: const ValueKey('work-timer'),
+              style: TextStyle(
+                color: tone.onUpper,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// My Business | On Shift, for the highest role.
+class _ModeSwitch extends StatelessWidget {
+  const _ModeSwitch({
+    required this.business,
+    required this.tone,
+    required this.onChanged,
+  });
+
+  final bool business;
+  final WorkTone tone;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget seg(String label, IconData icon, bool selected, bool target) {
+      return Expanded(
+        child: InkWell(
+          key: ValueKey('work-mode-${target ? 'business' : 'shift'}'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => onChanged(target),
+          child: Container(
+            height: 44,
+            decoration: BoxDecoration(
+              color: selected ? Colors.white : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 18,
+                  color: selected ? tone.upper : tone.onUpperMuted,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: selected ? tone.upper : tone.onUpperMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: tone.upperSoft,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          seg('My Business', HugeIconsStroke.shield01, business, true),
+          seg('On Shift', HugeIconsStroke.clock01, !business, false),
+        ],
+      ),
+    );
+  }
+}
+
+/// For other screens that need the shift as the dashboard reports it.
+Shift? currentShiftOf(WorkerDashboard? d) => d?.currentShift;

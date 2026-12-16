@@ -27,6 +27,7 @@ import 'package:azaman/demo/demo_wallet.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/widgets/worker/workplace_switcher.dart';
+import 'package:azaman/work/work_session.dart';
 import 'package:azaman/router/app_router.dart';
 
 /// Wraps the app's [ProviderScope] so "Reset demo data" can start every
@@ -197,7 +198,18 @@ void applyDemoLaunchEdition(WidgetRef ref, bool on) {
 /// member works for, so the Workplace rows and the hub appear or go at once.
 void applyDemoWorkMode(WidgetRef ref, bool on) {
   DemoState.instance.workMode = on;
+  ref.read(workSessionProvider.notifier).dismiss();
   // Back to the first job, then every worker screen asks again.
+  ref.read(activeWorkplaceProvider.notifier).state = null;
+  ref.invalidate(myWorkplacesProvider);
+  refreshWorkerData(ref);
+}
+
+/// Holds the member's plain staff role at every workplace (or the highest
+/// role again) and reads the jobs afresh.
+void applyDemoWorkRole(WidgetRef ref, bool staff) {
+  DemoState.instance.workStaffRole = staff;
+  ref.read(workSessionProvider.notifier).dismiss();
   ref.read(activeWorkplaceProvider.notifier).state = null;
   ref.invalidate(myWorkplacesProvider);
   refreshWorkerData(ref);
@@ -253,6 +265,20 @@ class DemoMenuSheet extends ConsumerWidget {
                 value: state.workMode,
                 onChanged: (v) => applyDemoWorkMode(ref, v),
               ),
+              if (state.workMode)
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Work role: staff, not manager'),
+                  subtitle: Text(
+                    state.workStaffRole
+                        ? 'On: Waiter, Cashier, Receptionist, Counter clerk '
+                              'and Pump attendant. Work mode opens on Today.'
+                        : 'Off: General manager everywhere. Work mode opens on '
+                              'My Business, with On Shift one tap away.',
+                  ),
+                  value: state.workStaffRole,
+                  onChanged: (v) => applyDemoWorkRole(ref, v),
+                ),
               const Divider(),
               const SizedBox(height: 4),
               Text('Network', style: text.titleSmall),
