@@ -17,7 +17,12 @@ import 'package:azaman/marketplace/store_order_amount.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import '../storefront/providers/storefront_provider.dart';
+import 'package:azaman/screens/activity/activity_widgets.dart';
+import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/az_state_illustration.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:go_router/go_router.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -26,6 +31,11 @@ import 'package:azaman/router/route_registry.dart';
 /// line otherwise), or a dash when it cannot be read: never a made-up 0.
 String _orderAmountLabel(Map<String, dynamic> order) =>
     StoreOrderAmount.labelFor(order, (usdc) => '${storeUsdcLabel(usdc)} USDC');
+
+/// The two-tone palette for a surface: the enclosing page's when it has one
+/// (the Orders hub), the theme's own otherwise (the standalone page).
+AzTwoTone _toneOf(BuildContext context, WidgetRef ref) =>
+    AzTwoToneScope.maybeOf(context) ?? AzTwoTone.of(ref.watch(themeProvider));
 
 /// What the buyer can do with an order's held payment now.
 enum StoreOrderStage { pay, heldUntilHandover, confirm, reported, none }
@@ -181,8 +191,9 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
 
   @override
   Widget build(BuildContext context) {
+    final tone = _toneOf(context, ref);
     return _loading
-        ? const Center(child: CircularProgressIndicator())
+        ? ActivitySkeleton(tone: tone)
         : _orders.isEmpty
         ? _buildEmptyState()
         : NotificationListener<ScrollNotification>(
@@ -218,30 +229,15 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
   }
 
   Widget _buildEmptyState() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.shopping_bag_outlined,
-            size: 64,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            _statusFilter != null
-                ? 'No ${_statusFilter!.toLowerCase().replaceAll('_', ' ')} orders'
-                : 'No orders yet',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Orders you place from storefronts will appear here.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
+    final tone = _toneOf(context, ref);
+    return SingleChildScrollView(
+      child: ActivityMessage(
+        scene: AzStateScene.emptyBox,
+        title: _statusFilter != null
+            ? 'No ${_statusFilter!.toLowerCase().replaceAll('_', ' ')} orders'
+            : 'No orders yet',
+        body: 'Orders you place from storefronts will appear here.',
+        tone: tone,
       ),
     );
   }
@@ -426,9 +422,9 @@ class _OrderCard extends ConsumerWidget {
     this.busy = false,
   });
 
-  Widget _paymentRow(BuildContext context) {
+  Widget _paymentRow(BuildContext context, AzTwoTone tone) {
     final id = order['id']?.toString() ?? '';
-    final outline = Theme.of(context).colorScheme.onSurfaceVariant;
+    final outline = tone.lowerSecondaryInk;
     Text note(String t) => Text(
       t,
       style: Theme.of(context).textTheme.bodySmall?.copyWith(color: outline),
@@ -488,72 +484,69 @@ class _OrderCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
+    final tone = _toneOf(context, ref);
+    final ink = tone.lower.textPrimary;
+    final soft = tone.lowerSecondaryInk;
     final business = order['businessProfile'] as Map<String, dynamic>?;
     final product = order['product'] as Map<String, dynamic>?;
     final status = order['status'] as String? ?? 'PENDING';
     final amountLabel = _orderAmountLabel(order);
     final orderRef = order['orderRef'] as String? ?? '';
     final createdAt = order['createdAt'] as String?;
+    final name = '${business?['businessName'] ?? ''}'.trim();
 
-    // The app's own card surface (the Material card theme drew a heavy
-    // outline in light mode).
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colors.divider, width: 0.6),
-      ),
-      child: InkWell(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: ScaleTap(
         onTap: () => _showOrderDetail(context, order),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: ShapeDecoration(
+            color: tone.lowerCard,
+            shape: activitySquircle(22),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
                   if (business?['logoUrl'] != null)
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
+                    ClipPath(
+                      clipper: ShapeBorderClipper(shape: activitySquircle(44)),
                       child: AzamanNetworkImage(
                         imageUrl: business!['logoUrl'],
-                        width: 40,
-                        height: 40,
+                        width: 44,
+                        height: 44,
                         fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) => _logoPlaceholder(context),
+                        errorWidget: (_, _, _) =>
+                            NameFace(name: name.isEmpty ? '?' : name, size: 44),
                       ),
                     )
                   else
-                    _logoPlaceholder(context),
+                    NameFace(name: name.isEmpty ? '?' : name, size: 44),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          business?['businessName'] ?? 'Unknown Business',
-                          style: Theme.of(context).textTheme.titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w600),
+                          name.isEmpty ? 'Unknown Business' : name,
+                          style: AzText.body.copyWith(
+                            color: ink,
+                            fontWeight: FontWeight.w700,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                         if (createdAt != null)
                           Text(
                             _formatDate(DateTime.tryParse(createdAt)),
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
-                                ),
+                            style: AzText.caption.copyWith(color: soft),
                           ),
                       ],
                     ),
                   ),
-                  _StatusChip(status: status),
+                  _StatusChip(status: status, tone: tone),
                 ],
               ),
               const SizedBox(height: 12),
@@ -561,15 +554,15 @@ class _OrderCard extends ConsumerWidget {
                 children: [
                   // A photo when there is one; no empty grey box when not.
                   if (product?['imageUrl'] != null) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
+                    ClipPath(
+                      clipper: ShapeBorderClipper(shape: activitySquircle(48)),
                       child: AzamanNetworkImage(
                         imageUrl: product!['imageUrl'],
                         width: 48,
                         height: 48,
                         fit: BoxFit.cover,
-                        errorWidget: (_, __, ___) =>
-                            _productPlaceholder(context),
+                        errorWidget: (_, _, _) =>
+                            const SizedBox(width: 48, height: 48),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -580,18 +573,16 @@ class _OrderCard extends ConsumerWidget {
                       children: [
                         Text(
                           product?['name'] ?? order['title'] ?? 'Order',
-                          style: Theme.of(context).textTheme.bodyLarge
-                              ?.copyWith(fontWeight: FontWeight.w500),
+                          style: AzText.body.copyWith(
+                            color: ink,
+                            fontWeight: FontWeight.w500,
+                          ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
                           amountLabel,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
-                                color: Theme.of(context).colorScheme.primary,
-                                fontWeight: FontWeight.w600,
-                              ),
+                          style: AzText.money(ink, size: 16, tracking: -0.2),
                         ),
                       ],
                     ),
@@ -600,16 +591,16 @@ class _OrderCard extends ConsumerWidget {
                     orderRef,
                     // Tabular figures in the app font: a monospace family
                     // is not bundled, and fell back to boxes.
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    style: AzText.caption.copyWith(
                       fontFeatures: const [FontFeature.tabularFigures()],
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      color: soft,
                     ),
                   ),
                 ],
               ),
               if (storeOrderStage(order) != StoreOrderStage.none) ...[
                 const SizedBox(height: 12),
-                _paymentRow(context),
+                _paymentRow(context, tone),
               ],
             ],
           ),
@@ -617,42 +608,6 @@ class _OrderCard extends ConsumerWidget {
       ),
     );
   }
-
-  Widget _logoPlaceholder(BuildContext context) {
-    final name = '${order['businessProfile']?['businessName'] ?? ''}'.trim();
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: 40,
-      height: 40,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: scheme.primary.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Text(
-        name.isEmpty ? '?' : name[0].toUpperCase(),
-        style: TextStyle(
-          color: scheme.primary,
-          fontWeight: FontWeight.w800,
-          fontSize: 16,
-        ),
-      ),
-    );
-  }
-
-  Widget _productPlaceholder(BuildContext context) => Container(
-    width: 48,
-    height: 48,
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(6),
-    ),
-    child: Icon(
-      Icons.inventory_2_outlined,
-      size: 20,
-      color: Theme.of(context).colorScheme.onSurfaceVariant,
-    ),
-  );
 
   void _showOrderDetail(BuildContext context, Map<String, dynamic> order) {
     // NEW-B: Panel weight. The detail body is a scrolling list and it already
@@ -684,49 +639,55 @@ class _OrderCard extends ConsumerWidget {
 
 class _StatusChip extends StatelessWidget {
   final String status;
-  const _StatusChip({required this.status});
+  final AzTwoTone? tone;
+  const _StatusChip({required this.status, this.tone});
 
   @override
   Widget build(BuildContext context) {
-    final (color, label) = _statusStyle(status);
+    final (problem, label) = _statusStyle(status);
+    // One ink for every state; only a cancelled or reported order is tinted,
+    // because those are the ones the buyer must notice.
+    final scheme = Theme.of(context).colorScheme;
+    final color = problem
+        ? (tone?.lower.danger ?? scheme.error)
+        : (tone?.lower.textPrimary ?? scheme.onSurface);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withValues(alpha: 0.3)),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: ShapeDecoration(
+        color: color.withValues(alpha: 0.10),
+        shape: activitySquircle(24),
       ),
       child: Text(
         label,
-        style: TextStyle(
+        style: AzText.caption.copyWith(
           color: color,
           fontSize: 11,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
   }
 
-  (Color, String) _statusStyle(String s) {
+  (bool, String) _statusStyle(String s) {
     switch (s) {
       case 'AWAITING_PAYMENT':
-        return (Colors.orange, 'Not paid');
+        return (false, 'Not paid');
       case 'PAID':
-        return (Colors.blue, 'Paid');
+        return (false, 'Paid');
       case 'FULFILLED':
-        return (Colors.indigo, 'Fulfilled');
+        return (false, 'Fulfilled');
       case 'DELIVERED':
-        return (Colors.green, 'Handed over');
+        return (false, 'Handed over');
       case 'COMPLETED':
-        return (Colors.teal, 'Completed');
+        return (false, 'Completed');
       case 'DISPUTED':
-        return (Colors.deepOrange, 'Problem reported');
+        return (true, 'Problem reported');
       case 'CANCELLED':
-        return (Colors.red, 'Cancelled');
+        return (true, 'Cancelled');
       case 'REFUNDED':
-        return (Colors.purple, 'Refunded');
+        return (false, 'Refunded');
       default:
-        return (Colors.grey, s);
+        return (false, s);
     }
   }
 }
