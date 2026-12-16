@@ -36,6 +36,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
+import 'package:azaman/widgets/money/native_amount_display.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
@@ -218,7 +219,7 @@ String _when(DateTime at, {DateTime? now}) {
   return 'in <1m';
 }
 
-class _Upper extends StatelessWidget {
+class _Upper extends ConsumerWidget {
   const _Upper({
     required this.tone,
     required this.rows,
@@ -236,7 +237,8 @@ class _Upper extends StatelessWidget {
   final VoidCallback onCreditScore;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final money = ref.watch(nativeAmountTextProvider);
     final list = rows;
     final due = list == null ? null : _nextDue(list);
     final turn = list == null ? null : _myTurn(list, myId);
@@ -262,7 +264,7 @@ class _Upper extends StatelessWidget {
       dueDetail =
           'Cycle ${due.nextCycle!.cycleNumber} '
           '${_when(due.nextCycle!.scheduledRunAt)}';
-      dueAmount = '${due.contributionUsdc.toStringAsFixed(2)} USDC';
+      dueAmount = money(due.contributionUsdc);
     }
 
     final String turnTitle;
@@ -527,7 +529,7 @@ class _Section extends StatelessWidget {
   }
 }
 
-class _SusuCard extends StatelessWidget {
+class _SusuCard extends ConsumerWidget {
   final SusuSummary row;
   final AzTwoTone tone;
   final String? myId;
@@ -546,7 +548,8 @@ class _SusuCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final money = ref.watch(nativeAmountTextProvider);
     final ink = tone.lowerInk;
     final secondary = tone.lowerSecondaryInk;
     final frozen = row.status == SusuStatus.frozenDispute;
@@ -615,22 +618,18 @@ class _SusuCard extends StatelessWidget {
                 const SizedBox(height: 3),
                 Row(
                   children: [
-                    MoneyText(
-                      row.contributionUsdc.toStringAsFixed(2),
-                      style: AzText.money(
-                        secondary,
-                        size: 13,
-                        weight: FontWeight.w600,
-                        tracking: 0,
-                        height: 1.3,
-                      ),
-                    ),
                     Flexible(
                       child: Text(
-                        ' USDC · ${row.frequency.label}',
+                        '${money(row.contributionUsdc)} · ${row.frequency.label}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AzText.bodyS.copyWith(color: secondary),
+                        style: AzText.money(
+                          secondary,
+                          size: 13,
+                          weight: FontWeight.w600,
+                          tracking: 0,
+                          height: 1.3,
+                        ),
                       ),
                     ),
                   ],
