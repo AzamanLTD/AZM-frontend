@@ -642,6 +642,62 @@ void main() {
     expect(find.text('Hide'), findsNothing);
   });
 
+  testWidgets('an answered, empty panel says caught up; an unanswered one says so', (
+    tester,
+  ) async {
+    final container = await _pumpPanel(tester, seed: const []);
+    // Nothing has been asked of the server in this harness: idle reads as
+    // answered-and-empty.
+    expect(find.text("You're all caught up"), findsOneWidget);
+
+    container.read(notificationLoadProvider.notifier).state =
+        NotificationLoadState.failed;
+    await tester.pumpAndSettle();
+    expect(find.text("Couldn't load notifications"), findsOneWidget);
+    expect(find.text("You're all caught up"), findsNothing);
+
+    container.read(notificationLoadProvider.notifier).state =
+        NotificationLoadState.loading;
+    await tester.pump();
+    expect(find.byKey(const ValueKey('notification-skeleton')), findsOneWidget);
+    expect(find.text("Couldn't load notifications"), findsNothing);
+  });
+
+  testWidgets('a failed refresh keeps the rows and offers a retry', (
+    tester,
+  ) async {
+    final container = await _pumpPanel(
+      tester,
+      seed: [_n('f-1', 'Title f-1')],
+    );
+    container.read(notificationLoadProvider.notifier).state =
+        NotificationLoadState.failed;
+    await tester.pumpAndSettle();
+    expect(_card('f-1'), findsOneWidget);
+    expect(find.textContaining("Couldn't refresh"), findsOneWidget);
+  });
+
+  testWidgets('Read all says what the server answered', (tester) async {
+    await _pumpPanel(tester, seed: [_n('r-1', 'Title r-1')]);
+    await tester.tap(find.byKey(const ValueKey('notification-panel-read-all')));
+    await tester.pumpAndSettle();
+    // The harness has no token, so the server was never reached: the panel
+    // must say so, not claim success.
+    expect(find.textContaining("Couldn't reach the server"), findsOneWidget);
+    expect(find.textContaining('Marked'), findsNothing);
+  });
+
+  testWidgets('filters are 48dp chips with an icon, a name and a count', (
+    tester,
+  ) async {
+    await _pumpPanel(tester, seed: _categorisedSeed());
+    final money = find.ancestor(
+      of: find.text('Money'),
+      matching: find.byType(GestureDetector),
+    );
+    expect(tester.getSize(money.first).height, greaterThanOrEqualTo(48));
+  });
+
   testWidgets('the panel hosts no repeating idle controllers while open', (
     tester,
   ) async {

@@ -6,6 +6,20 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 
+/// Where the notification list stands against the server, so a screen can say
+/// "loading" or "couldn't load" instead of showing an empty list that looks
+/// like "nothing happened".
+///
+///   * [idle]: nothing has been asked yet (not signed in, or a test).
+///   * [loading]: a fetch is in flight.
+///   * [loaded]: the last fetch came back.
+///   * [failed]: the last fetch did not reach the server or was refused.
+enum NotificationLoadState { idle, loading, loaded, failed }
+
+final notificationLoadProvider = StateProvider<NotificationLoadState>(
+  (ref) => NotificationLoadState.idle,
+);
+
 class NotificationNotifier extends StateNotifier<List<AppNotification>> {
   final Ref _ref;
   // Injectable seams (defaults = production singletons) so the durable
@@ -32,7 +46,27 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
        super([]) {
     _socketService = _socketOverride ?? _ref.read(socketServiceProvider);
     _initSocketListener();
+    // The list is first asked for when the member's token appears, not only
+    // when this notifier is built: a cold start builds it before sign-in has
+    // finished, and an empty list that never refetches is a lie.
+    _ref.listen<String?>(authProvider.select((a) => a.user?.token), (
+      previous,
+      next,
+    ) {
+      if (next != null && next.isNotEmpty && next != previous) {
+        fetchNotifications();
+      }
+    });
     fetchNotifications();
+  }
+
+  /// Records the load state after the current build, because a provider may
+  /// not change another provider while it is being built.
+  void _setLoad(NotificationLoadState value) {
+    Future.microtask(() {
+      if (!mounted) return;
+      _ref.read(notificationLoadProvider.notifier).state = value;
+    });
   }
 
   /// Listen for real-time notifications via the unified SocketService.
@@ -103,6 +137,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
       final token = auth.user?.token;
       if (token == null || token.isEmpty) return;
 
+      _setLoad(NotificationLoadState.loading);
       final response = await _api.get('/notifications?limit=50');
 
       if (response.statusCode == 200) {
@@ -119,15 +154,18 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
             )
             .toList();
 
+        _setLoad(NotificationLoadState.loaded);
         debugPrint(
           '[NotificationProvider] Fetched ${state.length} notifications',
         );
       } else {
+        _setLoad(NotificationLoadState.failed);
         debugPrint(
           '[NotificationProvider] Fetch failed: ${response.statusCode}',
         );
       }
     } catch (e) {
+      _setLoad(NotificationLoadState.failed);
       debugPrint('[NotificationProvider] Fetch error: $e');
     }
   }

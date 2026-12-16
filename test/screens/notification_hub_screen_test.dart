@@ -78,8 +78,9 @@ AppNotification _n(
 
 Future<_FakeNotifications> _pump(
   WidgetTester tester,
-  List<AppNotification> rows,
-) async {
+  List<AppNotification> rows, {
+  NotificationLoadState load = NotificationLoadState.loaded,
+}) async {
   tester.view.physicalSize = const Size(900, 1400);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -87,7 +88,10 @@ Future<_FakeNotifications> _pump(
   final fake = _FakeNotifications(rows);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [notificationProvider.overrideWith((ref) => fake)],
+      overrides: [
+        notificationProvider.overrideWith((ref) => fake),
+        notificationLoadProvider.overrideWith((ref) => load),
+      ],
       child: const MaterialApp(home: NotificationHubScreen()),
     ),
   );
@@ -253,5 +257,46 @@ void main() {
     expect(find.text('All caught up'), findsOneWidget);
     expect(find.byKey(const ValueKey('notification-unread-dot')), findsNothing);
     expect(find.byKey(const ValueKey('notifications-mark-all')), findsNothing);
+  });
+
+  testWidgets('while the first answer is on its way it shows a stand-in, not an empty claim', (
+    tester,
+  ) async {
+    await _pump(tester, const [], load: NotificationLoadState.loading);
+    expect(find.byKey(const ValueKey('notification-skeleton')), findsOneWidget);
+    expect(find.text('No notifications yet'), findsNothing);
+    expect(find.text('All caught up'), findsNothing);
+    expect(find.text('\u2014'), findsOneWidget);
+  });
+
+  testWidgets('when the server could not be reached it says so and retries', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, const [], load: NotificationLoadState.failed);
+    expect(find.text("Couldn't load notifications"), findsOneWidget);
+    expect(find.text('No notifications yet'), findsNothing);
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(fake.refreshed, 1);
+  });
+
+  testWidgets('a failed refresh keeps the rows and says what it could not do', (
+    tester,
+  ) async {
+    await _pump(tester, sample(), load: NotificationLoadState.failed);
+    expect(find.text('Susu due'), findsOneWidget);
+    expect(find.textContaining("Couldn't refresh"), findsOneWidget);
+  });
+
+  testWidgets('older days fall under This week and Earlier', (tester) async {
+    final fake = DateTime.now();
+    await _pump(tester, [
+      _n('w', 'Midweek', NotificationCategory.system,
+          at: DateTime(fake.year, fake.month, fake.day, 12).subtract(const Duration(days: 4))),
+      _n('e', 'Long ago', NotificationCategory.system,
+          at: DateTime(fake.year, fake.month, fake.day, 12).subtract(const Duration(days: 30))),
+    ]);
+    expect(find.text('This week'), findsOneWidget);
+    expect(find.text('Earlier'), findsOneWidget);
   });
 }
