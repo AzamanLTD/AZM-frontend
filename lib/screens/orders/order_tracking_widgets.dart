@@ -547,7 +547,11 @@ class TrackCourierCard extends StatelessWidget {
 
 /// One update the store reported.
 class TrackUpdate {
-  const TrackUpdate({required this.status, required this.note, required this.at});
+  const TrackUpdate({
+    required this.status,
+    required this.note,
+    required this.at,
+  });
   final String status;
   final String note;
   final DateTime at;
@@ -695,7 +699,11 @@ class TrackStepsCard extends StatelessWidget {
 }
 
 class TrackAddressCard extends StatelessWidget {
-  const TrackAddressCard({super.key, required this.address, required this.tone});
+  const TrackAddressCard({
+    super.key,
+    required this.address,
+    required this.tone,
+  });
 
   final String address;
   final AzTwoTone tone;
