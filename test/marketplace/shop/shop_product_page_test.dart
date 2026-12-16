@@ -152,6 +152,21 @@ void main() {
     );
   });
 
+  testWidgets('trust rows say what protects the buyer, verified only if so', (
+    t,
+  ) async {
+    await pump(t, _p('a'));
+    await t.scrollUntilVisible(
+      find.byKey(const Key('shop-product-protected')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Paid safely in cedis'), findsOneWidget);
+    expect(find.byKey(const Key('shop-product-verified')), findsOneWidget);
+    // No invented promises: nothing about free delivery.
+    expect(find.textContaining('Free delivery'), findsNothing);
+  });
+
   testWidgets('adding puts the line in the cart', (t) async {
     final c = await pump(t, _p('a'));
     await t.tap(find.byKey(const Key('shop-product-add')));
