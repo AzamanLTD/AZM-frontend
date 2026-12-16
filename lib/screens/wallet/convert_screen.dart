@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/money_stage/money_stage.dart';
 import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -184,8 +186,19 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
     // theme's colour scheme, so the subtree gets a stage scheme: a glass
     // surface, the sky's ink as text and primary, hairline outlines.
     final baseTheme = Theme.of(context);
-    final sky = AzSkyPalette.of(AzMoneyMood.convert, baseTheme.brightness);
+    // The stage wears the app's two tones now (not a sky): the ink is the
+    // upper tone's text colour.
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
+    final sky = AzSkyPalette(
+      top: tone.upperFill,
+      bottom: tone.upperFill,
+      lights: const [],
+      ink: tone.upper.textPrimary,
+      inkMuted: tone.upper.textPrimary.withValues(alpha: 0.62),
+      glass: tone.chipFill,
+    );
     final dark = baseTheme.brightness == Brightness.dark;
+    final bottomInset = MediaQuery.of(context).padding.bottom;
     final theme = baseTheme.copyWith(
       scaffoldBackgroundColor: Colors.transparent,
       colorScheme: baseTheme.colorScheme.copyWith(
@@ -249,7 +262,11 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
           ),
         ),
         body: SafeArea(
-          child: ListView(
+          bottom: false,
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
               // REFERENCE FIDELITY (Binance Convert) — the From/To
@@ -277,10 +294,42 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
                 controller: _amountCtrl,
                 reversed: _reversed,
               ),
-              const SizedBox(height: 18),
-              _ExecutionGate(
-                colors: colors,
-                supported: convertExecutionAvailable,
+            ],
+          ),
+              ),
+              // The lower tone: the one action sits on the member's card
+              // colour, like Home.
+              AzStageLower(
+                child: Builder(
+                  builder: (lowerContext) {
+                    final skin = AzStageSkin.maybeOf(lowerContext);
+                    final lowerScheme = skin == null
+                        ? colors
+                        : colors.copyWith(
+                            surface: skin.glass,
+                            onSurface: skin.ink,
+                            onSurfaceVariant: skin.inkMuted,
+                            primary: skin.primaryFill,
+                            onPrimary: skin.onPrimary,
+                            outlineVariant: skin.hairline,
+                          );
+                    return Theme(
+                      data: theme.copyWith(colorScheme: lowerScheme),
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          8,
+                          16,
+                          16 + bottomInset,
+                        ),
+                        child: _ExecutionGate(
+                          colors: lowerScheme,
+                          supported: convertExecutionAvailable,
+                        ),
+                      ),
+                    );
+                  },
+                ),
               ),
             ],
           ),

@@ -1,5 +1,5 @@
 // Visual record: the drawn vehicle on the seat-selection screen — a trotro
-// (Sprinter, back bench across the walkway), a 2+2 coach and the portal's
+// (HiAce plan, back bench across the walkway), a 2+2 coach and the portal's
 // default grid — light and dark. Real fonts (FontLoader pattern;
 // test/goldens/README.md).
 import 'dart:io';
@@ -11,7 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_picker.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/marketplace/experiences/transit/transit_experience.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
@@ -238,11 +239,45 @@ class _FixedHoldGateway implements TransitHoldGateway {
       );
 }
 
+Seat3dBody _hiace() => const Seat3dBody(
+  key: 'van_hiace',
+  frames: 36,
+  frameWidth: 384,
+  frameHeight: 288,
+  elevationDeg: 46,
+  worldAcrossWidth: 8.7751,
+  centreHeight: 0.7264,
+  cabinXMin: -2.68,
+  cabinXMax: 2.68,
+  cabinYMin: -0.881,
+  cabinYMax: 0.881,
+  floorZ: 0.45,
+  models: ['hiace'],
+  minSeats: 9,
+  maxSeats: 15,
+  frontPad: 0.7,
+  rearPad: 0.3,
+  sidePad: 0.1,
+  lengthM: 5.65,
+  widthM: 2.03,
+  noseLen: 0.6,
+  noseNarrow: 0.9,
+  tailLen: 0.2,
+  tailNarrow: 0.97,
+  doors: [
+    Seat3dDoor(right: true, from: 0.1, to: 0.3),
+    Seat3dDoor(right: true, from: 0.34, to: 0.62, sliding: true),
+  ],
+);
+
 void main() {
   AppConfig.enableDemoMode();
 
   final cases = <String, (String, List<TransitSeat>, String?)>{
-    'trotro': ('Trotro', _trotro(), '2D'),
+    // The plan of the vehicle (step 1 of the seat flow); a seat tapped on it
+    // moves on to the 3D step, which needs the rendered frames and is covered
+    // by the widget tests.
+    'trotro': ('Trotro', _trotro(), null),
     'coach': ('Coach', _coach(), '3B'),
     'portal_default': ('Van', _portalDefault(), null),
   };
@@ -264,6 +299,14 @@ void main() {
         final trip = _trip(type, seats.length);
         final container = ProviderContainer(
           overrides: [
+            // The trotro has a body (the HiAce, by its seat count) and shows
+            // the new plan; the coach and the portal grid have none and keep
+            // the classic top view.
+            seat3dCatalogueProvider.overrideWith(
+              (ref) async => entry.key == 'trotro'
+                  ? Seat3dCatalogue([_hiace()])
+                  : Seat3dCatalogue.empty,
+            ),
             themeProvider.overrideWith((ref) => tp),
             tripDetailProvider(trip.id).overrideWith((ref) async => trip),
             seatAvailabilityProvider(trip.id).overrideWith(
@@ -288,7 +331,6 @@ void main() {
                 home: RepaintBoundary(
                   child: TransitSeatSelectionScreen(
                     tripId: trip.id,
-                    initialSeatView: RideSeatView.top,
                     holdGateway: _FixedHoldGateway(),
                     holdClock: () => _now,
                   ),

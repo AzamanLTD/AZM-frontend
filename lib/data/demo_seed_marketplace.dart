@@ -1131,9 +1131,200 @@ class DemoMarketplaceSeed {
         'uncategorisedProducts': [],
       };
     }
-    // Menus are a restaurant-only concept — an empty menu for any other
-    // vertical is the truthful, explicitly-seeded response.
+    // A shop's catalogue is served the same way as a menu: sections, in the
+    // merchant's order, then whatever is unsectioned.
+    if (bizId == retailBizId || bizId == 'retail-001') {
+      return _retailMenu('retail-001');
+    }
+    if (bizId == retail2BizId || bizId == 'retail-002') {
+      return _retailMenu('retail-002');
+    }
+    // Every other vertical (hotels sell rooms, transit sells trips) has no
+    // menu: an empty one is the truthful, explicitly-seeded response.
     return {'sections': [], 'uncategorisedProducts': []};
+  }
+
+  /// A shop's catalogue as sections: the products of [_retailShelf], grouped
+  /// by their section tag in the order the merchant lists them.
+  static Map<String, dynamic> _retailMenu(String profileId) {
+    final products = _retailShelf(profileId);
+    final order = <String>[];
+    final bySection = <String, List<Map<String, dynamic>>>{};
+    for (final p in products) {
+      final section = '${p['section'] ?? 'More'}';
+      if (!bySection.containsKey(section)) order.add(section);
+      bySection.putIfAbsent(section, () => []).add(p);
+    }
+    return {
+      'sections': [
+        for (final name in order)
+          {
+            'id': 'sec-$profileId-${name.toLowerCase().replaceAll(' ', '-')}',
+            'name': name,
+            'description': null,
+            'products': bySection[name],
+          },
+      ],
+      'uncategorisedProducts': [],
+    };
+  }
+
+  /// The shop's whole shelf: the four seeded retail products plus the rest of
+  /// what Mr. Price stocks, each with its section, sizes and stock.
+  static List<Map<String, dynamic>> _retailShelf(String profileId) {
+    Map<String, dynamic> p(
+      String id,
+      String name,
+      String description,
+      double price,
+      List<String> images,
+      String section, {
+      List<Map<String, dynamic>>? variants,
+      String? stockState,
+      int? stockLeft,
+      List<String> tags = const [],
+    }) => {
+      'id': id,
+      'businessProfileId': 'retail-001',
+      'name': name,
+      'slug': id,
+      'description': description,
+      'priceUsdc': price,
+      'totalRevenue': 0,
+      'imageUrls': images,
+      'isActive': true,
+      'totalOrders': 0,
+      'tags': tags,
+      'section': section,
+      if (variants != null) 'variants': variants,
+      if (stockState != null) 'stockState': stockState,
+      if (stockLeft != null) 'stockLeft': stockLeft,
+      if (stockState == 'SOLD_OUT') 'soldOut': true,
+    };
+    final sizes = [
+      {
+        'name': 'Size',
+        'options': [
+          {'name': 'S'},
+          {'name': 'M'},
+          {'name': 'L'},
+          {'name': 'XL'},
+        ],
+      },
+    ];
+    final sizesAndColour = [
+      ...sizes,
+      {
+        'name': 'Colour',
+        'options': [
+          {'name': 'Black'},
+          {'name': 'Sand'},
+          {'name': 'Terracotta'},
+        ],
+      },
+    ];
+    final retail001 = <Map<String, dynamic>>[
+      // The seeded tee, with its four turntable photos, leads the shop.
+      {
+        ..._retailProducts('retail-001').first,
+        'section': 'Fashion',
+        'variants': sizesAndColour,
+        'stockState': 'IN_STOCK',
+      },
+      p(
+        'prod-mrp-kente-shirt',
+        'Kente Print Shirt',
+        'Short-sleeve shirt in a bold woven-look print, relaxed fit.',
+        14.0,
+        ['art:goods:fashion:6', 'art:goods:fashion:7'],
+        'Fashion',
+        variants: sizes,
+        stockState: 'LOW',
+        stockLeft: 3,
+        tags: ['Shirts'],
+      ),
+      p(
+        'prod-mrp-wrap-skirt',
+        'Ankara Wrap Skirt',
+        'Cotton wrap skirt with an adjustable tie, knee length.',
+        16.0,
+        ['art:goods:fashion:8'],
+        'Fashion',
+        variants: sizes,
+        stockState: 'IN_STOCK',
+        tags: ['Skirts'],
+      ),
+      p(
+        'prod-mrp-slides',
+        'Leather Slides',
+        'Hand-stitched leather slides with a cushioned sole.',
+        18.0,
+        ['art:goods:fashion:9'],
+        'Fashion',
+        variants: [
+          {
+            'name': 'Size',
+            'options': [
+              {'name': '40'},
+              {'name': '41'},
+              {'name': '42'},
+              {'name': '43'},
+            ],
+          },
+        ],
+        stockState: 'SOLD_OUT',
+        tags: ['Shoes'],
+      ),
+      {
+        ..._retailProducts('retail-001')[1],
+        'section': 'Home & Living',
+        'stockState': 'IN_STOCK',
+      },
+      p(
+        'prod-mrp-clay-jug',
+        'Clay Water Jug',
+        'Unglazed clay jug that keeps water cool, two litres.',
+        11.0,
+        ['art:goods:home:6'],
+        'Home & Living',
+        stockState: 'IN_STOCK',
+        tags: ['Homeware'],
+      ),
+      p(
+        'prod-mrp-candle',
+        'Shea Butter Candle',
+        'Slow-burning shea butter candle in a reusable tin.',
+        7.0,
+        ['art:goods:home:7'],
+        'Home & Living',
+        stockState: 'IN_STOCK',
+        tags: ['Homeware'],
+      ),
+      p(
+        'prod-mrp-body-balm',
+        'Shea Body Balm',
+        'Unrefined shea butter balm for skin and hair, 200 g.',
+        9.0,
+        ['art:goods:beauty:1', 'art:goods:beauty:2'],
+        'Beauty',
+        stockState: 'IN_STOCK',
+        tags: ['Skincare'],
+      ),
+      p(
+        'prod-mrp-black-soap',
+        'African Black Soap',
+        'Plantain-ash and cocoa-pod soap bar, 150 g.',
+        4.5,
+        ['art:goods:beauty:3'],
+        'Beauty',
+        stockState: 'IN_STOCK',
+        tags: ['Skincare'],
+      ),
+    ];
+    if (profileId == 'retail-001') return retail001;
+    return _retailProducts(profileId)
+        .map((e) => {...e, 'section': 'Homeware', 'stockState': 'IN_STOCK'})
+        .toList();
   }
 
   static Map<String, dynamic> getMyInvoices() => {
@@ -1231,8 +1422,8 @@ class DemoMarketplaceSeed {
     final catalogue = [
       ..._transitProducts('transit-001'),
       ..._transitProducts('transit-002'),
-      ..._retailProducts('retail-001'),
-      ..._retailProducts('retail-002'),
+      ..._retailShelf('retail-001'),
+      ..._retailShelf('retail-002'),
     ];
     final match = catalogue
         .where((p) => p['id'] == productId)
@@ -1526,7 +1717,7 @@ class DemoMarketplaceSeed {
     if (bizId == transit2BizId || bizId == 'transit-002')
       return {'products': _transitProducts('transit-002')};
     if (bizId == retailBizId || bizId == 'retail-001')
-      return {'products': _retailProducts('retail-001')};
+      return {'products': _retailShelf('retail-001')};
     if (bizId == retail2BizId || bizId == 'retail-002')
       return {'products': _retailProducts('retail-002')};
     if (bizId == restaurantBizId) {

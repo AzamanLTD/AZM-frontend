@@ -65,6 +65,7 @@ import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/screens/marketplace/business_book_tab.dart';
 import 'package:azaman/screens/marketplace/table_booking_screen.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart';
+import 'package:azaman/marketplace/experiences/hotel/stay_hotel_page.dart';
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -838,18 +839,18 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           onBookRoomType: (type) {
             if (route == null) return;
             context.push(
-              Uri.parse(route)
-                  .replace(queryParameters: {'roomType': type})
-                  .toString(),
+              Uri.parse(
+                route,
+              ).replace(queryParameters: {'roomType': type}).toString(),
             );
           },
           // A room picked from the building: the booking flow opens on it.
           onBookRoom: route == null
               ? null
               : (room) => context.push(
-                  Uri.parse(route)
-                      .replace(queryParameters: {'roomId': room.id})
-                      .toString(),
+                  Uri.parse(
+                    route,
+                  ).replace(queryParameters: {'roomId': room.id}).toString(),
                 ),
         ),
         const SizedBox(height: 16),
@@ -1638,6 +1639,60 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   String _capitalize(String s) =>
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
+  /// The photos a hotel page swipes through: the showcase slides, then the
+  /// cover and the logo, with no repeats. Never empty-string entries.
+  List<String> _stayPhotos(BusinessProfile business) {
+    final out = <String>[];
+    void add(String? u) {
+      final v = u?.trim();
+      if (v != null && v.isNotEmpty && !out.contains(v)) out.add(v);
+    }
+
+    for (final s in _showcaseSlides) {
+      add(s['mediaUrl'] as String?);
+    }
+    add(business.coverImageUrl);
+    business.showcaseUrls.forEach(add);
+    if (out.isEmpty) add(business.logoUrl);
+    return out;
+  }
+
+  /// A hotel opens as its own page: photo gallery, facts, host, amenities,
+  /// rooms, reviews and place, with the price and dates bar fixed below.
+  Widget _stayPage(BusinessProfile business, AzamanColors colors) {
+    final route = storePrimaryRoute(business);
+    void book([Map<String, String>? query]) {
+      if (route == null) return;
+      context.push(
+        query == null
+            ? route
+            : Uri.parse(route).replace(queryParameters: query).toString(),
+      );
+    }
+
+    return StayHotelPage(
+      business: business,
+      photos: _stayPhotos(business),
+      locations: _locations,
+      isBookmarked: isBusinessSaved(ref, business),
+      onBack: () => Navigator.maybePop(context),
+      onShare: () => _shareBusiness(business),
+      onToggleBookmark: () => toggleBusinessSaved(context, ref, business),
+      onBook: book,
+      onBookRoomType: (t) {
+        final type = t.roomType;
+        book(type == null ? null : {'roomType': type});
+      },
+      onOpenReviews: _openReviews,
+      onLaunch: _launch,
+      loadReviews: () async =>
+          (await _service.getReviews(business.bizId, limit: 20)).reviews,
+      bills: _unpaidInvoiceDetails.isEmpty
+          ? null
+          : _unpaidInvoicesSection(business, colors),
+    );
+  }
+
   // ── Build ─────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
@@ -1746,6 +1801,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         MediaQuery.paddingOf(context).top + 56 + EatSectionRail.height;
     EatPageConfig? eat;
     EatPageConfig eatConfig(AzamanColors colors) => eat ??= _eatConfig(colors);
+    if (experience == StorefrontExperience.hotel) {
+      return _stayPage(business, colors);
+    }
     final frame = StorefrontFrame(
       sliverBodyBuilder: isEat
           ? (context, colors) => eatMenuSlivers(

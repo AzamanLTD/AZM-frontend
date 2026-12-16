@@ -1418,76 +1418,95 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
               ),
             ),
 
-            // The keypad stays fixed while the amount changes — it never
-            // scrolls independently and never moves under the CTA.
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 28),
-              child: AmountKeypad(
-                onKey: _onKeypadKey,
-                enabled:
-                    !_isSubmitting &&
-                    !_isValidatingName &&
-                    !_persistingContinuation,
-                rowHeight: compact ? 46 : 54,
-              ),
-            ),
-
-            // CTA — bottom safe area, never obscured by the keypad.
-            Padding(
-              padding: EdgeInsets.fromLTRB(20, 14, 20, 12 + bottomInset),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _PrimaryButton(
-                    colors: colors,
-                    label: _continuationPersistFailed
-                        ? 'Save receipt'
-                        : _persistingContinuation
-                        ? 'Saving your deposit…'
-                        : _recovering
-                        ? 'Checking last deposit…'
-                        : _recoveryUnresolved
-                        ? 'Confirm your earlier deposit first'
-                        : _isValidatingName
-                        ? 'Checking account…'
-                        : _isSubmitting
-                        ? 'Sending prompt…'
-                        : 'Add Cash',
-                    // REVIEW FOLLOW-UP P1 — while the continuation is
-                    // unconfirmed the CTA is the retry for the SAME
-                    // save; a failed local write never becomes a fresh
-                    // deposit.
-                    onTap: _continuationPersistFailed
-                        ? _retryContinuationSave
-                        : (_recovering ||
-                              _recoveryUnresolved ||
-                              _isSubmitting ||
-                              _isValidatingName ||
-                              _persistingContinuation ||
-                              _amountValue == null ||
-                              _currentAccount(
-                                    accountsAsync.valueOrNull ??
-                                        const <SavedMomoAccount>[],
-                                  ) ==
-                                  null)
-                        ? null
-                        : _validateAndConfirm,
-                    isBusy:
-                        _recovering ||
-                        _isSubmitting ||
-                        _isValidatingName ||
-                        _persistingContinuation,
-                  ),
-                  const SizedBox(height: 8),
-                  Center(
-                    child: _ctaHint(
-                      colors,
-                      accounts:
-                          accountsAsync.valueOrNull ??
-                          const <SavedMomoAccount>[],
+            // The lower tone: keypad and the one action, on the member's
+            // card colour, like Home.
+            AzStageLower(
+              child: Builder(
+                builder: (lowerContext) {
+                  final lowerColors = AzStageSkin.maybeOf(lowerContext) != null
+                      ? AzStageSkin.adaptLower(
+                          colors,
+                          AzStageSkin.maybeOf(lowerContext)!,
+                        )
+                      : colors;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                  // The keypad stays fixed while the amount changes — it never
+                  // scrolls independently and never moves under the CTA.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 28),
+                    child: AmountKeypad(
+                      onKey: _onKeypadKey,
+                      enabled:
+                          !_isSubmitting &&
+                          !_isValidatingName &&
+                          !_persistingContinuation,
+                      rowHeight: compact ? 46 : 54,
                     ),
                   ),
-                ],
+
+                  // CTA — bottom safe area, never obscured by the keypad.
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(20, 14, 20, 12 + bottomInset),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _PrimaryButton(
+                          colors: lowerColors,
+                          label: _continuationPersistFailed
+                              ? 'Save receipt'
+                              : _persistingContinuation
+                              ? 'Saving your deposit…'
+                              : _recovering
+                              ? 'Checking last deposit…'
+                              : _recoveryUnresolved
+                              ? 'Confirm your earlier deposit first'
+                              : _isValidatingName
+                              ? 'Checking account…'
+                              : _isSubmitting
+                              ? 'Sending prompt…'
+                              : 'Add Cash',
+                          // REVIEW FOLLOW-UP P1 — while the continuation is
+                          // unconfirmed the CTA is the retry for the SAME
+                          // save; a failed local write never becomes a fresh
+                          // deposit.
+                          onTap: _continuationPersistFailed
+                              ? _retryContinuationSave
+                              : (_recovering ||
+                                    _recoveryUnresolved ||
+                                    _isSubmitting ||
+                                    _isValidatingName ||
+                                    _persistingContinuation ||
+                                    _amountValue == null ||
+                                    _currentAccount(
+                                          accountsAsync.valueOrNull ??
+                                              const <SavedMomoAccount>[],
+                                        ) ==
+                                        null)
+                              ? null
+                              : _validateAndConfirm,
+                          isBusy:
+                              _recovering ||
+                              _isSubmitting ||
+                              _isValidatingName ||
+                              _persistingContinuation,
+                        ),
+                        const SizedBox(height: 8),
+                        Center(
+                          child: _ctaHint(
+                            lowerColors,
+                            accounts:
+                                accountsAsync.valueOrNull ??
+                                const <SavedMomoAccount>[],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                    ],
+                  );
+                },
               ),
             ),
           ],

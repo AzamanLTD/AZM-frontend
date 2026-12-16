@@ -62,11 +62,13 @@ import 'package:azaman/models/currency_model.dart'
     show currencyProvider, DisplayCurrency;
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/currency_provider.dart' show fxRateProvider;
+import 'package:azaman/providers/favourite_recipients_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/hologram_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/friend_service.dart';
+import 'package:azaman/services/payment_request_service.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/services/recipient_discovery_service.dart';
 import 'package:azaman/utils/amount_input.dart';
@@ -87,6 +89,9 @@ import 'package:azaman/widgets/odometer_number.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
 import 'package:azaman/widgets/send/recipient_selector_sheet.dart';
+import 'package:azaman/widgets/send/pay_mode.dart';
+import 'package:azaman/widgets/send/pay_note_sheet.dart';
+import 'package:azaman/widgets/send/paying_from_line.dart';
 import 'package:azaman/widgets/send/send_party.dart';
 import 'package:azaman/widgets/seal/az_seal.dart' show azSealAppAccent;
 import 'package:azaman/widgets/send/send_result_panel.dart';
@@ -204,6 +209,24 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
   double? _frozenEntry;
 
   SendRecipient? _recipient;
+
+  // ── Pay modes (Send / Request / Split / Pay for me) ────────────────────
+  PayMode _mode = PayMode.send;
+
+  /// The friends in a split (everyone except the member).
+  List<SendRecipient> _splitPeople = const [];
+
+  /// Request modes: a request is being created / was created. A request is
+  /// "done" only after every one of them was confirmed by the server.
+  bool _requesting = false;
+  bool _requestDone = false;
+  int _requestCount = 0;
+  double _requestEach = 0;
+
+  /// One durable operation per (person, amount): a retry after a network
+  /// failure reuses it, so a request can never be created twice.
+  final Map<String, FinancialOperationRef> _requestRefs = {};
+  final Set<String> _requestsCreated = {};
 
   /// True only after the user picked a recipient in this session (see
   /// _chooseRecipient). Constructor prefills never set it, so a pristine
@@ -431,8 +454,142 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
       ? value.toStringAsFixed(0)
       : value.toStringAsFixed(2);
 
-  bool get _canProgress =>
-      _amountValue != null && _recipient != null && _recipient!.canReceive;
+  bool get _canProgress {
+    if (_amountValue == null) return false;
+    return switch (_mode) {
+      PayMode.send => _recipient != null && _recipient!.canReceive,
+      PayMode.split => _splitPeople.isNotEmpty,
+      _ =>
+        _recipient != null &&
+            _recipient!.canReceive &&
+            _recipient!.userId != null,
+    };
+  }
+
+  /// What each person is asked for: the whole amount, or an equal share.
+  double? get _requestShare {
+    final amount = _amountValue;
+    if (amount == null) return null;
+    if (_mode != PayMode.split) return amount;
+    if (_splitPeople.isEmpty) return null;
+    final share = PaymentRequestService.shareOf(amount, _splitPeople.length);
+    return share > 0 ? share : null;
+  }
+
+  void _setMode(PayMode next) {
+    if (_stage != _SendStage.compose || next == _mode) return;
+    AzamanHaptics.toggle();
+    setState(() {
+      _mode = next;
+      _error = null;
+      // Payment requests are in cedis: the cedi is the money. A USDC entry
+      // converts back to the cedi (or stays put if the rate is unusable).
+      if (next.isRequest && _entryIndex != 0) {
+        final converted = _convertEntry(CurrencyCatalog.sendEntryUnits[0], _liveRate());
+        if (converted != null || _amountRaw.isEmpty) {
+          _entryIndex = 0;
+          if (converted != null) _amountRaw = _formatAmount(converted);
+        }
+      }
+      // Moving between one-person modes keeps the person; split starts from
+      // its own list, seeded with the chosen person when there is one.
+      if (next == PayMode.split &&
+          _splitPeople.isEmpty &&
+          _recipient != null &&
+          _recipient!.canReceive) {
+        _splitPeople = [_recipient!];
+      }
+    });
+  }
+
+  Future<void> _chooseSplitPeople() async {
+    if (_requesting) return;
+    AzamanHaptics.nav();
+    final picked = await showMultiRecipientSheet(
+      context,
+      initial: _splitPeople,
+      discovery: widget.discovery,
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _splitPeople = picked;
+        _recipientChosenByUser = picked.isNotEmpty;
+        _error = null;
+      });
+    }
+  }
+
+  Future<void> _editNote() async {
+    final note = await showPayNoteSheet(
+      context,
+      initial: _referenceController.text,
+    );
+    if (note != null && mounted) {
+      setState(() => _referenceController.text = note);
+    }
+  }
+
+  /// Request, Split and Pay for me. Moves no money: it asks. Done is shown
+  /// only after the server confirmed every request; a partial failure keeps
+  /// the composition, says who is still missing, and a retry skips the ones
+  /// already created.
+  Future<void> _submitRequests() async {
+    if (_requesting || !_canProgress) return;
+    final share = _requestShare;
+    final people = _mode.isMulti ? _splitPeople : [_recipient!];
+    if (share == null || share <= 0) {
+      setState(() => _error = 'That amount is too small to ask for.');
+      return;
+    }
+    AzamanHaptics.confirm();
+    setState(() {
+      _requesting = true;
+      _error = null;
+    });
+    final service = PaymentRequestService(ref.read(apiClientProvider));
+    final missing = <String>[];
+    String? lastError;
+    for (final person in people) {
+      final userId = person.userId;
+      final key = '${person.username}|${share.toStringAsFixed(2)}';
+      if (_requestsCreated.contains(key)) continue;
+      if (userId == null) {
+        missing.add(person.name);
+        lastError = 'That person cannot be asked yet.';
+        continue;
+      }
+      try {
+        await service.createDirect(
+          amountGhs: share,
+          recipientUserId: userId,
+          ref: _requestRefs.putIfAbsent(key, FinancialOperationRef.new),
+        );
+        _requestsCreated.add(key);
+      } on ApiException catch (e) {
+        missing.add(person.name);
+        lastError = e.message;
+      } catch (_) {
+        missing.add(person.name);
+        lastError = 'Could not reach Azaman. Check your connection.';
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _requesting = false;
+      if (missing.isEmpty) {
+        _requestDone = true;
+        _requestCount = people.length;
+        _requestEach = share;
+        _stage = _SendStage.done;
+      } else {
+        final done = people.length - missing.length;
+        _error = done > 0
+            ? 'Asked $done of ${people.length}. ${missing.join(', ')} did not '
+                  'go through: $lastError Tap again to retry them.'
+            : (lastError ?? 'The request did not go through.');
+      }
+    });
+  }
 
   void _onKeypadKey(String key) {
     setState(() => _amountRaw = AmountInput.applyKey(_amountRaw, key));
@@ -463,6 +620,24 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
   void _pickRecent(SendRecipient picked) {
     if (_stage == _SendStage.sending) return;
     AzamanHaptics.toggle();
+    if (_mode.isMulti) {
+      // In a split a tap on a face adds (or removes) that friend.
+      final key = (picked.username ?? '').toLowerCase();
+      setState(() {
+        final has = _splitPeople.any(
+          (p) => (p.username ?? '').toLowerCase() == key,
+        );
+        _splitPeople = has
+            ? [
+                for (final p in _splitPeople)
+                  if ((p.username ?? '').toLowerCase() != key) p,
+              ]
+            : [..._splitPeople, picked];
+        _recipientChosenByUser = _splitPeople.isNotEmpty;
+        _error = null;
+      });
+      return;
+    }
     setState(() {
       _recipient = picked;
       _recipientChosenByUser = true;
@@ -862,6 +1037,8 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                   key: const ValueKey('send-app-bar'),
                   colors: colors,
                   stage: _stage,
+                  mode: _mode,
+                  onModeChanged: _setMode,
                   onClose: _attemptClose,
                   onBackToEdit: _backToCompose,
                   recipient: _recipient,
@@ -904,6 +1081,7 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
       _stage == _SendStage.compose &&
       (_amountRaw.isNotEmpty ||
           _referenceController.text.trim().isNotEmpty ||
+          _splitPeople.isNotEmpty ||
           // §C.1 — only a recipient the user actively chose in this
           // session is meaningful; constructor-seeded prefills (toFriend,
           // Send Again, restored drafts already revalidated) are starting
@@ -1028,9 +1206,19 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
     final pref = ref.watch(currencyProvider);
     final chipRate = _liveRate();
     final osKeyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final recentPeople = RecipientDiscoveryService.fromFriendRows(
+    final favourites = ref.watch(favouriteRecipientsProvider);
+    // Favourites first, then the rest in friend-list order.
+    final allPeople = RecipientDiscoveryService.fromFriendRows(
       ref.watch(friendProvider).friends,
-    ).where((r) => r.canReceive).take(8).toList();
+    ).where((r) => r.canReceive).toList();
+    bool isFav(SendRecipient r) =>
+        favourites.contains((r.username ?? '').toLowerCase());
+    final recentPeople = [
+      ...allPeople.where(isFav),
+      ...allPeople.where((r) => !isFav(r)),
+    ].take(8).toList();
+    final isRequestMode = _mode.isRequest;
+    final share = _requestShare;
 
     final skin = AzStageSkin.maybeOf(context);
     final ink = skin?.ink ?? colors.textPrimary;
@@ -1050,20 +1238,43 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                   // The Party: who this is going to, drawn once. No one
                   // chosen yet: a dashed squircle ("Who?") and a rail of
                   // faces, one tap to pick.
-                  SendParty(
-                    dangerColor: colors.danger,
-                    recipient: _recipient,
-                    lookingUp: _seedLookingUp,
-                    onChoose: _chooseRecipient,
-                    onClear: _clearRecipient,
-                    compact: compact,
-                  ),
-                  if (_recipient == null && recentPeople.isNotEmpty) ...[
+                  if (_mode.isMulti)
+                    SplitParty(
+                      people: _splitPeople,
+                      onChoose: _chooseSplitPeople,
+                      compact: compact,
+                      shareText: share == null
+                          ? null
+                          : '${AzMoney.ghs(share)} each',
+                    )
+                  else
+                    SendParty(
+                      dangerColor: colors.danger,
+                      recipient: _recipient,
+                      lookingUp: _seedLookingUp,
+                      onChoose: _chooseRecipient,
+                      onClear: _clearRecipient,
+                      compact: compact,
+                      starred: favourites.contains(
+                        (_recipient?.username ?? '').toLowerCase(),
+                      ),
+                      onToggleStar:
+                          (_recipient?.username != null && _recipient!.canReceive)
+                          ? () => ref
+                                .read(favouriteRecipientsProvider.notifier)
+                                .toggle(_recipient!.username)
+                          : null,
+                    ),
+                  if ((_mode.isMulti || _recipient == null) &&
+                      recentPeople.isNotEmpty) ...[
                     const SizedBox(height: 16),
                     RecentPeopleRail(
                       people: recentPeople,
                       onPick: _pickRecent,
-                      onSearch: _chooseRecipient,
+                      onSearch: _mode.isMulti
+                          ? _chooseSplitPeople
+                          : _chooseRecipient,
+                      starred: favourites,
                     ),
                   ],
                   SizedBox(height: compact ? 8 : 18),
@@ -1075,13 +1286,25 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      CurrencyWheelToggle(
-                        key: const ValueKey('send-amount-currency'),
-                        axis: CurrencyWheelAxis.vertical,
-                        options: CurrencyCatalog.sendEntryUnits,
-                        selectedIndex: _entryIndex,
-                        onChanged: _onEntryUnitChanged,
-                      ),
+                      if (isRequestMode)
+                        // Requests are always in cedis: a quiet symbol, no
+                        // wheel.
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Text(
+                            _entryUnit.symbol,
+                            key: const ValueKey('send-amount-currency'),
+                            style: AzStageType.amount(inkMuted, size: compact ? 28 : 34),
+                          ),
+                        )
+                      else
+                        CurrencyWheelToggle(
+                          key: const ValueKey('send-amount-currency'),
+                          axis: CurrencyWheelAxis.vertical,
+                          options: CurrencyCatalog.sendEntryUnits,
+                          selectedIndex: _entryIndex,
+                          onChanged: _onEntryUnitChanged,
+                        ),
                       const SizedBox(width: 4),
                       Flexible(
                         child: FittedBox(
@@ -1111,10 +1334,23 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                       final other = _entryUnit == CurrencyCatalog.ghs
                           ? CurrencyCatalog.usdc
                           : CurrencyCatalog.ghs;
-                      String line = 'No fee  ·  Arrives instantly';
+                      String line = switch (_mode) {
+                        PayMode.send => 'No fee  ·  Arrives instantly',
+                        PayMode.request => _recipient == null
+                            ? 'They get a request to pay you'
+                            : '${_recipient!.name.split(' ').first} gets a request to pay you',
+                        PayMode.split => _splitPeople.isEmpty
+                            ? 'Everyone pays an equal share'
+                            : 'You and ${_splitPeople.length} · equal shares',
+                        PayMode.payForMe => _recipient == null
+                            ? 'Ask a friend to cover this'
+                            : 'Asks ${_recipient!.name.split(' ').first} to cover this',
+                      };
                       // The cedi is the money; the equivalent is shown only
                       // when the member typed in USDC (their own opt-in).
-                      if (amount != null && other == CurrencyCatalog.ghs) {
+                      if (!isRequestMode &&
+                          amount != null &&
+                          other == CurrencyCatalog.ghs) {
                         final converted = CurrencyMath.convert(
                           amount: amount,
                           from: _entryUnit,
@@ -1134,12 +1370,34 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                     },
                   ),
                   const SizedBox(height: 6),
-                  _BalanceChip(
-                    colors: colors,
-                    balance: balance,
-                    myAzamanId: myAzamanId,
-                    ghsFirst: pref == DisplayCurrency.ghs,
-                    rate: chipRate,
+                  if (!isRequestMode)
+                    _BalanceChip(
+                      colors: colors,
+                      balance: balance,
+                      myAzamanId: myAzamanId,
+                      ghsFirst: pref == DisplayCurrency.ghs,
+                      rate: chipRate,
+                    ),
+                  // The note: one line with an emoji, shown as the subtitle
+                  // of the transfer. Requests carry no note on the server,
+                  // so the line is offered for transfers only.
+                  if (_mode == PayMode.send) ...[
+                    const SizedBox(height: 10),
+                    PayNoteLine(
+                      note: _referenceController.text.trim(),
+                      onTap: _editNote,
+                      ink: ink,
+                      muted: inkMuted,
+                      fill: skin?.glass,
+                    ),
+                  ],
+                  // Only when there is a real choice of source. Today the
+                  // Azaman balance is the only one, so nothing is drawn.
+                  PayingFromLine(
+                    sources: const [PaySource('balance', 'Azaman balance')],
+                    selectedId: 'balance',
+                    onChanged: (_) {},
+                    muted: inkMuted,
                   ),
 
                   if (_error != null) ...[
@@ -1181,16 +1439,54 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                 ),
               Padding(
                 padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + bottomInset),
-                child: AzStagePrimaryButton(
-                  key: const ValueKey('send-cta-Review'),
-                  label: 'Review',
-                  enabled: _canProgress,
-                  onTap: _openReview,
-                  // The unit the user typed, not always USDC.
-                  semanticsLabel: _canProgress
-                      ? 'Review transfer of $_amountDisplay ${_entryUnit.code}'
-                      : 'Enter an amount and choose a recipient to continue',
-                ),
+                child: isRequestMode
+                    ? AzStagePrimaryButton(
+                        key: const ValueKey('send-cta-Request'),
+                        label: _requesting
+                            ? 'Requesting…'
+                            : switch (_mode) {
+                                PayMode.split => share == null
+                                    ? 'Request'
+                                    : 'Request ${AzMoney.ghs(share)} each',
+                                PayMode.payForMe => 'Ask to pay for me',
+                                _ => _amountValue == null
+                                    ? 'Request'
+                                    : 'Request ${AzMoney.ghs(_amountValue!)}',
+                              },
+                        enabled: _canProgress && !_requesting,
+                        onTap: _submitRequests,
+                        semanticsLabel: _canProgress
+                            ? 'Create the payment request'
+                            : _mode.isMulti
+                            ? 'Enter an amount and pick friends to continue'
+                            : 'Enter an amount and choose a friend to continue',
+                      )
+                    : Row(
+                        children: [
+                          Expanded(
+                            flex: 2,
+                            child: AzStageSecondaryButton(
+                              key: const ValueKey('send-cta-switch-request'),
+                              label: 'Request',
+                              onTap: () => _setMode(PayMode.request),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 3,
+                            child: AzStagePrimaryButton(
+                              key: const ValueKey('send-cta-Review'),
+                              label: 'Review',
+                              enabled: _canProgress,
+                              onTap: _openReview,
+                              // The unit the user typed, not always USDC.
+                              semanticsLabel: _canProgress
+                                  ? 'Review transfer of $_amountDisplay ${_entryUnit.code}'
+                                  : 'Enter an amount and choose a recipient to continue',
+                            ),
+                          ),
+                        ],
+                      ),
               ),
             ],
           ),
@@ -1505,6 +1801,28 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
   // ── Result stages ───────────────────────────────────────────────────────
 
   Widget _buildDone(AzamanColors colors) {
+    if (_requestDone) {
+      final names = _mode.isMulti
+          ? '$_requestCount ${_requestCount == 1 ? 'friend' : 'friends'}'
+          : (_recipient?.name ?? 'your friend');
+      return SendResultPanel(
+        colors: colors,
+        sealAccent: azSealAppAccent(ref.watch(themeProvider).cardVariant),
+        isRequest: true,
+        title: 'Requested',
+        amountText: AzMoney.ghs(_requestEach),
+        recipientName: _recipient?.name ?? '',
+        recipientUsername: _recipient?.username ?? '',
+        detailText: _mode == PayMode.payForMe
+            ? 'Asked $names to pay for you'
+            : _mode.isMulti
+            ? 'each, from $names'
+            : 'from $names',
+        footnoteText:
+            'Nothing has moved yet. It shows as paid once they accept and pay.',
+        onDone: () => Navigator.of(context).pop(true),
+      );
+    }
     final recipient = _recipient;
     final amount = _frozenUsdc ?? _amountValue;
     final entryAmount = _frozenEntry ?? _amountValue;
@@ -1754,6 +2072,8 @@ class _SendHeader extends StatelessWidget {
     super.key,
     required this.colors,
     required this.stage,
+    required this.mode,
+    required this.onModeChanged,
     required this.onClose,
     required this.onBackToEdit,
     required this.recipient,
@@ -1765,6 +2085,8 @@ class _SendHeader extends StatelessWidget {
 
   final AzamanColors colors;
   final _SendStage stage;
+  final PayMode mode;
+  final ValueChanged<PayMode> onModeChanged;
   final VoidCallback onClose;
   final VoidCallback onBackToEdit;
   final SendRecipient? recipient;
@@ -1808,11 +2130,22 @@ class _SendHeader extends StatelessWidget {
           ),
           Expanded(
             child: Center(
-              child: Text(
-                title,
-                key: const ValueKey('send-stage-title'),
-                style: AzStageType.pillTitle(ink).copyWith(fontSize: 17),
-              ),
+              child: stage == _SendStage.compose
+                  // The mode switch is the title: Send, Request, Split or
+                  // Pay for me, one tap each.
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: PayModeSwitch(
+                        key: const ValueKey('pay-mode-switch'),
+                        mode: mode,
+                        onChanged: onModeChanged,
+                      ),
+                    )
+                  : Text(
+                      title,
+                      key: const ValueKey('send-stage-title'),
+                      style: AzStageType.pillTitle(ink).copyWith(fontSize: 17),
+                    ),
             ),
           ),
           if (_showsBackToEdit || stage == _SendStage.done)

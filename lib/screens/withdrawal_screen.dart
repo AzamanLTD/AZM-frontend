@@ -1441,22 +1441,39 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                               ],
                             ),
                           ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 28),
-                            child: AmountKeypad(
-                              onKey: _onKeypadKey,
-                              enabled: !_isSubmitting,
-                              rowHeight: compact ? 46 : 54,
+                          AzStageLower(
+                            child: Builder(
+                              builder: (lowerContext) {
+                                final skin = AzStageSkin.maybeOf(lowerContext);
+                                final lowerColors = skin == null
+                                    ? colors
+                                    : AzStageSkin.adaptLower(colors, skin);
+                                return Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 28,
+                                      ),
+                                      child: AmountKeypad(
+                                        onKey: _onKeypadKey,
+                                        enabled: !_isSubmitting,
+                                        rowHeight: compact ? 46 : 54,
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        20,
+                                        12,
+                                        20,
+                                        12 + bottomInset,
+                                      ),
+                                      child: _buildSubmitButton(lowerColors),
+                                    ),
+                                  ],
+                                );
+                              },
                             ),
-                          ),
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              20,
-                              12,
-                              20,
-                              12 + bottomInset,
-                            ),
-                            child: _buildSubmitButton(colors),
                           ),
                         ],
                       );

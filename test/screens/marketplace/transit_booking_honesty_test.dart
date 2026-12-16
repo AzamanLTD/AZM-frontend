@@ -16,7 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
-import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_picker.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -169,11 +170,15 @@ Future<_FakeService> _pump(
     overrides: [
       // The full edition: the Add money action exists.
       launchEditionServerProvider.overrideWith((ref) => false),
+      // These tests are about booking, holds and money: the classic top view
+      // (no vehicle body) keeps them on the seat grid.
+      seat3dCatalogueProvider.overrideWith(
+        (ref) async => Seat3dCatalogue.empty,
+      ),
       unlockedMoneyAccess(),
       tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-      seatAvailabilityProvider(
-        'trip-1',
-      ).overrideWith((ref) async => _availability()),
+      seatAvailabilityProvider('trip-1')
+          .overrideWith((ref) async => _availability()),
       marketplaceBookingServiceProvider.overrideWithValue(svc),
     ],
   );
@@ -185,7 +190,6 @@ Future<_FakeService> _pump(
         theme: ThemeProvider.getThemeData(AzamanTheme.light),
         home: TransitSeatSelectionScreen(
           tripId: 'trip-1',
-          initialSeatView: RideSeatView.top,
           holdGateway: const DemoTransitHoldGateway(),
           secondFactorPrompt: ({required kind, errorText}) async {
             asked?.add(kind);

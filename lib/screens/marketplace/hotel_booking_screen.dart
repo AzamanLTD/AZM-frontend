@@ -854,8 +854,6 @@ class _ShowcaseSliderState extends State<_ShowcaseSlider> {
             onPageChanged: (index) => setState(() => _index = index),
             itemBuilder: (_, index) => AzamanNetworkImage(
               imageUrl: widget.images[index],
-              height: 220,
-              width: double.infinity,
               fit: BoxFit.cover,
             ),
           ),

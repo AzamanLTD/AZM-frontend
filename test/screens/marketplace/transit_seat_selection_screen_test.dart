@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_picker.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway.dart';
@@ -64,7 +65,6 @@ Future<void> _pump(
         theme: ThemeData.dark(),
         home: TransitSeatSelectionScreen(
           tripId: tripId,
-          initialSeatView: RideSeatView.top,
           holdGateway: const DemoTransitHoldGateway(),
         ),
       ),
@@ -82,10 +82,14 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
+        // These tests are about booking, holds and money: the classic top view
+        // (no vehicle body) keeps them on the seat grid.
+        seat3dCatalogueProvider.overrideWith(
+          (ref) async => Seat3dCatalogue.empty,
+        ),
         tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-        seatAvailabilityProvider(
-          'trip-1',
-        ).overrideWith((ref) async => _availability()),
+        seatAvailabilityProvider('trip-1')
+            .overrideWith((ref) async => _availability()),
       ],
     );
     addTearDown(container.dispose);
@@ -111,10 +115,14 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
+        // These tests are about booking, holds and money: the classic top view
+        // (no vehicle body) keeps them on the seat grid.
+        seat3dCatalogueProvider.overrideWith(
+          (ref) async => Seat3dCatalogue.empty,
+        ),
         tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-        seatAvailabilityProvider(
-          'trip-1',
-        ).overrideWith((ref) async => _availability()),
+        seatAvailabilityProvider('trip-1')
+            .overrideWith((ref) async => _availability()),
       ],
     );
     addTearDown(container.dispose);
@@ -131,6 +139,11 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
+        // These tests are about booking, holds and money: the classic top view
+        // (no vehicle body) keeps them on the seat grid.
+        seat3dCatalogueProvider.overrideWith(
+          (ref) async => Seat3dCatalogue.empty,
+        ),
         seatAvailabilityProvider('trip-error').overrideWith(
           (ref) async => throw Exception('seat service unavailable'),
         ),

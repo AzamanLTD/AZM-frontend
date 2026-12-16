@@ -1,6 +1,7 @@
-// The Ride seat screen with the 3D view: the toggle sits inline in the
-// existing screen, a seat chosen in 3D feeds the same selection, hold and
-// booking dock as the top view, and reduced motion drops to Still.
+// The Ride seat screen with the seat flow: seats are picked on the plan of the
+// vehicle seen from above, the tap carries the same vehicle on to the 3D view
+// with the booking dock under it, "Change seat" goes back, and reduced motion
+// drops to Still. A vehicle with no body keeps the classic top view.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -110,43 +111,60 @@ Future<void> _unmount(WidgetTester tester) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
-  testWidgets(
-    'opens on the 3D view of the real model, inline, with a Top toggle',
-    (tester) async {
-      await _pump(tester);
-      expect(find.byKey(const ValueKey('seat3d-surface')), findsOneWidget);
-      expect(find.byKey(const ValueKey('seat-view-top')), findsOneWidget);
-      // The existing screen is around it: bar, route strip, journey.
-      expect(find.text('Choose your seat'), findsOneWidget);
-      expect(find.text('Accra → Kumasi'), findsOneWidget);
-      expect(find.text('Swipe to turn · tap a seat'), findsOneWidget);
-      await _unmount(tester);
-    },
-  );
-
-  testWidgets('a seat chosen in 3D opens the booking dock and shows in Top', (
+  testWidgets('opens on the plan of the real model, with no 3D toggle', (
     tester,
   ) async {
-    final container = await _pump(tester);
+    await _pump(tester);
+    expect(find.byKey(const ValueKey('seat3d-surface')), findsOneWidget);
+    expect(find.byKey(const ValueKey('seat-pick-2A')), findsOneWidget);
+    expect(find.byKey(const ValueKey('seat-view-top')), findsNothing);
+    expect(find.byKey(const ValueKey('seat-view-threeD')), findsNothing);
+    // The existing screen is around it: bar, route strip, journey.
+    expect(find.text('Choose your seat'), findsOneWidget);
+    expect(find.text('Accra → Kumasi'), findsOneWidget);
+    expect(find.text('Tap a seat'), findsOneWidget);
     expect(find.byKey(const ValueKey('transit-booking-dock')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('seat3d-chip-2A')));
-    for (var i = 0; i < 4; i++) {
-      await tester.pump(const Duration(milliseconds: 200));
-    }
-    expect(container.read(selectedSeatsProvider), {'2A'});
-    expect(find.byKey(const ValueKey('transit-booking-dock')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('seat-view-top')));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.byType(BusSeatSelector), findsOneWidget);
-    expect(container.read(selectedSeatsProvider), {'2A'});
     await _unmount(tester);
   });
 
-  testWidgets('a booked seat is not selectable in 3D', (tester) async {
+  testWidgets('a seat tapped on the plan opens the 3D step and the dock', (
+    tester,
+  ) async {
+    final container = await _pump(tester);
+    await tester.tap(find.byKey(const ValueKey('seat-pick-2A')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(container.read(selectedSeatsProvider), {'2A'});
+    expect(find.text('Your seat is 2A'), findsOneWidget);
+    expect(find.byKey(const ValueKey('transit-booking-dock')), findsOneWidget);
+    expect(find.byKey(const ValueKey('seat-change')), findsOneWidget);
+    expect(find.byKey(const ValueKey('seat3d-surface')), findsOneWidget);
+    await _unmount(tester);
+  });
+
+  testWidgets('Change seat goes back to the plan and lets the seat go', (
+    tester,
+  ) async {
+    final container = await _pump(tester);
+    await tester.tap(find.byKey(const ValueKey('seat-pick-2A')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    await tester.tap(find.byKey(const ValueKey('seat-change')));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(container.read(selectedSeatsProvider), isEmpty);
+    expect(find.byKey(const ValueKey('transit-booking-dock')), findsNothing);
+    expect(find.byKey(const ValueKey('seat-pick-2A')), findsOneWidget);
+    await _unmount(tester);
+  });
+
+  testWidgets('a booked seat is not selectable on the plan', (tester) async {
     final container = await _pump(tester);
     await tester.tap(
-      find.byKey(const ValueKey('seat3d-chip-2B')),
+      find.byKey(const ValueKey('seat-pick-2B')),
       warnIfMissed: false,
     );
     await tester.pump(const Duration(milliseconds: 300));
@@ -154,12 +172,16 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('reduced motion shows the Still view: no swipe hint', (
+  testWidgets('reduced motion cuts to the 3D step: no turning hint', (
     tester,
   ) async {
     await _pump(tester, reduceMotion: true);
-    expect(find.byKey(const ValueKey('seat3d-surface')), findsOneWidget);
-    expect(find.text('Swipe to turn · tap a seat'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('seat-pick-2A')));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.text('Your seat is 2A'), findsOneWidget);
+    expect(find.text('Drag to turn the vehicle'), findsNothing);
     await _unmount(tester);
   });
 
@@ -212,7 +234,7 @@ void main() {
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
-    expect(find.byKey(const ValueKey('seat-view-threeD')), findsNothing);
+    expect(find.byKey(const ValueKey('seat-pick-2A')), findsNothing);
     expect(find.byType(BusSeatSelector), findsOneWidget);
     await _unmount(tester);
   });

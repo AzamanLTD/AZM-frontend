@@ -25,6 +25,8 @@
 // Still (reduced motion resolves to Still).
 // =============================================================================
 
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -37,6 +39,7 @@ import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat/chat_document_card.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 
 enum ChatFinanceKind { request, split, receipt, bill }
 
@@ -45,9 +48,25 @@ enum ChatFinanceShare { paid, waiting, unknown }
 
 @immutable
 class ChatFinancePerson {
-  const ChatFinancePerson({required this.name, this.share});
+  const ChatFinancePerson({
+    required this.name,
+    this.share,
+    this.shareGhs,
+    this.isYou = false,
+    this.requestId,
+  });
 
   final String name;
+
+  /// This person's part, an exact cedi string, or null when unknown.
+  final String? shareGhs;
+
+  /// The viewer's own row.
+  final bool isYou;
+
+  /// The pay-for-me request that carries this person's part, when the server
+  /// made one. Without it there is nothing to pay from this card.
+  final String? requestId;
 
   /// The server's word: PAID, or PENDING for someone still to pay. Null when
   /// the server did not say.
@@ -67,9 +86,14 @@ class ChatFinanceData {
     this.businessAvatar,
     this.businessColor,
     this.items = const [],
+    this.transferId,
   });
 
   final ChatFinanceKind kind;
+
+  /// The transfer request this card stands for, when the server made one. A
+  /// request can be paid or declined from the card only with it.
+  final String? transferId;
   final String? title;
 
   /// An exact cedi string ("240.00") or null when unknown.
@@ -124,7 +148,17 @@ class ChatFinanceData {
           'PENDING' => ChatFinanceShare.waiting,
           _ => null,
         };
-        people.add(ChatFinancePerson(name: name, share: share));
+        final part = p['amountGhs']?.toString().trim();
+        final rid = p['requestId']?.toString().trim();
+        people.add(
+          ChatFinancePerson(
+            name: name,
+            share: share,
+            shareGhs: (part == null || part.isEmpty) ? null : part,
+            isYou: p['you'] == true,
+            requestId: (rid == null || rid.isEmpty) ? null : rid,
+          ),
+        );
       }
     }
     final items = <ChatDocLine>[];
@@ -160,6 +194,7 @@ class ChatFinanceData {
       businessAvatar: clean(meta['businessAvatar']),
       businessColor: ChatDocIssuer.parseHex(clean(meta['businessColor'])),
       items: items,
+      transferId: clean(meta['transferId']),
     );
   }
 }
@@ -174,7 +209,22 @@ class ChatFinanceMomentCard extends ConsumerWidget {
     this.senderAvatar,
     this.sentAt,
     this.deliveryKey,
+    this.onPay,
+    this.onDecline,
+    this.onPayShare,
+    this.busy = false,
   });
+
+  /// Pay the request on this card. Null when it cannot be paid from here
+  /// (not the payer, already settled, or the server made no transfer for it).
+  final VoidCallback? onPay;
+  final VoidCallback? onDecline;
+
+  /// Pay one person's part of a split. Null hides the pay button.
+  final ValueChanged<ChatFinancePerson>? onPayShare;
+
+  /// A payment is in flight: the buttons wait.
+  final bool busy;
 
   final ChatFinanceData data;
   final bool isMe;
@@ -259,6 +309,26 @@ class ChatFinanceMomentCard extends ConsumerWidget {
     final count = data.paidCount;
     final total = data.people.length;
     final isSplit = data.kind == ChatFinanceKind.split;
+    // Money moves only from a card the server can settle, and only while it
+    // is open. A locked wallet answers with the lock feedback, not silence.
+    VoidCallback? guarded(VoidCallback? f) =>
+        f == null ? null : (masked ? () => blockedMoneyAccessFeedback(ref) : f);
+    final canAct = !paid && data.kind == ChatFinanceKind.request && !isMe;
+    final actions = <ChatDocAction>[
+      if (canAct && onDecline != null)
+        ChatDocAction(
+          actionKey: const Key('chat-finance-decline'),
+          label: 'Decline',
+          onTap: busy ? null : guarded(onDecline),
+        ),
+      if (canAct && onPay != null)
+        ChatDocAction(
+          actionKey: const Key('chat-finance-pay'),
+          label: 'Pay',
+          primary: true,
+          onTap: busy ? null : guarded(onPay),
+        ),
+    ];
 
     return KeyedSubtree(
       key: ValueKey('chat-finance-${data.kind.name}'),
@@ -277,12 +347,18 @@ class ChatFinanceMomentCard extends ConsumerWidget {
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _People(
+                  _ShareRows(
                     people: data.people,
-                    soft: t.incomingQuoteFill,
-                    ink: t.incomingInk,
+                    tone: t,
+                    masked: masked,
+                    busy: busy,
+                    onPay: onPayShare == null
+                        ? null
+                        : (p) => (masked
+                              ? blockedMoneyAccessFeedback(ref)
+                              : onPayShare!(p)),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   _Progress(
                     count: count,
                     total: total,
@@ -307,7 +383,10 @@ class ChatFinanceMomentCard extends ConsumerWidget {
             : null,
         note: data.kind == ChatFinanceKind.receipt && !paid
             ? 'Payment not confirmed'
-            : null,
+            : (data.kind == ChatFinanceKind.request && isMe && !paid
+                  ? 'Waiting for them to pay'
+                  : null),
+        actions: actions,
         sealConfirmed: data.kind == ChatFinanceKind.receipt && paid,
         sentAt: sentAt,
         deliveryKey: deliveryKey,
@@ -317,49 +396,161 @@ class ChatFinanceMomentCard extends ConsumerWidget {
   }
 }
 
-class _People extends StatelessWidget {
-  const _People({required this.people, required this.soft, required this.ink});
+/// One row per person: who, their part, and where they stand. The viewer's
+/// own open row carries the pay pill, so a split reads as per-person pay
+/// cards, not a bar of dots.
+class _ShareRows extends StatelessWidget {
+  const _ShareRows({
+    required this.people,
+    required this.tone,
+    required this.masked,
+    required this.busy,
+    required this.onPay,
+  });
   final List<ChatFinancePerson> people;
-  final Color soft;
-  final Color ink;
+  final ChatTone tone;
+  final bool masked;
+  final bool busy;
+  final ValueChanged<ChatFinancePerson>? onPay;
 
   @override
   Widget build(BuildContext context) {
-    const shown = 5;
-    final extra = people.length - shown;
-    return Row(
+    return Column(
       children: [
-        for (final p in people.take(shown))
+        for (final p in people)
           Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: Semantics(
-              label: switch (p.share) {
-                ChatFinanceShare.paid => '${p.name}, paid',
-                ChatFinanceShare.waiting => '${p.name}, waiting',
-                _ => p.name,
-              },
-              excludeSemantics: true,
-              child: Opacity(
-                opacity: p.share == ChatFinanceShare.waiting ? 0.55 : 1,
-                child: ChatAvatar(
-                  name: p.name,
-                  size: 28,
-                  fallbackFill: soft,
-                  fallbackInk: ink,
-                ),
-              ),
-            ),
-          ),
-        if (extra > 0)
-          Text(
-            '+$extra',
-            style: TextStyle(
-              color: ink,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
+            padding: const EdgeInsets.only(bottom: 6),
+            child: _ShareRow(
+              person: p,
+              tone: tone,
+              masked: masked,
+              busy: busy,
+              onPay: onPay,
             ),
           ),
       ],
+    );
+  }
+}
+
+class _ShareRow extends StatelessWidget {
+  const _ShareRow({
+    required this.person,
+    required this.tone,
+    required this.masked,
+    required this.busy,
+    required this.onPay,
+  });
+  final ChatFinancePerson person;
+  final ChatTone tone;
+  final bool masked;
+  final bool busy;
+  final ValueChanged<ChatFinancePerson>? onPay;
+
+  @override
+  Widget build(BuildContext context) {
+    final paid = person.share == ChatFinanceShare.paid;
+    final waiting = person.share == ChatFinanceShare.waiting;
+    final canPay = person.isYou && waiting && onPay != null;
+    final part = masked ? 'GH₵ ••••' : ghsOrDash(person.shareGhs);
+    final label = person.isYou ? 'You' : person.name;
+    return Semantics(
+      label:
+          '$label, ${paid
+              ? 'paid'
+              : waiting
+              ? 'waiting'
+              : 'status unknown'}',
+      child: Container(
+        key: ValueKey('chat-share-${person.name}'),
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+        decoration: BoxDecoration(
+          color: tone.incomingQuoteFill,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            ChatAvatar(
+              name: person.name,
+              size: 32,
+              fallbackFill: tone.incomingFill,
+              fallbackInk: tone.incomingInk,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: tone.incomingInk,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    paid
+                        ? 'Paid'
+                        : waiting
+                        ? 'Waiting'
+                        : '—',
+                    style: TextStyle(
+                      color: paid
+                          ? (tone.isDark
+                                ? const Color(0xFF34D399)
+                                : const Color(0xFF047857))
+                          : tone.incomingMeta,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              part,
+              style: TextStyle(
+                color: tone.incomingInk,
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            if (canPay) ...[
+              const SizedBox(width: 8),
+              GestureDetector(
+                key: const Key('chat-share-pay'),
+                behavior: HitTestBehavior.opaque,
+                onTap: busy ? null : () => onPay!(person),
+                child: Container(
+                  constraints: const BoxConstraints(
+                    minHeight: 40,
+                    minWidth: 64,
+                  ),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  decoration: BoxDecoration(
+                    color: busy ? tone.incomingMeta : tone.incomingInk,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'Pay',
+                    style: TextStyle(
+                      color: tone.incomingFill,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

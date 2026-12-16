@@ -94,6 +94,25 @@ class AzStageSkin extends InheritedWidget {
     );
   }
 
+  /// Colours for widgets that take an [AzamanColors] and sit on the stage's
+  /// LOWER tone (the keypad area): text takes the lower ink, cards become
+  /// glass, and the accent is the solid primary pill so the one action reads.
+  static AzamanColors adaptLower(AzamanColors base, AzStageSkin skin) {
+    final ink = skin.ink;
+    return base.copyWith(
+      card: skin.glass,
+      softSurface: skin.glass,
+      divider: skin.hairline,
+      border: skin.hairline,
+      accent: skin.primaryFill,
+      accentSecondary: skin.primaryFill,
+      accentSurface: ink.withValues(alpha: 0.12),
+      textPrimary: ink,
+      textSecondary: skin.inkMuted,
+      textTertiary: ink.withValues(alpha: 0.55),
+    );
+  }
+
   static AzStageSkin? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AzStageSkin>();
 
@@ -402,6 +421,55 @@ class AzStagePrimaryButton extends StatelessWidget {
             duration: const Duration(milliseconds: 220),
             style: AzStageType.button(text),
             child: Text(label),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The quieter twin of [AzStagePrimaryButton]: an outlined pill that takes
+/// its colours from the stage skin (no accent: the accent belongs to the one
+/// primary action).
+class AzStageSecondaryButton extends StatelessWidget {
+  const AzStageSecondaryButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.enabled = true,
+    this.height = 58,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final bool enabled;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = AzStageSkin.maybeOf(context);
+    final ink = skin?.ink ?? Theme.of(context).colorScheme.onSurface;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: enabled ? onTap : null,
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          height: height,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: ink.withValues(alpha: enabled ? 0.55 : 0.25),
+              width: 1.4,
+            ),
+          ),
+          child: Text(
+            label,
+            style: AzStageType.button(enabled ? ink : ink.withValues(alpha: 0.5)),
           ),
         ),
       ),
