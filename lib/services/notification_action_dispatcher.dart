@@ -101,6 +101,11 @@ abstract final class NotificationActionDispatcher {
       case 'OPEN_FRIEND_TRANSFER_REQUEST':
         return const NotificationAction.navigable('/friends');
 
+      // The server's payment-request notice names this action and the
+      // standalone requests screen, where the member pays or leaves it.
+      case 'OPEN_PAYMENT_REQUESTS':
+        return const NotificationAction.navigable('/payment-requests');
+
       // ── Queue / Waiting Room ──────────────────────────────────────────
       case 'OPEN_QUEUE':
         final queueId = payload['queueId']?.toString() ?? '';
@@ -274,6 +279,7 @@ abstract final class NotificationActionDispatcher {
   static const Set<String> _knownTopLevelRoutes = {
     '/account',
     '/azm-auction',
+    '/bills',
     '/biz',
     '/business',
     '/business-market',

@@ -22,6 +22,7 @@
 //   ─────────────────────────────
 //   Currency                        GHS
 //   All settings
+//   Developer options          (demo builds only)
 //
 //   ☾                          Azaman 3.1
 //
@@ -36,7 +37,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/config.dart';
+import 'package:azaman/demo/demo_overlay.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/models/user_model.dart';
@@ -125,6 +129,13 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
     openWorkMode(root.context);
   }
 
+  /// Closes the drawer, then opens the developer options sheet (demo only).
+  void _openDeveloperOptions() {
+    HapticFeedback.lightImpact();
+    _close();
+    openDeveloperOptions();
+  }
+
   // ── build ────────────────────────────────────────────────────────────
 
   @override
@@ -207,10 +218,7 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                       onTap: () => _go(destination: const ReferralScreen()),
                     ),
                     // Employees only; renders nothing otherwise.
-                    _WorkplaceRow(
-                      colors: colors,
-                      onOpen: _openWork,
-                    ),
+                    _WorkplaceRow(colors: colors, onOpen: _openWork),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(0, 14, 8, 14),
                       child: Divider(
@@ -237,6 +245,16 @@ class _SettingsDrawerState extends ConsumerState<SettingsDrawer> {
                       label: 'All settings',
                       onTap: () => _go(route: AzRoutes.settings),
                     ),
+                    // Demo builds only: the switches that used to sit behind
+                    // the floating DEMO pill.
+                    if (AppConfig.demoMode)
+                      _Row(
+                        colors: colors,
+                        secondary: true,
+                        icon: HugeIconsStroke.tools,
+                        label: 'Developer options',
+                        onTap: _openDeveloperOptions,
+                      ),
                   ],
                 ),
               ),

@@ -19,6 +19,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/experience/launch/azaman_mark.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/services/business_service.dart';
 import 'package:azaman/visual/az_tier.dart';
 
 /// Seal blue, the default Work colour.
@@ -93,9 +94,14 @@ IconData workVerticalIcon(String vertical) {
 
 /// What the Work tab is called for this role (plan F.1): Kitchen or Floor for
 /// Eat, Till for Shop, Front desk for Stay, Trips for Ride, Pumps for Fuel.
-String workTabLabel(Workplace? w) {
+String workTabLabel(Workplace? w, {StaffAccess? access}) {
   switch (w?.vertical.toLowerCase()) {
     case 'eat':
+      // Rights decide: cooks see Kitchen, waiters Floor, and a role with both
+      // sees Floor with the kitchen a tap away.
+      if (access != null && access.canViewKitchen && !access.canWaitTables) {
+        return 'Kitchen';
+      }
       return 'Floor';
     case 'shop':
       return 'Till';
@@ -110,9 +116,12 @@ String workTabLabel(Workplace? w) {
   }
 }
 
-IconData workTabIcon(Workplace? w) {
+IconData workTabIcon(Workplace? w, {StaffAccess? access}) {
   switch (w?.vertical.toLowerCase()) {
     case 'eat':
+      if (access != null && access.canViewKitchen && !access.canWaitTables) {
+        return HugeIconsStroke.chefHat;
+      }
       return HugeIconsStroke.diningTable;
     case 'shop':
       return HugeIconsStroke.cashier;
@@ -636,12 +645,16 @@ class WorkButton extends StatelessWidget {
                   Icon(icon, size: 20, color: fg),
                   const SizedBox(width: 8),
                 ],
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: fg,
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w700,
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: fg,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],

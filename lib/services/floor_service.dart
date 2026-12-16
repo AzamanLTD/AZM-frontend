@@ -61,8 +61,11 @@ class FloorService {
     String? tableId,
     String? guestLabel,
     String? customerAzamanId,
+    int? guestCount,
   }) {
     final body = <String, dynamic>{};
+    // PROPOSED field: how many guests sit. An older server ignores it.
+    if (guestCount != null) body['guestCount'] = guestCount;
     if (tableId != null) body['tableId'] = tableId;
     if (customerAzamanId != null && customerAzamanId.trim().isNotEmpty) {
       body['customerAzamanId'] = customerAzamanId.trim().toUpperCase();
@@ -103,6 +106,23 @@ class FloorService {
 
   Future<FloorTable> decline(String tabId, String orderId) =>
       _post('/dine-in/floor/tabs/$tabId/tickets/$orderId/decline');
+
+  /// PROPOSED (Work mode, Eat): ask the kitchen to hold one dish of the table
+  /// until the table is ready. The kitchen confirms; until it does the dish
+  /// carries holdAskedAt. [cancel] withdraws the ask.
+  Future<FloorTable> holdCourse(
+    String tabId,
+    String lineId, {
+    String? reason,
+    bool cancel = false,
+  }) => _post('/dine-in/floor/tabs/$tabId/lines/$lineId/hold', {
+    if (reason != null) 'reason': reason,
+    if (cancel) 'cancel': true,
+  });
+
+  /// PROPOSED: fire a held dish again.
+  Future<FloorTable> fireCourse(String tabId, String lineId) =>
+      _post('/dine-in/floor/tabs/$tabId/lines/$lineId/fire');
 
   /// Mark dishes served: [items] as given, or every ready dish of the table.
   Future<FloorTable> serve(String tabId, {List<FloorReadyItem>? items}) =>
