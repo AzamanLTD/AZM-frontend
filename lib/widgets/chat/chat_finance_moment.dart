@@ -81,6 +81,7 @@ class ChatFinanceData {
     this.title,
     this.amountGhs,
     this.confirmedPaid = false,
+    this.serverStatus,
     this.people = const [],
     this.businessName,
     this.businessAvatar,
@@ -101,6 +102,15 @@ class ChatFinanceData {
 
   /// True only when the server said PAID.
   final bool confirmedPaid;
+
+  /// The server's own word in capitals (PENDING, PAID, DECLINED, EXPIRED), or
+  /// null when it did not say.
+  final String? serverStatus;
+
+  /// The server closed it without payment.
+  bool get declined => serverStatus == 'DECLINED';
+  bool get expired => serverStatus == 'EXPIRED';
+  bool get open => !confirmedPaid && !declined && !expired;
   final List<ChatFinancePerson> people;
 
   /// The business that issued a bill or receipt, when the server named one.
@@ -189,6 +199,7 @@ class ChatFinanceData {
       title: (title == null || title.isEmpty) ? null : title,
       amountGhs: (amount == null || amount.isEmpty) ? null : amount,
       confirmedPaid: status == 'PAID',
+      serverStatus: status,
       people: people,
       businessName: clean(meta['businessName']),
       businessAvatar: clean(meta['businessAvatar']),
@@ -259,7 +270,7 @@ class ChatFinanceMomentCard extends ConsumerWidget {
   }
 
   String get _docLabel => switch (data.kind) {
-    ChatFinanceKind.request => 'Payment request',
+    ChatFinanceKind.request => 'Request',
     ChatFinanceKind.split => 'Split bill',
     ChatFinanceKind.receipt => 'Receipt',
     ChatFinanceKind.bill => 'Bill',
@@ -283,7 +294,19 @@ class ChatFinanceMomentCard extends ConsumerWidget {
     if (data.kind == ChatFinanceKind.receipt) {
       return const ChatDocStatus.unknown();
     }
-    return const ChatDocStatus.waiting('Waiting');
+    if (data.declined) {
+      return const ChatDocStatus.closed(
+        'Declined',
+        chipKey: ValueKey('chat-finance-declined'),
+      );
+    }
+    if (data.expired) {
+      return const ChatDocStatus.closed(
+        'Expired',
+        chipKey: ValueKey('chat-finance-expired'),
+      );
+    }
+    return const ChatDocStatus.waiting('Pending');
   }
 
   @override
@@ -313,7 +336,7 @@ class ChatFinanceMomentCard extends ConsumerWidget {
     // is open. A locked wallet answers with the lock feedback, not silence.
     VoidCallback? guarded(VoidCallback? f) =>
         f == null ? null : (masked ? () => blockedMoneyAccessFeedback(ref) : f);
-    final canAct = !paid && data.kind == ChatFinanceKind.request && !isMe;
+    final canAct = data.open && data.kind == ChatFinanceKind.request && !isMe;
     final actions = <ChatDocAction>[
       if (canAct && onDecline != null)
         ChatDocAction(
@@ -383,7 +406,7 @@ class ChatFinanceMomentCard extends ConsumerWidget {
             : null,
         note: data.kind == ChatFinanceKind.receipt && !paid
             ? 'Payment not confirmed'
-            : (data.kind == ChatFinanceKind.request && isMe && !paid
+            : (data.kind == ChatFinanceKind.request && isMe && data.open
                   ? 'Waiting for them to pay'
                   : null),
         actions: actions,
@@ -391,6 +414,7 @@ class ChatFinanceMomentCard extends ConsumerWidget {
         sentAt: sentAt,
         deliveryKey: deliveryKey,
         zigzag: data.kind == ChatFinanceKind.receipt,
+        neutral: data.kind == ChatFinanceKind.receipt,
       ),
     );
   }

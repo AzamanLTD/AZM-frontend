@@ -168,7 +168,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Waiting'), findsOneWidget);
+      expect(find.text('Pending'), findsOneWidget);
       expect(find.text('GH₵ 150.00'), findsOneWidget);
       expect(find.text('Paid'), findsNothing);
       expect(find.text('Sent'), findsNothing);
@@ -314,13 +314,87 @@ void main() {
       expect(find.text('You'), findsOneWidget);
     });
 
-    testWidgets('it is its own shape, not a bubble on a side', (tester) async {
+    testWidgets('it sits on a side like a bubble: theirs left, mine right', (
+      tester,
+    ) async {
       await tester.pumpWidget(_host(_bubble(_finance(_split))));
       expect(find.byKey(const ValueKey('chat-doc-card')), findsOneWidget);
+      final screen = tester.getSize(find.byType(Scaffold));
+      final theirs = tester.getRect(
+        find.byKey(const ValueKey('chat-doc-card')),
+      );
+      expect(theirs.left, lessThan(screen.width * 0.1));
+      // Bubble-sized: no more than about 78 percent of the thread.
+      expect(theirs.width, lessThanOrEqualTo(screen.width * 0.8));
+
+      await tester.pumpWidget(_host(_bubble(_finance(_split, me: true))));
+      final mine = tester.getRect(find.byKey(const ValueKey('chat-doc-card')));
+      expect(mine.right, greaterThan(screen.width * 0.9));
+      expect(mine.width, lessThanOrEqualTo(screen.width * 0.8));
+    });
+
+    testWidgets('a receipt is a neutral system event and stays centred', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          _bubble(
+            _finance({
+              'financeMoment': 'receipt',
+              'amountGhs': '12.00',
+              'status': 'PAID',
+            }),
+          ),
+        ),
+      );
       final card = tester.getRect(find.byKey(const ValueKey('chat-doc-card')));
       final screen = tester.getSize(find.byType(Scaffold));
-      // Centred in the thread.
       expect((card.center.dx - screen.width / 2).abs(), lessThan(1));
+    });
+
+    testWidgets('the chip says Pending, Paid, Declined or Expired only as the '
+        'server said so', (tester) async {
+      Future<void> chip(String? status, String word) async {
+        await tester.pumpWidget(
+          _host(
+            _bubble(
+              _finance({
+                'financeMoment': 'request',
+                'amountGhs': '30.00',
+                'status': ?status,
+              }),
+            ),
+          ),
+        );
+        expect(find.text(word), findsOneWidget, reason: '$status');
+      }
+
+      await chip(null, 'Pending');
+      await chip('PENDING', 'Pending');
+      await chip('PAID', 'Paid');
+      await chip('DECLINED', 'Declined');
+      await chip('EXPIRED', 'Expired');
+    });
+
+    testWidgets('a declined or expired request offers no Pay or Decline', (
+      tester,
+    ) async {
+      for (final status in ['DECLINED', 'EXPIRED']) {
+        await tester.pumpWidget(
+          _host(
+            _bubble(
+              _finance({
+                'financeMoment': 'request',
+                'amountGhs': '30.00',
+                'status': status,
+                'transferId': 't1',
+              }),
+            ),
+          ),
+        );
+        expect(find.byKey(const Key('chat-finance-pay')), findsNothing);
+        expect(find.byKey(const Key('chat-finance-decline')), findsNothing);
+      }
     });
 
     testWidgets('a bill carries the business mark and itemised lines', (
@@ -348,7 +422,7 @@ void main() {
       expect(find.text('Jollof  x2'), findsOneWidget);
       expect(find.text('GH₵ 160.00'), findsOneWidget);
       expect(find.text('GH₵ 312.00'), findsOneWidget);
-      expect(find.text('Waiting'), findsOneWidget);
+      expect(find.text('Pending'), findsOneWidget);
       expect(find.text('Paid'), findsNothing);
     });
 

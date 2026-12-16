@@ -177,7 +177,7 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 120));
-      expect(find.text('Completed'), findsOneWidget);
+      expect(find.text('Paid'), findsOneWidget);
       expect(find.text('Accept & Pay'), findsNothing);
       expect(find.text('Decline'), findsNothing);
 
@@ -196,7 +196,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 120));
       expect(find.text('Failed'), findsOneWidget);
-      expect(find.text('Completed'), findsNothing);
+      expect(find.text('Paid'), findsNothing);
 
       // Pending incoming request — Accept / Decline available.
       var accepted = 0, declined = 0;
