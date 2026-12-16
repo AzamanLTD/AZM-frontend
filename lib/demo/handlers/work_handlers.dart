@@ -3,7 +3,7 @@
 //
 // The worker hub is reached only by someone the server says is an employee
 // (GET /business-os/employees/me). The demo has no employer, so by default it
-// answers "not an employee" and Work mode never shows. The demo menu's
+// answers "not an employee" and Work mode never shows. The Developer options
 // "Work mode (employee)" switch flips [DemoState.workMode]; while it is on,
 // these answers make one coherent demo employee with FIVE jobs, one in each
 // line of work (Eat, Shop, Stay, Ride, Fuel), at the highest role a business
@@ -189,7 +189,7 @@ class _Job {
   /// The business's own Work colour; null keeps Seal blue.
   final String? theme;
 
-  /// The same member as plain staff (Work role: Staff in the demo menu).
+  /// The same member as plain staff (Work role: Staff in Developer options).
   final String staffTitle;
   final List<String> staffRights;
 

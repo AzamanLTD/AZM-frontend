@@ -5,7 +5,7 @@
 // not appear anywhere in the app: no button, no pill, no tile, no card. The
 // one place its name still shows is this screen, reached only by a link
 // (a deep link or a notification address that lands on the feature's path) or
-// from the demo menu. Its single job is the "Notify me" sign-up.
+// from Developer options. Its single job is the "Notify me" sign-up.
 //
 // Nothing here can move money: there is no preview and no control other than
 // the sign-up.
