@@ -9,6 +9,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/expiry_countdown.dart';
+import 'package:azaman/utils/order_expiry.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/business_models.dart';
@@ -278,6 +280,28 @@ class _OrderCard extends StatelessWidget {
                           ),
                         ],
                       ),
+                      if (order.status == BusinessOrderStatus.awaitingPayment &&
+                          order.expiresAt != null) ...[
+                        const SizedBox(height: 4),
+                        ExpiryCountdown(
+                          expiresAt: order.expiresAt,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ],
+                      if (order.status == BusinessOrderStatus.cancelled &&
+                          cancelReasonText(order.cancelReason) != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          cancelReasonText(order.cancelReason)!,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

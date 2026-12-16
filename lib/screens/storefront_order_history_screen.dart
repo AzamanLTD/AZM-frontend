@@ -23,6 +23,8 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_state_illustration.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/expiry_countdown.dart';
+import 'package:azaman/utils/order_expiry.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:go_router/go_router.dart';
@@ -439,7 +441,18 @@ class _OrderCard extends ConsumerWidget {
         return Row(
           children: [
             Expanded(
-              child: note('Not paid yet. Pay within 24 hours of ordering.'),
+              child: readExpiresAt(order) == null
+                  ? note('Not paid yet.')
+                  : Row(
+                      children: [
+                        Flexible(child: note('Not paid yet · ')),
+                        ExpiryCountdown(
+                          expiresAt: readExpiresAt(order),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: outline),
+                        ),
+                      ],
+                    ),
             ),
             FilledButton(
               key: ValueKey('order-pay-$id'),
@@ -602,6 +615,15 @@ class _OrderCard extends ConsumerWidget {
                   ),
                 ],
               ),
+              if (status == 'CANCELLED' &&
+                  cancelReasonText(readCancelReason(order)) != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  cancelReasonText(readCancelReason(order))!,
+                  key: ValueKey('order-cancel-reason-${order['id']}'),
+                  style: AzText.caption.copyWith(color: soft),
+                ),
+              ],
               if (storeOrderStage(order) != StoreOrderStage.none) ...[
                 const SizedBox(height: 12),
                 _paymentRow(context, tone),
@@ -738,6 +760,13 @@ class _OrderDetailSheet extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 20),
+          if (status == 'CANCELLED' &&
+              cancelReasonText(readCancelReason(order)) != null)
+            _section(
+              context,
+              'Why it was cancelled',
+              cancelReasonText(readCancelReason(order))!,
+            ),
           _section(context, 'Order Reference', orderRef),
           _section(context, 'Business', business?['businessName'] ?? '—'),
           _section(

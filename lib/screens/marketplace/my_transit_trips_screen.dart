@@ -15,6 +15,8 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/expiry_countdown.dart';
+import 'package:azaman/utils/order_expiry.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -317,6 +319,25 @@ class _TripCard extends StatelessWidget {
                 ),
             ],
           ),
+          if (trip.status.toUpperCase() == 'PENDING' && trip.expiresAt != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: ExpiryCountdown(
+                expiresAt: trip.expiresAt,
+                label: 'Seat held for',
+                style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              ),
+            ),
+          if (trip.status.toUpperCase() == 'CANCELLED' &&
+              cancelReasonText(trip.cancelReason, booking: true) != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                cancelReasonText(trip.cancelReason, booking: true)!,
+                key: ValueKey('my-trip-cancel-reason-${trip.id}'),
+                style: TextStyle(color: colors.textSecondary, fontSize: 12),
+              ),
+            ),
           if (trip.awaitsBoardingAnswer) _answerPanel(context),
           if (trip.isReported)
             Padding(

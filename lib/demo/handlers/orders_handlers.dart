@@ -18,6 +18,7 @@ import 'package:azaman/data/demo_seed_marketplace.dart';
 import 'package:azaman/demo/demo_pricing.dart';
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
+import 'package:azaman/utils/order_expiry.dart';
 import 'package:azaman/demo/demo_wallet.dart';
 import 'package:azaman/demo/handlers/rewards_handlers.dart';
 import 'package:azaman/demo/handlers/shop_handlers.dart';
@@ -106,6 +107,7 @@ class DemoOrder {
   final double subtotal;
   final String? customerNotes;
   double discount = 0;
+  String? cancelReason;
   String status;
   String escrowStatus;
   final DateTime createdAt;
@@ -122,6 +124,39 @@ class DemoOrder {
   bool handedOver = false;
 
   bool get isDelivery => fulfilment == 'DELIVERY';
+
+  /// How long an unpaid order waits for payment in the demo (the proposed
+  /// Eat pay-now window is 15 minutes).
+  static const payWindow = Duration(minutes: 15);
+
+  DateTime get expiresAt => createdAt.add(payWindow);
+
+  /// Cancels an unpaid order whose time has run out, on the demo clock (which
+  /// Developer options can move forward), and tells the member once.
+  void sweepExpiry() {
+    if (status != 'AWAITING_PAYMENT') return;
+    if (orderExpiryNow().isBefore(expiresAt)) return;
+    status = 'CANCELLED';
+    escrowStatus = 'EXPIRED';
+    cancelReason = 'UNPAID_TIMEOUT';
+    DemoState.instance.extraNotifications.insert(0, {
+      'id': 'n-expired-$id',
+      'category': 'STOREFRONT',
+      'title': 'Order cancelled',
+      'body':
+          'Your order $ref from $businessName was cancelled because it was '
+          'not paid in time.',
+      'isRead': false,
+      'actionPayload': {
+        'type': kNotifOrderExpired,
+        'orderId': id,
+        'orderRef': ref,
+        'reason': 'UNPAID_TIMEOUT',
+        'route': '/my-orders',
+      },
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
 
   /// Where a shop order is in its steps: 0 placed, 1 accepted, 2 packed,
   /// 3 ready or out for delivery, 4 handed over. It moves with the store's
@@ -164,6 +199,7 @@ class DemoOrder {
   }
 
   Map<String, dynamic> toJson() {
+    sweepExpiry();
     final s = _live;
     final cedi = DemoWallet.rate;
     return {
@@ -178,6 +214,11 @@ class DemoOrder {
       if (customerNotes != null) 'customerNotes': customerNotes,
       'businessProfile': {'id': profileId, 'businessName': businessName},
       'createdAt': createdAt.toUtc().toIso8601String(),
+      if (s == 'AWAITING_PAYMENT') 'expiresAt': expiresAt.toUtc().toIso8601String(),
+      if (s == 'CANCELLED') ...{
+        'cancelReason': cancelReason,
+        'cancelledAt': expiresAt.toUtc().toIso8601String(),
+      },
       if (s == 'DELIVERED')
         'deliveredAt': paidAt!
             .add(step * (fulfilment != null ? 5 : 2))
@@ -192,10 +233,7 @@ class DemoOrder {
         'amountUsdc': double.parse((total / cedi).toStringAsFixed(6)),
         'feeUsdc': double.parse((fee / cedi).toStringAsFixed(6)),
         'payerSatisfied': satisfied,
-        'expiresAt': createdAt
-            .add(const Duration(minutes: 30))
-            .toUtc()
-            .toIso8601String(),
+        'expiresAt': expiresAt.toUtc().toIso8601String(),
       },
     };
   }
@@ -227,6 +265,32 @@ class DemoOrders {
       )..satisfied = true;
       byId[o.id] = o;
     }
+    // Two orders to see the new rule: one unpaid with 12 minutes left, and one
+    // that already ran out and was cancelled.
+    byId['ord-demo-x2'] = DemoOrder(
+      id: 'ord-demo-x2',
+      ref: 'AZM-3998',
+      profileId: 'restaurant-001',
+      businessName: "Chef Abby's",
+      items: [
+        {'productId': 'dish-jollof', 'name': 'Jollof Rice', 'quantity': 1},
+      ],
+      subtotal: 32.00,
+      createdAt: DateTime.now().subtract(const Duration(minutes: 3)),
+    );
+    byId['ord-demo-x1'] = DemoOrder(
+      id: 'ord-demo-x1',
+      ref: 'AZM-3999',
+      profileId: 'restaurant-001',
+      businessName: "Chef Abby's",
+      items: [
+        {'productId': 'dish-jollof', 'name': 'Jollof Rice', 'quantity': 2},
+      ],
+      subtotal: 61.00,
+      status: 'CANCELLED',
+      escrowStatus: 'EXPIRED',
+      createdAt: DateTime.now().subtract(const Duration(minutes: 70)),
+    )..cancelReason = 'UNPAID_TIMEOUT';
   }
 
   static DemoOrders get current {
@@ -422,6 +486,14 @@ DemoReply? ordersHandler(DemoCall call) {
     final o = orders.byEscrow('${call.body['escrowId']}');
     if (o == null) {
       return DemoReply.error(404, 'Order not found.', code: 'ESCROW_NOT_FOUND');
+    }
+    o.sweepExpiry();
+    if (o.status == 'CANCELLED') {
+      return DemoReply.error(
+        409,
+        'This order was cancelled because it was not paid in time.',
+        code: 'ORDER_EXPIRED',
+      );
     }
     if (o.status != 'AWAITING_PAYMENT') {
       return const DemoReply.ok({

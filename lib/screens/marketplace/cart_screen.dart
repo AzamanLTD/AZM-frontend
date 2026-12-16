@@ -394,13 +394,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       ),
       _OrderOutcome.saved => (
         'Order saved, not paid',
-        'Pay it from My orders within 24 hours, or it is cancelled.',
+        'Pay it from My orders before the countdown ends, or it is cancelled.',
         Icons.schedule_rounded,
         colors.warning,
       ),
       _OrderOutcome.shortBalance => (
         'Not enough in your wallet',
-        'Your order is saved. Add money, then pay it from My orders within 24 hours.',
+        'Your order is saved. Add money, then pay it from My orders before the countdown ends.',
         Icons.account_balance_wallet_outlined,
         colors.warning,
       ),

@@ -248,6 +248,36 @@ class DeveloperOptionsSheet extends ConsumerWidget {
                 'and the verify prompt appears.',
                 style: text.bodySmall,
               ),
+              Text('Fast-forward the clock', style: text.titleSmall),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final m in const [5, 15, 60])
+                    ActionChip(
+                      key: ValueKey('demo-ff-$m'),
+                      label: Text(m == 60 ? '+1 hour' : '+$m min'),
+                      onPressed: () =>
+                          state.clockSkew += Duration(minutes: m),
+                    ),
+                  ActionChip(
+                    key: const ValueKey('demo-ff-reset'),
+                    label: const Text('Back to now'),
+                    onPressed: () => state.clockSkew = Duration.zero,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                state.clockSkew == Duration.zero
+                    ? 'Unpaid orders count down in real time.'
+                    : 'Clock is ${state.clockSkew.inMinutes} min ahead. An '
+                          'unpaid order past its time is cancelled and you '
+                          'get a notification.',
+                style: text.bodySmall,
+              ),
+              const Divider(),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Fail the next change'),
