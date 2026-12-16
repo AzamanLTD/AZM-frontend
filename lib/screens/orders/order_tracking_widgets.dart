@@ -39,8 +39,10 @@ class TrackHero extends StatefulWidget {
     required this.stage,
     required this.loading,
     required this.tone,
+    this.orderRef = '',
   });
 
+  final String orderRef;
   final DateTime? eta;
   final TrackStage? stage;
   final bool loading;
@@ -81,7 +83,11 @@ class _TrackHeroState extends State<TrackHero> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            delivered ? 'Your order' : 'Arriving in',
+            delivered
+                ? 'Your order'
+                : (widget.orderRef.isEmpty
+                      ? 'Arriving in'
+                      : 'Order ${widget.orderRef} arriving in'),
             style: TextStyle(
               color: c.textSecondary,
               fontSize: 14,

@@ -316,6 +316,7 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
     final pending = _pending();
     return AzTwoToneFrame(
       title: 'Requests',
+      showBack: true,
       doodles: DoodlePage.bills,
       onBack: () {
         AzamanHaptics.navigation();

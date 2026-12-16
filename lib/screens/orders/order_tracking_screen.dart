@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import 'package:azaman/screens/activity/activity_widgets.dart';
@@ -21,6 +22,7 @@ import 'package:azaman/screens/orders/order_tracking_widgets.dart';
 import 'package:azaman/widgets/az_state_illustration.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/screens/marketplace/leave_review_sheet.dart';
@@ -346,9 +348,15 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     ];
 
     return AzTwoToneFrame(
-      title: widget.orderRef.isNotEmpty
-          ? 'Order ${widget.orderRef}'
-          : 'Track order',
+      title: 'Track order',
+      showBack: true,
+      onBack: () {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go(AzRoutes.shell);
+        }
+      },
       doodles: DoodlePage.marketplace,
       onRefresh: () async {
         ref.invalidate(orderTrackingProvider(widget.orderId));
@@ -358,6 +366,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
       upper: (context, tone) => TrackHero(
         key: const ValueKey('track-hero'),
         eta: track?.estimatedArrival,
+        orderRef: widget.orderRef,
         stage: stage,
         loading: tracking.isLoading && track == null,
         tone: tone,
