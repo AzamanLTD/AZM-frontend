@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:azaman/router/route_registry.dart';
 
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/providers/money_access_provider.dart';
@@ -132,6 +133,14 @@ class _TransactionHistoryScreenState
       onNotification: locked ? null : _onScroll,
       child: AzTwoToneFrame(
         title: 'Activity',
+        showBack: true,
+        onBack: () {
+          if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go(AzRoutes.shell);
+          }
+        },
         doodles: DoodlePage.bills,
         onRefresh: locked
             ? null
