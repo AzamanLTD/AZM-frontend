@@ -28,7 +28,7 @@ class DemoSeedData {
       'email': 'pyrax@demo.azaman.app',
       'role': 'USER',
       'profilePictureUrl':
-          'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/e11bc3235_generated_image.png',
+          'art:person:man:11',
       'azamanId': 'AZM-000123456',
       'availableBalance': 12450.00,
       'vendorUnallocatedBalance': 0,
@@ -74,7 +74,7 @@ class DemoSeedData {
         'id': 2,
         'username': 'Bella',
         'profilePictureUrl':
-            'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/5e57d4e1e_generated_image.png',
+            'art:person:woman:1',
       },
       'latestMessage': {
         'content': 'Hey Pyrax! Are we still on for Friday?',
@@ -89,7 +89,7 @@ class DemoSeedData {
         'id': 3,
         'username': 'Lamar',
         'profilePictureUrl':
-            'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/657e2a11c_generated_image.png',
+            'art:person:cap:7',
       },
       'latestMessage': {
         'content': 'Sent you the GHS 200 for the susu',
@@ -104,7 +104,7 @@ class DemoSeedData {
         'id': 4,
         'username': 'Ibrah',
         'profilePictureUrl':
-            'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/58ad74605_generated_image.png',
+            'art:person:glasses:4',
       },
       'latestMessage': {
         'content': '',
@@ -464,13 +464,13 @@ class DemoSeedData {
           'id': 5,
           'username': 'Alfred',
           'profilePictureUrl':
-              'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/218d589c3_generated_image.png',
+              'art:person:headphones:6',
         },
         'requester': {
           'id': 5,
           'username': 'Alfred',
           'profilePictureUrl':
-              'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/218d589c3_generated_image.png',
+              'art:person:headphones:6',
         },
         'createdAt': _hoursAgo(12),
         'status': 'PENDING',
@@ -498,7 +498,7 @@ class DemoSeedData {
           'user': {
             'username': demoUsername,
             'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/e11bc3235_generated_image.png',
+                'art:person:man:11',
           },
           'role': 'ADMIN',
         },
@@ -508,7 +508,7 @@ class DemoSeedData {
           'user': {
             'username': 'Bella',
             'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/5e57d4e1e_generated_image.png',
+                'art:person:woman:1',
           },
           'role': 'MEMBER',
         },
@@ -518,7 +518,7 @@ class DemoSeedData {
           'user': {
             'username': 'Lamar',
             'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/657e2a11c_generated_image.png',
+                'art:person:cap:7',
           },
           'role': 'MEMBER',
         },
@@ -528,7 +528,7 @@ class DemoSeedData {
           'user': {
             'username': 'Ibrah',
             'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/58ad74605_generated_image.png',
+                'art:person:glasses:4',
           },
           'role': 'MEMBER',
         },
@@ -550,7 +550,7 @@ class DemoSeedData {
           'user': {
             'username': demoUsername,
             'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/e11bc3235_generated_image.png',
+                'art:person:man:11',
           },
           'role': 'ADMIN',
         },
@@ -560,7 +560,7 @@ class DemoSeedData {
           'user': {
             'username': 'Lamar',
             'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/657e2a11c_generated_image.png',
+                'art:person:cap:7',
           },
           'role': 'MEMBER',
         },
@@ -570,7 +570,7 @@ class DemoSeedData {
           'user': {
             'username': 'Alfred',
             'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/218d589c3_generated_image.png',
+                'art:person:headphones:6',
           },
           'role': 'MEMBER',
         },
@@ -580,7 +580,7 @@ class DemoSeedData {
           'user': {
             'username': 'adwoa_boateng',
             'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/f0c3891b6_generated_image.png',
+                'art:person:gele:5',
           },
           'role': 'MEMBER',
         },
@@ -1021,7 +1021,7 @@ class DemoSeedData {
       'userId': 1,
       'displayName': demoUsername,
       'avatar':
-          'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/e11bc3235_generated_image.png',
+          'art:person:man:11',
       'cycleSlot': 3,
       'status': 'ACTIVE',
       'role': 'ADMIN',
@@ -1031,7 +1031,7 @@ class DemoSeedData {
       'userId': 3,
       'displayName': 'Lamar',
       'avatar':
-          'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/657e2a11c_generated_image.png',
+          'art:person:cap:7',
       'cycleSlot': 2,
       'status': 'ACTIVE',
       'role': 'MEMBER',
@@ -1041,7 +1041,7 @@ class DemoSeedData {
       'userId': 5,
       'displayName': 'Alfred',
       'avatar':
-          'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/218d589c3_generated_image.png',
+          'art:person:headphones:6',
       'cycleSlot': 4,
       'status': 'ACTIVE',
       'role': 'MEMBER',
@@ -1051,7 +1051,7 @@ class DemoSeedData {
       'userId': 6,
       'displayName': 'adwoa_boateng',
       'avatar':
-          'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/f0c3891b6_generated_image.png',
+          'art:person:gele:5',
       'cycleSlot': 1,
       'status': 'ACTIVE',
       'role': 'MEMBER',
@@ -1314,7 +1314,7 @@ class DemoSeedData {
         'author': {
           'username': 'Bella',
           'profilePictureUrl':
-              'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/5e57d4e1e_generated_image.png',
+              'art:person:woman:1',
         },
         'hasUnseen': true,
         'isBoosted': false,
@@ -1348,7 +1348,7 @@ class DemoSeedData {
         'author': {
           'username': 'Lamar',
           'profilePictureUrl':
-              'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/657e2a11c_generated_image.png',
+              'art:person:cap:7',
         },
         'hasUnseen': true,
         'isBoosted': false,
@@ -1382,7 +1382,7 @@ class DemoSeedData {
         'author': {
           'username': 'crypto_gh',
           'profilePictureUrl':
-              'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/2b94a3394_generated_image.png',
+              'art:person:moon:0',
         },
         'hasUnseen': false,
         'isBoosted': true,
@@ -1538,7 +1538,7 @@ class DemoSeedData {
       'email': 'pyrax@demo.azaman.app',
       'role': 'USER',
       'profilePictureUrl':
-          'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/e11bc3235_generated_image.png',
+          'art:person:man:11',
       'azamanId': 'AZM-000123456',
       'kycStatus': 'VERIFIED',
     },
