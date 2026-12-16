@@ -49,6 +49,10 @@ import 'package:azaman/widgets/home/plus_action_launcher.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 import 'package:azaman/widgets/shell_swipe_detector.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick.dart';
+import 'package:azaman/widgets/marketplace/marketplace_control_row.dart';
+import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/visual/az_tier.dart';
 
 bool _fontsLoaded = false;
 
@@ -513,67 +517,62 @@ void main() {
 
   testWidgets('a nested horizontal control row keeps its drag: the strip '
       'scrolls, the shell does NOT switch tabs', (tester) async {
-    // At 360dp the marketplace control row genuinely overflows (16px,
-    // documented in _controlRow) — so the inner horizontal scrollable
-    // has real travel and the arena contest is real.
-    await _pumpShell(tester, size: const Size(360, 800));
-    _select(tester, 2); // Marketplace
-    await tester.pump(const Duration(milliseconds: 40));
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(_selectedIndex(tester), 2);
-
-    // The marketplace's horizontal SingleChildScrollView control row
-    // (category dial + Mix + Near You).
-    final horizontalScrolls = find
-        .byWidgetPredicate(
-          (w) =>
-              w is SingleChildScrollView &&
-              w.scrollDirection == Axis.horizontal,
-        )
-        .evaluate();
-    StatefulElement? stripElement;
-    for (final e in horizontalScrolls) {
-      final scrollables = find
-          .descendant(
-            of: find.byElementPredicate((el) => el == e),
-            matching: find.byType(Scrollable),
-          )
-          .evaluate();
-      for (final se in scrollables) {
-        final state = (se as StatefulElement).state as ScrollableState;
-        if (state.position.maxScrollExtent > 0) {
-          stripElement = se;
-          break;
-        }
-      }
-      if (stripElement != null) break;
-    }
-    expect(
-      stripElement,
-      isNotNull,
-      reason:
-          'at 360dp the marketplace control row must have real '
-          'travel (its documented 16px overflow)',
-    );
-    final strip = (stripElement!.state as ScrollableState).position;
-    final before = strip.pixels;
-    final stripCenter = tester.getCenter(
-      find.byWidgetPredicate(
-        (w) =>
-            w is SingleChildScrollView && w.scrollDirection == Axis.horizontal,
+    // The marketplace control row (Places | Items, Mix, Near you) scrolls
+    // sideways when the screen is too narrow for it. Compose the real row
+    // under a ShellSwipeDetector in a 200dp box so it has real travel and
+    // the arena contest is real: the strip's own recognizer against the
+    // shell's ancestor detector.
+    var shellSwipes = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ShellSwipeDetector(
+                onAdjacentSwipe: (_) => shellSwipes++,
+                child: SizedBox(
+                  width: 200,
+                  child: MarketplaceControlRow(
+                    colors: ThemeProvider.getColors(AzamanTheme.dark),
+                    tier: AzTier.still,
+                    vertical: PortholeVertical.eat,
+                    itemsOn: false,
+                    mixOn: false,
+                    nearYouOn: false,
+                    onPlaces: () {},
+                    onItems: () {},
+                    onMix: () {},
+                    onNearYou: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
+    await tester.pump();
 
-    // A deliberate horizontal drag ON the strip (arena contest: the
-    // strip's own recognizer vs the shell's ancestor detector).
-    final gesture = await tester.startGesture(stripCenter);
+    final scrollable = find.descendant(
+      of: find.byType(MarketplaceControlRow),
+      matching: find.byType(Scrollable),
+    );
+    final strip = tester.state<ScrollableState>(scrollable.first).position;
+    expect(
+      strip.maxScrollExtent,
+      greaterThan(0),
+      reason: 'at 200dp the marketplace control row must have real travel',
+    );
+    final before = strip.pixels;
+
+    // A deliberate horizontal drag ON the strip.
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(MarketplaceControlRow)),
+    );
     await gesture.moveBy(const Offset(-60, 0));
     await gesture.moveBy(const Offset(-60, 0));
     await gesture.up();
-    await tester.pump(const Duration(milliseconds: 40));
     await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump(const Duration(milliseconds: 100));
 
     expect(
       strip.pixels,
@@ -581,8 +580,8 @@ void main() {
       reason: 'the INNER horizontal strip consumed the drag',
     );
     expect(
-      _selectedIndex(tester),
-      2,
+      shellSwipes,
+      0,
       reason:
           'the shell swipe NEVER fires under a nested horizontal '
           'control — the strip won its arena',

@@ -217,7 +217,7 @@ void main() {
           lessThan(
             tester
                 .getRect(
-                  find.byKey(const ValueKey('marketplace-category-dial')),
+                  find.byKey(const ValueKey('marketplace-control-row')),
                 )
                 .top,
           ),
