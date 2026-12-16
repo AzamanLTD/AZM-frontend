@@ -155,6 +155,7 @@ class _ReceiveScreenState extends ConsumerState<ReceiveScreen> {
                                 child: AzStagePrimaryButton(
                                   key: const ValueKey('receive-request-toggle'),
                                   label: 'Request an amount',
+                                  semanticsLabel: 'Open Request section',
                                   onTap: _openRequest,
                                 ),
                               ),

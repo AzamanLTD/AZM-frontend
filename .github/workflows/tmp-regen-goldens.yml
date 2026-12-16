@@ -1,0 +1,20 @@
+name: tmp regen goldens
+on:
+  workflow_dispatch:
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test test/widgets/money_stage/receive_captures_test.dart --update-goldens
+      - uses: actions/upload-artifact@v4
+        with:
+          name: req-goldens2
+          path: test/goldens/money_stage/
