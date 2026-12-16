@@ -32,6 +32,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/susu_provider.dart';
@@ -679,19 +680,15 @@ class _MembersRoster extends StatelessWidget {
             ),
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 14,
-                  backgroundColor: colors.accent.withValues(alpha: 0.15),
-                  child: Text(
-                    m.displayName.isEmpty
-                        ? '?'
-                        : m.displayName[0].toUpperCase(),
-                    style: TextStyle(
-                      color: colors.accent,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
+                // The member's own picture in a squircle, an initial only when
+                // there is none.
+                ChatAvatar(
+                  key: ValueKey('susu-member-avatar-${m.userId}'),
+                  imageUrl: m.avatar,
+                  name: m.displayName.isEmpty ? '?' : m.displayName,
+                  size: 32,
+                  fallbackFill: colors.accent.withValues(alpha: 0.15),
+                  fallbackInk: colors.accent,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
