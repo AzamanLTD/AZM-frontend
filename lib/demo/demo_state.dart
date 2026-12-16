@@ -102,6 +102,18 @@ class DemoState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Work mode role: false holds the highest role (General manager) at every
+  /// workplace; true holds each place's plain staff role (Waiter, Cashier,
+  /// Receptionist, Counter clerk, Pump attendant), which opens Today first and
+  /// has no My Business. Lets a walk-through see both landings.
+  bool _workStaffRole = false;
+  bool get workStaffRole => _workStaffRole;
+  set workStaffRole(bool value) {
+    if (_workStaffRole == value) return;
+    _workStaffRole = value;
+    notifyListeners();
+  }
+
   /// Early-access features the member joined this session (wire names).
   final Set<String> earlyAccessJoined = <String>{};
 
@@ -147,6 +159,7 @@ class DemoState extends ChangeNotifier {
     _failNext = false;
     _launchEdition = false;
     _workMode = false;
+    _workStaffRole = false;
     _changeCount = 0;
     earlyAccessJoined.clear();
     _buckets.clear();

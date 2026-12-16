@@ -135,7 +135,7 @@ import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/screens/marketplace/orders_bookings_hub_screen.dart';
 import 'package:azaman/screens/marketplace/transit_boarding_qr_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/screens/worker/worker_hub_screen.dart';
+import 'package:azaman/work/work_shell_screen.dart';
 import 'package:azaman/screens/worker/worker_shifts_screen.dart';
 import 'package:azaman/screens/worker/worker_payroll_screen.dart';
 import 'package:azaman/screens/worker/worker_team_screen.dart';
@@ -1086,7 +1086,7 @@ GoRouter _buildAppRouter() => GoRouter(
     GoRoute(
       path: '/worker',
       name: AzRouteNames.workerHub,
-      builder: (_, __) => const WorkerHubScreen(),
+      builder: (_, __) => const WorkShellScreen(),
     ),
     GoRoute(
       path: '/worker/shifts',

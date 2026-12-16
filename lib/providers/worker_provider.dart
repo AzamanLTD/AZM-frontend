@@ -12,14 +12,54 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/services/business_service.dart';
 
+/// Today's scheduled shift at a workplace, as the workplaces list reports it.
+/// Null on a workplace means no shift is scheduled today, which does not stop
+/// the member clocking in (owner decision, 16 Dec 2026).
+class WorkplaceShift {
+  const WorkplaceShift({
+    required this.id,
+    required this.start,
+    required this.end,
+    this.label,
+  });
+
+  final String id;
+  final DateTime start;
+  final DateTime end;
+  final String? label;
+
+  static WorkplaceShift? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final start = DateTime.tryParse('${raw['startTime']}');
+    final end = DateTime.tryParse('${raw['endTime']}');
+    final id = (raw['id'] ?? '').toString();
+    if (start == null || end == null || id.isEmpty) return null;
+    return WorkplaceShift(
+      id: id,
+      start: start,
+      end: end,
+      label: raw['shiftLabel']?.toString(),
+    );
+  }
+}
+
 /// One job the member holds: a business, its line of work and their role
 /// there. A person with two or more jobs picks which one the hub shows.
+///
+/// The fields after [roleLabel] are a PROPOSED extension of
+/// GET /business-os/employees/my-workplaces (the backend does not send them
+/// yet). Every one is optional, and a missing value reads as unknown, never as
+/// a made-up default: no device flag means "unknown", not "no device".
 class Workplace {
   const Workplace({
     required this.id,
     required this.businessName,
     required this.vertical,
     required this.roleLabel,
+    this.highestRole = false,
+    this.todayShift,
+    this.hasPresenceDevice,
+    this.themeHex,
   });
 
   final String id;
@@ -29,11 +69,32 @@ class Workplace {
   final String vertical;
   final String roleLabel;
 
+  /// True for the highest employee role a business can give (General
+  /// manager). That job opens on My Business, with On Shift one tap away.
+  final bool highestRole;
+
+  /// Today's scheduled shift, or null when there is none.
+  final WorkplaceShift? todayShift;
+
+  /// Whether the workplace has a presence device that can see the phone.
+  /// Null when the server does not say. Clock-in works either way.
+  final bool? hasPresenceDevice;
+
+  /// The business's own Work colour (Store Studio), as "#RRGGBB". Null keeps
+  /// the Seal blue default.
+  final String? themeHex;
+
   factory Workplace.fromJson(Map<String, dynamic> j) => Workplace(
     id: (j['id'] ?? '').toString(),
     businessName: (j['businessName'] ?? '').toString(),
     vertical: (j['vertical'] ?? '').toString(),
     roleLabel: (j['roleLabel'] ?? '').toString(),
+    highestRole: j['highestRole'] == true,
+    todayShift: WorkplaceShift.fromJson(j['todayShift']),
+    hasPresenceDevice: j['hasPresenceDevice'] is bool
+        ? j['hasPresenceDevice'] as bool
+        : null,
+    themeHex: j['themeHex']?.toString(),
   );
 }
 

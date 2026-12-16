@@ -87,7 +87,7 @@ class WorkerHubScreen extends ConsumerWidget {
                 const SizedBox(height: 16),
                 _EwaCard(dash: dash, colors: colors),
                 const SizedBox(height: 16),
-                _WorkSection(colors: colors),
+                WorkToolsSection(colors: colors),
                 _QuickActionsGrid(colors: colors),
                 const SizedBox(height: 16),
                 if (dash.teamOnDuty.isNotEmpty)
@@ -450,13 +450,14 @@ class _QuickActionsGrid extends StatelessWidget {
   }
 }
 
-/// The jobs this staff member can do for the business, by permission. Only
+/// The jobs this staff member can do for the business, by permission (also the
+/// Work tab of Work mode). Only
 /// jobs with a screen in the app appear (check-in and boarding, a hotel's
 /// front desk and a housekeeper's rooms, and product photos, today); the
 /// rest are in the business portal.
-class _WorkSection extends ConsumerWidget {
+class WorkToolsSection extends ConsumerWidget {
   final dynamic colors;
-  const _WorkSection({required this.colors});
+  const WorkToolsSection({super.key, required this.colors});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

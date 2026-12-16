@@ -257,6 +257,10 @@ class Shift {
   final bool isLate;
   final String? notes;
 
+  /// When the server recorded the clock-in and clock-out. Null until it did.
+  final DateTime? clockedInAt;
+  final DateTime? clockedOutAt;
+
   Shift({
     required this.id,
     required this.businessProfileId,
@@ -270,6 +274,8 @@ class Shift {
     this.lateMinutes,
     this.isLate = false,
     this.notes,
+    this.clockedInAt,
+    this.clockedOutAt,
   });
 
   factory Shift.fromJson(Map<String, dynamic> j) {
@@ -286,6 +292,8 @@ class Shift {
       lateMinutes: (j['lateMinutes'] as num?)?.toInt(),
       isLate: j['isLate'] == true,
       notes: j['notes'],
+      clockedInAt: DateTime.tryParse('${j['clockedInAt'] ?? j['clockInTime'] ?? ''}'),
+      clockedOutAt: DateTime.tryParse('${j['clockedOutAt'] ?? j['clockOutTime'] ?? ''}'),
     );
   }
 

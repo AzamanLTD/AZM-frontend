@@ -64,6 +64,7 @@ import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/sensory_preferences_section.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/work/work_shell_screen.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 
 /// Every place Settings can open. One list feeds the rows on the page and the
@@ -222,7 +223,7 @@ enum SettingsDestination {
       case help:
         pushWithVerticalTransition(context, const SupportScreen());
       case workplace:
-        context.push(AzRoutes.workerHub);
+        openWorkMode(context);
       case moneyLock:
       case devices:
       case dataExport:

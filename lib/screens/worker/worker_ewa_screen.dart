@@ -238,7 +238,7 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                         controller: _amountController,
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
-                          prefixText: '\$ ',
+                          prefixText: 'GH₵ ',
                           hintText: '0.00',
                           hintStyle: TextStyle(color: colors.textTertiary),
                           filled: true,

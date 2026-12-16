@@ -23,9 +23,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/work/work_shell_screen.dart';
 import 'package:azaman/providers/presence_session_controller.dart';
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/presence/presence_gateway.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -223,7 +223,12 @@ class _PresenceSheetState extends ConsumerState<PresenceSheet> {
             tone: tone,
             refreshed: refreshed,
             onRefresh: _retry,
-            onOpenHub: () => _open(AzRoutes.workerHub),
+            onOpenHub: () {
+              AzamanHaptics.nav();
+              final root = Navigator.of(context, rootNavigator: true);
+              Navigator.of(context).pop();
+              openWorkMode(root.context);
+            },
             onStop: _stop,
           ),
         );

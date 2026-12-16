@@ -1,0 +1,558 @@
+// =============================================================================
+// WORK SESSION — clock-in, on shift, clock-out, and what the server confirmed
+//
+// The rule behind every line here: nothing shows as done before the server
+// confirms it. A tap on Start shift moves to "clocking in" (the phone sent it);
+// only the server's answer moves to "on shift". Time that counts for pay is the
+// server's time, never this phone's clock. A clock-out that cannot reach the
+// server is queued with the same idempotency key and says so plainly; the shift
+// stays open until the server confirms it.
+//
+// Endpoints:
+//   POST /business-os/employees/shifts/:shiftId/clock-in   exists (scheduled)
+//   POST /business-os/employees/shifts/:shiftId/clock-out  exists (scheduled)
+//   POST /business-os/employees/clock-in                   PROPOSED: no shift
+//   POST /business-os/employees/clock-out                  PROPOSED: no shift
+//
+// The two PROPOSED calls serve the owner's decision that staff may clock in
+// with no scheduled shift (16 Dec 2026). A server that does not have them
+// refuses, and the phone then says "not confirmed" and stays off shift. The
+// same applies to the optional answer fields (`serverTime`, `summary`): when the
+// server does not send one, the screen shows "—" rather than a guess.
+// =============================================================================
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import 'package:azaman/models/employee_models.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/services/api_client.dart';
+
+enum WorkPhase {
+  /// Not on shift.
+  off,
+
+  /// Sent to the server, not yet confirmed. The phone is NOT clocked in.
+  clockingIn,
+
+  /// The server refused the clock-in; the reason is in [WorkSession.message].
+  clockInRefused,
+
+  /// Confirmed by the server.
+  onShift,
+
+  /// A clock-out is on its way and not yet confirmed.
+  clockOutSending,
+
+  /// A clock-out could not reach the server; it waits for the network.
+  clockOutQueued,
+
+  /// The server confirmed the clock-out; [WorkSession.summary] is set.
+  ended,
+}
+
+/// The numbers a finished shift reports. Every value is nullable: a figure the
+/// server did not send reads "—", never zero.
+class WorkShiftSummary {
+  const WorkShiftSummary({
+    required this.clockedInAt,
+    required this.clockedOutAt,
+    this.rows = const [],
+    this.heldDelivered,
+  });
+
+  final DateTime? clockedInAt;
+  final DateTime? clockedOutAt;
+
+  /// Label and value pairs the vertical reports (Tables served, Sales taken).
+  /// A null value is unknown.
+  final List<(String, String?)> rows;
+
+  /// Held chats and notifications delivered at clock-out; null when unknown.
+  final int? heldDelivered;
+
+  Duration? get worked => (clockedInAt != null && clockedOutAt != null)
+      ? clockedOutAt!.difference(clockedInAt!)
+      : null;
+}
+
+class WorkSession {
+  const WorkSession({
+    this.phase = WorkPhase.off,
+    this.workplace,
+    this.shiftId,
+    this.sentAt,
+    this.confirmedAt,
+    this.waitingForNetwork = false,
+    this.message,
+    this.queuedAt,
+    this.lastConfirmed,
+    this.summary,
+  });
+
+  final WorkPhase phase;
+  final Workplace? workplace;
+  final String? shiftId;
+
+  /// Phone time of the last tap, shown as "Sent 08:02". Not used for pay.
+  final DateTime? sentAt;
+
+  /// The server's clock-in time. Null until the server confirms or says.
+  final DateTime? confirmedAt;
+
+  /// True while a request is waiting on a network that is not there.
+  final bool waitingForNetwork;
+
+  /// A refusal or failure in the server's own words.
+  final String? message;
+
+  /// Phone time a clock-out was queued.
+  final DateTime? queuedAt;
+
+  /// The last time the server confirmed anything for this shift.
+  final DateTime? lastConfirmed;
+
+  final WorkShiftSummary? summary;
+
+  bool get isOnShift =>
+      phase == WorkPhase.onShift ||
+      phase == WorkPhase.clockOutSending ||
+      phase == WorkPhase.clockOutQueued;
+
+  WorkSession copyWith({
+    WorkPhase? phase,
+    Workplace? workplace,
+    String? shiftId,
+    DateTime? sentAt,
+    DateTime? confirmedAt,
+    bool? waitingForNetwork,
+    String? message,
+    bool clearMessage = false,
+    DateTime? queuedAt,
+    DateTime? lastConfirmed,
+    WorkShiftSummary? summary,
+  }) => WorkSession(
+    phase: phase ?? this.phase,
+    workplace: workplace ?? this.workplace,
+    shiftId: shiftId ?? this.shiftId,
+    sentAt: sentAt ?? this.sentAt,
+    confirmedAt: confirmedAt ?? this.confirmedAt,
+    waitingForNetwork: waitingForNetwork ?? this.waitingForNetwork,
+    message: clearMessage ? null : (message ?? this.message),
+    queuedAt: queuedAt ?? this.queuedAt,
+    lastConfirmed: lastConfirmed ?? this.lastConfirmed,
+    summary: summary ?? this.summary,
+  );
+}
+
+/// How long the "clocking in" state stays up at least, so a fast answer does
+/// not flash past before the member can read what happened.
+const Duration kWorkMinPending = Duration(milliseconds: 900);
+
+/// How often an unreachable request is tried again while the screen is open.
+const Duration kWorkRetryEvery = Duration(seconds: 8);
+
+class WorkSessionNotifier extends StateNotifier<WorkSession> {
+  WorkSessionNotifier(this._ref, {Duration? minPending, Duration? retryEvery})
+    : _minPending = minPending ?? kWorkMinPending,
+      _retryEvery = retryEvery ?? kWorkRetryEvery,
+      super(const WorkSession());
+
+  final Ref _ref;
+  final Duration _minPending;
+  final Duration _retryEvery;
+  static const _uuid = Uuid();
+
+  String? _clockInKey;
+  String? _clockOutKey;
+  Timer? _retry;
+  int _attempt = 0;
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    super.dispose();
+  }
+
+  // ── clock in ───────────────────────────────────────────────────────────────
+
+  Future<void> clockIn(Workplace w) async {
+    if (state.phase == WorkPhase.clockingIn || state.isOnShift) return;
+    _clockInKey = _uuid.v4();
+    final attempt = ++_attempt;
+    state = WorkSession(
+      phase: WorkPhase.clockingIn,
+      workplace: w,
+      shiftId: w.todayShift?.id,
+      sentAt: DateTime.now(),
+    );
+    _ref.read(activeWorkplaceProvider.notifier).state = w.id;
+    await _sendClockIn(attempt);
+  }
+
+  Future<void> _sendClockIn(int attempt) async {
+    final w = state.workplace;
+    if (w == null) return;
+    final started = DateTime.now();
+    final shiftId = state.shiftId;
+    final path = shiftId != null
+        ? '/business-os/employees/shifts/$shiftId/clock-in'
+        : '/business-os/employees/clock-in';
+    try {
+      final res = await _ref.read(apiClientProvider).post(path, {
+        'workplace': w.id,
+      }, idempotencyKey: _clockInKey);
+      await _holdMinimum(started);
+      if (attempt != _attempt) return; // cancelled, or a newer attempt
+      final body = _decode(res.body);
+      if (res.statusCode >= 400 || body['success'] == false) {
+        _refused(body['message']?.toString());
+        return;
+      }
+      final shift = body['shift'] is Map
+          ? Shift.fromJson((body['shift'] as Map).cast<String, dynamic>())
+          : null;
+      final server =
+          DateTime.tryParse('${body['serverTime'] ?? ''}') ??
+          shift?.clockedInAt;
+      _retry?.cancel();
+      state = state.copyWith(
+        phase: WorkPhase.onShift,
+        shiftId: shift?.id.isNotEmpty == true ? shift!.id : state.shiftId,
+        confirmedAt: server,
+        lastConfirmed: server,
+        waitingForNetwork: false,
+        clearMessage: true,
+      );
+      _refreshServerViews();
+    } on ApiException catch (e) {
+      await _holdMinimum(started);
+      if (attempt != _attempt) return;
+      _refused(e.message);
+    } catch (_) {
+      // No answer: the request may or may not have arrived. The same key goes
+      // again, so the server cannot clock the member in twice.
+      await _holdMinimum(started);
+      if (attempt != _attempt) return;
+      state = state.copyWith(waitingForNetwork: true);
+      _retry?.cancel();
+      _retry = Timer(_retryEvery, () {
+        if (state.phase == WorkPhase.clockingIn && attempt == _attempt) {
+          _sendClockIn(attempt);
+        }
+      });
+    }
+  }
+
+  void _refused(String? why) {
+    _retry?.cancel();
+    state = state.copyWith(
+      phase: WorkPhase.clockInRefused,
+      waitingForNetwork: false,
+      message: (why == null || why.isEmpty)
+          ? 'The server did not clock you in.'
+          : why,
+    );
+  }
+
+  /// Gives up waiting on the phone. If the server did record the clock-in
+  /// meanwhile, the next read of today's shift shows it; nothing is assumed.
+  void cancelClockIn() {
+    if (state.phase != WorkPhase.clockingIn) return;
+    _attempt++;
+    _retry?.cancel();
+    state = const WorkSession();
+    _refreshServerViews();
+  }
+
+  /// Back to off after a refusal or after reading the summary.
+  void dismiss() {
+    _retry?.cancel();
+    _attempt++;
+    state = const WorkSession();
+  }
+
+  // ── clock out ──────────────────────────────────────────────────────────────
+
+  Future<void> endShift({String? handOverTo}) async {
+    if (state.phase == WorkPhase.clockOutSending) return;
+    if (state.phase != WorkPhase.onShift &&
+        state.phase != WorkPhase.clockOutQueued) {
+      return;
+    }
+    _clockOutKey ??= _uuid.v4();
+    state = state.copyWith(
+      phase: WorkPhase.clockOutSending,
+      sentAt: DateTime.now(),
+      clearMessage: true,
+    );
+    await _sendClockOut(handOverTo);
+  }
+
+  String? _handOver;
+
+  Future<void> _sendClockOut(String? handOverTo) async {
+    _handOver = handOverTo ?? _handOver;
+    final shiftId = state.shiftId;
+    final path = shiftId != null
+        ? '/business-os/employees/shifts/$shiftId/clock-out'
+        : '/business-os/employees/clock-out';
+    final started = DateTime.now();
+    try {
+      final res = await _ref.read(apiClientProvider).post(path, {
+        if (state.workplace != null) 'workplace': state.workplace!.id,
+        if (_handOver != null) 'handOverTo': _handOver,
+      }, idempotencyKey: _clockOutKey);
+      await _holdMinimum(started);
+      final body = _decode(res.body);
+      if (res.statusCode >= 400 || body['success'] == false) {
+        state = state.copyWith(
+          phase: WorkPhase.onShift,
+          message: body['message']?.toString() ?? 'The server did not end it.',
+        );
+        return;
+      }
+      _retry?.cancel();
+      final shift = body['shift'] is Map
+          ? Shift.fromJson((body['shift'] as Map).cast<String, dynamic>())
+          : null;
+      final out =
+          DateTime.tryParse('${body['serverTime'] ?? ''}') ??
+          shift?.clockedOutAt;
+      state = state.copyWith(
+        phase: WorkPhase.ended,
+        lastConfirmed: out,
+        summary: _summaryFrom(body, shift, out),
+        clearMessage: true,
+      );
+      _clockInKey = null;
+      _clockOutKey = null;
+      _handOver = null;
+      _refreshServerViews();
+    } on ApiException catch (e) {
+      await _holdMinimum(started);
+      state = state.copyWith(phase: WorkPhase.onShift, message: e.message);
+    } catch (_) {
+      await _holdMinimum(started);
+      state = state.copyWith(
+        phase: WorkPhase.clockOutQueued,
+        queuedAt: state.queuedAt ?? DateTime.now(),
+      );
+      _retry?.cancel();
+      _retry = Timer(_retryEvery, () {
+        if (state.phase == WorkPhase.clockOutQueued) {
+          endShift();
+        }
+      });
+    }
+  }
+
+  WorkShiftSummary _summaryFrom(
+    Map<String, dynamic> body,
+    Shift? shift,
+    DateTime? out,
+  ) {
+    final raw = body['summary'];
+    final rows = <(String, String?)>[];
+    int? held;
+    if (raw is Map) {
+      final list = raw['rows'];
+      if (list is List) {
+        for (final r in list) {
+          if (r is Map) {
+            rows.add((r['label'].toString(), r['value']?.toString()));
+          }
+        }
+      }
+      if (raw['heldDelivered'] is num) {
+        held = (raw['heldDelivered'] as num).toInt();
+      }
+    }
+    return WorkShiftSummary(
+      clockedInAt: shift?.clockedInAt ?? state.confirmedAt,
+      clockedOutAt: out,
+      rows: rows,
+      heldDelivered: held,
+    );
+  }
+
+  // ── server truth ───────────────────────────────────────────────────────────
+
+  /// Called when the dashboard reads a shift that is clocked in: the server
+  /// says the member is on shift, whatever this phone remembers (a restart, a
+  /// clock-in from another device).
+  void hydrate(Workplace? w, Shift? current) {
+    if (current == null) return;
+    if (state.phase != WorkPhase.off) return;
+    if (current.clockedInAt == null) return;
+    state = WorkSession(
+      phase: WorkPhase.onShift,
+      workplace: w,
+      shiftId: current.id,
+      confirmedAt: current.clockedInAt,
+      lastConfirmed: current.clockedInAt,
+    );
+  }
+
+  void _refreshServerViews() {
+    _ref.invalidate(workerDashboardProvider);
+    _ref.invalidate(myShiftsProvider);
+    _ref.invalidate(myWorkplacesProvider);
+  }
+
+  Future<void> _holdMinimum(DateTime started) async {
+    final spent = DateTime.now().difference(started);
+    if (spent < _minPending) await Future<void>.delayed(_minPending - spent);
+  }
+
+  Map<String, dynamic> _decode(String raw) {
+    try {
+      final d = jsonDecode(raw);
+      return d is Map<String, dynamic> ? d : <String, dynamic>{};
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }
+}
+
+final workSessionProvider =
+    StateNotifierProvider<WorkSessionNotifier, WorkSession>(
+      (ref) => WorkSessionNotifier(ref),
+    );
+
+// ── Open items, today's numbers ──────────────────────────────────────────────
+
+/// A thing still open at the end of a shift (an unpaid bill, an unserved
+/// ticket), and who could take it over.
+class WorkOpenItems {
+  const WorkOpenItems({
+    required this.known,
+    this.items = const [],
+    this.handOver = const [],
+  });
+
+  /// False when the server could not say. The sheet then states that, and does
+  /// not claim nothing is open.
+  final bool known;
+  final List<String> items;
+  final List<WorkHandOver> handOver;
+
+  static const unknown = WorkOpenItems(known: false);
+}
+
+class WorkHandOver {
+  const WorkHandOver({required this.id, required this.name, this.until});
+  final String id;
+  final String name;
+  final String? until;
+}
+
+/// GET /business-os/employees/work/open-items  (PROPOSED). A server without it
+/// gives [WorkOpenItems.unknown].
+final workOpenItemsProvider = FutureProvider.autoDispose<WorkOpenItems>((
+  ref,
+) async {
+  final id = ref.watch(activeWorkplaceProvider);
+  try {
+    final res = await ref
+        .read(apiClientProvider)
+        .get(
+          '/business-os/employees/work/open-items'
+          '${id == null ? '' : '?workplace=${Uri.encodeQueryComponent(id)}'}',
+        );
+    if (res.statusCode != 200) return WorkOpenItems.unknown;
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    return WorkOpenItems(
+      known: true,
+      items: [
+        for (final i in (body['items'] as List? ?? const []))
+          if (i is Map) i['text'].toString(),
+      ],
+      handOver: [
+        for (final h in (body['handOver'] as List? ?? const []))
+          if (h is Map)
+            WorkHandOver(
+              id: h['id'].toString(),
+              name: h['name'].toString(),
+              until: h['until']?.toString(),
+            ),
+      ],
+    );
+  } catch (_) {
+    return WorkOpenItems.unknown;
+  }
+});
+
+/// What the Today tab shows beyond the shift itself. Each part is optional:
+/// the server may know none of it, and the tab then shows "—" or leaves the
+/// card out.
+class WorkToday {
+  const WorkToday({this.metrics = const [], this.announcement, this.target});
+
+  /// Label and value pairs; a null value is unknown ("—").
+  final List<(String, String?)> metrics;
+  final WorkAnnouncement? announcement;
+  final WorkTarget? target;
+
+  static const none = WorkToday();
+}
+
+class WorkAnnouncement {
+  const WorkAnnouncement({
+    required this.by,
+    required this.role,
+    required this.text,
+  });
+  final String by;
+  final String role;
+  final String text;
+}
+
+class WorkTarget {
+  const WorkTarget({required this.label, required this.done, required this.of});
+  final String label;
+  final int done;
+  final int of;
+}
+
+/// GET /business-os/employees/work/today  (PROPOSED).
+final workTodayProvider = FutureProvider.autoDispose<WorkToday>((ref) async {
+  final id = ref.watch(activeWorkplaceProvider);
+  try {
+    final res = await ref
+        .read(apiClientProvider)
+        .get(
+          '/business-os/employees/work/today'
+          '${id == null ? '' : '?workplace=${Uri.encodeQueryComponent(id)}'}',
+        );
+    if (res.statusCode != 200) return WorkToday.none;
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    final a = body['announcement'];
+    final t = body['target'];
+    return WorkToday(
+      metrics: [
+        for (final m in (body['metrics'] as List? ?? const []))
+          if (m is Map) (m['label'].toString(), m['value']?.toString()),
+      ],
+      announcement: a is Map
+          ? WorkAnnouncement(
+              by: a['by'].toString(),
+              role: a['role'].toString(),
+              text: a['text'].toString(),
+            )
+          : null,
+      target: t is Map
+          ? WorkTarget(
+              label: t['label'].toString(),
+              done: (t['done'] as num).toInt(),
+              of: (t['of'] as num).toInt(),
+            )
+          : null,
+    );
+  } catch (_) {
+    return WorkToday.none;
+  }
+});
