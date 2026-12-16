@@ -298,20 +298,42 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
                   ),
                   SafeArea(
                     bottom: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 6, 16, 16),
-                      child: Row(
-                        children: [
-                          AzFrameIconButton(
-                            key: const ValueKey('search-back'),
-                            icon: HugeIconsStroke.arrowLeft01,
-                            label: 'Back',
-                            onTap: _leave,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 6, 12, 2),
+                          child: Row(
+                            children: [
+                              AzFrameIconButton(
+                                key: const ValueKey('search-back'),
+                                icon: HugeIconsStroke.arrowLeft01,
+                                label: 'Back',
+                                onTap: _leave,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Semantics(
+                                  header: true,
+                                  child: Text(
+                                    'Search',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AzText.display.copyWith(
+                                      color: tone.upper.textPrimary,
+                                      fontSize: 26,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 6),
-                          Expanded(child: _field(tone)),
-                        ],
-                      ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                          child: _field(tone),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -359,6 +381,7 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
                   hintStyle: AzText.body.copyWith(
                     color: tone.upper.textTertiary,
                   ),
+                  filled: false,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
