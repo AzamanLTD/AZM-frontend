@@ -239,7 +239,7 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     DemoGroups.home,
     AzRoutes.transactions,
     AzRoutes.transactions,
-    files: ['transaction_history_screen.dart'],
+    files: ['transaction_history_screen.dart', 'transaction_receipt_screen.dart'],
   ),
   _r(
     'account-activity',

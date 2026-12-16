@@ -39,8 +39,9 @@ void main() {
     expect(find.text('Transactions are locked'), findsOneWidget);
 
     // The filters and rows are part of the protected surface.
-    expect(find.text('ALL'), findsNothing);
-    expect(find.text('INTERNAL'), findsNothing);
+    expect(find.text('All'), findsNothing);
+    expect(find.text('Transfers'), findsNothing);
+    expect(find.byKey(const ValueKey('activity-search')), findsNothing);
     expect(find.textContaining('GHS'), findsNothing);
     expect(find.textContaining('₵'), findsNothing);
     expect(find.textContaining('USDC'), findsNothing);
@@ -61,7 +62,7 @@ void main() {
     await _pump(tester, unlocked: true);
 
     expect(find.text('Transactions are locked'), findsNothing);
-    expect(find.text('ALL'), findsOneWidget);
-    expect(find.text('INTERNAL'), findsOneWidget);
+    expect(find.text('All'), findsOneWidget);
+    expect(find.byKey(const ValueKey('activity-search')), findsOneWidget);
   });
 }
