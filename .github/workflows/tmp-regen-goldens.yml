@@ -19,4 +19,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: regen-goldens
-          path: test/goldens/shell/
+          path: test/widgets/goldens/shell/
