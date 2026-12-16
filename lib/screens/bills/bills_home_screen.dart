@@ -27,9 +27,11 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/services/bills/bills_gateway.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/bills/bills_ui.dart';
+import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/home/home_module_figures.dart'
     show billReminderCycle;
 import 'package:azaman/widgets/home/money_lock_surface.dart';
@@ -475,6 +477,42 @@ class _AvailableStateState extends ConsumerState<_AvailableState> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // ── Coming up: the member's own reminders, soonest first ───────
+          // Only saved bills with a reminder day the member set. Billers send
+          // no due dates or amounts here, so none are shown.
+          if (canViewMoney)
+            ...(() {
+              final snap = hub.valueOrNull;
+              final rows = snap == null
+                  ? const <(SavedBillAccount, DateTime)>[]
+                  : billsComingUp(snap.savedAccounts, DateTime.now());
+              if (rows.isEmpty) return const <Widget>[];
+              return <Widget>[
+                BillsSection(
+                  title: 'COMING UP',
+                  subtitle:
+                      'Reminders you set. Billers do not send due dates or '
+                      'amounts, so none are shown.',
+                  child: Column(
+                    key: const ValueKey('bills-coming-up'),
+                    children: [
+                      for (final r in rows) ...[
+                        _ComingUpRow(
+                          tone: tone,
+                          account: r.$1,
+                          next: r.$2,
+                          onTap: () =>
+                              context.push('${AzRoutes.bills}/pay/${r.$1.id}'),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+              ];
+            })(),
+
           // ── The member's own bills ────────────────────────────────────
           MoneyLockGate(
             message: 'Your saved bills are locked',
@@ -1034,6 +1072,107 @@ class _Loading extends StatelessWidget {
           child: CircularProgressIndicator(
             strokeWidth: 2,
             color: colors.mutedAccent,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+const _kMonths = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/// Saved bills that have a member-set reminder day, with the date it next
+/// falls on, soonest first. Bills without a reminder are not listed: nothing
+/// is guessed about when they are due.
+List<(SavedBillAccount, DateTime)> billsComingUp(
+  List<SavedBillAccount> accounts,
+  DateTime now,
+) {
+  final out = <(SavedBillAccount, DateTime)>[];
+  for (final a in accounts) {
+    final day = a.reminderDayOfMonth;
+    if (day == null || day < 1 || day > 31) continue;
+    out.add((a, billReminderCycle(day, now).next));
+  }
+  out.sort((x, y) => x.$2.compareTo(y.$2));
+  return out;
+}
+
+class _ComingUpRow extends StatelessWidget {
+  const _ComingUpRow({
+    required this.tone,
+    required this.account,
+    required this.next,
+    required this.onTap,
+  });
+
+  final AzTwoTone tone;
+  final SavedBillAccount account;
+  final DateTime next;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = tone.lower.textPrimary;
+    final date = '${next.day} ${_kMonths[next.month - 1]}';
+    return Semantics(
+      button: true,
+      label: '${account.displayName}, monthly, next on $date',
+      excludeSemantics: true,
+      child: ScaleTap(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 64),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: ShapeDecoration(
+            color: tone.lowerCard,
+            shape: activitySquircle(18),
+          ),
+          child: Row(
+            children: [
+              NameFace(name: account.billerName, size: 40),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      account.displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AzText.body.copyWith(
+                        color: ink,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'Monthly, next on $date',
+                      style: AzText.caption.copyWith(
+                        color: tone.lowerSecondaryInk,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                HugeIconsStroke.arrowRight01,
+                size: 16,
+                color: tone.lowerSecondaryInk,
+              ),
+            ],
           ),
         ),
       ),
