@@ -58,6 +58,12 @@ import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/utils/amount_input.dart';
 import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/utils/currency_math.dart';
+import 'package:azaman/models/currency_catalog.dart';
+import 'package:azaman/providers/currency_provider.dart' show fxRateProvider;
+import 'package:azaman/providers/hologram_provider.dart'
+    show balanceDataProvider, balanceReadinessProvider, BalanceReadiness;
+import 'package:azaman/widgets/money_stage/pending_deposit_note.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:azaman/widgets/momo_network.dart' as momo_net;
@@ -175,7 +181,17 @@ Map<String, dynamic>? walletTabSelection(
 // ── Screen ──────────────────────────────────────────────────────────────────
 
 class WithdrawalScreen extends ConsumerStatefulWidget {
-  const WithdrawalScreen({super.key, this.restoredDraft, this.skyPhaseForCaptures = 0});
+  const WithdrawalScreen({
+    super.key,
+    this.restoredDraft,
+    this.skyPhaseForCaptures = 0,
+    this.fxRateOverride,
+  });
+
+  /// Test/golden seam ONLY: a validated GHS-per-USDC rate. Production reads
+  /// the typed FX snapshot (fxRateProvider) and never a fabricated rate.
+  @visibleForTesting
+  final double? fxRateOverride;
 
   /// §C continuation — editable inputs restored from a five-minute
   /// launcher draft. LOCAL convenience only; nothing here is a pending
@@ -259,7 +275,85 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
   String? _selectedSavedMomoId;
 
   // ── Balance + role ──────────────────────────────────────────────────────
-  double _availableBalance = 0.0; // USDC — used for both fiat and crypto paths
+  // The ledger balance in USDC, or null while it is unknown. Unknown is
+  // never 0: the screen shows an em dash and refuses to compare against it.
+  double? _fetchedBalanceUsdc;
+
+  /// What the ledger says is available: this screen's own read when it
+  /// carried a figure, otherwise the canonical balance the Home card and
+  /// Convert use once it has loaded; null while neither is known.
+  double? get _availableUsdc {
+    final own = _fetchedBalanceUsdc;
+    if (own != null && own.isFinite && own >= 0) return own;
+    if (ref.read(balanceReadinessProvider) != BalanceReadiness.loaded) {
+      return null;
+    }
+    final canonical = ref.read(balanceDataProvider).availableBalance;
+    return canonical.isFinite && canonical >= 0 ? canonical : null;
+  }
+
+  /// The validated GHS-per-USDC rate, or null when none is usable.
+  double? _liveRate() {
+    final override = widget.fxRateOverride;
+    if (override != null) {
+      return CurrencyMath.isUsableRate(override) ? override : null;
+    }
+    final fx = ref.read(fxRateProvider).value;
+    return (fx != null && fx.isUsable) ? fx.ghsPerUsdc : null;
+  }
+
+  /// The commit-gate rate: re-fetched, never a retained value.
+  Future<double?> _commitRate() async {
+    final override = widget.fxRateOverride;
+    if (override != null) {
+      return CurrencyMath.isUsableRate(override) ? override : null;
+    }
+    try {
+      ref.invalidate(fxRateProvider);
+      final fx = await ref.read(fxRateProvider.future);
+      return (fx != null && fx.isUsable) ? fx.ghsPerUsdc : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Mobile Money is paid out in cedis: the member enters, reads and
+  /// confirms cedis. The wire amount is the exact USDC the cedi figure
+  /// converts to at the rate frozen at submit. The crypto-wallet rail is
+  /// USDC on chain, so it keeps USDC (always labelled).
+  bool get _entryIsCedi => _mode == _WithdrawMode.mobileMoney;
+
+  /// The available balance in the entry unit, or null when it cannot be
+  /// stated (balance unknown, or no usable rate for the cedi view).
+  double? get _availableInEntryUnit {
+    final usdc = _availableUsdc;
+    if (usdc == null) return null;
+    if (!_entryIsCedi) return usdc;
+    final rate = _liveRate();
+    if (rate == null) return null;
+    return usdc * rate;
+  }
+
+  /// Each rail keeps its own amount: Mobile Money digits are cedis and
+  /// crypto digits are USDC, so one set of digits is never relabelled as the
+  /// other. Switching away stashes the current rail's amount and brings back
+  /// the one the other rail had, so a round trip loses nothing. Called
+  /// inside setState, before [_mode] changes.
+  final Map<_WithdrawMode, String> _stashedAmounts = {};
+
+  void _resetAmountForNewUnit() {
+    _stashedAmounts[_mode] = _amountRaw;
+  }
+
+  void _restoreAmountFor(_WithdrawMode next) {
+    _amountRaw = _stashedAmounts[next] ?? '';
+    final amt = double.tryParse(_amountRaw) ?? 0.0;
+    const baseRate = 0.02;
+    final discount = _selectedFeeDiscount?.discount ?? 0.0;
+    _amountVal = amt;
+    _feeComputed = amt * baseRate * (1 - discount);
+    _youReceive = amt - _feeComputed;
+  }
 
   // ── AZM Fee Discount (Phase E2) ────────────────────────────────────────
   // The current AZM balance is read live from `azmSpendProvider.options`
@@ -462,11 +556,12 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
 
       if (response.statusCode == 200 && mounted) {
         final data = jsonDecode(response.body);
-        setState(() {
-          _availableBalance =
-              double.tryParse(data['availableBalance']?.toString() ?? '0') ??
-              0.0;
-        });
+        // A response without a figure leaves the balance UNKNOWN (null),
+        // never 0.
+        final parsed = double.tryParse(
+          data['availableBalance']?.toString() ?? '',
+        );
+        setState(() => _fetchedBalanceUsdc = parsed);
       }
     } catch (e) {
       debugPrint('Error fetching balance: $e');
@@ -518,15 +613,40 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
     }
   }
 
-  Future<void> _submitMobileMoney(double amount) async {
+  Future<void> _submitMobileMoney(double amountGhs) async {
     final phone = _phoneController.text.trim();
     final accountName = _accountNameController.text.trim();
 
-    if (amount > _availableBalance) {
+    // The member entered cedis. Convert at a freshly fetched rate to the
+    // exact USDC the ledger debits; with no usable rate nothing is sent.
+    final rate = await _commitRate();
+    if (!mounted) return;
+    final amount = rate == null
+        ? null
+        : CurrencyMath.convert(
+            amount: amountGhs,
+            from: CurrencyCatalog.ghs,
+            to: CurrencyCatalog.usdc,
+            ghsPerUsdc: rate,
+          );
+    if (amount == null) {
       _showSnack(
-        'Insufficient USDC balance for fiat withdrawal',
+        'The exchange rate is not available right now. Nothing was sent; '
+        'try again shortly.',
         isError: true,
       );
+      return;
+    }
+    final available = _availableUsdc;
+    if (available == null) {
+      _showSnack(
+        'Your balance could not be confirmed. Nothing was sent; try again.',
+        isError: true,
+      );
+      return;
+    }
+    if (amount > available) {
+      _showSnack('Insufficient balance for this withdrawal', isError: true);
       return;
     }
     if (phone.length < 9) {
@@ -721,7 +841,15 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
     // BE `walletController.requestWithdrawal` debits `availableBalance`
     // (USDC) for ALL roles. The FE check now mirrors that — every user,
     // vendor or not, withdraws USDC from `availableBalance`.
-    if (amount > _availableBalance) {
+    final availableUsdc = _availableUsdc;
+    if (availableUsdc == null) {
+      _showSnack(
+        'Your balance could not be confirmed. Nothing was sent; try again.',
+        isError: true,
+      );
+      return;
+    }
+    if (amount > availableUsdc) {
       _showSnack('Insufficient USDC balance', isError: true);
       return;
     }
@@ -1279,9 +1407,21 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
   /// trimmed/capped rather than naively formatted.
   void _setMax() {
     if (_isSubmitting) return;
-    var raw = _availableBalance <= 0
-        ? ''
-        : _availableBalance.toStringAsFixed(2);
+    final available = _availableInEntryUnit;
+    if (available == null || available <= 0) return;
+    // Round DOWN to the pesewa / cent so the figure never exceeds the
+    // balance (a cedi figure converts back to at most the USDC held).
+    var cents = (available * 100).floor();
+    if (_entryIsCedi) {
+      final rate = _liveRate();
+      final usdc = _availableUsdc;
+      if (rate != null && usdc != null) {
+        while (cents > 0 && (cents / 100) / rate > usdc) {
+          cents -= 1;
+        }
+      }
+    }
+    var raw = (cents / 100).toStringAsFixed(2);
     if (raw.endsWith('.00')) raw = raw.substring(0, raw.length - 3);
     final intPart = raw.split('.').first;
     if (intPart.length > 7) raw = '9999999';
@@ -1366,7 +1506,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
     // `processFiatWithdrawal`, crypto via `requestWithdrawal`). AZM is a
     // loyalty-point ledger (Phase D-3), not a withdrawable currency. The
     // label is USDC for both modes regardless of role.
-    const String balanceLabel = 'USDC';
+    final String balanceLabel = _entryIsCedi ? 'GH₵' : 'USDC';
 
     // Workstream C — Withdraw adopts the Add Cash surface grammar:
     // close+title header, dominant amount composition, custom keypad,
@@ -1429,11 +1569,16 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                               controller: _modePageController,
                               onPageChanged: (index) {
                                 if (_isSubmitting) return;
-                                setState(
-                                  () => _mode = index == 0
+                                setState(() {
+                                  final next = index == 0
                                       ? _WithdrawMode.mobileMoney
-                                      : _WithdrawMode.cryptoWallet,
-                                );
+                                      : _WithdrawMode.cryptoWallet;
+                                  if (next != _mode) {
+                                    _resetAmountForNewUnit();
+                                    _restoreAmountFor(next);
+                                  }
+                                  _mode = next;
+                                });
                               },
                               children: [
                                 _buildMomoPage(colors),
@@ -1507,13 +1652,19 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                if (_entryIsCedi) ...[
+                  Text(balanceLabel, style: AzStageType.unit(colors.textSecondary, size: compact ? 18 : 22)),
+                  const SizedBox(width: 10),
+                ],
                 OdometerNumber(
                   value: _amountDisplay,
                   style: AzStageType.amount(colors.textPrimary, size: compact ? 48 : 60),
-                  semanticsLabel: '$_amountDisplay $balanceLabel',
+                  semanticsLabel: '$balanceLabel $_amountDisplay',
                 ),
-                const SizedBox(width: 10),
-                Text(balanceLabel, style: AzStageType.unit(colors.textSecondary, size: compact ? 18 : 22)),
+                if (!_entryIsCedi) ...[
+                  const SizedBox(width: 10),
+                  Text(balanceLabel, style: AzStageType.unit(colors.textSecondary, size: compact ? 18 : 22)),
+                ],
               ],
             ),
           ),
@@ -1524,7 +1675,14 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               Text('Available', style: AzStageType.line(colors.textTertiary)),
               const SizedBox(width: 6),
               Text(
-                '${AzMoney.amount(_availableBalance)} $balanceLabel',
+                // Unknown is never zero: an em dash, with the unit always
+                // beside a figure.
+                _availableInEntryUnit == null
+                    ? '—'
+                    : _entryIsCedi
+                    ? AzMoney.ghs(_availableInEntryUnit!)
+                    : '${AzMoney.amount(_availableInEntryUnit!)} USDC',
+                key: const ValueKey('withdraw-available'),
                 style: AzStageType.line(colors.textSecondary).copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(width: 10),
@@ -1555,6 +1713,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               ),
             ],
           ),
+          PendingDepositNote(color: colors.textTertiary),
         ],
       ),
     );
@@ -1663,7 +1822,13 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               curve: Curves.easeOutCubic,
             );
           }
-          setState(() => _mode = mode);
+          setState(() {
+            if (mode != _mode) {
+              _resetAmountForNewUnit();
+              _restoreAmountFor(mode);
+            }
+            _mode = mode;
+          });
         },
         // A segment of the glass rail pill: the chosen rail is filled with
         // the sky's ink, the other reads as text on glass.
@@ -2263,7 +2428,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                   if (hasDiscount) ...[
                     Text(
                       // Strikethrough: undiscounted fee
-                      (amount * config.fiatWithdrawalFeePct).toStringAsFixed(2),
+                      AzMoney.ghs(amount * config.fiatWithdrawalFeePct),
                       style: TextStyle(
                         color: colors.textTertiary,
                         fontWeight: FontWeight.w400,
@@ -2274,7 +2439,9 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                     const SizedBox(width: 6),
                   ],
                   Text(
-                    '${exitFee.toStringAsFixed(2)} USDC',
+                    // Cedis: this is the Mobile Money rail. No amount yet is
+                    // "—", never a zero.
+                    amount <= 0 ? '—' : AzMoney.ghs(exitFee),
                     style: TextStyle(
                       color: hasDiscount ? colors.success : colors.accent,
                       fontWeight: FontWeight.bold,
@@ -2293,7 +2460,7 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
                 style: TextStyle(color: colors.textSecondary),
               ),
               Text(
-                net.toStringAsFixed(2),
+                amount <= 0 ? '—' : AzMoney.ghs(net),
                 style: TextStyle(
                   color: colors.textPrimary,
                   fontWeight: FontWeight.bold,
@@ -2515,19 +2682,25 @@ class _WithdrawalScreenState extends ConsumerState<WithdrawalScreen> {
               children: [
                 _FeeRow(
                   "Amount",
-                  "${_amountVal.toStringAsFixed(2)} USDC",
+                  _entryIsCedi
+                      ? AzMoney.ghs(_amountVal)
+                      : "${_amountVal.toStringAsFixed(2)} USDC",
                   colors,
                 ),
                 _FeeRow(
                   "Service fee (2%)",
-                  "-${_feeComputed.toStringAsFixed(2)} USDC",
+                  _entryIsCedi
+                      ? "-${AzMoney.ghs(_feeComputed)}"
+                      : "-${_feeComputed.toStringAsFixed(2)} USDC",
                   colors,
                   isDanger: true,
                 ),
                 const Divider(height: 16),
                 _FeeRow(
                   "You receive",
-                  "${_youReceive.toStringAsFixed(2)} USDC",
+                  _entryIsCedi
+                      ? AzMoney.ghs(_youReceive)
+                      : "${_youReceive.toStringAsFixed(2)} USDC",
                   colors,
                   isBold: true,
                 ),
