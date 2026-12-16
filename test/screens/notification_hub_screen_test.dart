@@ -299,4 +299,12 @@ void main() {
     expect(find.text('This week'), findsOneWidget);
     expect(find.text('Earlier'), findsOneWidget);
   });
+
+  testWidgets('before anything has been asked it is not an answer either', (
+    tester,
+  ) async {
+    await _pump(tester, const [], load: NotificationLoadState.idle);
+    expect(find.byKey(const ValueKey('notification-skeleton')), findsOneWidget);
+    expect(find.text('No notifications yet'), findsNothing);
+  });
 }

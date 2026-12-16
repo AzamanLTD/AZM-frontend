@@ -646,9 +646,16 @@ void main() {
     tester,
   ) async {
     final container = await _pumpPanel(tester, seed: const []);
-    // Nothing has been asked of the server in this harness: idle reads as
-    // answered-and-empty.
+    // Nothing has been asked of the server in this harness (no token): that
+    // is not an answer, so the panel must not claim "all caught up".
+    expect(find.byKey(const ValueKey('notification-skeleton')), findsOneWidget);
+    expect(find.text("You're all caught up"), findsNothing);
+
+    container.read(notificationLoadProvider.notifier).state =
+        NotificationLoadState.loaded;
+    await tester.pumpAndSettle();
     expect(find.text("You're all caught up"), findsOneWidget);
+    expect(find.byKey(const ValueKey('notification-skeleton')), findsNothing);
 
     container.read(notificationLoadProvider.notifier).state =
         NotificationLoadState.failed;

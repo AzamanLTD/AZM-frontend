@@ -5,14 +5,11 @@
 ///
 /// Honesty rules: an empty list says "nothing here" only when the server
 /// answered; while it is still answering the list shows a stand-in, and when
-/// it could not answer the list says so and offers a retry. The stand-in
-/// pulses only when motion is allowed; under Still it is flat.
+/// it could not answer the list says so and offers a retry.
 library;
 
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
-
-import 'package:azaman/theme/az_motion.dart';
 
 /// Today, Yesterday, This week or Earlier.
 String notificationDayLabel(DateTime dt, DateTime now) {
@@ -66,100 +63,66 @@ class NotificationDayHeading extends StatelessWidget {
 }
 
 /// Grey rows shaped like notification rows, shown while the first fetch is
-/// in flight. Under reduced motion they stay flat.
-class NotificationSkeleton extends StatefulWidget {
+/// in flight. They are flat on purpose: the panel hosts no repeating
+/// animation while it is open, and a stand-in that does not move is the same
+/// under Full, Lite and Still.
+class NotificationSkeleton extends StatelessWidget {
   const NotificationSkeleton({super.key, required this.color, this.rows = 4});
 
   final Color color;
   final int rows;
 
   @override
-  State<NotificationSkeleton> createState() => _NotificationSkeletonState();
-}
-
-class _NotificationSkeletonState extends State<NotificationSkeleton>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1100),
-  );
-  bool _started = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final travel = AzMotion.of(context).travel;
-    if (travel && !_started) {
-      _started = true;
-      _pulse.repeat(reverse: true);
-    } else if (!travel && _started) {
-      _started = false;
-      _pulse.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _pulse.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    Widget bone(double w, double h, {double r = 6}) => Container(
+    Widget bone(double w, double h) => Container(
       width: w,
       height: h,
       decoration: BoxDecoration(
-        color: widget.color,
-        borderRadius: BorderRadius.circular(r),
+        color: color,
+        borderRadius: BorderRadius.circular(6),
       ),
     );
     return Semantics(
       label: 'Loading notifications',
       liveRegion: true,
       child: ExcludeSemantics(
-        child: AnimatedBuilder(
-          animation: _pulse,
-          builder: (context, child) =>
-              Opacity(opacity: 1 - 0.45 * _pulse.value, child: child),
-          child: Column(
-            key: const ValueKey('notification-skeleton'),
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var i = 0; i < widget.rows; i++)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: ShapeDecoration(
-                          color: widget.color,
-                          shape: ContinuousRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
+        child: Column(
+          key: const ValueKey('notification-skeleton'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < rows; i++)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: ShapeDecoration(
+                        color: color,
+                        shape: ContinuousRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
                         ),
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            bone(150, 14),
-                            const SizedBox(height: 9),
-                            bone(double.infinity, 11),
-                            const SizedBox(height: 6),
-                            bone(110, 11),
-                          ],
-                        ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          bone(150, 14),
+                          const SizedBox(height: 9),
+                          bone(double.infinity, 11),
+                          const SizedBox(height: 6),
+                          bone(110, 11),
+                        ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );

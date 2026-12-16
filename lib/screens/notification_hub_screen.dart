@@ -181,7 +181,11 @@ class _NotificationHubScreenState extends ConsumerState<NotificationHubScreen> {
         ],
       ),
       lower: (context, tone) {
-        if (all.isEmpty && load == NotificationLoadState.loading) {
+        // Idle means nothing has been asked yet (no session token): not an
+        // answer, so it is not "No notifications yet" either.
+        if (all.isEmpty &&
+            (load == NotificationLoadState.loading ||
+                load == NotificationLoadState.idle)) {
           return NotificationSkeleton(color: tone.lowerTrack);
         }
         if (all.isEmpty && load == NotificationLoadState.failed) {

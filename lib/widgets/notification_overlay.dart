@@ -1484,7 +1484,11 @@ class _State extends ConsumerState<NotificationOverlay>
   /// and "nothing here" only when the server answered.
   Widget _emptyState(AzamanColors colors, bool nothingAtAll) {
     final load = ref.watch(notificationLoadProvider);
-    if (nothingAtAll && load == NotificationLoadState.loading) {
+    // Idle means nothing has been asked yet (no session token): that is
+    // not an answer, so it is not "all caught up" either.
+    if (nothingAtAll &&
+        (load == NotificationLoadState.loading ||
+            load == NotificationLoadState.idle)) {
       return SingleChildScrollView(
         child: NotificationSkeleton(color: colors.divider),
       );
