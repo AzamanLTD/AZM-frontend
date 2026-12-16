@@ -28,6 +28,7 @@ import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/home/home_reminder_deck.dart';
+import 'package:azaman/widgets/home/home_ticket_motif.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 
 /// One ticket tone: a low-saturation surface for light theme and its
@@ -333,14 +334,25 @@ class HomeReminderTicketFace extends StatelessWidget {
         ),
         child: ColoredBox(
           color: tone,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              hPad,
-              tall ? AzSpace.lg : AzSpace.sm,
-              hPad,
-              tall ? AzSpace.lg : AzSpace.sm,
-            ),
-            child: content,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // The quiet line-work motif, upper tone only (see
+              // home_ticket_motif.dart): behind the text, never over it.
+              HomeTicketMotifLayer(
+                motif: ticketMotifFor(card.eyebrow),
+                ink: ticketMotifLine(colors.isDark),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  hPad,
+                  tall ? AzSpace.lg : AzSpace.sm,
+                  hPad,
+                  tall ? AzSpace.lg : AzSpace.sm,
+                ),
+                child: content,
+              ),
+            ],
           ),
         ),
       ),
