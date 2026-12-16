@@ -2,7 +2,7 @@
 // AZAMAN — DEMO SCREEN CATALOG
 //
 // The list of every screen the app has and how to open each one in demo mode.
-// The demo menu's "Jump to a screen" reads it, and a test (see
+// The Developer options "Jump to a screen" reads it, and a test (see
 // test/demo/demo_catalog_test.dart) fails when a route in the router has no
 // entry here, so a new screen can never ship without a way to see it in demo.
 //

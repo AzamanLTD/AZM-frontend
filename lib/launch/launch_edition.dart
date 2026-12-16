@@ -19,7 +19,7 @@
 // The feature code is untouched and stays in the app. While a feature waits it
 // does not APPEAR anywhere: no button, pill, tile, row or card is built for it
 // ([LaunchGate], [featureLockedProvider]). The only trace is its early-access
-// screen, reached by a link or the demo menu. Switching the edition off brings
+// screen, reached by a link or Developer options. Switching the edition off brings
 // every screen back exactly as it was.
 //
 // The switch only decides what the PHONE shows. It never opens a money action:
