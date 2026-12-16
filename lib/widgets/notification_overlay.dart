@@ -14,6 +14,7 @@ import 'package:azaman/router/app_router.dart' show handleNotificationTap;
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/screens/notifications/notification_actions.dart';
 import 'package:azaman/screens/notifications/notification_row.dart';
+import 'package:azaman/screens/notifications/notification_states.dart';
 import 'package:azaman/screens/notifications/notification_swipe_plan.dart';
 import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -183,6 +184,11 @@ class _State extends ConsumerState<NotificationOverlay>
     WidgetsBinding.instance.addObserver(this);
     final uid = ref.read(authProvider).user?.id;
     ref.read(launcherDraftsProvider.notifier).loadForUser(uid);
+    // Opening the panel asks the server again, so it never shows a list that
+    // was fresh an hour ago as if it were fresh now.
+    Future.microtask(() {
+      if (mounted) _refresh();
+    });
     // FIX 3 — submitted deposit continuations have NO five-minute clock:
     // they load on every open and leave only on authoritative
     // resolution. Same for the foreground-return sweep below.
@@ -935,91 +941,99 @@ class _State extends ConsumerState<NotificationOverlay>
     );
   }
 
-  Widget _categoryRow(
-    int idx,
-    IconData icon,
-    Color tint,
-    String label,
-    int count,
+  /// The type filters: one row of chips, each a tonal squircle icon, the
+  /// name and the unread count, with a 48dp tap height. The same badges the
+  /// rows wear, so a filter and what it shows read as one family.
+  Widget _filterBar(
     AzamanColors colors,
+    List<(int, IconData, Color, String, int)> items,
   ) {
-    final sel = _tab == idx;
-    final ink = colors.isDark ? Color.lerp(tint, Colors.white, 0.4)! : tint;
-    return Semantics(
-      button: true,
-      selected: sel,
-      label: count > 0 ? '$label, $count unread' : label,
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          setState(() => _tab = idx);
-        },
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: sel ? colors.accentSurface : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Row(
-            children: [
-              // The same tonal squircle the notification rows use, so the
-              // filter and the rows it filters read as one family.
-              Container(
-                width: 36,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: ShapeDecoration(
-                  color: ink.withValues(alpha: sel ? 0.22 : 0.14),
-                  shape: ContinuousRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: Icon(icon, size: 20, color: ink),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    color: sel ? colors.accent : colors.textPrimary,
-                    fontSize: 15,
-                    fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                    decoration: TextDecoration.none,
-                  ),
-                ),
-              ),
-              if (count > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: sel ? colors.accent : colors.divider,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '$count',
-                    style: TextStyle(
-                      color: sel ? Colors.white : colors.textTertiary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      decoration: TextDecoration.none,
+    return SizedBox(
+      height: 52,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final (idx, icon, tint, label, count) = items[i];
+          final sel = _tab == idx;
+          final ink = colors.isDark
+              ? Color.lerp(tint, Colors.white, 0.4)!
+              : tint;
+          return Semantics(
+            button: true,
+            selected: sel,
+            label: count > 0 ? '$label, $count unread' : label,
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() => _tab = idx);
+              },
+              child: Center(
+                child: Container(
+                  height: 40,
+                  padding: const EdgeInsets.only(left: 6, right: 14),
+                  decoration: ShapeDecoration(
+                    color: sel ? colors.accent : colors.softSurface,
+                    shape: ContinuousRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
                     ),
                   ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 28,
+                        alignment: Alignment.center,
+                        decoration: ShapeDecoration(
+                          color: sel
+                              ? Colors.white.withValues(alpha: 0.22)
+                              : ink.withValues(alpha: 0.16),
+                          shape: ContinuousRectangleBorder(
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                        ),
+                        child: Icon(
+                          icon,
+                          size: 16,
+                          color: sel ? Colors.white : ink,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: sel ? Colors.white : colors.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                      if (count > 0) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          '$count',
+                          style: TextStyle(
+                            color: sel
+                                ? Colors.white.withValues(alpha: 0.85)
+                                : colors.textTertiary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            decoration: TextDecoration.none,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-              const SizedBox(width: 4),
-              Icon(
-                HugeIconsStroke.arrowRight01,
-                size: 16,
-                color: sel ? colors.accent : colors.textTertiary,
               ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -1269,60 +1283,74 @@ class _State extends ConsumerState<NotificationOverlay>
                                       ),
                                     // Settings gear
                                     GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
                                       onTap: _showQuietHoursSheet,
                                       child: Container(
-                                        padding: const EdgeInsets.all(6),
-                                        decoration: BoxDecoration(
-                                          color: colors.softSurface,
-                                          borderRadius: BorderRadius.circular(
-                                            20,
+                                        width: 48,
+                                        height: 48,
+                                        alignment: Alignment.center,
+                                        color: Colors.transparent,
+                                        child: Container(
+                                          padding: const EdgeInsets.all(6),
+                                          decoration: BoxDecoration(
+                                            color: colors.softSurface,
+                                            borderRadius: BorderRadius.circular(
+                                              20,
+                                            ),
                                           ),
-                                        ),
-                                        child: Icon(
-                                          HugeIconsSolid.settings02,
-                                          size: 15,
-                                          color: colors.textSecondary,
+                                          child: Icon(
+                                            HugeIconsSolid.settings02,
+                                            size: 15,
+                                            color: colors.textSecondary,
+                                          ),
                                         ),
                                       ),
                                     ),
                                     const SizedBox(width: 8),
                                     GestureDetector(
-                                      onTap: () {
-                                        HapticFeedback.lightImpact();
-                                        ref
-                                            .read(notificationProvider.notifier)
-                                            .markAllAsRead();
-                                      },
+                                      key: const ValueKey(
+                                        'notification-panel-read-all',
+                                      ),
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: _markAllRead,
                                       child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 6,
+                                        constraints: const BoxConstraints(
+                                          minHeight: 48,
                                         ),
-                                        decoration: BoxDecoration(
-                                          color: colors.accentSurface,
-                                          borderRadius: BorderRadius.circular(
-                                            20,
+                                        alignment: Alignment.center,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 6,
                                           ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              HugeIconsSolid.checkmarkCircle02,
-                                              size: 13,
-                                              color: colors.accent,
+                                          decoration: BoxDecoration(
+                                            color: colors.accentSurface,
+                                            borderRadius: BorderRadius.circular(
+                                              20,
                                             ),
-                                            const SizedBox(width: 5),
-                                            Text(
-                                              'Read all',
-                                              style: TextStyle(
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                HugeIconsSolid
+                                                    .checkmarkCircle02,
+                                                size: 13,
                                                 color: colors.accent,
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w700,
-                                                decoration: TextDecoration.none,
                                               ),
-                                            ),
-                                          ],
+                                              const SizedBox(width: 5),
+                                              Text(
+                                                'Read all',
+                                                style: TextStyle(
+                                                  color: colors.accent,
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w700,
+                                                  decoration:
+                                                      TextDecoration.none,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -1344,80 +1372,52 @@ class _State extends ConsumerState<NotificationOverlay>
                                   nowMs,
                                 ),
                               ],
-                              const SizedBox(height: 16),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
+                              const SizedBox(height: 10),
+                              _filterBar(colors, [
+                                (
+                                  0,
+                                  HugeIconsStroke.notification01,
+                                  NotificationKind.system.color,
+                                  'Unread',
+                                  unread,
                                 ),
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: colors.card,
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(
-                                      color: colors.divider,
-                                      width: 0.8,
-                                    ),
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      _categoryRow(
-                                        0,
-                                        HugeIconsStroke.notification01,
-                                        NotificationKind.system.color,
-                                        'All Unread',
-                                        unread,
-                                        colors,
-                                      ),
-                                      Divider(height: 1, color: colors.divider),
-                                      _categoryRow(
-                                        1,
-                                        HugeIconsStroke.moneyReceiveFlow01,
-                                        NotificationKind.money.color,
-                                        'Money',
-                                        money,
-                                        colors,
-                                      ),
-                                      Divider(height: 1, color: colors.divider),
-                                      _categoryRow(
-                                        2,
-                                        HugeIconsStroke.userGroup,
-                                        NotificationKind.social.color,
-                                        'Social',
-                                        social,
-                                        colors,
-                                      ),
-                                      Divider(height: 1, color: colors.divider),
-                                      _categoryRow(
-                                        3,
-                                        HugeIconsStroke.lockKey,
-                                        NotificationKind.security.color,
-                                        'Security',
-                                        secCnt,
-                                        colors,
-                                      ),
-                                      Divider(height: 1, color: colors.divider),
-                                      _categoryRow(
-                                        4,
-                                        HugeIconsStroke.shield01,
-                                        NotificationKind.system.color,
-                                        'System',
-                                        sysCnt,
-                                        colors,
-                                      ),
-                                      if (hasBiz)
-                                        _categoryRow(
-                                          5,
-                                          HugeIconsStroke.store01,
-                                          NotificationKind.order.color,
-                                          'Business',
-                                          bizUnread,
-                                          colors,
-                                        ),
-                                    ],
-                                  ),
+                                (
+                                  1,
+                                  HugeIconsStroke.moneyReceiveFlow01,
+                                  NotificationKind.money.color,
+                                  'Money',
+                                  money,
                                 ),
-                              ),
+                                (
+                                  2,
+                                  HugeIconsStroke.userGroup,
+                                  NotificationKind.social.color,
+                                  'Social',
+                                  social,
+                                ),
+                                (
+                                  3,
+                                  HugeIconsStroke.lockKey,
+                                  NotificationKind.security.color,
+                                  'Security',
+                                  secCnt,
+                                ),
+                                (
+                                  4,
+                                  HugeIconsStroke.shield01,
+                                  NotificationKind.system.color,
+                                  'System',
+                                  sysCnt,
+                                ),
+                                if (hasBiz)
+                                  (
+                                    5,
+                                    HugeIconsStroke.store01,
+                                    NotificationKind.order.color,
+                                    'Business',
+                                    bizUnread,
+                                  ),
+                              ]),
                               const SizedBox(height: 8),
                               Expanded(
                                 child: showBusinessTab
@@ -1427,18 +1427,7 @@ class _State extends ConsumerState<NotificationOverlay>
                                         bizUnread,
                                       )
                                     : filtered.isEmpty
-                                    ? Center(
-                                        child: Text(
-                                          _tab == 0
-                                              ? 'No unread notifications'
-                                              : 'Nothing here',
-                                          style: TextStyle(
-                                            color: colors.textTertiary,
-                                            fontSize: 13,
-                                            decoration: TextDecoration.none,
-                                          ),
-                                        ),
-                                      )
+                                    ? _emptyState(colors, allN.isEmpty)
                                     : _buildGroupedList(filtered, colors),
                               ),
                               Padding(
@@ -1474,6 +1463,64 @@ class _State extends ConsumerState<NotificationOverlay>
     );
   }
 
+  Future<void> _refresh() => ref.read(notificationProvider.notifier).refresh();
+
+  /// Marks everything read and says what the server answered.
+  Future<void> _markAllRead() async {
+    HapticFeedback.lightImpact();
+    final updated = await ref
+        .read(notificationProvider.notifier)
+        .markAllAsRead();
+    if (!mounted) return;
+    if (updated == null) {
+      _say("Couldn't reach the server. We'll retry next time you open this.");
+    } else if (updated > 0) {
+      _say('Marked $updated notification${updated == 1 ? '' : 's'} as read.');
+    }
+  }
+
+  /// What the list says when it has no rows: a stand-in while the first
+  /// answer is on its way, the failure when the server could not be reached,
+  /// and "nothing here" only when the server answered.
+  Widget _emptyState(AzamanColors colors, bool nothingAtAll) {
+    final load = ref.watch(notificationLoadProvider);
+    // Idle means nothing has been asked yet (no session token): that is
+    // not an answer, so it is not "all caught up" either.
+    if (nothingAtAll &&
+        (load == NotificationLoadState.loading ||
+            load == NotificationLoadState.idle)) {
+      return SingleChildScrollView(
+        child: NotificationSkeleton(color: colors.divider),
+      );
+    }
+    if (nothingAtAll && load == NotificationLoadState.failed) {
+      return SingleChildScrollView(
+        child: NotificationMessage(
+          icon: HugeIconsStroke.wifiDisconnected01,
+          title: "Couldn't load notifications",
+          body: 'Check your connection, then try again.',
+          ink: colors.textPrimary,
+          inkSecondary: colors.textSecondary,
+          actionLabel: 'Try again',
+          onAction: _refresh,
+        ),
+      );
+    }
+    return SingleChildScrollView(
+      child: NotificationMessage(
+        icon: _tab == 0
+            ? HugeIconsStroke.checkmarkCircle01
+            : HugeIconsStroke.notificationOff01,
+        title: _tab == 0 ? "You're all caught up" : 'Nothing here',
+        body: _tab == 0
+            ? 'New activity on your money, orders and chats shows up here.'
+            : 'Nothing in this category yet.',
+        ink: colors.textPrimary,
+        inkSecondary: colors.textSecondary,
+      ),
+    );
+  }
+
   /// The friend whose chat a notification's payload names, if the member has
   /// that chat (so a Mute really has something to mute).
   Map<String, dynamic>? _friendOf(
@@ -1494,49 +1541,30 @@ class _State extends ConsumerState<NotificationOverlay>
     final groups = <String, List<AppNotification>>{};
     final now = DateTime.now();
     for (final n in items) {
-      final diff = now.difference(n.createdAt);
-      String label;
-      if (diff.inHours < 24 && now.day == n.createdAt.day) {
-        label = 'Today';
-      } else if (diff.inHours < 48) {
-        label = 'Yesterday';
-      } else if (diff.inDays < 7) {
-        label = 'This Week';
-      } else if (diff.inDays < 30) {
-        label = 'This Month';
-      } else {
-        label = 'Earlier';
-      }
-      groups.putIfAbsent(label, () => []).add(n);
+      groups
+          .putIfAbsent(notificationDayLabel(n.createdAt, now), () => [])
+          .add(n);
     }
-
-    // REVIEW 4.1 BUGFIX — the list previously had `itemCount:
-    // groups.length` while the builder indexed `sectionOrder[i]`.
-    // Those two lists are UNRELATED: with a single 'Yesterday' group the
-    // builder asked for sectionOrder[0] == 'Today', found nothing, and
-    // rendered an empty box — so every notification older than today
-    // silently vanished from the panel while the unread badge still
-    // counted them. Iterate the ACTUAL present sections (in canonical
-    // section order) instead.
-    final sectionOrder = [
-      'Today',
-      'Yesterday',
-      'This Week',
-      'This Month',
-      'Earlier',
-    ];
     final present = [
-      for (final label in sectionOrder)
+      for (final label in notificationDayOrder)
         if (groups.containsKey(label)) label,
-      // Defensive: a label outside the canonical order still renders
-      // (grouped last) rather than being dropped.
-      ...groups.keys.where((label) => !sectionOrder.contains(label)),
     ];
+    final load = ref.watch(notificationLoadProvider);
 
     return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      itemCount: present.length,
-      itemBuilder: (_, sectionIdx) {
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      itemCount: present.length + 1,
+      itemBuilder: (_, index) {
+        if (index == 0) {
+          return load == NotificationLoadState.failed
+              ? NotificationStaleBanner(
+                  ink: colors.textPrimary,
+                  inkSecondary: colors.textSecondary,
+                  onRetry: _refresh,
+                )
+              : const SizedBox.shrink();
+        }
+        final sectionIdx = index - 1;
         final label = present[sectionIdx];
         final sectionItems = groups[label]!;
         if (sectionItems.isEmpty) {
@@ -1546,19 +1574,7 @@ class _State extends ConsumerState<NotificationOverlay>
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 12, bottom: 6, left: 4),
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: colors.textTertiary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.5,
-                  decoration: TextDecoration.none,
-                ),
-              ),
-            ),
+            NotificationDayHeading(label: label, color: colors.textTertiary),
             ...sectionItems.map(
               (n) => NotificationRow(
                 key: ValueKey(n.id),

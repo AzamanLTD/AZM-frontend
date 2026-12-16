@@ -24,6 +24,7 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/screens/notifications/notification_actions.dart';
 import 'package:azaman/screens/notifications/notification_row.dart';
+import 'package:azaman/screens/notifications/notification_states.dart';
 import 'package:azaman/screens/notifications/notification_swipe_plan.dart';
 import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -59,28 +60,6 @@ extension on _Group {
   };
 }
 
-String _dayLabel(DateTime dt, DateTime now) {
-  final today = DateTime(now.year, now.month, now.day);
-  final date = DateTime(dt.year, dt.month, dt.day);
-  if (date == today) return 'Today';
-  if (date == today.subtract(const Duration(days: 1))) return 'Yesterday';
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  return '${dt.day} ${months[dt.month - 1]}';
-}
-
 class NotificationHubScreen extends ConsumerStatefulWidget {
   const NotificationHubScreen({super.key});
 
@@ -106,6 +85,7 @@ class _NotificationHubScreenState extends ConsumerState<NotificationHubScreen> {
   Widget build(BuildContext context) {
     final all = ref.watch(notificationProvider);
     final unreadCount = ref.watch(unreadCountProvider);
+    final load = ref.watch(notificationLoadProvider);
     final friends = ref.watch(friendProvider).friends;
     final dark = ref.watch(themeProvider).colors.isDark;
     final shown = [
@@ -201,6 +181,23 @@ class _NotificationHubScreenState extends ConsumerState<NotificationHubScreen> {
         ],
       ),
       lower: (context, tone) {
+        // Idle means nothing has been asked yet (no session token): not an
+        // answer, so it is not "No notifications yet" either.
+        if (all.isEmpty &&
+            (load == NotificationLoadState.loading ||
+                load == NotificationLoadState.idle)) {
+          return NotificationSkeleton(color: tone.lowerTrack);
+        }
+        if (all.isEmpty && load == NotificationLoadState.failed) {
+          return ActivityMessage(
+            scene: AzStateScene.offline,
+            title: "Couldn't load notifications",
+            body: 'Check your connection, then try again.',
+            tone: tone,
+            actionLabel: 'Try again',
+            onAction: () => ref.read(notificationProvider.notifier).refresh(),
+          );
+        }
         if (shown.isEmpty) {
           return ActivityMessage(
             scene: AzStateScene.emptyBox,
@@ -215,26 +212,24 @@ class _NotificationHubScreenState extends ConsumerState<NotificationHubScreen> {
         }
         final groups = <String, List<AppNotification>>{};
         for (final n in shown) {
-          groups.putIfAbsent(_dayLabel(n.createdAt, now), () => []).add(n);
+          groups
+              .putIfAbsent(notificationDayLabel(n.createdAt, now), () => [])
+              .add(n);
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (load == NotificationLoadState.failed)
+              NotificationStaleBanner(
+                ink: tone.lower.textPrimary,
+                inkSecondary: tone.lowerSecondaryInk,
+                onRetry: () =>
+                    ref.read(notificationProvider.notifier).refresh(),
+              ),
             for (final entry in groups.entries) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    entry.key,
-                    style: TextStyle(
-                      color: tone.lowerSecondaryInk,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.2,
-                    ),
-                  ),
-                ),
+              NotificationDayHeading(
+                label: entry.key,
+                color: tone.lowerSecondaryInk,
               ),
               for (final n in entry.value)
                 NotificationRow(

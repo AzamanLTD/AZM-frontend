@@ -78,7 +78,12 @@ void main() {
     final plan = planner(
       _n(NotificationCategory.money, payload: {'route': '/bills'}),
     );
-    expect(NotificationSwipePlanner.kindOf(_n(NotificationCategory.money, payload: {'route': '/bills'})), NotificationKind.bill);
+    expect(
+      NotificationSwipePlanner.kindOf(
+        _n(NotificationCategory.money, payload: {'route': '/bills'}),
+      ),
+      NotificationKind.bill,
+    );
     expect(plan.start, NotificationSwipeAction.payBill);
   });
 
@@ -105,10 +110,15 @@ void main() {
       NotificationSwipeAction.mute,
       NotificationSwipeAction.dismiss,
     ]);
-    expect(planner(n, canMuteChat: true, chatMuted: true).end.first,
-        NotificationSwipeAction.unmute);
+    expect(
+      planner(n, canMuteChat: true, chatMuted: true).end.first,
+      NotificationSwipeAction.unmute,
+    );
     expect(planner(n).end, [NotificationSwipeAction.dismiss]);
-    final noId = _n(NotificationCategory.chat, payload: {'action': 'OPEN_CHAT'});
+    final noId = _n(
+      NotificationCategory.chat,
+      payload: {'action': 'OPEN_CHAT'},
+    );
     expect(planner(noId, canMuteChat: true).end, [
       NotificationSwipeAction.dismiss,
     ]);
