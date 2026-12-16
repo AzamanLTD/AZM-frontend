@@ -122,6 +122,14 @@ class _BillsFrame extends StatelessWidget {
     return AzTwoToneFrame(
       doodles: DoodlePage.bills,
       title: 'Bills',
+      showBack: true,
+      onBack: () {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go(AzRoutes.shell);
+        }
+      },
       titleKey: const ValueKey('bills-title'),
       scrollKey: const ValueKey('bills-scroll'),
       onRefresh: onRefresh,
