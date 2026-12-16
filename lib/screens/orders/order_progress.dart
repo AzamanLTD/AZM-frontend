@@ -35,7 +35,9 @@ TrackStage? stageOfStatus(String status) {
       s.contains('rider')) {
     return TrackStage.onTheWay;
   }
-  if (s.contains('deliver') || s.contains('complete') || s.contains('arrived')) {
+  if (s.contains('deliver') ||
+      s.contains('complete') ||
+      s.contains('arrived')) {
     return TrackStage.delivered;
   }
   if (s.contains('prepar') ||

@@ -32,6 +32,9 @@ import 'package:azaman/models/business_models.dart';
 
 /// Null means the server answered and the store has not started tracking this
 /// order yet. That is a state, not a failure.
+/// How often the open page refetches the order.
+const Duration kOrderTrackingPoll = Duration(seconds: 15);
+
 final orderTrackingProvider = FutureProvider.family<OrderTracking?, String>((
   ref,
   orderId,
@@ -181,6 +184,11 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   late final void Function(Map<String, dynamic>) _orderStatusListener;
   late final void Function(Map<String, dynamic>) _orderEtaListener;
 
+  /// Refetch while the order is open, so stage and courier changes show even
+  /// when no socket event arrives (the demo has none). It stops once the order
+  /// is delivered; the server's answer is still the only thing shown.
+  Timer? _poll;
+
   @override
   void initState() {
     super.initState();
@@ -225,6 +233,22 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
       ref.invalidate(orderTrackingProvider(widget.orderId));
     };
 
+    _poll = Timer.periodic(kOrderTrackingPoll, (_) {
+      if (!mounted) return;
+      final events =
+          ref.read(orderTimelineProvider(widget.orderId)).valueOrNull ??
+          const <TimelineEvent>[];
+      final done =
+          currentStage([for (final e in events) e.status], arrived: false) ==
+          TrackStage.delivered;
+      if (done) {
+        _poll?.cancel();
+        return;
+      }
+      ref.invalidate(orderTimelineProvider(widget.orderId));
+      ref.invalidate(orderTrackingProvider(widget.orderId));
+    });
+
     // Join the order's socket room for real-time updates. The mounted guard
     // prevents a queued post-frame callback from registering listeners after
     // this screen has already been disposed.
@@ -244,6 +268,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
 
   @override
   void dispose() {
+    _poll?.cancel();
     try {
       final socket = ref.read(socketServiceProvider);
       socket.leaveOrderRoom(widget.orderId);
@@ -543,4 +568,3 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     }
   }
 }
-
