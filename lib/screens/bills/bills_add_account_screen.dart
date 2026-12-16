@@ -149,7 +149,15 @@ class _BillsAddAccountScreenState extends ConsumerState<BillsAddAccountScreen> {
       ref.invalidate(savedBillAccountsProvider);
       if (!mounted) return;
       _warnIfReminderDropped(saved);
-      Navigator.of(context).pop(true);
+      // A bill that was just looked up and saved, and that can be paid here, is
+      // a bill the member wants to pay: open its pay screen in place of this one, so the next step is
+      // the price and not a hunt through the list for the bill just saved.
+      final router = GoRouter.maybeOf(context);
+      if (router != null && saved.canPay) {
+        router.pushReplacement(AzRoutes.billsPayPath(saved.id));
+      } else {
+        Navigator.of(context).pop(true);
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
