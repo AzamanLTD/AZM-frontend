@@ -305,6 +305,29 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                                 'the shop confirms the time.',
                             colors: colors,
                           ),
+                          const SizedBox(height: AzSpace.sm),
+                          _InfoCard(
+                            key: const Key('shop-product-protected'),
+                            icon: HugeIconsStroke.shield01,
+                            title: 'Paid safely in cedis',
+                            body:
+                                'The shop is paid when you confirm it arrived. '
+                                'If something is wrong, report it and the '
+                                'payment is held.',
+                            colors: colors,
+                          ),
+                          if (widget.business.isVerified) ...[
+                            const SizedBox(height: AzSpace.sm),
+                            _InfoCard(
+                              key: const Key('shop-product-verified'),
+                              icon: HugeIconsStroke.checkmarkBadge01,
+                              title: 'Verified seller',
+                              body:
+                                  '${widget.business.businessName} has passed '
+                                  "Azaman's business checks.",
+                              colors: colors,
+                            ),
+                          ],
                           if ((product.description ?? '')
                               .trim()
                               .isNotEmpty) ...[
