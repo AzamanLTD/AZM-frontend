@@ -54,9 +54,14 @@ class ChatFinancePerson {
     this.shareGhs,
     this.isYou = false,
     this.requestId,
+    this.avatarUrl,
   });
 
   final String name;
+
+  /// The person's picture, when the server sent one. Without it the row falls
+  /// back to the calm initials tile.
+  final String? avatarUrl;
 
   /// This person's part, an exact cedi string, or null when unknown.
   final String? shareGhs;
@@ -160,6 +165,9 @@ class ChatFinanceData {
         };
         final part = p['amountGhs']?.toString().trim();
         final rid = p['requestId']?.toString().trim();
+        final pic = (p['avatarUrl'] ?? p['profilePictureUrl'] ?? p['avatar'])
+            ?.toString()
+            .trim();
         people.add(
           ChatFinancePerson(
             name: name,
@@ -167,6 +175,7 @@ class ChatFinanceData {
             shareGhs: (part == null || part.isEmpty) ? null : part,
             isYou: p['you'] == true,
             requestId: (rid == null || rid.isEmpty) ? null : rid,
+            avatarUrl: (pic == null || pic.isEmpty) ? null : pic,
           ),
         );
       }
@@ -497,6 +506,7 @@ class _ShareRow extends StatelessWidget {
           children: [
             ChatAvatar(
               name: person.name,
+              imageUrl: person.avatarUrl,
               size: 32,
               fallbackFill: tone.incomingFill,
               fallbackInk: tone.incomingInk,
