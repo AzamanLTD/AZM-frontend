@@ -99,6 +99,18 @@ void main() {
     expect(find.byType(BillsSavedAccountsScreen), findsOneWidget);
   });
 
+  testWidgets(
+    'Accounts is a two-tone page: back arrow and one row per way money moves',
+    (tester) async {
+      await _pump(tester, home: const AccountsScreen());
+
+      expect(find.byKey(const ValueKey('accounts-deposit')), findsOneWidget);
+      expect(find.byKey(const ValueKey('accounts-payout')), findsOneWidget);
+      expect(find.byKey(const ValueKey('accounts-bills')), findsOneWidget);
+      expect(find.bySemanticsLabel('Back'), findsWidgets);
+    },
+  );
+
   testWidgets('a saved bill shows label, nickname, mask, primary and status', (
     tester,
   ) async {
