@@ -46,6 +46,11 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
   final List<CatalogSection> menuSections;
   final List<BusinessProduct> uncategorisedProducts;
   final void Function(BusinessProduct product)? onOrderProduct;
+
+  /// Opens a product on the shop's own product page. When given, a shelf
+  /// product with a known source opens there, whatever its options; the
+  /// dossier sheet stays for stages that give no such handler.
+  final void Function(BusinessProduct product)? onOpenProduct;
   final void Function(
     BusinessProduct product,
     Map<String, String> selections,
@@ -69,6 +74,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
     this.menuSections = const [],
     this.uncategorisedProducts = const [],
     this.onOrderProduct,
+    this.onOpenProduct,
     this.onAddToTray,
     this.restaurantDishesById = const {},
     this.dineInContext,
@@ -541,6 +547,11 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
     BusinessProduct? source,
   }) {
     source ??= _sourceOf(product);
+    if (source != null && onOpenProduct != null) {
+      AzamanHaptics.selection();
+      onOpenProduct!(source);
+      return;
+    }
     if (source != null &&
         !retailSwatchesCoverOptions(source) &&
         onOrderProduct != null) {

@@ -42,6 +42,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:azaman/marketplace/shop/shop_storefront_render.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
+import 'package:azaman/marketplace/shop/shop_product_page.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/marketplace/store_price.dart';
@@ -453,6 +454,23 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       _openCatalogView();
       return;
     }
+    // A shop's product opens as its own page (photo or 3D turn, options,
+    // delivery, a fixed buy bar); the page adds through the same action.
+    if (_experience == StorefrontExperience.retail) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ShopProductPage(
+            business: business,
+            product: product,
+            moreFromShop: [
+              for (final section in _menuSections) ...section.products,
+              ..._uncategorisedProducts,
+            ],
+          ),
+        ),
+      );
+      return;
+    }
     await addStoreProductToCart(
       context,
       ref,
@@ -793,6 +811,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           onOpenOrderSheet: _openCatalogView,
           onOpenCatalogView: _openCatalogView,
           onOrderProduct: (p) => _openOrderSheet(product: p),
+          onOpenProduct: (p) => _openOrderSheet(product: p),
           hostsTrayRail: false,
         ),
         const SizedBox(height: 20),

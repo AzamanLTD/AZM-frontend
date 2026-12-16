@@ -25,6 +25,7 @@ Future<bool> addStoreProductToCart(
   required BusinessProfile business,
   required BusinessProduct product,
   int quantity = 1,
+  ProductChoice? choice,
 }) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   // The cart is checked out in cedis when every line has a cedi price, else
@@ -66,12 +67,15 @@ Future<bool> addStoreProductToCart(
   var unitPriceGhs = product.priceGhs;
   var variants = const <String, String>{};
   if (product.hasOptions) {
-    final choice = await ProductOptionsSheet.show(context, product: product);
-    if (choice == null) return false;
-    unitPrice = choice.unitPrice;
-    unitPriceGhs = choice.unitPriceGhs;
-    variants = choice.variants;
-    quantity = choice.quantity;
+    // A page that already collected the choice (the Shop product page) hands
+    // it in; otherwise the options sheet asks.
+    final picked =
+        choice ?? await ProductOptionsSheet.show(context, product: product);
+    if (picked == null) return false;
+    unitPrice = picked.unitPrice;
+    unitPriceGhs = picked.unitPriceGhs;
+    variants = picked.variants;
+    quantity = picked.quantity;
   }
   if (!context.mounted) return false;
   final cart = ref.read(cartProvider.notifier);
