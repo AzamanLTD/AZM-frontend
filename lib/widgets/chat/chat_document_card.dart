@@ -35,6 +35,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -207,7 +208,12 @@ class ChatDocumentCard extends ConsumerStatefulWidget {
     this.deliveryKey,
     this.zigzag = false,
     this.neutral = false,
+    this.onOpen,
   });
+
+  /// Tapping the ticket (outside its own buttons) opens its detail page.
+  /// Null: the ticket is not tappable.
+  final VoidCallback? onOpen;
 
   /// A neutral system event (a receipt): drawn centred, not on a side.
   final bool neutral;
@@ -360,7 +366,21 @@ class _ChatDocumentCardState extends ConsumerState<ChatDocumentCard> {
                 deliveryKey: w.deliveryKey,
                 tier: tier,
                 fromRight: w.fromMe,
-                child: card,
+                child: w.onOpen == null
+                    ? card
+                    : Semantics(
+                        button: true,
+                        label: 'Open details',
+                        child: GestureDetector(
+                          key: const ValueKey('chat-doc-open'),
+                          behavior: HitTestBehavior.translucent,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            w.onOpen!();
+                          },
+                          child: card,
+                        ),
+                      ),
               ),
             ),
           ),

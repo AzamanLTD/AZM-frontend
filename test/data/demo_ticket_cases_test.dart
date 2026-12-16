@@ -45,5 +45,20 @@ void main() {
     );
     expect(theirs.any((d) => d.confirmedPaid), isTrue, reason: 'paid');
     expect(theirs.any((d) => d.declined), isTrue, reason: 'declined');
+
+    // The detail page opens from every state; the ones the viewer can act on
+    // carry the transfer the server made for them.
+    expect(
+      theirs.any((d) => d.open && d.transferId != null),
+      isTrue,
+      reason: 'a request waiting on me can be paid or declined',
+    );
+    final mine = tickets
+        .where((m) => m.isMe && m.kind == MessageKind.financeMoment)
+        .map(ChatFinanceData.fromMessage)
+        .whereType<ChatFinanceData>()
+        .toList();
+    expect(mine.any((d) => d.declined), isTrue, reason: 'mine, declined');
+    expect(mine.any((d) => d.expired), isTrue, reason: 'mine, expired');
   });
 }
