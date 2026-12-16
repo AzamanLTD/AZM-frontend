@@ -30,6 +30,7 @@
 //   * F-049: one AnimationController per State → SingleTickerProviderStateMixin.
 // =============================================================================
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/models/susu_model.dart';
@@ -136,6 +137,31 @@ String susuCountdownLabel(DateTime? at, DateTime now) {
 const double _kWheelMaxDiameter = 280.0;
 const double _kDotSize = 44.0;
 const double _kDotPad = 5.0;
+
+/// Air kept above the top dot (the 12-o'clock marker sits there) and below
+/// the bottom dot (its slot label hangs under the avatar), so nothing is
+/// drawn over, or clipped by, the wheel's own box.
+const double _kRimAir = 22.0;
+
+/// Slots up to this many carry the member's first name under the avatar;
+/// beyond it the slot number stays (names would collide on a ring this size).
+const int kSusuWheelNamedSlotsMax = 6;
+
+/// The largest dot (at most [_kDotSize]) that leaves a visible gap between
+/// neighbours when [total] dots sit on a wheel of [size]: the chord between
+/// two neighbouring centres must clear 1.15 dot widths. Works for 3 to 12
+/// members (and beyond, down to a readable floor of 24).
+double susuWheelDotSize(double size, int total) {
+  final n = total < 3 ? 3 : total;
+  final sinHalf = math.sin(math.pi / n);
+  final centreRing = size / 2 - _kRimAir; // radius to a dot's outer edge
+  final fit = 2 * sinHalf * centreRing / (1.15 + sinHalf);
+  return fit.clamp(24.0, _kDotSize).toDouble();
+}
+
+/// Radius of the ring the dot centres sit on.
+double susuWheelRadius(double size, double dot) =>
+    size / 2 - _kRimAir - dot / 2;
 
 Widget _twelveOClockIndicator(AzamanColors colors) {
   return Align(
@@ -250,6 +276,18 @@ class _SusuWheelState extends ConsumerState<SusuWheel>
     super.dispose();
   }
 
+  /// The name of whoever the upcoming cycle pays, or null when unknown
+  /// (never a guess).
+  String? _recipientName(SusuCycleView cycle) {
+    for (final m in widget.members) {
+      if (m.userId.toString() == cycle.payoutUserId.toString()) {
+        final n = m.displayName.trim();
+        return n.isEmpty ? null : n;
+      }
+    }
+    return null;
+  }
+
   SusuCycleView? _cycleForSlot(int slot) {
     for (final c in widget.cycles) {
       if (c.cycleNumber == slot) return c;
@@ -297,30 +335,43 @@ class _SusuWheelState extends ConsumerState<SusuWheel>
         builder: (context, constraints) {
           final size = math.min(constraints.maxWidth, _kWheelMaxDiameter);
           final center = Offset(size / 2, size / 2);
-          final radius = size / 2 - _kDotSize / 2 - _kDotPad - 2;
+          final dot = susuWheelDotSize(size, widget.totalSlots);
+          final radius = susuWheelRadius(size, dot);
 
-          return SizedBox(
-            width: size,
-            height: size,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                CustomPaint(
-                  key: const ValueKey('susu-wheel-canvas'),
-                  size: Size.square(size),
-                  painter: _WheelArcPainter(
-                    colors: colors,
-                    center: center,
-                    radius: radius,
-                    previousAngle: arcPrevAngle,
-                    nextAngle: arcNextAngle,
-                    sweep: sweep,
+          // Centre the wheel: a tight parent would otherwise stretch the box
+          // wider than the ring, and the dots (placed from the box's left
+          // edge) would sit off the ring's centre.
+          return Center(
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  CustomPaint(
+                    key: const ValueKey('susu-wheel-canvas'),
+                    size: Size.square(size),
+                    painter: _WheelArcPainter(
+                      colors: colors,
+                      center: center,
+                      radius: radius,
+                      previousAngle: arcPrevAngle,
+                      nextAngle: arcNextAngle,
+                      sweep: sweep,
+                    ),
                   ),
-                ),
-                ..._slotDots(center, radius, membersBySlot, meId, colors),
-                _twelveOClockIndicator(colors),
-                _centerLabel(next, allTerminal, now, meId, colors),
-              ],
+                  ..._slotDots(
+                    center,
+                    radius,
+                    dot,
+                    membersBySlot,
+                    meId,
+                    colors,
+                  ),
+                  _twelveOClockIndicator(colors),
+                  _centerLabel(next, allTerminal, now, meId, colors),
+                ],
+              ),
             ),
           );
         },
@@ -331,6 +382,7 @@ class _SusuWheelState extends ConsumerState<SusuWheel>
   List<Widget> _slotDots(
     Offset center,
     double radius,
+    double dot,
     Map<int, SusuMemberView> membersBySlot,
     String? meId,
     AzamanColors colors,
@@ -349,10 +401,13 @@ class _SusuWheelState extends ConsumerState<SusuWheel>
 
       dots.add(
         Positioned(
-          left: pos.dx - _kDotSize / 2,
-          top: pos.dy - _kDotSize / 2,
+          left: pos.dx - dot / 2,
+          top: pos.dy - dot / 2,
+          width: dot,
           child: _ReadOnlySlotDot(
             key: isNext ? const ValueKey('susu-wheel-next-dot') : null,
+            dot: dot,
+            named: widget.totalSlots <= kSusuWheelNamedSlotsMax,
             slot: slot,
             member: member,
             isNext: isNext,
@@ -406,6 +461,18 @@ class _SusuWheelState extends ConsumerState<SusuWheel>
               fontWeight: FontWeight.w900,
             ),
           ),
+          if (upcoming != null && _recipientName(upcoming) != null)
+            Text(
+              _recipientName(upcoming)!,
+              key: const ValueKey('susu-wheel-recipient'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.accent,
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
           if (subtitle != null)
             Text(
               subtitle,
@@ -418,6 +485,8 @@ class _SusuWheelState extends ConsumerState<SusuWheel>
 }
 
 class _ReadOnlySlotDot extends StatelessWidget {
+  final double dot;
+  final bool named;
   final int slot;
   final SusuMemberView? member;
   final bool isNext;
@@ -428,6 +497,8 @@ class _ReadOnlySlotDot extends StatelessWidget {
 
   const _ReadOnlySlotDot({
     super.key,
+    required this.dot,
+    required this.named,
     required this.slot,
     required this.member,
     required this.isNext,
@@ -450,32 +521,29 @@ class _ReadOnlySlotDot extends StatelessWidget {
       fill = colors.textTertiary.withValues(alpha: 0.08);
     }
 
-    final dot = Container(
-      width: _kDotSize,
-      height: _kDotSize,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: fill,
-        border: Border.all(
-          color: isNext ? colors.accent : colors.border,
-          width: isNext ? 2.5 : 1,
-        ),
-        boxShadow: isNext
-            ? [
-                BoxShadow(
-                  color: colors.accent.withValues(alpha: 0.35),
-                  blurRadius: 10,
-                ),
-              ]
-            : null,
+    final shape = ContinuousRectangleBorder(
+      borderRadius: BorderRadius.circular(dot * 0.46),
+      side: BorderSide(
+        color: isNext ? colors.accent : colors.border,
+        width: isNext ? 2.5 : 1,
       ),
+    );
+    // The current turn: a thicker accent edge and a tinted ground. No glow.
+    final ground = isNext
+        ? Color.alphaBlend(colors.accent.withValues(alpha: 0.16), fill)
+        : fill;
+    final avatarBox = dot - (isNext ? 8 : 6);
+    final dotBox = Container(
+      width: dot,
+      height: dot,
+      decoration: ShapeDecoration(shape: shape, color: ground),
       child: Center(
         child: member == null
             ? Text(
                 '$slot',
                 style: TextStyle(
                   color: colors.textTertiary,
-                  fontSize: 13,
+                  fontSize: dot * 0.3,
                   fontWeight: FontWeight.w700,
                 ),
               )
@@ -484,15 +552,18 @@ class _ReadOnlySlotDot extends StatelessWidget {
                 avatarUrl: member!.avatar,
                 seedId: member!.userId.toString(),
                 colors: colors,
-                size: _kDotSize - 8,
+                size: avatarBox,
               ),
       ),
     );
 
+    final firstName = member == null
+        ? null
+        : member!.displayName.trim().split(RegExp(r'\s+')).first;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        dot,
+        dotBox,
         if (isMe)
           Container(
             margin: const EdgeInsets.only(top: 2),
@@ -514,11 +585,16 @@ class _ReadOnlySlotDot extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Text(
-              '$slot',
+              named && firstName != null && firstName.isNotEmpty
+                  ? firstName
+                  : '$slot',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: isNext ? colors.accent : colors.textTertiary,
                 fontSize: 9,
-                fontWeight: FontWeight.w700,
+                fontWeight: isNext ? FontWeight.w800 : FontWeight.w700,
               ),
             ),
           ),
@@ -561,7 +637,12 @@ class _MemberAvatar extends StatelessWidget {
       ),
     );
 
-    return ClipOval(
+    return ClipPath(
+      clipper: ShapeBorderClipper(
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(size * 0.46),
+        ),
+      ),
       child: SizedBox(
         width: size,
         height: size,
@@ -796,62 +877,64 @@ class _SusuPositionWheelState extends ConsumerState<SusuPositionWheel>
         _wheelRadius = size / 2 - _kDotSize / 2 - _kDotPad - 2;
         final center = Offset(size / 2, size / 2);
 
-        return SizedBox(
-          key: const ValueKey('susu-position-wheel'),
-          width: size,
-          height: size,
-          child: AnimatedBuilder(
-            animation: _rot,
-            builder: (context, _) {
-              final nearest = susuNearestFreeSlot(
-                _rot.value,
-                widget.totalPositions,
-                taken,
-              );
-              final step = widget.totalPositions > 0
-                  ? 2 * math.pi / widget.totalPositions
-                  : double.infinity;
-              final hubSlot =
-                  (nearest != null && nearest.delta <= step / 2 + 0.01)
-                  ? nearest.slot
-                  : null;
+        return Center(
+          child: SizedBox(
+            key: const ValueKey('susu-position-wheel'),
+            width: size,
+            height: size,
+            child: AnimatedBuilder(
+              animation: _rot,
+              builder: (context, _) {
+                final nearest = susuNearestFreeSlot(
+                  _rot.value,
+                  widget.totalPositions,
+                  taken,
+                );
+                final step = widget.totalPositions > 0
+                    ? 2 * math.pi / widget.totalPositions
+                    : double.infinity;
+                final hubSlot =
+                    (nearest != null && nearest.delta <= step / 2 + 0.01)
+                    ? nearest.slot
+                    : null;
 
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onHorizontalDragStart: _onDragStart,
-                onHorizontalDragUpdate: _onDragUpdate,
-                onHorizontalDragEnd: _onDragEnd,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    CustomPaint(
-                      size: Size.square(size),
-                      painter: _WheelArcPainter(
-                        colors: colors,
-                        center: center,
-                        radius: _wheelRadius,
-                        previousAngle: 0,
-                        nextAngle: 0,
-                        sweep: 0,
-                      ),
-                    ),
-                    Transform.rotate(
-                      angle: _rot.value,
-                      child: Stack(
-                        children: _slotDots(
-                          center,
-                          _wheelRadius,
-                          taken,
-                          colors,
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: _onDragStart,
+                  onHorizontalDragUpdate: _onDragUpdate,
+                  onHorizontalDragEnd: _onDragEnd,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CustomPaint(
+                        size: Size.square(size),
+                        painter: _WheelArcPainter(
+                          colors: colors,
+                          center: center,
+                          radius: _wheelRadius,
+                          previousAngle: 0,
+                          nextAngle: 0,
+                          sweep: 0,
                         ),
                       ),
-                    ),
-                    _twelveOClockIndicator(colors),
-                    _hub(hubSlot, colors),
-                  ],
-                ),
-              );
-            },
+                      Transform.rotate(
+                        angle: _rot.value,
+                        child: Stack(
+                          children: _slotDots(
+                            center,
+                            _wheelRadius,
+                            taken,
+                            colors,
+                          ),
+                        ),
+                      ),
+                      _twelveOClockIndicator(colors),
+                      _hub(hubSlot, colors),
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
         );
       },
