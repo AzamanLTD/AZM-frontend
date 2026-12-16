@@ -38,7 +38,12 @@ import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/screens/marketplace/my_transit_trips_screen.dart';
 import 'package:azaman/screens/storefront_order_history_screen.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
+import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 
@@ -274,6 +279,9 @@ class _OrdersBookingsHubScreenState
   @override
   void initState() {
     super.initState();
+    _tabs.addListener(() {
+      if (mounted) setState(() {});
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final invoices = ref.read(myInvoicesProvider);
@@ -299,7 +307,6 @@ class _OrdersBookingsHubScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
     final tasks = hubTasks(
       orders: ref.watch(myStoreOrdersProvider).valueOrNull ?? const [],
       trips: ref.watch(myTransitBookingsProvider).valueOrNull ?? const [],
@@ -308,49 +315,107 @@ class _OrdersBookingsHubScreenState
       tabs: ref.watch(myDineInTabsProvider).valueOrNull ?? const [],
       now: widget.now ?? DateTime.now(),
     );
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-        title: Text(
-          'Orders & bookings',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w800,
-            fontSize: 17,
-          ),
-        ),
-      ),
-      body: Column(
-        children: [
-          if (tasks.isNotEmpty)
-            _NeedsYou(tasks: tasks, colors: colors, onOpen: _open),
-          Material(
-            color: colors.surface,
-            child: TabBar(
-              controller: _tabs,
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              labelColor: colors.accent,
-              unselectedLabelColor: colors.textTertiary,
-              indicatorColor: colors.accent,
-              labelStyle: const TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
+    final labels = [
+      'Orders',
+      'Trips',
+      'Reservations',
+      if (!_billsWaits) 'Bills',
+    ];
+    return AzTwoToneScope(
+      tone: tone,
+      child: Scaffold(
+        backgroundColor: tone.lowerFill,
+        body: Column(
+          children: [
+            ColoredBox(
+              color: tone.upperFill,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: AzDoodleWallpaper(
+                      page: DoodlePage.marketplace,
+                      ink: tone.upper.textPrimary,
+                      fadeBottom: 40,
+                    ),
+                  ),
+                  SafeArea(
+                    bottom: false,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 6, 12, 2),
+                          child: Row(
+                            children: [
+                              AzFrameIconButton(
+                                key: const ValueKey('hub-back'),
+                                icon: HugeIconsStroke.arrowLeft01,
+                                label: 'Back',
+                                onTap: () {
+                                  if (context.canPop()) {
+                                    context.pop();
+                                  } else {
+                                    context.go(AzRoutes.shell);
+                                  }
+                                },
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Semantics(
+                                  header: true,
+                                  child: Text(
+                                    'Orders',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: AzText.display.copyWith(
+                                      color: tone.upper.textPrimary,
+                                      fontSize: 26,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                          child: Text(
+                            'Orders, trips, reservations and bills',
+                            style: TextStyle(
+                              color: tone.upper.textSecondary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        if (tasks.isNotEmpty)
+                          _NeedsYou(tasks: tasks, tone: tone, onOpen: _open),
+                        ActivityChips(
+                          labels: labels,
+                          selected: _tabs.index,
+                          tone: tone,
+                          onSelect: (i) => _tabs.animateTo(i),
+                        ),
+                        const SizedBox(height: 6),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              tabs: [
-                const Tab(key: ValueKey('hub-tab-orders'), text: 'Orders'),
-                const Tab(key: ValueKey('hub-tab-trips'), text: 'Trips'),
-                const Tab(
-                  key: ValueKey('hub-tab-reservations'),
-                  text: 'Reservations',
-                ),
-                if (!_billsWaits)
-                  const Tab(key: ValueKey('hub-tab-bills'), text: 'Bills'),
-              ],
             ),
-          ),
+            SizedBox(
+              height: AzTwoToneFrame.blendHeight,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [tone.upperFill, tone.lowerFill],
+                  ),
+                ),
+              ),
+            ),
           Expanded(
             child: TabBarView(
               controller: _tabs,
@@ -362,7 +427,8 @@ class _OrdersBookingsHubScreenState
               ],
             ),
           ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -371,81 +437,85 @@ class _OrdersBookingsHubScreenState
 class _NeedsYou extends StatelessWidget {
   const _NeedsYou({
     required this.tasks,
-    required this.colors,
+    required this.tone,
     required this.onOpen,
   });
   final List<HubTask> tasks;
-  final AzamanColors colors;
+  final AzTwoTone tone;
   final void Function(HubTask) onOpen;
 
   IconData _icon(HubTaskKind k) => switch (k) {
-    HubTaskKind.answerBoarding => Icons.badge_outlined,
-    HubTaskKind.answerCheckIn => Icons.badge_outlined,
-    HubTaskKind.payOrder => Icons.account_balance_wallet_outlined,
-    HubTaskKind.boardingPass => Icons.qr_code_2_rounded,
-    HubTaskKind.checkIn => Icons.qr_code_scanner_rounded,
-    HubTaskKind.confirmOrder => Icons.inventory_2_outlined,
-    HubTaskKind.payBill => Icons.receipt_long_rounded,
-    HubTaskKind.payTab => Icons.restaurant_rounded,
+    HubTaskKind.answerBoarding => HugeIconsStroke.identityCard,
+    HubTaskKind.answerCheckIn => HugeIconsStroke.identityCard,
+    HubTaskKind.payOrder => HugeIconsStroke.wallet01,
+    HubTaskKind.boardingPass => HugeIconsStroke.qrCode,
+    HubTaskKind.checkIn => HugeIconsStroke.qrCode,
+    HubTaskKind.confirmOrder => HugeIconsStroke.package,
+    HubTaskKind.payBill => HugeIconsStroke.invoice01,
+    HubTaskKind.payTab => HugeIconsStroke.restaurant01,
   };
 
   @override
   Widget build(BuildContext context) {
+    final c = tone.upper;
     return Container(
       key: const ValueKey('hub-needs-you'),
-      color: colors.surface,
-      padding: const EdgeInsets.fromLTRB(0, 12, 0, 12),
+      padding: const EdgeInsets.fromLTRB(0, 8, 0, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Text(
-              'NEEDS YOU',
+              'Needs you',
               style: TextStyle(
-                color: colors.textTertiary,
-                fontSize: 11.5,
-                letterSpacing: 0.8,
+                color: c.textPrimary,
+                fontSize: 17,
                 fontWeight: FontWeight.w700,
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           SizedBox(
-            height: 86,
+            height: 84,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               itemCount: tasks.length,
               separatorBuilder: (_, _) => const SizedBox(width: 10),
               itemBuilder: (context, i) {
                 final t = tasks[i];
-                return Material(
-                  color: colors.accent.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(18),
-                  child: InkWell(
+                return Semantics(
+                  button: true,
+                  label: '${t.title}. ${t.detail}',
+                  excludeSemantics: true,
+                  child: ScaleTap(
                     key: ValueKey('hub-task-${t.kind.name}-${t.id ?? i}'),
-                    borderRadius: BorderRadius.circular(18),
                     onTap: () => onOpen(t),
                     child: Container(
-                      width: 232,
+                      width: 244,
                       padding: const EdgeInsets.all(12),
+                      decoration: ShapeDecoration(
+                        color: tone.chipFill,
+                        shape: activitySquircle(84),
+                      ),
                       child: Row(
                         children: [
                           Container(
-                            width: 40,
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: colors.accent.withValues(alpha: 0.16),
-                              shape: BoxShape.circle,
+                            width: 44,
+                            height: 44,
+                            alignment: Alignment.center,
+                            decoration: ShapeDecoration(
+                              color: c.textPrimary,
+                              shape: activitySquircle(44),
                             ),
                             child: Icon(
                               _icon(t.kind),
-                              color: colors.accent,
-                              size: 21,
+                              color: tone.upperFill,
+                              size: 22,
                             ),
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -456,9 +526,9 @@ class _NeedsYou extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: colors.textPrimary,
+                                    color: c.textPrimary,
                                     fontWeight: FontWeight.w700,
-                                    fontSize: 14,
+                                    fontSize: 15,
                                     fontFeatures: AzText.tabular,
                                   ),
                                 ),
@@ -468,17 +538,13 @@ class _NeedsYou extends StatelessWidget {
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: colors.textSecondary,
-                                    fontSize: 12,
+                                    color: c.textSecondary,
+                                    fontSize: 12.5,
+                                    height: 1.25,
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            color: colors.textTertiary,
-                            size: 20,
                           ),
                         ],
                       ),
