@@ -15,6 +15,7 @@ import 'package:azaman/router/pending_deep_link.dart';
 
 import 'dart:convert';
 import 'dart:isolate';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:flutter/material.dart';
@@ -51,8 +52,6 @@ import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/providers/home_shell_active_provider.dart';
 import 'package:azaman/providers/marketplace_nav_focus.dart';
-import 'package:azaman/providers/settings_provider.dart' as settings_pkg;
-import 'package:azaman/widgets/vendor_pull_tab.dart';
 import 'package:azaman/services/az_sound.dart';
 
 import 'package:azaman/services/socket_service.dart';
@@ -1014,14 +1013,9 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
                         if (_pages[index] != null) _buildPage(index),
                     ],
                   ),
-                  // AUDIT §9 — the vendor-portal entry point is NOT deleted: the
-                  // pull tag (vendor → dashboard, non-vendor → 3-pull apply
-                  // flow) keeps its configured home on the HOME tab, the shell's
-                  // primary surface in the 3-tab layout. The settings toggle
-                  // (`vendorTagEnabled`) still decides whether it appears.
-                  if (_selectedIndex == 0 &&
-                      ref.watch(settings_pkg.settingsProvider).vendorTagEnabled)
-                    const VendorPullTab(),
+                  // The vendor pull tab is no longer mounted: the vendor piece
+                  // was taken out of the app (owner, 16 Dec 2026). The widget
+                  // file stays; nothing shows it and there is no setting.
                   DrawerPeekHint(onOpenDrawer: _openSettingsDrawer),
                   // NEW-HOME §8: the floating + action launcher, topmost in the
                   // shell stack. It means "things I can DO" (Recent Activity is

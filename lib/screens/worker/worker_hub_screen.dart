@@ -3,6 +3,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/screens/worker/portal_companion_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -18,6 +19,7 @@ import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
+import 'package:azaman/widgets/worker/workplace_switcher.dart';
 
 class WorkerHubScreen extends ConsumerWidget {
   const WorkerHubScreen({super.key});
@@ -70,8 +72,12 @@ class WorkerHubScreen extends ConsumerWidget {
             onRefresh: () async => ref.refresh(workerDashboardProvider),
             color: colors.accent,
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: navBandScrollPadding(
+                context,
+                base: const EdgeInsets.all(16),
+              ),
               children: [
+                WorkplaceSwitcher(colors: colors),
                 _SalaryCountdownCard(dash: dash, colors: colors),
                 const SizedBox(height: 16),
                 if (dash.currentShift != null)
@@ -142,7 +148,7 @@ class _SalaryCountdownCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                '\$${salary.netAccrued.toStringAsFixed(2)}',
+                'GH₵ ${salary.netAccrued.toStringAsFixed(2)}',
                 style: TextStyle(
                   color: colors.textPrimary,
                   fontSize: 32,
@@ -162,7 +168,7 @@ class _SalaryCountdownCard extends StatelessWidget {
           const SizedBox(height: 8),
           if (salary.monthlySalary != null)
             Text(
-              'of \$${salary.monthlySalary!.toStringAsFixed(0)}/mo',
+              'of GH₵ ${salary.monthlySalary!.toStringAsFixed(0)}/mo',
               style: TextStyle(color: colors.textSecondary, fontSize: 13),
             ),
           const SizedBox(height: 12),
@@ -353,7 +359,7 @@ class _EwaCard extends StatelessWidget {
                   style: TextStyle(color: colors.textTertiary, fontSize: 11),
                 ),
                 Text(
-                  '\$${dash.ewaAvailable.toStringAsFixed(2)}',
+                  'GH₵ ${dash.ewaAvailable.toStringAsFixed(2)}',
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontSize: 20,
@@ -780,25 +786,25 @@ class _FeedbackCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      f.giverName ?? 'Anonymous',
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
+                  Text(
+                    f.giverName ?? 'Anonymous',
+                    maxLines: 1,
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
                   ),
-                  if (f.comment != null)
-                    Text(
-                      f.comment!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 11,
-                      ),
-                    ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: f.comment == null
+                        ? const SizedBox.shrink()
+                        : Text(
+                            f.comment!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: colors.textTertiary,
+                              fontSize: 11,
+                            ),
+                          ),
+                  ),
                 ],
               ),
             ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 
@@ -54,7 +55,10 @@ class WorkerFeedbackScreen extends ConsumerWidget {
               feedback.map((f) => f.rating).reduce((a, b) => a + b) /
               feedback.length;
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: navBandScrollPadding(
+              context,
+              base: const EdgeInsets.all(16),
+            ),
             children: [
               Container(
                 padding: const EdgeInsets.all(16),

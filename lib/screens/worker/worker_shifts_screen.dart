@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/employee_models.dart';
@@ -48,7 +49,10 @@ class WorkerShiftsScreen extends ConsumerWidget {
             );
           }
           return ListView.builder(
-            padding: const EdgeInsets.all(16),
+            padding: navBandScrollPadding(
+              context,
+              base: const EdgeInsets.all(16),
+            ),
             itemCount: shifts.length,
             itemBuilder: (context, i) {
               final shift = shifts[i];

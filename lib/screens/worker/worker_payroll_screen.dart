@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/models/employee_models.dart';
@@ -52,7 +53,10 @@ class WorkerPayrollScreen extends ConsumerWidget {
             );
           }
           return ListView.builder(
-            padding: const EdgeInsets.all(16),
+            padding: navBandScrollPadding(
+              context,
+              base: const EdgeInsets.all(16),
+            ),
             itemCount: records.length,
             itemBuilder: (context, i) {
               final r = records[i];
@@ -132,7 +136,7 @@ class _PayrollTile extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '\$${record.grossAmount.toStringAsFixed(2)}',
+                      'GH₵ ${record.grossAmount.toStringAsFixed(2)}',
                       style: TextStyle(
                         color: colors.textPrimary,
                         fontSize: 15,
@@ -155,7 +159,7 @@ class _PayrollTile extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '-\$${record.ewaDeducted!.toStringAsFixed(2)}',
+                        '-GH₵ ${record.ewaDeducted!.toStringAsFixed(2)}',
                         style: TextStyle(color: colors.warning, fontSize: 13),
                       ),
                     ],
@@ -173,7 +177,7 @@ class _PayrollTile extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '\$${record.netAmount.toStringAsFixed(2)}',
+                      'GH₵ ${record.netAmount.toStringAsFixed(2)}',
                       style: TextStyle(
                         color: colors.success,
                         fontSize: 15,

@@ -25,6 +25,8 @@ import 'package:azaman/demo/demo_catalog.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/demo_wallet.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/widgets/worker/workplace_switcher.dart';
 import 'package:azaman/router/app_router.dart';
 
 /// Wraps the app's [ProviderScope] so "Reset demo data" can start every
@@ -191,6 +193,16 @@ void applyDemoLaunchEdition(WidgetRef ref, bool on) {
       : <LaunchFeature>{};
 }
 
+/// Turns the demo employee on or off and tells the app to ask again who the
+/// member works for, so the Workplace rows and the hub appear or go at once.
+void applyDemoWorkMode(WidgetRef ref, bool on) {
+  DemoState.instance.workMode = on;
+  // Back to the first job, then every worker screen asks again.
+  ref.read(activeWorkplaceProvider.notifier).state = null;
+  ref.invalidate(myWorkplacesProvider);
+  refreshWorkerData(ref);
+}
+
 class DemoMenuSheet extends ConsumerWidget {
   const DemoMenuSheet({super.key});
 
@@ -227,6 +239,19 @@ class DemoMenuSheet extends ConsumerWidget {
                 ),
                 value: state.launchEdition,
                 onChanged: (v) => applyDemoLaunchEdition(ref, v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Work mode (employee)'),
+                subtitle: Text(
+                  state.workMode
+                      ? 'On: you are a general manager at five places (Eat, Shop, Stay, Ride, Fuel). Workplace shows '
+                            'in Settings and the drawer, and the worker hub '
+                            'opens with shifts, pay, team and time off.'
+                      : 'Off: you work nowhere, so there is no Work mode.',
+                ),
+                value: state.workMode,
+                onChanged: (v) => applyDemoWorkMode(ref, v),
               ),
               const Divider(),
               const SizedBox(height: 4),
