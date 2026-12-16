@@ -258,6 +258,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       username: DemoSeedData.demoUsername,
       email: 'kwesi.mensah@demo.azaman.app',
       token: DemoSeedData.demoToken,
+      profilePictureUrl: DemoSeedData.demoAvatar,
       role: 'USER',
       azmBalance: 12450.00,
       availableBalance: 12450.00,

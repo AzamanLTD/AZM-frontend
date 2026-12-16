@@ -24,6 +24,33 @@ void main() {
     expect(friends.contains(me['profilePictureUrl']), isFalse);
   });
 
+  test('every demo person has a drawn picture, stable per name', () {
+    for (final n in [
+      'Pyrax',
+      'Bella',
+      'Lamar',
+      'Ibrah',
+      'Alfred',
+      'adwoa_boateng',
+      'crypto_gh',
+      'someone_new',
+    ]) {
+      final url = DemoSeedData.avatarFor(n);
+      expect(isArtUrl(url), isTrue, reason: n);
+      expect(azArtFromUrl(url), isA<AzAvatarArt>(), reason: n);
+      expect(DemoSeedData.avatarFor(n), url);
+    }
+    expect(DemoSeedData.avatarFor('Pyrax'), DemoSeedData.demoAvatar);
+    final named = [
+      'Bella',
+      'Lamar',
+      'Ibrah',
+      'Alfred',
+      'adwoa_boateng',
+    ].map(DemoSeedData.avatarFor).toSet();
+    expect(named.length, 5, reason: 'distinct pictures');
+  });
+
   testWidgets('every style paints without error in a squircle', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
