@@ -37,9 +37,10 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/susu_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/susu_service.dart';
-import 'package:azaman/widgets/az_pull_to_refresh.dart';
-import 'package:azaman/widgets/money/native_amount_display.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/susu/susu_circle_hero.dart';
 import 'package:azaman/widgets/susu/susu_wheel.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class SusuDashboardScreen extends ConsumerWidget {
   final String susuId;
@@ -53,132 +54,117 @@ class SusuDashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final nowFn = this.nowFn;
-    final colors = ref.watch(themeProvider).colors;
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
+    final colors = tone.lower;
     final detail = ref.watch(susuDetailV2Provider(susuId));
     final members = ref.watch(susuMembersProvider(susuId));
     final cycles = ref.watch(susuCyclesProvider(susuId));
     final me = ref.watch(currentUserProvider).value;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: colors.textPrimary, size: 18),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/susu');
-            }
-          },
-        ),
-        title: detail.maybeWhen(
-          data: (s) => Text(
-            s.name,
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          orElse: () => Text(
-            'Susu',
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 17,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
+    return AzTwoToneFrame(
+      title: detail.maybeWhen(data: (s) => s.name, orElse: () => 'Susu'),
+      showBack: true,
+      onBack: () {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/susu');
+        }
+      },
+      doodles: DoodlePage.susu,
+      onRefresh: () async {
+        // Force-refresh all four data streams in parallel.
+        ref.invalidate(susuDetailV2Provider(susuId));
+        ref.invalidate(susuMembersProvider(susuId));
+        ref.invalidate(susuCyclesProvider(susuId));
+        await Future.wait([
+          ref.read(susuDetailV2Provider(susuId).future),
+          ref.read(susuMembersProvider(susuId).future),
+          ref.read(susuCyclesProvider(susuId).future),
+        ]);
+      },
+      upper: (context, tone) => detail.when(
+        loading: () => const SizedBox(height: 180),
+        error: (e, _) => const SizedBox(height: 24),
+        data: (susu) => SusuCircleHero(
+          susu: susu,
+          members: _bestMembers(susu, members.valueOrNull),
+          cycles: cycles.valueOrNull ?? susu.cycles,
+          tone: tone,
+          meUserId: me?.id,
         ),
       ),
-      body: SafeArea(
-        child: AzPullToRefresh(
-          color: colors.warning,
-          onRefresh: () async {
-            // Force-refresh all four data streams in parallel.
-            ref.invalidate(susuDetailV2Provider(susuId));
-            ref.invalidate(susuMembersProvider(susuId));
-            ref.invalidate(susuCyclesProvider(susuId));
-            await Future.wait([
-              ref.read(susuDetailV2Provider(susuId).future),
-              ref.read(susuMembersProvider(susuId).future),
-              ref.read(susuCyclesProvider(susuId).future),
-            ]);
-          },
-          child: detail.when(
-            loading: () =>
-                Center(child: CircularProgressIndicator(color: colors.warning)),
-            error: (e, _) => _ErrorView(error: e, colors: colors),
-            data: (susu) => ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-              children: [
-                _Hero(susu: susu, colors: colors)
-                    .animate()
-                    .fadeIn(duration: 320.ms)
-                    .slideY(begin: 0.05, end: 0),
-                const SizedBox(height: 18),
-                _SectionTitle('Payout wheel', colors: colors),
-                const SizedBox(height: 8),
-                SusuWheel(
-                  members: _bestMembers(susu, members.valueOrNull),
-                  cycles: cycles.valueOrNull ?? const [],
-                  totalSlots: susu.totalCycles,
-                  meUserId: me?.id,
-                  nowFn: nowFn,
-                ),
-                if (susu.status == SusuStatus.completed)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: _CompletionCelebrationCard(
-                      susu: susu,
-                      colors: colors,
-                    ),
+      lower: (context, tone) => detail.when(
+        loading: () => Padding(
+          padding: const EdgeInsets.all(48),
+          child: Center(
+            child: CircularProgressIndicator(color: tone.lower.textPrimary),
+          ),
+        ),
+        error: (e, _) => _ErrorView(error: e, colors: colors),
+        data: (susu) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _SectionTitle('Payout wheel', colors: colors),
+              const SizedBox(height: 8),
+              SusuWheel(
+                members: _bestMembers(susu, members.valueOrNull),
+                cycles: cycles.valueOrNull ?? const [],
+                totalSlots: susu.totalCycles,
+                meUserId: me?.id,
+                nowFn: nowFn,
+              ),
+              if (susu.status == SusuStatus.completed)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: _CompletionCelebrationCard(
+                    susu: susu,
+                    colors: colors,
                   ),
-                if (susu.status == SusuStatus.frozenDispute)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: _FrozenBanner(susu: susu, colors: colors),
-                  ),
-                if (susu.status == SusuStatus.configuring &&
-                    _isPendingContractFor(me?.id, members.value))
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: _AcceptContractCta(susuId: susu.id, colors: colors),
-                  ),
-                const SizedBox(height: 16),
-                _UpcomingCycleCard(
-                  susu: susu,
-                  cycles: cycles.valueOrNull ?? const [],
-                  members: _bestMembers(susu, members.valueOrNull),
-                  meId: me?.id,
-                  meAvailableBalance: me?.availableBalance ?? 0.0,
-                  colors: colors,
                 ),
-                if (susu.status == SusuStatus.active) ...[
-                  const SizedBox(height: 12),
-                  _AutoRetainCard(susuId: susu.id, colors: colors),
-                ],
-                const SizedBox(height: 18),
-                _SectionTitle('Members', colors: colors),
-                const SizedBox(height: 8),
-                _MembersRoster(
-                  members: _bestMembers(susu, members.valueOrNull),
-                  meUserId: me?.id,
-                  colors: colors,
+              if (susu.status == SusuStatus.frozenDispute)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: _FrozenBanner(susu: susu, colors: colors),
                 ),
-                const SizedBox(height: 18),
-                _SectionTitle('Cycle schedule', colors: colors),
-                const SizedBox(height: 8),
-                _CycleSchedule(
-                  cycles: cycles,
-                  members: _bestMembers(susu, members.valueOrNull),
-                  colors: colors,
+              if (susu.status == SusuStatus.configuring &&
+                  _isPendingContractFor(me?.id, members.value))
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: _AcceptContractCta(susuId: susu.id, colors: colors),
                 ),
+              const SizedBox(height: 16),
+              _UpcomingCycleCard(
+                susu: susu,
+                cycles: cycles.valueOrNull ?? const [],
+                members: _bestMembers(susu, members.valueOrNull),
+                meId: me?.id,
+                meAvailableBalance: me?.availableBalance ?? 0.0,
+                colors: colors,
+              ),
+              if (susu.status == SusuStatus.active) ...[
+                const SizedBox(height: 12),
+                _AutoRetainCard(susuId: susu.id, colors: colors),
               ],
-            ),
+              const SizedBox(height: 18),
+              _SectionTitle('Members', colors: colors),
+              const SizedBox(height: 8),
+              _MembersRoster(
+                members: _bestMembers(susu, members.valueOrNull),
+                meUserId: me?.id,
+                colors: colors,
+              ),
+              const SizedBox(height: 18),
+              _SectionTitle('Cycle schedule', colors: colors),
+              const SizedBox(height: 8),
+              _CycleSchedule(
+                cycles: cycles,
+                members: _bestMembers(susu, members.valueOrNull),
+                colors: colors,
+              ),
+            ],
           ),
         ),
       ),
@@ -204,101 +190,6 @@ class SusuDashboardScreen extends ConsumerWidget {
         .where((m) => m.userId.toString() == meId.toString())
         .firstOrNull;
     return my?.status == SusuMemberStatus.pendingContract;
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _Hero extends ConsumerWidget {
-  final SusuDetail susu;
-  final AzamanColors colors;
-  const _Hero({required this.susu, required this.colors});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final pool = susu.contributionUsdc * susu.totalCycles;
-    final (label, color) = switch (susu.status) {
-      SusuStatus.configuring => ('PENDING', colors.warning),
-      SusuStatus.active => ('ACTIVE', colors.success),
-      SusuStatus.completed => ('COMPLETED', colors.accent),
-      SusuStatus.cancelled => ('CANCELLED', colors.textTertiary),
-      SusuStatus.frozenDispute => ('FROZEN', colors.danger),
-      SusuStatus.unknown => ('—', colors.textTertiary),
-    };
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            color.withValues(alpha: 0.18),
-            colors.accent.withValues(alpha: 0.05),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: color.withValues(alpha: 0.30), width: 0.8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.account_balance_outlined, color: color, size: 18),
-              const SizedBox(width: 6),
-              Text(
-                'Susu · ${susu.frequency.label}',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(
-                    color: color.withValues(alpha: 0.30),
-                    width: 0.7,
-                  ),
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.0,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          // The susu pool is a native-USDC record: GHS leads only as an
-          // honestly-labelled current estimate at the fresh oracle rate.
-          // Stacked (not inline) because a 28px two-part line would
-          // truncate its own honesty; the support line sits below at
-          // reading size, where the caveat can never be cut off.
-          NativeAmountDisplay(
-            key: const ValueKey('susu-pool-amount'),
-            amountUsdc: pool,
-            primaryStyle: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 28,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -1,
-            ),
-          ),
-          Text(
-            'Pool · ${susu.totalCycles} cycles · '
-            '${susu.contributionUsdc.toStringAsFixed(2)} USDC per cycle',
-            style: TextStyle(color: colors.textTertiary, fontSize: 11),
-          ),
-        ],
-      ),
-    );
   }
 }
 
