@@ -180,6 +180,7 @@ class TicketDetail {
         metadata: {
           if (ghs != null) 'amountGhs': ghs,
           'direction': outbound ? 'out' : 'in',
+          'feeUnknown': true,
           if (peer.known) 'counterparty': peer.name,
           if (note != null) 'description': note,
           if (method != null) 'provider': method,

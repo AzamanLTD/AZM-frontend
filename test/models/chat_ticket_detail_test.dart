@@ -173,6 +173,7 @@ void main() {
     expect(e.party, 'Bella');
     expect(e.status.name, 'completed');
     expect(e.reference, 'AZM-REQ-1');
+    expect(e.feeGhs, isNull, reason: 'the thread does not know the fee');
   });
 
   test('share text names the state and never a reference it lacks', () {
