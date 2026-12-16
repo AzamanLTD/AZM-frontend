@@ -65,6 +65,7 @@ import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/screens/saved_wallets_screen.dart' show AddPayoutSheet;
 import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/widgets/az_code_boxes.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 
 // =============================================================================
@@ -1811,26 +1812,12 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
           const SizedBox(height: 18),
           _PanelCard(
             colors: colors,
-            child: TextField(
+            child: AzCodeBoxes(
               controller: _otpController,
-              keyboardType: TextInputType.number,
+              length: 6,
               autofocus: true,
-              maxLength: 6,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 4,
-              ),
-              decoration: InputDecoration(
-                counterText: '',
-                hintText: '••••••',
-                hintStyle: TextStyle(
-                  color: colors.textTertiary,
-                  letterSpacing: 4,
-                ),
-                border: InputBorder.none,
-              ),
+              obscure: false,
+              oneTimeCode: true,
             ),
           ),
           const SizedBox(height: 18),
