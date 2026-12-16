@@ -13,6 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/data/demo_seed_data.dart';
+import 'package:azaman/launch/launch_edition.dart'
+    show launchEditionServerProvider;
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -41,8 +43,14 @@ Widget _host(
   Widget child, {
   bool unlocked = true,
   AzTier tier = AzTier.still,
+  bool launch = false,
 }) => ProviderScope(
-  overrides: [fixedTier(tier), if (unlocked) unlockedMoneyAccess()],
+  overrides: [
+    fixedTier(tier),
+    if (unlocked) unlockedMoneyAccess(),
+    // The full edition unless a test asks for the launch edition.
+    launchEditionServerProvider.overrideWith((ref) => launch),
+  ],
   child: MaterialApp(
     theme: ThemeProvider.getThemeData(AzamanTheme.light),
     home: Scaffold(body: Center(child: child)),
@@ -422,6 +430,41 @@ void main() {
         ),
       );
       expect(tester.hasRunningAnimations, isFalse);
+    });
+  });
+
+  group('launch edition', () {
+    testWidgets('a request and a split do not appear, and leave no gap', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(_bubble(_finance(_split)), launch: true));
+      expect(find.byKey(const ValueKey('chat-finance-split')), findsNothing);
+      expect(find.byType(ChatFinanceMomentCard), findsNothing);
+      expect(find.text('Pay'), findsNothing);
+      expect(find.byType(ElevatedButton), findsNothing);
+    });
+
+    testWidgets('a receipt (a payment already confirmed) still shows', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          _bubble(
+            _finance({
+              'financeMoment': 'receipt',
+              'amountGhs': '64.50',
+              'status': 'PAID',
+            }),
+          ),
+          launch: true,
+        ),
+      );
+      expect(find.byType(ChatFinanceMomentCard), findsOneWidget);
+    });
+
+    testWidgets('with the edition off the split card shows', (tester) async {
+      await tester.pumpWidget(_host(_bubble(_finance(_split))));
+      expect(find.byKey(const ValueKey('chat-finance-split')), findsOneWidget);
     });
   });
 

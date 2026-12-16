@@ -17,6 +17,8 @@
 //     request, bill or split that is still open says "Waiting", never "Sent";
 //   * progress ("2 of 4 paid") is counted only from per-person states the
 //     server sent; with none it reads "—";
+//   * while Send and request waits (launch edition) a request or split card
+//     is not built at all, so nothing here can start a payment;
 //   * the amount follows the same privacy mask as every other money surface.
 //
 // Effects: the progress bar fills in Full and Lite, and is drawn full-size in
@@ -28,6 +30,7 @@ import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/shared_bill_models.dart' show ghsOrDash;
 import 'package:azaman/providers/money_access_provider.dart';
@@ -291,6 +294,12 @@ class ChatFinanceMomentCard extends ConsumerWidget {
         ChatTone.of(ref.watch(themeProvider));
     final masked = !ref.watch(moneyAccessProvider).canViewMoney;
     final tier = azTierOf(context, ref);
+    // Launch edition: while sending waits, a request or split card does not
+    // appear at all (a receipt is a record, not an action, and stays).
+    if (ref.watch(featureLockedProvider(LaunchFeature.send)) &&
+        data.kind != ChatFinanceKind.receipt) {
+      return const SizedBox.shrink();
+    }
     final paid = data.confirmedPaid;
     final amount = masked
         ? 'GH₵ ••••'

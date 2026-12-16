@@ -23,22 +23,20 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import 'package:azaman/launch/glass/glass_hint.dart';
 import 'package:azaman/launch/launch_edition.dart';
-import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/recipient_discovery_service.dart';
 import 'package:azaman/widgets/home/money_route_guard.dart';
-import 'package:azaman/widgets/money_stage/money_stage.dart' show AzStageRoundButton;
+import 'package:azaman/widgets/money_stage/money_stage.dart'
+    show AzStageRoundButton;
 import 'package:azaman/widgets/profile/az_profile_header.dart';
 import 'package:azaman/providers/chat_profile_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -102,19 +100,21 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
 
     return Scaffold(
       backgroundColor: profile == null ? Colors.transparent : colors.background,
-      appBar: profile != null ? null : AppBar(
-        backgroundColor: colors.surface,
-        elevation: 0,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-        title: Text(
-          'Chat Profile',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-      ),
+      appBar: profile != null
+          ? null
+          : AppBar(
+              backgroundColor: colors.surface,
+              elevation: 0,
+              iconTheme: IconThemeData(color: colors.textPrimary),
+              title: Text(
+                'Chat Profile',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
       body: state.profileLoading && profile == null
           ? Center(child: CircularProgressIndicator(color: colors.accent))
           : (profile == null
@@ -128,12 +128,6 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
                 : Column(
                     children: [
                       _header(profile, colors),
-                      // Launch edition: a quiet hint, no lock.
-                      const GlassHintRow(
-                        feature: LaunchFeature.bills,
-                        label: 'Split a bill together — opening soon',
-                        margin: EdgeInsets.fromLTRB(20, 12, 20, 0),
-                      ),
                       Container(
                         margin: const EdgeInsets.fromLTRB(20, 12, 20, 8),
                         padding: const EdgeInsets.all(4),
@@ -234,10 +228,13 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
 
   Widget _header(ChatProfileResponse profile, AzamanColors colors) {
     final f = profile.friend;
-    final username = f.username.isNotEmpty ? f.username : widget.fallbackUsername;
+    final username = f.username.isNotEmpty
+        ? f.username
+        : widget.fallbackUsername;
     final nickname = profile.myNicknameForFriend;
     final hasNickname = nickname != null && nickname.isNotEmpty;
     final kycVerified = f.kycStatus == 'VERIFIED';
+    final sendWaits = ref.watch(featureLockedProvider(LaunchFeature.send));
     return AzProfileHeader(
       seed: f.id,
       name: hasNickname ? nickname : username,
@@ -253,13 +250,27 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
         semanticsLabel: 'More',
       ),
       chips: [
-        AzProfileChip(icon: Icons.handshake_outlined, label: 'Friends since ${_monthYear(profile.friendSince)}'),
+        AzProfileChip(
+          icon: Icons.handshake_outlined,
+          label: 'Friends since ${_monthYear(profile.friendSince)}',
+        ),
         if (f.isVerifiedVendor)
-          AzProfileChip(icon: Icons.storefront_outlined, label: 'Verified vendor', tone: colors.accent)
+          AzProfileChip(
+            icon: Icons.storefront_outlined,
+            label: 'Verified vendor',
+            tone: colors.accent,
+          )
         else if (kycVerified)
-          AzProfileChip(icon: Icons.verified_outlined, label: 'Verified', tone: colors.success),
+          AzProfileChip(
+            icon: Icons.verified_outlined,
+            label: 'Verified',
+            tone: colors.success,
+          ),
         if (f.loyaltyTier != null && f.loyaltyTier!.isNotEmpty)
-          AzProfileChip(icon: Icons.workspace_premium_outlined, label: _title(f.loyaltyTier!)),
+          AzProfileChip(
+            icon: Icons.workspace_premium_outlined,
+            label: _title(f.loyaltyTier!),
+          ),
       ],
       stats: [
         AzProfileStat(
@@ -267,21 +278,30 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
           label: 'Completed',
           onTap: () => _showTrustBreakdown(profile),
         ),
-        AzProfileStat(value: f.rating != null ? f.rating!.toStringAsFixed(1) : '\u2014', label: 'Rating'),
-        AzProfileStat(value: '${profile.mutualTradesCompleted}', label: 'Mutual'),
+        AzProfileStat(
+          value: f.rating != null ? f.rating!.toStringAsFixed(1) : '\u2014',
+          label: 'Rating',
+        ),
+        AzProfileStat(
+          value: '${profile.mutualTradesCompleted}',
+          label: 'Mutual',
+        ),
       ],
       actions: [
-        AzProfileAction(
-          key: const ValueKey('profile-send'),
-          label: 'Send',
-          icon: Icons.arrow_upward_rounded,
-          primary: true,
-          onTap: () => _send(profile),
-        ),
+        // Launch edition: Send does not appear while it waits.
+        if (!sendWaits)
+          AzProfileAction(
+            key: const ValueKey('profile-send'),
+            label: 'Send',
+            icon: Icons.arrow_upward_rounded,
+            primary: true,
+            onTap: () => _send(profile),
+          ),
         AzProfileAction(
           key: const ValueKey('profile-message'),
           label: 'Message',
           icon: Icons.chat_bubble_outline_rounded,
+          primary: sendWaits,
           onTap: () {
             AzamanHaptics.nav();
             if (widget.onMessage != null) {
@@ -298,22 +318,21 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   /// Send to this friend: the shared money stage, behind the money lock.
   void _send(ChatProfileResponse profile) {
     AzamanHaptics.nav();
-    // Launch edition: sending waits; show the breakable glass instead.
-    if (ref.read(featureLockedProvider(LaunchFeature.send))) {
-      context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
-      return;
-    }
     final f = profile.friend;
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => MoneyRouteGuard(
-        child: SendMoneyScreen.toFriend(
-          recipient: SendRecipient.friend(
-            username: f.username.isNotEmpty ? f.username : widget.fallbackUsername,
-            friendshipId: widget.friendshipId,
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MoneyRouteGuard(
+          child: SendMoneyScreen.toFriend(
+            recipient: SendRecipient.friend(
+              username: f.username.isNotEmpty
+                  ? f.username
+                  : widget.fallbackUsername,
+              friendshipId: widget.friendshipId,
+            ),
           ),
         ),
       ),
-    ));
+    );
   }
 
   Future<void> _openMore(ChatProfileResponse profile) async {
@@ -332,18 +351,27 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
             const SizedBox(height: 8),
             ListTile(
               leading: Icon(Icons.edit_outlined, color: colors.textPrimary),
-              title: Text('Set nickname', style: TextStyle(color: colors.textPrimary)),
+              title: Text(
+                'Set nickname',
+                style: TextStyle(color: colors.textPrimary),
+              ),
               onTap: () => Navigator.pop(sheet, 'nickname'),
             ),
             ListTile(
               leading: Icon(Icons.task_alt_outlined, color: colors.textPrimary),
-              title: Text('How trust is counted', style: TextStyle(color: colors.textPrimary)),
+              title: Text(
+                'How trust is counted',
+                style: TextStyle(color: colors.textPrimary),
+              ),
               onTap: () => Navigator.pop(sheet, 'trust'),
             ),
             ListTile(
               key: const ValueKey('profile-remove-friend'),
               leading: Icon(Icons.person_remove_outlined, color: colors.danger),
-              title: Text('Remove friend', style: TextStyle(color: colors.danger)),
+              title: Text(
+                'Remove friend',
+                style: TextStyle(color: colors.danger),
+              ),
               onTap: () => Navigator.pop(sheet, 'remove'),
             ),
             const SizedBox(height: 8),
@@ -366,21 +394,35 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   /// confirmed first and never silent.
   Future<void> _confirmRemove(ChatProfileResponse profile) async {
     final colors = ref.read(themeProvider).colors;
-    final name = profile.friend.username.isNotEmpty ? profile.friend.username : widget.fallbackUsername;
+    final name = profile.friend.username.isNotEmpty
+        ? profile.friend.username
+        : widget.fallbackUsername;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: colors.surface,
-        title: Text('Remove $name?', style: TextStyle(color: colors.textPrimary)),
+        title: Text(
+          'Remove $name?',
+          style: TextStyle(color: colors.textPrimary),
+        ),
         content: Text(
           'You will no longer be friends. To chat or send money again, one of you has to send a new friend request.',
           style: TextStyle(color: colors.textSecondary, fontSize: 13),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text('Remove', style: TextStyle(color: colors.danger, fontWeight: FontWeight.w700)),
+            child: Text(
+              'Remove',
+              style: TextStyle(
+                color: colors.danger,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
           ),
         ],
       ),
@@ -400,19 +442,35 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
       Navigator.of(context).popUntil((r) => r.isFirst);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not remove this friend. Try again.')),
+        const SnackBar(
+          content: Text('Could not remove this friend. Try again.'),
+        ),
       );
     }
   }
 
   String _monthYear(DateTime dt) {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
     return '${months[dt.month - 1]} ${dt.year}';
   }
 
   String _title(String raw) => raw.isEmpty
       ? raw
-      : raw[0].toUpperCase() + raw.substring(1).toLowerCase().replaceAll('_', ' ');
+      : raw[0].toUpperCase() +
+            raw.substring(1).toLowerCase().replaceAll('_', ' ');
 
   Future<void> _editNickname(ChatProfileResponse profile) async {
     final colors = ref.read(themeProvider).colors;

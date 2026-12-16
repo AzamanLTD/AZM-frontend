@@ -1,7 +1,7 @@
 // =============================================================================
 // AZAMAN — THE "GET EARLY ACCESS" SHEET
 //
-// What waits behind the glass, and what the soft hints open. One simple form:
+// What the early-access screen opens. One simple form:
 //
 //   [Notify me]  ->  Saving…  ->  You're on the list
 //                             ->  Could not save. Try again.
@@ -21,7 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/launch/early_access_signup.dart';
-import 'package:azaman/launch/glass/glass_feature_style.dart';
+import 'package:azaman/launch/early_access/launch_feature_style.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -80,7 +80,7 @@ class _EarlyAccessSheetState extends ConsumerState<EarlyAccessSheet> {
   Widget build(BuildContext context) {
     final signedIn = ref.watch(earlyAccessSignedInProvider);
     final tone = AzTwoTone.of(ref.watch(themeProvider));
-    final style = GlassFeatureStyle.of(feature);
+    final style = LaunchFeatureStyle.of(feature);
     final phase = ref.watch(earlyAccessSignupProvider).phaseOf(feature);
     final ink = tone.upper.textPrimary;
     final second = tone.upper.textSecondary;

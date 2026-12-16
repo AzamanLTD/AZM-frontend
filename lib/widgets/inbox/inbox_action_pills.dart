@@ -62,10 +62,15 @@ class InboxActionPills extends StatelessWidget {
     super.key,
     required this.tone,
     required this.onAction,
+    this.actions = InboxAction.values,
   });
 
   final InboxTone tone;
   final ValueChanged<InboxAction> onAction;
+
+  /// The pills to show, in order. The launch edition passes a shorter list: a
+  /// feature that waits has no pill at all.
+  final List<InboxAction> actions;
 
   /// The row's height: a 36dp icon disc inside a 48dp pill.
   static const double height = 48;
@@ -80,10 +85,10 @@ class InboxActionPills extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        itemCount: InboxAction.values.length,
+        itemCount: actions.length,
         separatorBuilder: (_, _) => const SizedBox(width: AzSpace.sm),
         itemBuilder: (context, i) {
-          final a = InboxAction.values[i];
+          final a = actions[i];
           return Semantics(
             button: true,
             label: a.semantics,

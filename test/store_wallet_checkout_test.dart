@@ -13,6 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart'
+    show launchEditionServerProvider;
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/screens/marketplace/cart_screen.dart';
@@ -374,6 +376,7 @@ void main() {
           overrides: [
             storefrontServiceProvider.overrideWithValue(svc),
             unlockedMoneyAccess(),
+            launchEditionServerProvider.overrideWith((ref) => false),
           ],
           child: const MaterialApp(
             home: CartScreen(secondFactorPrompt: _askCode),
@@ -544,6 +547,7 @@ void main() {
           overrides: [
             storefrontServiceProvider.overrideWithValue(svc),
             unlockedMoneyAccess(),
+            launchEditionServerProvider.overrideWith((ref) => false),
           ],
           child: const MaterialApp(
             home: StorefrontOrderHistoryScreen(secondFactorPrompt: _askCode),

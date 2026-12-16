@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -76,6 +77,8 @@ Future<void> _pumpDrawer(WidgetTester tester) async {
 
   final container = ProviderContainer(
     overrides: [
+      // The full edition: Accounts is a drawer row (the launch edition hides it).
+      launchEditionServerProvider.overrideWith((ref) => false),
       currentUserProvider.overrideWith((ref) => Stream.value(_verifiedUser())),
       myEmployeeProvider.overrideWith((ref) => Future.value(null)),
       myBusinessProvider.overrideWith((ref) => _IdleBusinessNotifier()),
@@ -167,7 +170,12 @@ void main() {
           MaterialApp(
             home: Builder(
               builder: (context) {
-                actions = buildHomePlusActions(context);
+                // The full edition's list; the launch edition's is covered in
+                // test/launch.
+                actions = buildHomePlusActions(
+                  context,
+                  isWaiting: (_) => false,
+                );
                 return const SizedBox.shrink();
               },
             ),
@@ -229,7 +237,10 @@ void main() {
           ProviderScope(child: MaterialApp.router(routerConfig: router)),
         );
 
-        final actions = buildHomePlusActions(shellContext);
+        final actions = buildHomePlusActions(
+          shellContext,
+          isWaiting: (_) => false,
+        );
 
         // Convert opens the real route — never a toast or preference flip.
         actions.firstWhere((a) => a.label == 'Convert').onTap();

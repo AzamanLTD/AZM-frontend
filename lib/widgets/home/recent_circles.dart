@@ -85,7 +85,11 @@ final recentCirclesProvider = Provider<List<RecentCircle>>((ref) {
   final now = DateTime.now();
 
   final susus = <RecentCircle>[];
-  final mine = ref.watch(susuListProvider).valueOrNull ?? const <SusuSummary>[];
+  // Launch edition: a feature that waits adds nothing here.
+  final susuWaits = ref.watch(featureLockedProvider(LaunchFeature.susu));
+  final mine = susuWaits
+      ? const <SusuSummary>[]
+      : ref.watch(susuListProvider).valueOrNull ?? const <SusuSummary>[];
   for (final s in mine) {
     if (s.status != SusuStatus.active) continue;
     final next = s.nextCycle;
@@ -168,7 +172,12 @@ final comingUpProvider = Provider<List<ComingUpItem>>((ref) {
   final now = DateTime.now();
   final items = <ComingUpItem>[];
 
-  final mine = ref.watch(susuListProvider).valueOrNull ?? const <SusuSummary>[];
+  // Launch edition: a feature that waits adds nothing here.
+  final susuWaits = ref.watch(featureLockedProvider(LaunchFeature.susu));
+  final billsWaits = ref.watch(featureLockedProvider(LaunchFeature.bills));
+  final mine = susuWaits
+      ? const <SusuSummary>[]
+      : ref.watch(susuListProvider).valueOrNull ?? const <SusuSummary>[];
   for (final s in mine) {
     final next = s.nextCycle;
     if (s.status != SusuStatus.active || next == null) continue;
@@ -186,7 +195,7 @@ final comingUpProvider = Provider<List<ComingUpItem>>((ref) {
   }
 
   // Bills the SERVER reports as outstanding; never inferred.
-  final bills = ref.watch(billsHubProvider).valueOrNull;
+  final bills = billsWaits ? null : ref.watch(billsHubProvider).valueOrNull;
   for (final b in bills?.outstanding ?? const <SavedBillAccount>[]) {
     items.add(
       ComingUpItem(
@@ -481,15 +490,11 @@ class RecentCircleBubble extends ConsumerWidget {
   }
 
   void _personSheet(BuildContext context, WidgetRef ref) {
+    // Launch edition: Send and Request do not appear while sending waits;
+    // Chat opens as usual.
+    final sendWaits = ref.read(featureLockedProvider(LaunchFeature.send));
     void go(ChatStartAction? action) {
       Navigator.of(context).pop();
-      // Launch edition: Send and Request wait; Chat opens as usual.
-      if (action != null &&
-          action != ChatStartAction.ticket &&
-          ref.read(featureLockedProvider(LaunchFeature.send))) {
-        context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
-        return;
-      }
       pushWithVerticalTransition(
         context,
         FriendChatScreen(
@@ -536,22 +541,24 @@ class RecentCircleBubble extends ConsumerWidget {
               const SizedBox(height: AzSpace.lg),
               Row(
                 children: [
-                  _SheetAction(
-                    key: const ValueKey('recent-person-send'),
-                    icon: HugeIconsSolid.moneySend01,
-                    label: 'Send',
-                    colors: colors,
-                    onTap: () => go(ChatStartAction.send),
-                  ),
-                  const SizedBox(width: AzSpace.sm),
-                  _SheetAction(
-                    key: const ValueKey('recent-person-request'),
-                    icon: HugeIconsSolid.moneyReceive01,
-                    label: 'Request',
-                    colors: colors,
-                    onTap: () => go(ChatStartAction.request),
-                  ),
-                  const SizedBox(width: AzSpace.sm),
+                  if (!sendWaits) ...[
+                    _SheetAction(
+                      key: const ValueKey('recent-person-send'),
+                      icon: HugeIconsSolid.moneySend01,
+                      label: 'Send',
+                      colors: colors,
+                      onTap: () => go(ChatStartAction.send),
+                    ),
+                    const SizedBox(width: AzSpace.sm),
+                    _SheetAction(
+                      key: const ValueKey('recent-person-request'),
+                      icon: HugeIconsSolid.moneyReceive01,
+                      label: 'Request',
+                      colors: colors,
+                      onTap: () => go(ChatStartAction.request),
+                    ),
+                    const SizedBox(width: AzSpace.sm),
+                  ],
                   _SheetAction(
                     key: const ValueKey('recent-person-chat'),
                     icon: HugeIconsSolid.bubbleChat,
@@ -815,7 +822,7 @@ class ComingUpStrip extends ConsumerWidget {
 
 // ── FILTER CHIPS ────────────────────────────────────────────────────────────
 
-class RecentFilterChips extends StatelessWidget {
+class RecentFilterChips extends ConsumerWidget {
   const RecentFilterChips({
     super.key,
     required this.selected,
@@ -828,17 +835,26 @@ class RecentFilterChips extends StatelessWidget {
   final AzamanColors colors;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Launch edition: no Susu or Bills chip while those features wait.
+    final filters = [
+      for (final f in RecentFilter.values)
+        if (!(f == RecentFilter.susu &&
+                ref.watch(featureLockedProvider(LaunchFeature.susu))) &&
+            !(f == RecentFilter.bills &&
+                ref.watch(featureLockedProvider(LaunchFeature.bills))))
+          f,
+    ];
     return SizedBox(
       height: 36,
       child: ListView.separated(
         key: const ValueKey('recent-filters'),
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
-        itemCount: RecentFilter.values.length,
+        itemCount: filters.length,
         separatorBuilder: (_, _) => const SizedBox(width: AzSpace.xs),
         itemBuilder: (context, i) {
-          final f = RecentFilter.values[i];
+          final f = filters[i];
           final on = f == selected;
           return Semantics(
             button: true,

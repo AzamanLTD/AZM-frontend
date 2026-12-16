@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/screens/accounts_screen.dart';
 import 'package:azaman/screens/bills/bills_saved_accounts_screen.dart';
@@ -62,7 +63,10 @@ Future<_Gateway> _pump(
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [billsGatewayProvider.overrideWithValue(fake)],
+      overrides: [
+        launchEditionServerProvider.overrideWith((ref) => false),
+        billsGatewayProvider.overrideWithValue(fake),
+      ],
       child: MaterialApp(home: home),
     ),
   );

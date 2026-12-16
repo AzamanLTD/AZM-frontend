@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway.dart';
@@ -157,7 +158,9 @@ class _TransitSeatSelectionScreenState
                 'Your cedi wallet does not cover this. Nothing was charged.',
               ),
               backgroundColor: colors.warning,
-              action: SnackBarAction(label: 'Add money', onPressed: _addMoney),
+              action: launchFeatureLockedOn(context, LaunchFeature.walletTools)
+                  ? null
+                  : SnackBarAction(label: 'Add money', onPressed: _addMoney),
             ),
           );
           return;
@@ -187,7 +190,9 @@ class _TransitSeatSelectionScreenState
             SnackBar(
               content: Text(proven!.message),
               backgroundColor: colors.warning,
-              action: SnackBarAction(label: 'Add money', onPressed: _addMoney),
+              action: launchFeatureLockedOn(context, LaunchFeature.walletTools)
+                  ? null
+                  : SnackBarAction(label: 'Add money', onPressed: _addMoney),
             ),
           );
           return;

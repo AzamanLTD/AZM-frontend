@@ -57,7 +57,7 @@ import 'package:azaman/screens/splash_screen.dart';
 import 'package:azaman/screens/auth/login_screen.dart';
 import 'package:azaman/onboarding_conversation/conversation_screen.dart';
 import 'package:azaman/screens/intro/app_intro_screen.dart';
-import 'package:azaman/launch/glass/launch_glass_screen.dart';
+import 'package:azaman/launch/early_access/coming_soon_screen.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/screens/bills/bills_add_account_screen.dart';
 import 'package:azaman/screens/bills/bills_home_screen.dart';
@@ -196,7 +196,7 @@ GoRouter _buildAppRouter() => GoRouter(
     }
     final path = state.uri.path;
     // Launch edition (plan C.3): a link to a feature that waits lands on the
-    // breakable-glass screen, before any other check (the Susu invite link is a
+    // early-access screen, before any other check (the Susu invite link is a
     // public route and is covered too). The screen behind it is never built.
     if (LaunchEdition.active) {
       final waiting = launchFeatureForPath(path);
@@ -266,14 +266,14 @@ GoRouter _buildAppRouter() => GoRouter(
       builder: (context, state) => const MainWrapper(),
     ),
 
-    // ── Launch edition: a feature that waits sits behind breakable glass ────────────
+    // ── Launch edition: a feature that waits has only the early-access screen ──
     GoRoute(
       path: '/coming-soon/:feature',
       name: AzRouteNames.comingSoon,
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: LaunchGlassScreen(
+        child: ComingSoonScreen(
           feature:
               LaunchFeature.byId(state.pathParameters['feature']) ??
               LaunchFeature.walletTools,

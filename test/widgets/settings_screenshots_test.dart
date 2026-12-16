@@ -17,6 +17,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:azaman/launch/launch_edition.dart'
+    show launchEditionServerProvider;
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/business_provider.dart';
@@ -44,9 +46,12 @@ Future<void> _loadFonts() async {
   if (_fontsLoaded) return;
   // The real production icon font (committed under test/goldens/fonts), so
   // icons render as on-device instead of placeholder boxes.
-  final icons = await File('test/goldens/fonts/MaterialIcons-Regular.otf').readAsBytes();
-  await (FontLoader('MaterialIcons')
-        ..addFont(Future<ByteData>.value(ByteData.view(Uint8List.fromList(icons).buffer))))
+  final icons = await File(
+    'test/goldens/fonts/MaterialIcons-Regular.otf',
+  ).readAsBytes();
+  await (FontLoader('MaterialIcons')..addFont(
+        Future<ByteData>.value(ByteData.view(Uint8List.fromList(icons).buffer)),
+      ))
       .load();
   final inter = await File('assets/fonts/Inter-Variable.ttf').readAsBytes();
   final interLoader = FontLoader('Inter')
@@ -139,6 +144,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          launchEditionServerProvider.overrideWith((ref) => false),
           themeProvider.overrideWith((ref) => tp),
           currentUserProvider.overrideWith((ref) => Stream.value(_demoUser())),
           myEmployeeProvider.overrideWith((ref) => Future.value(null)),
@@ -172,7 +178,14 @@ void main() {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Home', style: TextStyle(color: colors.textPrimary, fontSize: 28, fontWeight: FontWeight.w800)),
+                            Text(
+                              'Home',
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontSize: 28,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
                             const SizedBox(height: 20),
                             for (var i = 0; i < 4; i++)
                               Container(
@@ -230,6 +243,7 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
+          launchEditionServerProvider.overrideWith((ref) => false),
           themeProvider.overrideWith((ref) => tp),
           currentUserProvider.overrideWith((ref) => Stream.value(_demoUser())),
         ],

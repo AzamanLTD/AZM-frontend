@@ -22,7 +22,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
-import 'package:azaman/launch/glass/glass_hint.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/susu_provider.dart';
@@ -93,35 +92,33 @@ class GroupProfileScreen extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                 children: [
                   _Header(group: group, colors: colors),
-                  const SizedBox(height: 18),
-
                   // ── Susu initiation summary / CTA ──────────────────────
-                  if (isConfiguring && init != null)
-                    _InitiationSummary(
-                      groupId: groupId,
-                      init: init,
-                      iAmAdmin: iAmAdmin,
-                      colors: colors,
-                    )
-                  else if (init?.isActive == true)
-                    _ActiveSusuPreview(
-                      susuGroupId: init?.susuGroupId ?? group.susuGroupId ?? '',
-                      meUserId: me?.id,
-                      colors: colors,
-                    )
-                  else if (ref.watch(featureLockedProvider(LaunchFeature.susu)))
-                    // Launch edition: starting a Susu waits. A quiet hint
-                    // opens early access instead of the setup sheet.
-                    const GlassHintRow(
-                      feature: LaunchFeature.susu,
-                      label: 'Start a Susu group — opening soon',
-                    )
-                  else if (iAmAdmin)
-                    _InitiateCta(
-                      colors: colors,
-                      memberCount: group.members.length,
-                      onTap: () => _openInitiateSheet(context, ref, group),
-                    ),
+                  // Launch edition: while Susu waits none of this is built.
+                  if (!ref.watch(
+                    featureLockedProvider(LaunchFeature.susu),
+                  )) ...[
+                    const SizedBox(height: 18),
+                    if (isConfiguring && init != null)
+                      _InitiationSummary(
+                        groupId: groupId,
+                        init: init,
+                        iAmAdmin: iAmAdmin,
+                        colors: colors,
+                      )
+                    else if (init?.isActive == true)
+                      _ActiveSusuPreview(
+                        susuGroupId:
+                            init?.susuGroupId ?? group.susuGroupId ?? '',
+                        meUserId: me?.id,
+                        colors: colors,
+                      )
+                    else if (iAmAdmin)
+                      _InitiateCta(
+                        colors: colors,
+                        memberCount: group.members.length,
+                        onTap: () => _openInitiateSheet(context, ref, group),
+                      ),
+                  ],
 
                   const SizedBox(height: 18),
                   Row(

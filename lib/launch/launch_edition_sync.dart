@@ -7,7 +7,7 @@
 //
 // and feeds [launchEditionServerProvider] and [lockedFeaturesServerProvider]
 // in launch_edition.dart, so an admin's change decides which screens sit
-// behind the glass.
+// hidden.
 //
 //   * The last good answer is kept on the phone and applied at start, so the
 //     edition is right before the network answers and when it never does.
@@ -40,7 +40,7 @@ class LaunchEditionConfig {
 
   final bool launchEdition;
 
-  /// The features behind the glass. Empty when [launchEdition] is false.
+  /// The features hidden. Empty when [launchEdition] is false.
   final Set<LaunchFeature> locked;
 
   /// True when at least one feature waits.

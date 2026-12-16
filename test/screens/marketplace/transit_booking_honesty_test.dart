@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
@@ -167,6 +168,8 @@ Future<_FakeService> _pump(
   final svc = _FakeService(quote ?? _quote());
   final container = ProviderContainer(
     overrides: [
+      // The full edition: the Add money action exists.
+      launchEditionServerProvider.overrideWith((ref) => false),
       // These tests are about booking, holds and money: the classic top view
       // (no vehicle body) keeps them on the seat grid.
       seat3dCatalogueProvider.overrideWith(

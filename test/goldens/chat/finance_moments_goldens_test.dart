@@ -1,12 +1,13 @@
-// Captures of the three finance moments in a thread, in the launch edition
-// (request and split carry the Opening soon pill, the confirmed receipt does
-// not), light and dark. Rendered on Linux with the pinned Flutter; never
+// Captures of the three finance moments in a thread, with the edition off, so request and split show in full, light and dark. (In
+// the launch edition they are not built at all; the widget test covers that.) Rendered on Linux with the pinned Flutter; never
 // regenerate these on another OS.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart'
+    show launchEditionServerProvider;
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/chat/chat_finance_moment.dart';
@@ -31,6 +32,7 @@ ChatFinanceData _data(Map<String, dynamic> meta) => ChatFinanceData.fromMessage(
 Widget _thread() => ProviderScope(
   overrides: [
     fixedTier(AzTier.still),
+    launchEditionServerProvider.overrideWith((ref) => false),
     unlockedMoneyAccess(),
   ],
   child: Consumer(

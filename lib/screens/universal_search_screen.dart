@@ -14,6 +14,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -215,6 +216,12 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
     super.dispose();
   }
 
+  /// Launch edition: a page whose feature waits is not offered.
+  List<_QuickAction> _visibleQuickActions() => [
+    for (final a in _quickActions)
+      if (a.route == null || !ref.read(pathWaitsProvider(a.route!))) a,
+  ];
+
   void _performSearch(String query) {
     final q = query.toLowerCase().trim();
     if (q.isEmpty) {
@@ -225,7 +232,7 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
     final results = <SearchResult>[];
 
     // Search quick actions / pages
-    for (final action in _quickActions) {
+    for (final action in _visibleQuickActions()) {
       final titleMatch = action.title.toLowerCase().contains(q);
       final keywordMatch = action.keywords.any((k) => k.contains(q));
       if (titleMatch || keywordMatch) {
@@ -362,11 +369,12 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
   }
 
   Widget _buildQuickActions(AzamanColors colors) {
+    final actions = _visibleQuickActions();
     return ListView.builder(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: _quickActions.length,
+      itemCount: actions.length,
       itemBuilder: (context, index) {
-        final action = _quickActions[index];
+        final action = actions[index];
         return _SearchTile(
           icon: action.icon,
           iconColor: SearchCategory.pages.color,

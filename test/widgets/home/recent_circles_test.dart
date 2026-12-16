@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
@@ -101,6 +102,7 @@ final _groups = [
 ];
 
 List<Override> _overrides({List<String>? people, List<SusuSummary>? susus}) => [
+  launchEditionServerProvider.overrideWith((ref) => false),
   friendProvider.overrideWith(
     (ref) => _FakeFriends(ref, people ?? ['Ama', 'Kojo', 'Esi', 'Yaw']),
   ),

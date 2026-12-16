@@ -16,8 +16,11 @@
 //   3. the build default, [LaunchEdition.buildDefault]: true unless the app
 //      was compiled with `--dart-define=LAUNCH_EDITION=false`.
 //
-// The feature code is untouched and stays in the app. Switching the edition
-// off brings every screen back exactly as it was.
+// The feature code is untouched and stays in the app. While a feature waits it
+// does not APPEAR anywhere: no button, pill, tile, row or card is built for it
+// ([LaunchGate], [featureLockedProvider]). The only trace is its early-access
+// screen, reached by a link or the demo menu. Switching the edition off brings
+// every screen back exactly as it was.
 //
 // The switch only decides what the PHONE shows. It never opens a money action:
 // the server and the existing capability checks still decide that.
@@ -112,7 +115,7 @@ abstract final class LaunchEdition {
 
   /// Mirror of [launchEditionProvider] for the router. Starts at the build
   /// default so a link opened during start-up is already covered.
-  static bool active = buildDefault;
+  static bool active = buildDefault && !AppConfig.demoMode;
 
   /// Mirror of [lockedFeaturesServerProvider] for the router: null when the
   /// server has said nothing (every waiting feature is covered).
@@ -134,11 +137,14 @@ final lockedFeaturesServerProvider = StateProvider<Set<LaunchFeature>?>(
   (ref) => null,
 );
 
-/// True while the app is in the launch edition: the waiting features show
-/// the breakable glass instead of opening.
+/// True while the app is in the launch edition: the waiting features do not
+/// appear anywhere.
 final launchEditionProvider = Provider<bool>((ref) {
   final server = ref.watch(launchEditionServerProvider);
   if (server != null) return server;
+  // Demo mode starts with everything visible (owner, 16 Dec 2026); the demo
+  // menu switch turns the launch edition on to preview the hidden variant.
+  if (AppConfig.demoMode) return false;
   final previewFull =
       !AppConfig.isProduction &&
       ref.watch(labEnabledProvider(LabIds.fullEditionPreview));
@@ -146,8 +152,8 @@ final launchEditionProvider = Provider<bool>((ref) {
   return LaunchEdition.buildDefault;
 });
 
-/// True when [feature] specifically is behind the glass: the edition is on and
-/// the server (when it has spoken) lists the feature as locked.
+/// True when [feature] specifically waits: the edition is on and the server
+/// (when it has spoken) lists the feature as locked.
 final featureLockedProvider = Provider.family<bool, LaunchFeature>((
   ref,
   feature,
@@ -170,8 +176,8 @@ bool launchEditionOn(BuildContext context) {
   }
 }
 
-/// Per-feature twin of [launchEditionOn]: whether [feature] is behind the
-/// glass, for code that has no `ref`.
+/// Per-feature twin of [launchEditionOn]: whether [feature] waits, for code
+/// that has no `ref`.
 bool launchFeatureLockedOn(BuildContext context, LaunchFeature feature) {
   try {
     return ProviderScope.containerOf(
@@ -182,3 +188,37 @@ bool launchFeatureLockedOn(BuildContext context, LaunchFeature feature) {
     return LaunchEdition.buildDefault;
   }
 }
+
+/// True when the app address [path] belongs to a feature that waits (the same
+/// mapping the router uses, see [launchFeatureForPath]). Entry points that
+/// know only a destination use this to decide whether to exist.
+final pathWaitsProvider = Provider.family<bool, String>((ref, path) {
+  final feature = launchFeatureForPath(path);
+  return feature != null && ref.watch(featureLockedProvider(feature));
+});
+
+/// Builds [child] only while [feature] is released. While it waits nothing is
+/// built and nothing is painted: the widget has zero size, so a row or a flex
+/// parent closes the gap on its own (put separators inside [child] or use a
+/// filtered list when a gap would otherwise remain).
+class LaunchGate extends ConsumerWidget {
+  const LaunchGate({super.key, required this.feature, required this.child});
+
+  final LaunchFeature feature;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      ref.watch(featureLockedProvider(feature))
+      ? const SizedBox.shrink()
+      : child;
+}
+
+/// True when the Accounts page would be empty: it holds only the wallet rows
+/// (deposit accounts, payout destinations) and the saved-bills row, so it is
+/// left out of Settings and the drawer while both waiting features are locked.
+final accountsPageWaitsProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(featureLockedProvider(LaunchFeature.walletTools)) &&
+      ref.watch(featureLockedProvider(LaunchFeature.bills)),
+);

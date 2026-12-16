@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/utils/biometric_gate.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -449,11 +450,20 @@ class _State extends ConsumerState<PremiumMessageBubble>
     // not bubbles on a side: they carry the issuer's mark and need no avatar.
     if (msg.kind == MessageKind.billPayRequest &&
         BillPayRequest.fromMessageMetadata(msg.metadata) != null) {
+      if (ref.watch(featureLockedProvider(LaunchFeature.bills))) {
+        return const SizedBox.shrink();
+      }
       return BillPayRequestCard(message: msg, isMe: _isMe);
     }
 
     final finance = ChatFinanceData.fromMessage(msg);
     if (finance != null) {
+      // Launch edition: a request or split card does not appear while
+      // sending waits; the row closes up with no gap.
+      if (finance.kind != ChatFinanceKind.receipt &&
+          ref.watch(featureLockedProvider(LaunchFeature.send))) {
+        return const SizedBox.shrink();
+      }
       return ChatFinanceMomentCard(
         data: finance,
         isMe: _isMe,
@@ -482,6 +492,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
     // the normal text bubble chrome (2026-07-06).
     if (msg.kind == MessageKind.peerTransfer ||
         msg.kind == MessageKind.transferRequest) {
+      if (ref.watch(featureLockedProvider(LaunchFeature.send))) {
+        return const SizedBox.shrink();
+      }
       return ChatMoneyCard(
         amount: msg.amount,
         currency: msg.currency ?? 'GHS',

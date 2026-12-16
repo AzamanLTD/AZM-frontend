@@ -50,3 +50,14 @@ double navBandClearance(BuildContext context) =>
 /// overshoot feels like a miss. Every clearance-consuming surface adds this
 /// gap on top of [navBandClearance].
 const double kNavBandGap = 16;
+
+/// Scroll padding that clears the nav band: [base] with its bottom raised by
+/// [navBandClearance] plus [kNavBandGap]. The one helper every shell tab's
+/// ListView, GridView or CustomScrollView uses, so its last row can always be
+/// scrolled fully above the band and the + launcher.
+EdgeInsets navBandScrollPadding(
+  BuildContext context, {
+  EdgeInsets base = EdgeInsets.zero,
+}) => base.copyWith(
+  bottom: base.bottom + navBandClearance(context) + kNavBandGap,
+);

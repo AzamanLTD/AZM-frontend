@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/models/susu_model.dart';
 import 'package:azaman/models/user_model.dart';
@@ -104,6 +105,7 @@ Future<void> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        launchEditionServerProvider.overrideWith((ref) => false),
         themeProvider.overrideWith((ref) => tp),
         currentUserProvider.overrideWith((ref) => Stream.value(_me())),
         groupDetailProvider.overrideWith((ref, groupId) async => group),

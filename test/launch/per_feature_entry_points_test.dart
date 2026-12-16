@@ -1,6 +1,6 @@
 // Home pills, the + Receive entry and the Recent people sheet follow the
 // per-feature lock, not the single edition flag: when the server unlocks only
-// some features, only those open and the rest stay behind the glass.
+// some features, only those exist and the rest are not built at all.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,8 +62,8 @@ Future<List<String>> _pumpRouter(
       GoRoute(
         path: '/coming-soon/:feature',
         builder: (c, s) {
-          seen.add('glass:${s.pathParameters['feature']}');
-          return stub('glass');
+          seen.add('early-access:${s.pathParameters['feature']}');
+          return stub('early-access');
         },
       ),
       GoRoute(
@@ -116,40 +116,61 @@ void main() {
     });
   });
 
-  group('+ Receive', () {
-    Future<List<String>> tapReceive(
+  group('+ launcher actions', () {
+    Future<List<String>> labels(
       WidgetTester tester,
       List<Override> overrides,
     ) async {
-      final seen = await _pumpRouter(
+      late List<String> out;
+      await _pumpRouter(
         tester,
         overrides,
-        (context) => TextButton(
-          onPressed: () =>
-              buildHomePlusActions(context)
-                  .firstWhere((a) => a.label == 'Receive')
-                  .onTap(),
-          child: const Text('go'),
+        (context) => Consumer(
+          builder: (context, ref, _) {
+            out = [
+              for (final a in buildHomePlusActions(
+                context,
+                isWaiting: (f) => ref.watch(featureLockedProvider(f)),
+              ))
+                a.label,
+            ];
+            return const SizedBox.shrink();
+          },
         ),
       );
-      await tester.tap(find.text('go'));
-      await tester.pumpAndSettle();
-      return seen;
+      return out;
     }
 
-    testWidgets('wallet tools locked: the glass opens', (tester) async {
-      final seen = await tapReceive(tester, _lock(null));
-      expect(seen, ['glass:wallet-tools']);
+    testWidgets('everything waiting: no action exists at all', (tester) async {
+      expect(await labels(tester, _lock(null)), isEmpty);
     });
 
-    testWidgets('only Save locked: Receive opens', (tester) async {
-      final seen = await tapReceive(tester, _lock({LaunchFeature.save}));
-      expect(seen, ['receive']);
+    testWidgets('only Save locked: every money action is offered', (
+      tester,
+    ) async {
+      expect(await labels(tester, _lock({LaunchFeature.save})), [
+        'Send',
+        'Receive',
+        'Add Cash',
+        'Withdraw',
+        'Convert',
+      ]);
     });
 
-    testWidgets('full unlock: Receive opens', (tester) async {
-      final seen = await tapReceive(tester, _lock(null, edition: false));
-      expect(seen, ['receive']);
+    testWidgets('only wallet tools locked: just Send remains', (tester) async {
+      expect(await labels(tester, _lock({LaunchFeature.walletTools})), [
+        'Send',
+      ]);
+    });
+
+    testWidgets('full unlock: the whole list', (tester) async {
+      expect(await labels(tester, _lock(null, edition: false)), [
+        'Send',
+        'Receive',
+        'Add Cash',
+        'Withdraw',
+        'Convert',
+      ]);
     });
   });
 
@@ -161,11 +182,11 @@ void main() {
       friendId: 7,
     );
 
-    Future<List<String>> openSend(
+    Future<void> openSheet(
       WidgetTester tester,
       List<Override> overrides,
     ) async {
-      final seen = await _pumpRouter(
+      await _pumpRouter(
         tester,
         overrides,
         (context) => Consumer(
@@ -179,29 +200,32 @@ void main() {
       );
       await tester.tap(find.byType(RecentCircleBubble));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('recent-person-send')));
-      await tester.pumpAndSettle();
-      return seen;
     }
 
-    testWidgets('send locked: the glass opens', (tester) async {
-      final seen = await openSend(tester, _lock(null));
-      expect(seen, ['glass:send']);
+    testWidgets('send locked: only Chat is offered', (tester) async {
+      await openSheet(tester, _lock(null));
+      expect(find.byKey(const ValueKey('recent-person-send')), findsNothing);
+      expect(find.byKey(const ValueKey('recent-person-request')), findsNothing);
+      expect(find.byKey(const ValueKey('recent-person-chat')), findsOneWidget);
     });
 
-    testWidgets('send unlocked while another feature waits: no glass', (
+    testWidgets('send unlocked while another feature waits: all three', (
       tester,
     ) async {
-      final seen = await openSend(
+      await openSheet(
         tester,
         _lock({LaunchFeature.save, LaunchFeature.walletTools}),
       );
-      expect(seen, isEmpty);
+      expect(find.byKey(const ValueKey('recent-person-send')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('recent-person-request')),
+        findsOneWidget,
+      );
     });
 
-    testWidgets('full unlock: no glass', (tester) async {
-      final seen = await openSend(tester, _lock(null, edition: false));
-      expect(seen, isEmpty);
+    testWidgets('full unlock: all three', (tester) async {
+      await openSheet(tester, _lock(null, edition: false));
+      expect(find.byKey(const ValueKey('recent-person-send')), findsOneWidget);
     });
   });
 }

@@ -10,18 +10,21 @@ import 'package:azaman/services/api_client.dart';
 void main() {
   setUp(() => DemoState.instance.reset());
 
-  test('launch edition answers from session state', () async {
-    var res = await DemoServer.get('/config/launch-edition');
-    var body = jsonDecode(res!.body) as Map;
-    expect(body['launchEdition'], true);
-    expect((body['lockedFeatures'] as List), contains('wallet_tools'));
+  test(
+    'launch edition starts off in demo and the switch turns it on',
+    () async {
+      var res = await DemoServer.get('/config/launch-edition');
+      var body = jsonDecode(res!.body) as Map;
+      expect(body['launchEdition'], false);
+      expect(body['lockedFeatures'], isEmpty);
 
-    DemoState.instance.launchEdition = false;
-    res = await DemoServer.get('/config/launch-edition');
-    body = jsonDecode(res!.body) as Map;
-    expect(body['launchEdition'], false);
-    expect(body['lockedFeatures'], isEmpty);
-  });
+      DemoState.instance.launchEdition = true;
+      res = await DemoServer.get('/config/launch-edition');
+      body = jsonDecode(res!.body) as Map;
+      expect(body['launchEdition'], true);
+      expect((body['lockedFeatures'] as List), contains('wallet_tools'));
+    },
+  );
 
   test(
     'early access: 201 first time, 200 already joined, listed in mine',

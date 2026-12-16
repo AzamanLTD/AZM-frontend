@@ -668,9 +668,13 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 20),
             child: _buildSearchField(tone),
           ),
-          if (!_isSearching) ...[
+          if (!_isSearching && _visibleActions().isNotEmpty) ...[
             const SizedBox(height: 12),
-            InboxActionPills(tone: tone, onAction: _onAction),
+            InboxActionPills(
+              tone: tone,
+              onAction: _onAction,
+              actions: _visibleActions(),
+            ),
           ],
         ],
       ),
@@ -679,15 +683,25 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
 
   // ── Action pills ─────────────────────────────────────────────────────────
 
+  /// The pills that exist right now. Launch edition: Send, Request, Ticket
+  /// and Scan all move money, so they vanish together while sending waits, and
+  /// Susu vanishes while Susu waits. Group always stays.
+  List<InboxAction> _visibleActions() {
+    final sendWaits = ref.watch(featureLockedProvider(LaunchFeature.send));
+    final susuWaits = ref.watch(featureLockedProvider(LaunchFeature.susu));
+    return [
+      for (final a in InboxAction.values)
+        if (!(sendWaits &&
+                (a == InboxAction.send ||
+                    a == InboxAction.request ||
+                    a == InboxAction.ticket ||
+                    a == InboxAction.scan)) &&
+            !(susuWaits && a == InboxAction.susu))
+          a,
+    ];
+  }
+
   void _onAction(InboxAction a) {
-    // Launch edition: sending and requesting wait. Tickets and groups open.
-    if (ref.read(featureLockedProvider(LaunchFeature.send)) &&
-        (a == InboxAction.send ||
-            a == InboxAction.request ||
-            a == InboxAction.scan)) {
-      context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
-      return;
-    }
     switch (a) {
       case InboxAction.send:
         _pickFriendThen(ChatStartAction.send);
@@ -791,16 +805,11 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       archived: e.archived,
       onMute: () => _toggleMute(e),
       onArchive: () => _toggleArchive(e),
-      onSend: e.kind == InboxKind.friend
-          ? () {
-              // Launch edition: the swipe shows the glass, not a composer.
-              if (ref.read(featureLockedProvider(LaunchFeature.send))) {
-                _openRow.value = null;
-                context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
-                return;
-              }
-              _openEntry(e, startAction: ChatStartAction.send);
-            }
+      // Launch edition: no swipe-to-send while sending waits.
+      onSend:
+          e.kind == InboxKind.friend &&
+              !ref.watch(featureLockedProvider(LaunchFeature.send))
+          ? () => _openEntry(e, startAction: ChatStartAction.send)
           : null,
       child: InboxRow(entry: e, onTap: () => _openEntry(e), onLongPress: null),
     );

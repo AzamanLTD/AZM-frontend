@@ -196,20 +196,21 @@ Future<void> _bootstrap() async {
     chainedOnError: FlutterError.onError,
   );
 
-  if (!kIsWeb) Isolate.current.addErrorListener(
-    RawReceivePort((dynamic data) {
-      final list = data as List;
-      debugPrint('[AZM-ISOLATE] ${list[0]}: ${list[1]}');
-      if (AppConfig.sentryEnabled) {
-        unawaited(
-          Sentry.captureException(
-            list[0],
-            stackTrace: StackTrace.fromString(list[1] as String),
-          ),
-        );
-      }
-    }).sendPort,
-  );
+  if (!kIsWeb)
+    Isolate.current.addErrorListener(
+      RawReceivePort((dynamic data) {
+        final list = data as List;
+        debugPrint('[AZM-ISOLATE] ${list[0]}: ${list[1]}');
+        if (AppConfig.sentryEnabled) {
+          unawaited(
+            Sentry.captureException(
+              list[0],
+              stackTrace: StackTrace.fromString(list[1] as String),
+            ),
+          );
+        }
+      }).sendPort,
+    );
 
   // A build failure is the ONE screen with nothing else on it — and the screen
   // a user sees when they are already frustrated. It is designed like the rest
@@ -928,6 +929,10 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // user's stored continuation for the EXACT event reference no matter
     // which surface is on screen (or none of them).
     ref.watch(depositSettlementMonitorProvider);
+    final plusActions = buildHomePlusActions(
+      context,
+      isWaiting: (f) => ref.watch(featureLockedProvider(f)),
+    );
     return AzRevealDrawer(
       controller: _drawer,
       // The + launcher owns the screen while open: no drawer edge-drag.
@@ -941,7 +946,11 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
           // NEW-HOME §8/§10 (audit): the + action trigger sits STRUCTURALLY
           // BESIDE the nav pill — [navigation] [+] — themed by the AZM
           // accent identity, sharing the pill's band and safe-area handling.
-          trailing: PlusLauncherTrigger(controller: _plus),
+          // Launch edition: with every action waiting there is nothing for
+          // the + to open, so it is not built.
+          trailing: plusActions.isEmpty
+              ? null
+              : PlusLauncherTrigger(controller: _plus),
           selectedIndex: _selectedIndex,
           onItemSelected: _onNavItemSelected,
           // NEW-C (§2.3): tap on the already-active tab springs the page to
@@ -1015,7 +1024,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
                   Positioned.fill(
                     child: PlusActionLauncher(
                       controller: _plus,
-                      actions: buildHomePlusActions(context),
+                      actions: plusActions,
                     ),
                   ),
                 ],

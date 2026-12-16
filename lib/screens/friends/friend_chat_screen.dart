@@ -145,6 +145,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
           case ChatStartAction.request:
             _openRequestModal();
           case ChatStartAction.ticket:
+            if (_sendWaits()) return;
             _openTicketSheet();
         }
       });
@@ -577,13 +578,10 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
     }
   }
 
-  /// True (after showing the glass) while the launch edition holds sending
-  /// and requesting back. The composer and the request sheet are not built.
-  bool _sendWaits() {
-    if (!ref.read(featureLockedProvider(LaunchFeature.send))) return false;
-    context.push(AzRoutes.comingSoon(LaunchFeature.send.id));
-    return true;
-  }
+  /// True while the launch edition holds sending and requesting back. The
+  /// buttons for them are not built; this only guards a start action that
+  /// arrives from elsewhere (a link, a stale route).
+  bool _sendWaits() => ref.read(featureLockedProvider(LaunchFeature.send));
 
   void _openTicketSheet() {
     showModalBottomSheet(
@@ -601,7 +599,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
   /// biometric/2FA safeguards, fulfill/decline flows. The modal now opens
   /// directly on Request; Send lives in the shared composer.
   void _openRequestModal() {
-    // Launch edition: requesting in a chat waits too.
     if (_sendWaits()) return;
     showModalBottomSheet(
       context: context,
@@ -910,8 +907,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                                           setState(() => _replyTo = m),
                                       onReact: (id, emoji) => ref
                                           .read(
-                                            premiumChatProvider(params)
-                                                .notifier,
+                                            premiumChatProvider(
+                                              params,
+                                            ).notifier,
                                           )
                                           .reactToMessage(id, emoji),
                                       onEdit: (m) => _showEditDialog(
@@ -922,14 +920,16 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                                       ),
                                       onDelete: (id) => ref
                                           .read(
-                                            premiumChatProvider(params)
-                                                .notifier,
+                                            premiumChatProvider(
+                                              params,
+                                            ).notifier,
                                           )
                                           .deleteMessage(id),
                                       onRetry: () => ref
                                           .read(
-                                            premiumChatProvider(params)
-                                                .notifier,
+                                            premiumChatProvider(
+                                              params,
+                                            ).notifier,
                                           )
                                           .retryMessage(msg.localId),
                                     ),
@@ -962,9 +962,19 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
               PremiumChatInput(
                 replyTo: _replyTo,
                 onClearReply: () => setState(() => _replyTo = null),
-                onSendMoney: () => _openSendComposer(),
-                onRequestMoney: _openRequestModal,
-                onTickets: _openTicketSheet,
+                // Launch edition: while sending waits, Send, Request and
+                // Tickets are not offered at all.
+                onSendMoney:
+                    ref.watch(featureLockedProvider(LaunchFeature.send))
+                    ? null
+                    : () => _openSendComposer(),
+                onRequestMoney:
+                    ref.watch(featureLockedProvider(LaunchFeature.send))
+                    ? null
+                    : _openRequestModal,
+                onTickets: ref.watch(featureLockedProvider(LaunchFeature.send))
+                    ? null
+                    : _openTicketSheet,
                 onSendText: (text) {
                   ref
                       .read(premiumChatProvider(params).notifier)
