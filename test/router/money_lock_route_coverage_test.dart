@@ -82,7 +82,9 @@ final Map<String, String> _azRoutes = () {
 /// counting is fragile here because comments and strings inside a route mention
 /// brackets and paths of their own.
 Map<String, String> _routeBlocks(String source) {
-  final lines = source.split('\n');
+  // Tolerate CRLF checkouts (Windows autocrlf): a stray \r would make every
+  // `GoRoute(` line miss the pattern and every route read as missing.
+  final lines = source.split(RegExp(r'\r?\n'));
   final open = RegExp(r'^(\s*)GoRoute\($');
   final blocks = <String, String>{};
   for (var i = 0; i < lines.length; i++) {
