@@ -269,7 +269,12 @@ void main() {
         );
         await _svc().cancelIntent(i.id);
         expect((await _svc().intent(i.id)).status, 'CANCELLED');
-        expect(workShopOpenItems(DemoState.instance), isEmpty);
+        expect(
+          workShopOpenItems(
+            DemoState.instance,
+          ).where((x) => x.contains('payment prompt')),
+          isEmpty,
+        );
       },
     );
 

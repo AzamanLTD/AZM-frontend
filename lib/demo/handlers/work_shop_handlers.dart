@@ -271,6 +271,17 @@ List<String> workShopOpenItems(DemoState s) {
       '$waiting payment prompt${waiting == 1 ? '' : 's'} still waiting for the customer',
     );
   }
+  final open = DemoOrders.current.byId.values
+      .where(
+        (o) =>
+            o.businessName == 'Madina Mart' &&
+            o.status == 'PAID' &&
+            !o.satisfied,
+      )
+      .length;
+  if (open > 0) {
+    out.add('$open pickup order${open == 1 ? '' : 's'} not handed over yet');
+  }
   return out;
 }
 
