@@ -52,6 +52,7 @@ import 'package:azaman/services/deposit_recovery_service.dart';
 import 'package:azaman/services/deposit_continuations.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/money_stage/pending_deposit_note.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/amount_input.dart';
@@ -233,7 +234,7 @@ class _DepositScreenState extends ConsumerState<DepositScreen> {
               ),
               Positioned(
                 // Vertically centred on the 52dp account pill row.
-                top: 12,
+                top: 12 + _demoBadgeClearance(context),
                 left: 16,
                 child: _AddCashHeader(colors: colors, onClose: _attemptClose),
               ),
@@ -250,6 +251,13 @@ class _DepositScreenState extends ConsumerState<DepositScreen> {
 // HEADER — [X] Add Cash. The X is the ONE close affordance: no back arrow,
 // no duplicate close controls.
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// The demo badge floats in the top-right corner. On a display with no
+/// status-bar inset (the web demo) it would sit on the funding pill and the
+/// add button, so the header row steps down clear of it. Real builds, and
+/// any display with a top inset, are unchanged.
+double _demoBadgeClearance(BuildContext context) =>
+    AppConfig.demoMode && MediaQuery.paddingOf(context).top < 16 ? 18.0 : 0.0;
 
 class _AddCashHeader extends StatelessWidget {
   const _AddCashHeader({required this.colors, required this.onClose});
@@ -1306,7 +1314,12 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
             Padding(
               // Same row as the floating close button (16 + 44 + 8 inset);
               // a glass "+" balances it on the right.
-              padding: const EdgeInsets.fromLTRB(68, 8, 16, 0),
+              padding: EdgeInsets.fromLTRB(
+                68,
+                8 + _demoBadgeClearance(context),
+                16,
+                0,
+              ),
               child: Row(
                 children: [
                   Expanded(
@@ -1412,6 +1425,10 @@ class _FiatDepositPanelState extends ConsumerState<_FiatDepositPanel>
                         textAlign: TextAlign.center,
                         style: AzStageType.line(colors.textSecondary),
                       ),
+                      // A submitted deposit that has not settled is shown
+                      // here for as long as it is pending, however the
+                      // member got back to this screen.
+                      PendingDepositNote(color: colors.textTertiary),
                     ],
                   ),
                 ),

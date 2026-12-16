@@ -13,6 +13,8 @@ import 'package:azaman/services/launcher_drafts.dart';
 import 'package:azaman/widgets/launcher_exit_prompt.dart';
 import 'package:azaman/providers/hologram_provider.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/widgets/money_stage/pending_deposit_note.dart';
 import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
 
 /// ============================================================================
@@ -375,7 +377,7 @@ class _FromPanel extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              if (!reversed) const _UsdcBalanceLine(),
+              if (!reversed) const Flexible(child: _UsdcBalanceLine()),
             ],
           ),
           const SizedBox(height: 12),
@@ -539,26 +541,48 @@ class _UsdcBalanceLine extends ConsumerWidget {
       return const SizedBox.shrink(key: Key('convert_from_balance_absent'));
     }
     final colors = Theme.of(context).colorScheme;
-    // REFERENCE FIDELITY — wallet glyph + raw canonical figure,
-    // top-right of the From card.
-    return Row(
+    // The cedi value of the USDC held, at the live rate. With no usable
+    // rate it is an em dash: the USDC figure stays, the cedi value is
+    // honestly unavailable, never a stale or invented number.
+    final fx = ref.watch(fxRateProvider).valueOrNull;
+    final rate = (fx != null && fx.isUsable) ? fx.ghsPerUsdc : null;
+    final cedi = rate == null ? '—' : AzMoney.ghs(balance * rate);
+    final style = TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+      color: colors.onSurfaceVariant,
+    );
+    return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Icon(
-          Icons.account_balance_wallet_outlined,
-          size: 13,
-          color: colors.onSurfaceVariant,
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.account_balance_wallet_outlined,
+              size: 13,
+              color: colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                'USDC balance ${AzMoney.amount(balance)}',
+                key: const Key('convert_from_balance'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: style,
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 4),
+        const SizedBox(height: 2),
         Text(
-          'USDC balance ${balance.toStringAsFixed(2)}',
-          key: const Key('convert_from_balance'),
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: colors.onSurfaceVariant,
-          ),
+          rate == null ? 'GH\u20b5 value — (rate unavailable)' : '\u2248 $cedi',
+          key: const Key('convert_from_balance_ghs'),
+          style: style.copyWith(fontWeight: FontWeight.w500),
         ),
+        PendingDepositNote(color: colors.onSurfaceVariant, center: false),
       ],
     );
   }
