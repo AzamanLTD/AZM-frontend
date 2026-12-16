@@ -191,7 +191,8 @@ enum SettingsDestination {
     switch (this) {
       case editProfile:
         // The GENUINE editor (photo, display name, bio, phone with save).
-        // ProfileDetailsScreen is the read-only identity view and is never
+        // The one Profile page (photo, name, bio, phone with save).
+        // Retired: the read-only identity view, which is never
         // labelled "Edit Profile".
         pushWithVerticalTransition(context, const ProfileScreen());
       case myQr:
@@ -629,30 +630,6 @@ class _LowerSection extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // ── 1. WORK AND BUSINESS ───────────────────────────────────────
-          _GroupTitle('Work and business', tone: tone),
-          _Group(
-            tone: tone,
-            children: [
-              // Employees only (the same check the drawer uses): the row does
-              // not exist for anyone else, so there is no dead entry.
-              if (ref.watch(myEmployeeProvider).value != null)
-                _NavRow(
-                  tone: tone,
-                  dest: SettingsDestination.workplace,
-                  onTap: SettingsDestination.workplace.open,
-                ),
-              _ToggleRow(
-                tone: tone,
-                icon: HugeIconsStroke.store01,
-                title: 'Vendor tools',
-                subtitle: 'Show the vendor pull tab on Home',
-                value: settings.vendorTagEnabled,
-                onChanged: settings.setVendorTagEnabled,
-              ),
-            ],
-          ),
-
           // ── 2. ACCOUNT AND AZAMAN ID ───────────────────────────────────
           _GroupTitle('Account and Azaman ID', tone: tone),
           _Group(
@@ -777,6 +754,25 @@ class _LowerSection extends ConsumerWidget {
                 value: settings.chatNotifications,
                 onChanged: settings.setChatNotifications,
               ),
+            ],
+          ),
+
+          // ── 1. WORK AND BUSINESS ───────────────────────────────────────
+          _GroupTitle('Work and business', tone: tone),
+          _Group(
+            tone: tone,
+            children: [
+              // Employees only (the same check the drawer uses): the row does
+              // not exist for anyone else, so there is no dead entry.
+              if (ref.watch(myEmployeeProvider).value != null)
+                _NavRow(
+                  tone: tone,
+                  dest: SettingsDestination.workplace,
+                  trailingText: ref
+                      .watch(currentWorkplaceProvider)
+                      ?.businessName,
+                  onTap: SettingsDestination.workplace.open,
+                ),
             ],
           ),
 
@@ -1077,7 +1073,7 @@ String _labsLabel(int? enabled) =>
 class _GroupTitle extends StatelessWidget {
   final String title;
   final AzTwoTone tone;
-  const _GroupTitle(this.title, {required this.tone});
+  const _GroupTitle(this.title, {super.key, required this.tone});
 
   @override
   Widget build(BuildContext context) {
@@ -1103,7 +1099,7 @@ class _GroupTitle extends StatelessWidget {
 class _Group extends StatelessWidget {
   final AzTwoTone tone;
   final List<Widget> children;
-  const _Group({required this.tone, required this.children});
+  const _Group({super.key, required this.tone, required this.children});
 
   @override
   Widget build(BuildContext context) {
@@ -1111,7 +1107,7 @@ class _Group extends StatelessWidget {
     return Material(
       color: tone.lowerCard,
       shape: const ContinuousRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(36)),
+        borderRadius: BorderRadius.all(Radius.circular(28)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -1202,6 +1198,7 @@ class _RowShell extends StatelessWidget {
   final VoidCallback? onTap;
 
   const _RowShell({
+    super.key,
     required this.tone,
     required this.icon,
     required this.title,
@@ -1425,4 +1422,30 @@ class _ToggleRow extends StatelessWidget {
       ),
     );
   }
+}
+
+// ── Public row kit (the Profile page wears the same rows) ──────────────────
+
+/// A group heading on the lower tone.
+class AzRowGroupTitle extends _GroupTitle {
+  const AzRowGroupTitle(super.title, {super.key, required super.tone});
+}
+
+/// Rows grouped on one soft squircle card.
+class AzRowGroup extends _Group {
+  const AzRowGroup({super.key, required super.tone, required super.children});
+}
+
+/// One row: icon chip, title, optional subtitle and value, chevron when it
+/// goes somewhere.
+class AzRow extends _RowShell {
+  const AzRow({
+    super.key,
+    required super.tone,
+    required super.icon,
+    required super.title,
+    super.subtitle,
+    super.trailingText,
+    super.onTap,
+  });
 }

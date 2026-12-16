@@ -1067,12 +1067,20 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     files: ['settings_screen.dart'],
   ),
   _r(
+    'my-profile',
+    'My profile',
+    DemoGroups.account,
+    AzRoutes.profile,
+    AzRoutes.profile,
+    files: ['profile_screen.dart'],
+  ),
+  _r(
     'profile-edit',
-    'Edit profile',
+    'Edit profile (same screen)',
     DemoGroups.account,
     AzRoutes.profileEdit,
     AzRoutes.profileEdit,
-    files: ['profile_details_screen.dart'],
+    files: ['profile_screen.dart'],
   ),
   _r(
     'notification-preferences',

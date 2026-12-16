@@ -44,6 +44,7 @@ abstract final class AzRouteNames {
 
   // Settings & account
   static const settings = 'settings';
+  static const profile = 'profile';
   static const profileEdit = 'profile-edit';
   static const accountActivity = 'account-activity';
   static const accountDelete = 'account-delete';
@@ -200,6 +201,7 @@ abstract final class AzRoutes {
 
   // ── Settings & account ──────────────────────────────────────────────────
   static const settings = '/settings';
+  static const profile = '/profile';
   static const profileEdit = '/profile/edit';
   static const accountActivity = '/account/activity';
   static const accountDelete = '/account/delete';

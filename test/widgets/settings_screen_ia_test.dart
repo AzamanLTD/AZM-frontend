@@ -75,10 +75,10 @@ void main() {
   // Preferences, Security, Support, About. Every row from those groups still
   // exists, now under these seven headers.)
   const sections = <String>[
-    'Work and business',
     'Account and Azaman ID',
     'Privacy and security',
     'Notifications',
+    'Work and business',
     'Appearance',
     'Your data',
     'Help',
@@ -141,8 +141,7 @@ void main() {
       // Account header card.
       '@kofi',
       'AZM-8273941',
-      // Work and business group.
-      'Vendor tools',
+      // Work and business group (the vendor tools row was removed).
       // Account and Azaman ID group.
       'Edit Profile',
       'My QR code',

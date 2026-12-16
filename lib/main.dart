@@ -15,6 +15,7 @@ import 'package:azaman/router/pending_deep_link.dart';
 
 import 'dart:convert';
 import 'dart:isolate';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:flutter/material.dart';
@@ -31,6 +32,7 @@ import 'package:azaman/widgets/home/money_lock_lifecycle_guard.dart';
 import 'package:azaman/widgets/home/plus_action_launcher.dart';
 
 import 'package:azaman/screens/friends/friends_hub_screen.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/settings_drawer.dart';
 import 'package:azaman/widgets/settings/az_reveal_drawer.dart';
 import 'package:azaman/widgets/drawer_peek_hint.dart';
@@ -51,8 +53,6 @@ import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/providers/home_shell_active_provider.dart';
 import 'package:azaman/providers/marketplace_nav_focus.dart';
-import 'package:azaman/providers/settings_provider.dart' as settings_pkg;
-import 'package:azaman/widgets/vendor_pull_tab.dart';
 import 'package:azaman/services/az_sound.dart';
 
 import 'package:azaman/services/socket_service.dart';
@@ -641,6 +641,12 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     _drawer.open();
   }
 
+  /// The Home avatar opens the one Profile page (the same screen the drawer
+  /// and Settings open). The drawer stays on its swipe and its peek hint.
+  void _openProfile() {
+    appRouter.push(AzRoutes.profile);
+  }
+
   // PR-B state preservation: each page keeps a GlobalKey so its element
   // tree survives any re-parenting. The page stack now wraps every page
   // the same way on every frame (see _buildPage), so a switch does not
@@ -661,7 +667,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
       default:
         return KeyedSubtree(
           key: _pageKeys[0] ??= GlobalKey(debugLabel: 'shell-page-home'),
-          child: AzamanHomePage(onOpenSettings: _openSettingsDrawer),
+          child: AzamanHomePage(onOpenSettings: _openProfile),
         );
     }
   }
@@ -930,8 +936,6 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
       context,
       isWaiting: (f) => ref.watch(featureLockedProvider(f)),
     );
-    // The shell draws its own bottom nav, so the contextual band's inset
-    // (pushed pages only) must not reach it.
     return NavBandInsetExempt(
       child: AzRevealDrawer(
         controller: _drawer,
@@ -1007,16 +1011,9 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
                           if (_pages[index] != null) _buildPage(index),
                       ],
                     ),
-                    // AUDIT §9 — the vendor-portal entry point is NOT deleted: the
-                    // pull tag (vendor → dashboard, non-vendor → 3-pull apply
-                    // flow) keeps its configured home on the HOME tab, the shell's
-                    // primary surface in the 3-tab layout. The settings toggle
-                    // (`vendorTagEnabled`) still decides whether it appears.
-                    if (_selectedIndex == 0 &&
-                        ref
-                            .watch(settings_pkg.settingsProvider)
-                            .vendorTagEnabled)
-                      const VendorPullTab(),
+                    // The vendor pull tab is no longer mounted: the vendor piece
+                    // was taken out of the app (owner, 16 Dec 2026). The widget
+                    // file stays; nothing shows it and there is no setting.
                     DrawerPeekHint(onOpenDrawer: _openSettingsDrawer),
                     // NEW-HOME §8: the floating + action launcher, topmost in the
                     // shell stack. It means "things I can DO" (Recent Activity is

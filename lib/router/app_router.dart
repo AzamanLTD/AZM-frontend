@@ -85,7 +85,7 @@ import 'package:azaman/screens/payment_request_landing_screen.dart';
 import 'package:azaman/screens/receive_screen.dart';
 import 'package:azaman/screens/azm_auction/azm_auction_screen.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
-import 'package:azaman/screens/profile_details_screen.dart';
+import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/referral_screen.dart';
 import 'package:azaman/screens/savings_screen.dart';
 import 'package:azaman/screens/settings_screen.dart';
@@ -419,13 +419,24 @@ GoRouter _buildAppRouter() => GoRouter(
         child: const SettingsScreen(),
       ),
     ),
+    // One profile: the Home avatar, the drawer, Settings and old links all
+    // open the same screen. `/profile/edit` is kept so existing links work.
+    GoRoute(
+      path: '/profile',
+      name: AzRouteNames.profile,
+      pageBuilder: (context, state) => risePage(
+        key: state.pageKey,
+        restorationId: state.name,
+        child: const ProfileScreen(),
+      ),
+    ),
     GoRoute(
       path: '/profile/edit',
       name: AzRouteNames.profileEdit,
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: const ProfileDetailsScreen(),
+        child: const ProfileScreen(),
       ),
     ),
     GoRoute(

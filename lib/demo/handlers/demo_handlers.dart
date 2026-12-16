@@ -15,9 +15,11 @@ import 'package:azaman/demo/handlers/shared_bill_handlers.dart';
 import 'package:azaman/demo/handlers/stay_handlers.dart';
 import 'package:azaman/demo/handlers/susu_handlers.dart';
 import 'package:azaman/demo/handlers/table_handlers.dart';
+import 'package:azaman/demo/handlers/work_handlers.dart';
 
 final List<DemoHandler> demoHandlers = <DemoHandler>[
   launchHandler,
+  workHandler,
   onboardingHandler,
   moneyHandler,
   identityHandler,
