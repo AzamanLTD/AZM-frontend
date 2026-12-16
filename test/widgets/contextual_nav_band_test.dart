@@ -196,6 +196,25 @@ void main() {
     },
   );
 
+  testWidgets('the band steps aside while the soft keyboard is open', (
+    tester,
+  ) async {
+    appShellBus.engage(onTabRequest: (_) {}, initialTab: 0);
+    await _pumpApp(tester);
+    _routerOf(tester).push('/transactions');
+    await tester.pumpAndSettle();
+    expect(_bandOpacity(tester), 1.0);
+
+    addTearDown(tester.view.resetViewInsets);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(_bandOpacity(tester), 0.0);
+
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    expect(_bandOpacity(tester), 1.0);
+  });
+
   testWidgets('the back chevron pops ONE router page per tap', (tester) async {
     appShellBus.engage(onTabRequest: (_) {}, initialTab: 0);
     await _pumpApp(tester);
