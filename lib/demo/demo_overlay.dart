@@ -93,7 +93,9 @@ class _DemoOverlayState extends ConsumerState<DemoOverlay> {
     DemoState.instance.liveSession = true;
     final media = MediaQuery.of(context);
     final size = media.size;
-    final start = Offset(size.width - 78, media.padding.top + 6);
+    // Top edge, centred: clear of the header icons on both sides (it used to
+    // sit on the search button).
+    final start = Offset((size.width - 60) / 2, 1);
     final at = _clamp(_pillAt ?? start, size, media.padding);
     return Stack(
       fit: StackFit.expand,
@@ -116,7 +118,7 @@ class _DemoOverlayState extends ConsumerState<DemoOverlay> {
 
   Offset _clamp(Offset o, Size size, EdgeInsets pad) => Offset(
     o.dx.clamp(4.0, size.width - 72),
-    o.dy.clamp(pad.top, size.height - pad.bottom - 30),
+    o.dy.clamp(2.0, size.height - pad.bottom - 30),
   );
 
   void _openMenu(BuildContext context) {
@@ -145,7 +147,7 @@ class _Pill extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
         decoration: BoxDecoration(
           color: const Color(0xCC111111),
           borderRadius: BorderRadius.circular(20),

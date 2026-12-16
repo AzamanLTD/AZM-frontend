@@ -249,10 +249,16 @@ class DemoSeedData {
                 'title': 'Friday dinner at Republic Bar',
                 'amountGhs': '480.00',
                 'people': [
-                  {'name': 'Bella', 'status': 'PAID'},
-                  {'name': demoUsername, 'status': 'PENDING'},
-                  {'name': 'Lamar', 'status': 'PAID'},
-                  {'name': 'Ibrah', 'status': 'PENDING'},
+                  {'name': 'Bella', 'status': 'PAID', 'amountGhs': '120.00'},
+                  {
+                    'name': demoUsername,
+                    'status': 'PENDING',
+                    'amountGhs': '120.00',
+                    'you': true,
+                    'requestId': 'demo-share-1',
+                  },
+                  {'name': 'Lamar', 'status': 'PAID', 'amountGhs': '120.00'},
+                  {'name': 'Ibrah', 'status': 'PENDING', 'amountGhs': '120.00'},
                 ],
               },
               'createdAt': _hoursAgo(1, 20),
@@ -266,6 +272,7 @@ class DemoSeedData {
               'messageType': 'FINANCE_MOMENT',
               'metadata': {
                 'financeMoment': 'request',
+                'transferId': 'demo-transfer-1',
                 'title': 'Your share of the speaker rental',
                 'amountGhs': '150.00',
                 'status': 'PENDING',

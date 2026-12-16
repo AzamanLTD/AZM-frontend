@@ -4,8 +4,9 @@
 //   * unknown values read "—", never 0;
 //   * "Paid" appears only for a status the server confirmed;
 //   * progress is counted only from per-person states the server sent;
-//   * the card is a document with its own shape, the issuer's mark on its
-//     band and no pay control at all (nothing to lock);
+//   * the card is a document with its own shape and the issuer's mark on its
+//     band; Pay and Decline appear only when the server made a transfer or a
+//     pay-for-me request to settle;
 //   * the amount is masked while money is locked.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -113,7 +114,9 @@ void main() {
       expect(find.text('GH₵ 480.00'), findsOneWidget);
       expect(find.text('Friday dinner'), findsOneWidget);
       expect(find.text('2 of 4 paid'), findsOneWidget);
-      expect(find.text('Paid'), findsNothing);
+      // The card itself is not paid; only the two people the server marked.
+      expect(find.byKey(const ValueKey('chat-finance-paid')), findsNothing);
+      expect(find.text('Paid'), findsNWidgets(2));
     });
 
     testWidgets(
@@ -133,7 +136,11 @@ void main() {
           ),
         );
         expect(find.text('— of 2 paid'), findsOneWidget);
-        expect(find.text('—'), findsOneWidget);
+        // The total and every part the server did not send read "—".
+        final total = tester.widget<Text>(
+          find.byKey(const ValueKey('chat-doc-amount')),
+        );
+        expect(total.data, '—');
         expect(find.textContaining('0.00'), findsNothing);
         expect(find.textContaining('0 of'), findsNothing);
       },
@@ -188,20 +195,115 @@ void main() {
         _host(_bubble(_finance(_split)), unlocked: false),
       );
       expect(find.textContaining('480'), findsNothing);
-      expect(find.text('GH₵ ••••'), findsOneWidget);
+      // The total and each person's part are all masked.
+      expect(find.text('GH₵ ••••'), findsWidgets);
       expect(find.byKey(const ValueKey('chat-doc-reveal')), findsOneWidget);
       expect(find.text('Friday dinner'), findsOneWidget);
     });
   });
 
   group('document', () {
-    testWidgets('a request and a split carry no pay control and no pill', (
+    testWidgets('an open request from a friend offers Pay and Decline', (
       tester,
     ) async {
-      await tester.pumpWidget(_host(_bubble(_finance(_split))));
-      expect(find.text('Pay'), findsNothing);
-      expect(find.byType(ElevatedButton), findsNothing);
-      expect(find.text('Opening soon'), findsNothing);
+      await tester.pumpWidget(
+        _host(
+          _bubble(
+            _finance({
+              'financeMoment': 'request',
+              'title': 'Speaker rental',
+              'amountGhs': '150.00',
+              'status': 'PENDING',
+              'transferId': 't1',
+            }),
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('chat-finance-pay')), findsOneWidget);
+      expect(find.byKey(const Key('chat-finance-decline')), findsOneWidget);
+    });
+
+    testWidgets('no pay control without something the server can settle', (
+      tester,
+    ) async {
+      // A request with no transfer behind it, a request I sent, a paid one,
+      // and a split with no pay-for-me request on my row.
+      for (final m in [
+        _finance({
+          'financeMoment': 'request',
+          'amountGhs': '150.00',
+          'status': 'PENDING',
+        }),
+        _finance({
+          'financeMoment': 'request',
+          'amountGhs': '150.00',
+          'status': 'PENDING',
+          'transferId': 't1',
+        }, me: true),
+        _finance({
+          'financeMoment': 'request',
+          'amountGhs': '150.00',
+          'status': 'PAID',
+          'transferId': 't1',
+        }),
+        _finance(_split),
+      ]) {
+        await tester.pumpWidget(_host(_bubble(m)));
+        expect(find.byKey(const Key('chat-finance-pay')), findsNothing);
+        expect(find.byKey(const Key('chat-share-pay')), findsNothing);
+        expect(find.byType(ElevatedButton), findsNothing);
+      }
+    });
+
+    testWidgets('a request I sent says it is waiting, with no Pay', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          _bubble(
+            _finance({
+              'financeMoment': 'request',
+              'amountGhs': '150.00',
+              'status': 'PENDING',
+              'transferId': 't1',
+            }, me: true),
+          ),
+        ),
+      );
+      expect(find.text('Waiting for them to pay'), findsOneWidget);
+      expect(find.text('Paid'), findsNothing);
+    });
+
+    testWidgets('a split is per-person rows; only my open row can pay', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          _bubble(
+            _finance({
+              'financeMoment': 'split',
+              'amountGhs': '480.00',
+              'people': [
+                {'name': 'Bella', 'status': 'PAID', 'amountGhs': '120.00'},
+                {
+                  'name': 'Pyrax',
+                  'status': 'PENDING',
+                  'amountGhs': '120.00',
+                  'you': true,
+                  'requestId': 'r1',
+                },
+                {'name': 'Ibrah', 'status': 'PENDING'},
+              ],
+            }),
+          ),
+        ),
+      );
+      expect(find.byKey(const ValueKey('chat-share-Bella')), findsOneWidget);
+      expect(find.byKey(const ValueKey('chat-share-Ibrah')), findsOneWidget);
+      // One pay pill (mine), a missing part reads "—", never 0.
+      expect(find.byKey(const Key('chat-share-pay')), findsOneWidget);
+      expect(find.text('—'), findsWidgets);
+      expect(find.text('You'), findsOneWidget);
     });
 
     testWidgets('it is its own shape, not a bubble on a side', (tester) async {
