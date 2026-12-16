@@ -82,14 +82,38 @@ void main() {
       expect((savings['data']['goals'] as List).length, 2);
     });
 
-    test('notifications answers in the real shape with 3 unread', () {
+    test('notifications answers in the real shape, one of every kind', () {
       final notifs = DemoSeedData.notifications();
       final rows = (notifs['notifications'] as List).cast<Map>();
-      expect(rows.where((n) => n['isRead'] == false).length, 3);
+      final unread = rows.where((n) => n['isRead'] == false).length;
+      expect(unread, greaterThanOrEqualTo(3));
+      // Every swipe button has a row to try it on: a message, a payment
+      // request, a transfer request with its id, a bill, an order, a susu
+      // turn, a friend request, a security alert and a plain notice.
+      final actions = rows
+          .map((n) => (n['actionPayload'] as Map?)?['action'])
+          .toSet();
+      expect(
+        actions,
+        containsAll([
+          'OPEN_CHAT',
+          'OPEN_PAYMENT_REQUESTS',
+          'OPEN_FRIEND_TRANSFER_REQUEST',
+          'OPEN_ORDER',
+          'OPEN_SUSU',
+          'OPEN_FRIEND_REQUEST',
+        ]),
+      );
+      expect(
+        rows.any((n) => (n['actionPayload'] as Map?)?['route'] == '/bills'),
+        isTrue,
+      );
+      expect(rows.any((n) => n['category'] == 'SECURITY_ACCOUNT'), isTrue);
+      expect(rows.any((n) => n['actionPayload'] == null), isTrue);
       // The server's keys, not the old demo ones.
       expect(rows.first.containsKey('category'), isTrue);
       expect(notifs.containsKey('data'), isFalse);
-      expect(DemoSeedData.unreadNotifications()['count'], 3);
+      expect(DemoSeedData.unreadNotifications()['count'], unread);
     });
 
     test('storefrontDiscover returns 3 businesses', () {

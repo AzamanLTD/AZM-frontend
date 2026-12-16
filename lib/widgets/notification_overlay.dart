@@ -11,6 +11,10 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/models/notification_model.dart';
 import 'package:azaman/router/app_router.dart' show handleNotificationTap;
+import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/screens/notifications/notification_actions.dart';
+import 'package:azaman/screens/notifications/notification_row.dart';
+import 'package:azaman/screens/notifications/notification_swipe_plan.dart';
 import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/providers/business_provider.dart';
@@ -116,6 +120,28 @@ class _State extends ConsumerState<NotificationOverlay>
   late Animation<Offset> _slideAnim;
   int _tab = 0;
   double _drag = 0;
+
+  /// The one row left open by a swipe; opening another closes it.
+  final ValueNotifier<String?> _openRow = ValueNotifier<String?>(null);
+
+  void _say(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(text),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+  }
+
+  late final NotificationActionRunner _runner = NotificationActionRunner(
+    ref: ref,
+    open: _openNotification,
+    say: _say,
+  );
 
   /// REVIEW 4.1 — set the moment a card's open action begins closing the
   /// panel so a second tap (or the dismiss tap underneath) can't fire a
@@ -258,6 +284,7 @@ class _State extends ConsumerState<NotificationOverlay>
     NotificationOverlay._panelMounted = false;
     _settleCtrl.dispose();
     _slideCtrl.dispose();
+    _openRow.dispose();
     super.dispose();
   }
 
@@ -354,7 +381,7 @@ class _State extends ConsumerState<NotificationOverlay>
     if (_closing) return;
     ref.read(notificationProvider.notifier).markAsRead(n.id);
 
-    final action = NotificationActionDispatcher.resolve(n.actionPayload);
+    final action = NotificationSwipePlanner.resolveOpen(n);
     // REVIEW 4.2 — DELEGATED actions keep their ESTABLISHED imperative
     // behaviour (e.g. OPEN_CHAT's FriendChatScreen push). The overlay
     // hands the action to the pre-existing router handler after its own
@@ -911,63 +938,87 @@ class _State extends ConsumerState<NotificationOverlay>
   Widget _categoryRow(
     int idx,
     IconData icon,
+    Color tint,
     String label,
     int count,
     AzamanColors colors,
   ) {
     final sel = _tab == idx;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => setState(() => _tab = idx),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        decoration: BoxDecoration(
-          color: sel ? colors.accentSurface : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              size: 18,
-              color: sel ? colors.accent : colors.textSecondary,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: sel ? colors.accent : colors.textPrimary,
-                  fontSize: 14,
-                  fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
-                  decoration: TextDecoration.none,
-                ),
-              ),
-            ),
-            if (count > 0)
+    final ink = colors.isDark ? Color.lerp(tint, Colors.white, 0.4)! : tint;
+    return Semantics(
+      button: true,
+      selected: sel,
+      label: count > 0 ? '$label, $count unread' : label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          setState(() => _tab = idx);
+        },
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: sel ? colors.accentSurface : Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            children: [
+              // The same tonal squircle the notification rows use, so the
+              // filter and the rows it filters read as one family.
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: sel ? colors.accent : colors.divider,
-                  borderRadius: BorderRadius.circular(10),
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: ShapeDecoration(
+                  color: ink.withValues(alpha: sel ? 0.22 : 0.14),
+                  shape: ContinuousRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
+                child: Icon(icon, size: 20, color: ink),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
                 child: Text(
-                  '$count',
+                  label,
                   style: TextStyle(
-                    color: sel ? Colors.white : colors.textTertiary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
+                    color: sel ? colors.accent : colors.textPrimary,
+                    fontSize: 15,
+                    fontWeight: sel ? FontWeight.w700 : FontWeight.w500,
                     decoration: TextDecoration.none,
                   ),
                 ),
               ),
-            const SizedBox(width: 4),
-            Icon(
-              Icons.chevron_right,
-              size: 16,
-              color: sel ? colors.accent : colors.textTertiary,
-            ),
-          ],
+              if (count > 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: sel ? colors.accent : colors.divider,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      color: sel ? Colors.white : colors.textTertiary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                ),
+              const SizedBox(width: 4),
+              Icon(
+                HugeIconsStroke.arrowRight01,
+                size: 16,
+                color: sel ? colors.accent : colors.textTertiary,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1312,7 +1363,8 @@ class _State extends ConsumerState<NotificationOverlay>
                                     children: [
                                       _categoryRow(
                                         0,
-                                        Icons.mark_chat_unread_rounded,
+                                        HugeIconsStroke.notification01,
+                                        NotificationKind.system.color,
                                         'All Unread',
                                         unread,
                                         colors,
@@ -1320,7 +1372,8 @@ class _State extends ConsumerState<NotificationOverlay>
                                       Divider(height: 1, color: colors.divider),
                                       _categoryRow(
                                         1,
-                                        Icons.account_balance_wallet_rounded,
+                                        HugeIconsStroke.moneyReceiveFlow01,
+                                        NotificationKind.money.color,
                                         'Money',
                                         money,
                                         colors,
@@ -1328,7 +1381,8 @@ class _State extends ConsumerState<NotificationOverlay>
                                       Divider(height: 1, color: colors.divider),
                                       _categoryRow(
                                         2,
-                                        Icons.people_rounded,
+                                        HugeIconsStroke.userGroup,
+                                        NotificationKind.social.color,
                                         'Social',
                                         social,
                                         colors,
@@ -1336,7 +1390,8 @@ class _State extends ConsumerState<NotificationOverlay>
                                       Divider(height: 1, color: colors.divider),
                                       _categoryRow(
                                         3,
-                                        Icons.lock_rounded,
+                                        HugeIconsStroke.lockKey,
+                                        NotificationKind.security.color,
                                         'Security',
                                         secCnt,
                                         colors,
@@ -1344,7 +1399,8 @@ class _State extends ConsumerState<NotificationOverlay>
                                       Divider(height: 1, color: colors.divider),
                                       _categoryRow(
                                         4,
-                                        Icons.admin_panel_settings_rounded,
+                                        HugeIconsStroke.shield01,
+                                        NotificationKind.system.color,
                                         'System',
                                         sysCnt,
                                         colors,
@@ -1352,7 +1408,8 @@ class _State extends ConsumerState<NotificationOverlay>
                                       if (hasBiz)
                                         _categoryRow(
                                           5,
-                                          Icons.storefront_rounded,
+                                          HugeIconsStroke.store01,
+                                          NotificationKind.order.color,
                                           'Business',
                                           bizUnread,
                                           colors,
@@ -1417,8 +1474,23 @@ class _State extends ConsumerState<NotificationOverlay>
     );
   }
 
+  /// The friend whose chat a notification's payload names, if the member has
+  /// that chat (so a Mute really has something to mute).
+  Map<String, dynamic>? _friendOf(
+    AppNotification n,
+    List<Map<String, dynamic>> friends,
+  ) {
+    final id = NotificationSwipePlanner.chatId(n);
+    if (id == null) return null;
+    for (final f in friends) {
+      if ((f['friendshipId'] ?? f['id'])?.toString() == id) return f;
+    }
+    return null;
+  }
+
   // ── Date-grouped notification list ──────────────────────────────────────────
   Widget _buildGroupedList(List<AppNotification> items, AzamanColors colors) {
+    final friends = ref.watch(friendProvider).friends;
     final groups = <String, List<AppNotification>>{};
     final now = DateTime.now();
     for (final n in items) {
@@ -1488,309 +1560,31 @@ class _State extends ConsumerState<NotificationOverlay>
               ),
             ),
             ...sectionItems.map(
-              (n) => _SlideRevealNotification(
+              (n) => NotificationRow(
                 key: ValueKey(n.id),
                 notification: n,
-                colors: colors,
-                onMarkRead: () =>
-                    ref.read(notificationProvider.notifier).markAsRead(n.id),
-                onDelete: () => ref
-                    .read(notificationProvider.notifier)
-                    .deleteNotification(n.id),
-                // REVIEW 4.1 — the card itself is tappable: opening a
+                plan: NotificationSwipePlanner.planFor(
+                  n,
+                  canMuteChat: _friendOf(n, friends) != null,
+                  chatMuted: _friendOf(n, friends)?['muted'] == true,
+                ),
+                ink: colors.textPrimary,
+                inkSecondary: colors.textSecondary,
+                dark: colors.isDark,
+                now: now,
+                openRow: _openRow,
+                // REVIEW 4.1 — the row itself is tappable: opening a
                 // notification marks it read and dispatches its real
                 // actionPayload through the shared action-to-route
                 // resolver (the same one the notification hub uses).
                 onTap: () => _openNotification(n),
+                onAction: (a) => _runner.run(n, a),
               ),
             ),
           ],
         );
       },
     );
-  }
-}
-
-class _SlideRevealNotification extends StatefulWidget {
-  final AppNotification notification;
-  final AzamanColors colors;
-  final VoidCallback onMarkRead;
-  // Honest delete: resolves false when the SERVER rejected the
-  // dismissal — the row must return with its read state untouched.
-  final Future<bool> Function() onDelete;
-  final VoidCallback onTap;
-  const _SlideRevealNotification({
-    super.key,
-    required this.notification,
-    required this.colors,
-    required this.onMarkRead,
-    required this.onDelete,
-    required this.onTap,
-  });
-
-  @override
-  State<_SlideRevealNotification> createState() => _SlideState();
-}
-
-class _SlideState extends State<_SlideRevealNotification>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  bool _hidden = false;
-  // Set only when the SERVER rejected a dismissal — the row returns and
-  // an honest caption explains why. Cleared on the next interaction.
-  bool _dismissFailed = false;
-  static const double _maxReveal = 110.0;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      lowerBound: -_maxReveal,
-      upperBound: _maxReveal,
-      value: 0.0,
-      duration: const Duration(milliseconds: 240),
-    );
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _snapBack() {
-    _controller.animateTo(0.0, curve: Curves.easeOutCubic);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_hidden) return const SizedBox.shrink();
-    final c = widget.colors;
-    final n = widget.notification;
-
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        final offset = _controller.value;
-        final showRight = offset > 12;
-        final showLeft = offset < -12;
-
-        return GestureDetector(
-          // REVIEW 4.1 — the card is tappable. A tap that ends without a
-          // horizontal drag (i.e. not a swipe-reveal gesture) opens the
-          // notification. This recognizer is on the SAME GestureDetector
-          // as the horizontal drag, so Flutter arbitrates between the
-          // two: a horizontal drag claim suppresses the tap.
-          onTapUp: (d) {
-            if (_controller.value.abs() < 8) {
-              widget.onTap();
-            }
-          },
-          onHorizontalDragUpdate: (d) {
-            _controller.value = (_controller.value + d.primaryDelta!).clamp(
-              -_maxReveal,
-              _maxReveal,
-            );
-          },
-          onHorizontalDragEnd: (d) {
-            final val = _controller.value;
-            if (val > 40) {
-              _controller.animateTo(_maxReveal, curve: Curves.easeOutCubic);
-            } else if (val < -40) {
-              _controller.animateTo(-_maxReveal, curve: Curves.easeOutCubic);
-            } else {
-              _controller.animateTo(0.0, curve: Curves.easeOutCubic);
-            }
-          },
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned.fill(
-                  child: Row(
-                    children: [
-                      if (showRight)
-                        GestureDetector(
-                          onTap: () {
-                            widget.onMarkRead();
-                            _snapBack();
-                          },
-                          child: _chip(
-                            c,
-                            HugeIconsSolid.checkmarkCircle01,
-                            n.isRead ? 'Unread' : 'Read',
-                            c.success,
-                          ),
-                        ),
-                      const Spacer(),
-                      // Left-swipe offers ONLY Delete, now backed by the
-                      // durable owner-scoped soft-dismissal contract
-                      // (PATCH :id/dismiss). Optimistic hide, server is
-                      // the authority, a rejection un-hides the row with
-                      // its read state untouched and an honest inline
-                      // error. No snooze/mute affordance exists because
-                      // the backend has no such operation.
-                      if (showLeft) ...[
-                        GestureDetector(
-                          onTap: () async {
-                            // Optimistic hide first so the chip feels
-                            // instant; the server is the durable
-                            // authority and a rejection un-hides the
-                            // row (retry = tap Delete again).
-                            setState(() => _hidden = true);
-                            final dismissed = await widget.onDelete();
-                            if (!mounted) return;
-                            if (!dismissed) {
-                              setState(() {
-                                _hidden = false;
-                                _dismissFailed = true;
-                              });
-                            } else if (_dismissFailed) {
-                              setState(() => _dismissFailed = false);
-                            }
-                          },
-                          child: Semantics(
-                            button: true,
-                            label: 'Delete notification from this list',
-                            child: _chip(
-                              c,
-                              HugeIconsSolid.delete01,
-                              'Delete',
-                              c.danger,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                Transform.translate(
-                  offset: Offset(offset, 0),
-                  child: Semantics(
-                    button: true,
-                    label: n.isRead
-                        ? 'Notification from ${n.title}. Opens details.'
-                        : 'Unread notification from ${n.title}. Opens details.',
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: n.isRead
-                            ? c.card
-                            : c.accent.withValues(alpha: 0.07),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: c.divider.withValues(alpha: 0.5),
-                        ),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            margin: const EdgeInsets.only(top: 5),
-                            decoration: BoxDecoration(
-                              color: n.isRead ? Colors.transparent : c.accent,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  n.title,
-                                  style: TextStyle(
-                                    color: c.textPrimary,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    decoration: TextDecoration.none,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  n.body,
-                                  style: TextStyle(
-                                    color: c.textSecondary,
-                                    fontSize: 12,
-                                    height: 1.4,
-                                    decoration: TextDecoration.none,
-                                  ),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _relTime(n.createdAt),
-                                  style: TextStyle(
-                                    color: c.textTertiary,
-                                    fontSize: 10,
-                                    decoration: TextDecoration.none,
-                                  ),
-                                ),
-                                if (_dismissFailed) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    "Couldn't dismiss — not saved. Try again.",
-                                    style: TextStyle(
-                                      color: c.danger,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                      decoration: TextDecoration.none,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _chip(AzamanColors c, IconData icon, String label, Color color) =>
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: color.withValues(alpha: 0.3)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: color),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                decoration: TextDecoration.none,
-              ),
-            ),
-          ],
-        ),
-      );
-
-  String _relTime(DateTime dt) {
-    final d = DateTime.now().difference(dt);
-    if (d.inSeconds < 60) return 'Just now';
-    if (d.inMinutes < 60) return '${d.inMinutes}m ago';
-    if (d.inHours < 24) return '${d.inHours}h ago';
-    return '${d.inDays}d ago';
   }
 }
 
