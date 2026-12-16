@@ -159,6 +159,66 @@ void main() {
       expect(urlOf('Ibrah'), isNull);
     });
 
+    testWidgets('on a 360 wide phone the viewer row keeps its name and a one '
+        'line status beside the amount and Pay', (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final meta = {
+        'financeMoment': 'split',
+        'title': 'Friday dinner',
+        'amountGhs': '480.00',
+        'people': [
+          {'name': 'Bella', 'status': 'PAID', 'amountGhs': '120.00'},
+          {
+            'name': 'Pyrax',
+            'status': 'PENDING',
+            'amountGhs': '120.00',
+            'you': true,
+            'requestId': 'r-1',
+          },
+        ],
+      };
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            fixedTier(AzTier.still),
+            unlockedMoneyAccess(),
+            launchEditionServerProvider.overrideWith((ref) => false),
+          ],
+          child: MaterialApp(
+            theme: ThemeProvider.getThemeData(AzamanTheme.light),
+            home: Scaffold(
+              body: Center(
+                child: ChatFinanceMomentCard(
+                  data: ChatFinanceData.fromMessage(_finance(meta))!,
+                  isMe: false,
+                  onPayShare: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final row = find.byKey(const ValueKey('chat-share-Pyrax'));
+      expect(row, findsOneWidget);
+      // "You" is shown whole, "Waiting" stays on one line, and Pay is there.
+      final you = tester.getSize(
+        find.descendant(of: row, matching: find.text('You')),
+      );
+      final waiting = tester.getSize(
+        find.descendant(of: row, matching: find.text('Waiting')),
+      );
+      expect(you.height, lessThan(24));
+      expect(
+        waiting.height,
+        lessThan(18),
+        reason: 'one line, never "Wai/ting"',
+      );
+      expect(find.byKey(const Key('chat-share-pay')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     test('the demo split carries a picture for every person', () {
       final demo = DemoSeedData.friendMessages('101')['messages'] as List;
       final split = demo.cast<Map>().firstWhere(
