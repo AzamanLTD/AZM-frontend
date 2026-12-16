@@ -157,17 +157,23 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     // when the scope was claimed; when the whole ProviderScope is being torn
     // down (app exit, tests) it is already unmounted and there is no scope
     // left to hand back.
+    //
+    // dispose runs while the navigator finalises the tree, and Riverpod
+    // refuses a provider change at that moment, so the hand-back waits one
+    // microtask. The notifier is checked again then: the scope may have been
+    // unmounted in between.
     final business = _business;
     final search = _claimedSearch;
     if (search != null && search.mounted) {
-      if (business != null && business.category.isNotEmpty) {
-        search.setScope(
-          MarketplaceSearchScope.world,
-          worldWire: business.category,
-        );
-      } else {
-        search.setScope(MarketplaceSearchScope.marketplace);
-      }
+      final category = business?.category ?? '';
+      scheduleMicrotask(() {
+        if (!search.mounted) return;
+        if (category.isNotEmpty) {
+          search.setScope(MarketplaceSearchScope.world, worldWire: category);
+        } else {
+          search.setScope(MarketplaceSearchScope.marketplace);
+        }
+      });
     }
     super.dispose();
   }
