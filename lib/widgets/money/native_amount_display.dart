@@ -490,3 +490,19 @@ class AmountEntryEquivalent extends ConsumerWidget {
     );
   }
 }
+
+/// A USDC-native amount as one line of text for lists: cedi first for a cedi
+/// customer (a current estimate while the rate is fresh), USDC when the
+/// customer chose USDC or no rate is usable, and a dash when it is unknown.
+/// Never a dollar sign and never an invented zero.
+final nativeAmountTextProvider = Provider<String Function(double?)>((ref) {
+  final preference = ref.watch(currencyProvider);
+  final snapshot = ref.watch(fxRateProvider).valueOrNull;
+  return (usdc) => usdc == null
+      ? '\u2014'
+      : resolveNativeAmount(
+          amountUsdc: usdc,
+          preference: preference,
+          snapshot: snapshot,
+        ).primary;
+});

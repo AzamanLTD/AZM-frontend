@@ -24,7 +24,10 @@ import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
+import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/az_state_illustration.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_sheet.dart';
 import 'package:azaman/widgets/marketplace/transit/ride_ticket_widgets.dart';
 
@@ -122,18 +125,27 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final tone =
+        AzTwoToneScope.maybeOf(context) ??
+        AzTwoTone.of(ref.watch(themeProvider));
+    final colors = tone.lower;
     final trips = ref.watch(myTransitBookingsProvider);
     return trips.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
+      loading: () => ActivitySkeleton(tone: tone),
       error: (e, _) => _Message(
-        colors: colors,
+        tone: tone,
+        scene: AzStateScene.error,
         title: 'We could not load your trips.',
         action: 'Try again',
         onAction: () => ref.invalidate(myTransitBookingsProvider),
       ),
       data: (items) => items.isEmpty
-          ? _Message(colors: colors, title: 'No trips yet.')
+          ? _Message(
+              tone: tone,
+              scene: AzStateScene.emptyBox,
+              title: 'No trips yet.',
+              detail: 'Rides you book appear here.',
+            )
           : RefreshIndicator(
               onRefresh: () => ref.refresh(myTransitBookingsProvider.future),
               child: ListView.separated(
@@ -202,10 +214,9 @@ class _TripCard extends StatelessWidget {
               '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(trip.departureAt!.toLocal()))}';
     return Container(
       key: ValueKey('my-trip-${trip.id}'),
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: colors.card,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colors.divider, width: 0.6),
+        shape: activitySquircle(22),
       ),
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -330,9 +341,9 @@ class _TripCard extends StatelessWidget {
       key: ValueKey('boarding-answer-${trip.id}'),
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.accent.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
+      decoration: ShapeDecoration(
+        color: colors.textPrimary.withValues(alpha: 0.06),
+        shape: activitySquircle(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -449,41 +460,30 @@ class _ReportSheetState extends State<_ReportSheet> {
 
 class _Message extends StatelessWidget {
   const _Message({
-    required this.colors,
+    required this.tone,
+    required this.scene,
     required this.title,
+    this.detail,
     this.action,
     this.onAction,
   });
 
-  final AzamanColors colors;
+  final AzTwoTone tone;
+  final AzStateScene scene;
   final String title;
+  final String? detail;
   final String? action;
   final VoidCallback? onAction;
 
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.directions_bus_outlined,
-            size: 44,
-            color: colors.textTertiary,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: TextStyle(color: colors.textPrimary, fontSize: 15),
-          ),
-          if (action != null) ...[
-            const SizedBox(height: 12),
-            TextButton(onPressed: onAction, child: Text(action!)),
-          ],
-        ],
-      ),
+  Widget build(BuildContext context) => SingleChildScrollView(
+    child: ActivityMessage(
+      scene: scene,
+      title: title,
+      body: detail ?? '',
+      tone: tone,
+      actionLabel: action,
+      onAction: onAction,
     ),
   );
 }
