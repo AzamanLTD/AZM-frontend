@@ -35,7 +35,6 @@ import 'package:azaman/azaman_id/azaman_id_config.dart';
 import 'package:azaman/azaman_id/azaman_id_repository.dart';
 import 'package:azaman/azaman_id/azaman_id_screen.dart';
 import 'package:azaman/providers/auth_provider.dart';
-import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/saved_businesses_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -110,14 +109,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  /// The friends figure is the server's own list length. A failed, refused or
+  /// malformed answer leaves it unknown ("—"); it is never a guessed 0.
   Future<void> _fetchFriends() async {
     try {
-      final friends = ref.read(friendProvider);
-      await friends.fetchFriends();
-      if (!mounted) return;
-      if (friends.error == null) {
-        setState(() => _friendCount = friends.friends.length);
-      }
+      final response = await apiClient.get('/friends');
+      if (response.statusCode != 200) return;
+      final data = jsonDecode(response.body);
+      final list = data is Map ? data['friends'] : null;
+      if (list is! List || !mounted) return;
+      setState(() => _friendCount = list.length);
     } catch (_) {
       // Stays unknown.
     }

@@ -33,6 +33,16 @@ void main() {
       tester.widget<Text>(find.byKey(const ValueKey('profile-handle'))).data,
       '—',
     );
+    // The friends figure could not be read (no network under test): it is
+    // unknown, so it shows a dash and never 0.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('profile-stat-friends')),
+        matching: find.text('—'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('0'), findsNothing);
     expect(find.text('Orders'), findsOneWidget);
     expect(find.text('Bookings'), findsOneWidget);
   });
