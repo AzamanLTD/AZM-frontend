@@ -34,6 +34,7 @@ import 'package:azaman/services/payment_request_service.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:azaman/widgets/send/paying_from_line.dart';
+import 'package:azaman/widgets/send/request_widgets.dart';
 
 const _storageChannel = MethodChannel(
   'plugins.it_nomads.com/flutter_secure_storage',
@@ -75,6 +76,9 @@ class _RequestApi extends ApiClient {
   /// Usernames-by-userId that fail with a server error.
   final Set<String> failFor = {};
 
+  /// The server creates a LINK request but returns no link.
+  bool linkWithoutUrl = false;
+
   @override
   Future<http.Response> postFinancial(
     String path,
@@ -96,7 +100,12 @@ class _RequestApi extends ApiClient {
     return http.Response(
       jsonEncode({
         'data': {
-          'request': {'id': 'req-${bodies.length}', 'status': 'PENDING'},
+          'request': {
+            'id': 'req-${bodies.length}',
+            'status': 'PENDING',
+            if (requestBody['requestMode'] == 'LINK' && !linkWithoutUrl)
+              'shareUrl': 'https://pay.azaman.test/request/req-${bodies.length}',
+          },
         },
       }),
       201,
@@ -388,5 +397,104 @@ void main() {
       ]),
     );
     expect(find.text('From Azaman balance · change'), findsOneWidget);
+  });
+
+  testWidgets('Request link creates a LINK request and shows the QR sheet', (
+    tester,
+  ) async {
+    final api = await _pump(tester);
+    await _mode(tester, 'request');
+    await _type(tester, '20');
+    await tester.tap(find.byKey(const ValueKey('send-cta-link')));
+    await tester.pumpAndSettle();
+
+    expect(api.bodies.single, {
+      'amount': '20.00',
+      'currency': 'GHS',
+      'requestMode': 'LINK',
+    });
+    expect(find.byKey(const ValueKey('request-link-sheet')), findsOneWidget);
+    expect(find.byKey(const ValueKey('request-link-qr')), findsOneWidget);
+    expect(
+      find.text('https://pay.azaman.test/request/req-1'),
+      findsOneWidget,
+    );
+    // Reason chips only shape the share message.
+    await tester.tap(find.byKey(const ValueKey('request-reason-Rent')));
+    await tester.pump();
+    expect(
+      requestShareMessage(url: 'https://x.test/r', reason: 'Rent'),
+      'Pay my request for rent on Azaman: https://x.test/r',
+    );
+    expect(
+      requestShareMessage(url: 'https://x.test/r'),
+      'Pay my request on Azaman: https://x.test/r',
+    );
+  });
+
+  testWidgets('a link the server did not issue is never shown', (tester) async {
+    final api = await _pump(tester);
+    api.linkWithoutUrl = true;
+    await _mode(tester, 'request');
+    await _type(tester, '20');
+    await tester.tap(find.byKey(const ValueKey('send-cta-link')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('request-link-sheet')), findsNothing);
+    expect(find.textContaining('did not return its share link'), findsOneWidget);
+  });
+
+  testWidgets('Split amounts can be set per person and never exceed the bill', (
+    tester,
+  ) async {
+    final api = await _pump(tester);
+    await _mode(tester, 'split');
+    await tester.tap(find.byKey(const ValueKey('send-recent-ama')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('send-recent-kojo')));
+    await tester.pump();
+    await _type(tester, '30');
+
+    expect(find.byKey(const ValueKey('split-shares')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('split-share-ama')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('share-amount-field')),
+      '15',
+    );
+    await tester.tap(find.byKey(const ValueKey('share-amount-save')));
+    await tester.pumpAndSettle();
+
+    // 30 - 15 left for Kojo and you: 7.50 each.
+    await tester.tap(find.byKey(const ValueKey('send-cta-Request')));
+    await tester.pumpAndSettle();
+    expect(
+      {for (final b in api.bodies) b['recipientUserId']: b['amount']},
+      {'101': '15.00', '102': '7.50'},
+    );
+    expect(find.text('Requested'), findsOneWidget);
+  });
+
+  test('splitShares rejects amounts that do not fit the bill', () {
+    expect(
+      PaymentRequestService.splitShares(
+        total: 10,
+        keys: ['a', 'b'],
+        overrides: {'a': 12},
+      ),
+      isNull,
+    );
+    expect(
+      PaymentRequestService.splitShares(
+        total: 10,
+        keys: ['a', 'b'],
+        overrides: {'a': 5, 'b': 5},
+      ),
+      {'a': 5.0, 'b': 5.0},
+    );
+    expect(
+      PaymentRequestService.splitShares(total: 0.02, keys: ['a', 'b']),
+      isNull,
+    );
   });
 }

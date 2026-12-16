@@ -15,6 +15,8 @@ import 'package:azaman/config.dart';
 import 'package:azaman/router/transitions.dart';
 import 'package:azaman/screens/deposit_screen.dart';
 import 'package:azaman/screens/receive_screen.dart';
+import 'package:azaman/screens/send_money_screen.dart';
+import 'package:azaman/widgets/send/pay_mode.dart';
 import 'package:azaman/widgets/animated_qr_dust.dart';
 import 'package:azaman/providers/saved_momo_provider.dart';
 
@@ -53,6 +55,19 @@ GoRouter _router() => GoRouter(
         key: s.pageKey,
         restorationId: s.name,
         child: const DepositScreen(),
+      ),
+    ),
+    GoRoute(
+      path: '/send',
+      name: 'send',
+      pageBuilder: (c, s) => risePage(
+        key: s.pageKey,
+        restorationId: s.name,
+        child: SendMoneyScreen(
+          initialMode: s.uri.queryParameters['mode'] == 'request'
+              ? PayMode.request
+              : PayMode.send,
+        ),
       ),
     ),
     GoRoute(
@@ -280,113 +295,83 @@ void main() {
     });
   });
 
-  group('I — Receive / Request resting-state interaction', () {
-    testWidgets(
-      'Request button snaps to the selected header and toggles back',
-      (tester) async {
-        _phoneSize(tester);
-        await tester.pumpWidget(_app());
-        await _openReceive(tester);
-
-        final toggle = find.byKey(const ValueKey('receive-request-toggle'));
-        // Semantics assertions need the semantics tree attached.
-        final semantics = tester.ensureSemantics();
-        expect(find.bySemanticsLabel('Open Request section'), findsOneWidget);
-
-        await tester.tap(toggle);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 650));
-
-        expect(
-          find.bySemanticsLabel(
-            'Request section, selected. Tap to return to Receive.',
-          ),
-          findsOneWidget,
-        );
-
-        await tester.tap(toggle);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 650));
-
-        expect(find.bySemanticsLabel('Open Request section'), findsOneWidget);
-        semantics.dispose();
-      },
-    );
-
-    testWidgets('downward pull from Request returns to Receive before close', (
-      tester,
-    ) async {
+  // Group I used to cover Receive's drag-up Request sheet. Request is now the
+  // Pay screen's mode, entered from Receive's "Request an amount" action. The
+  // same intents are kept: the entry exists with its semantics label, taking
+  // it shows the Request screen, returning to the other mode does not dismiss
+  // the route, and a pull-down closes cleanly (a short pull springs back).
+  group('I — Receive / Request entry interaction', () {
+    testWidgets('the Request entry is labelled, opens Request, and the mode '
+        'switch returns to Send without dismissing the route', (tester) async {
       _phoneSize(tester);
       await tester.pumpWidget(_app());
       await _openReceive(tester);
 
-      final toggle = find.byKey(const ValueKey('receive-request-toggle'));
-      await tester.tap(toggle);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 650));
-      expect(find.text('Request money'), findsOneWidget);
-
-      // Pull from the Request heading, outside the nested contact list. The
-      // first committed downward pull returns to Receive; it must not dismiss
-      // the full-page route or leave its outer translation displaced.
-      final origin = tester.getCenter(find.text('Request money'));
-      final gesture = await tester.startGesture(origin);
-      await gesture.moveBy(const Offset(0, 240));
-      await tester.pump(const Duration(milliseconds: 80));
-      await gesture.up();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 700));
-
-      expect(find.text('Receive'), findsOneWidget);
       final semantics = tester.ensureSemantics();
       expect(find.bySemanticsLabel('Open Request section'), findsOneWidget);
-      semantics.dispose();
+
+      await tester.tap(find.byKey(const ValueKey('receive-request-toggle')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 800));
+
+      // Request mode: the mode switch is there and only Request offers a link.
+      expect(find.byKey(const ValueKey('pay-mode-switch')), findsOneWidget);
+      expect(find.byKey(const ValueKey('send-cta-link')), findsOneWidget);
+      expect(find.byKey(const ValueKey('send-cta-Request')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('pay-mode-send')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('send-cta-link')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('send-cta-switch-request')),
+        findsOneWidget,
+      );
+      // Still on the Pay route: nothing was dismissed.
+      expect(find.byKey(const ValueKey('pay-mode-switch')), findsOneWidget);
       expect(find.text('receive-sentinel'), findsNothing);
+
+      // And back into Request from the twin pill.
+      await tester.tap(find.byKey(const ValueKey('send-cta-switch-request')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('send-cta-link')), findsOneWidget);
+      semantics.dispose();
     });
 
-    testWidgets(
-      'an intentional pull snaps into Request; a short pull returns',
-      (tester) async {
-        _phoneSize(tester);
-        await tester.pumpWidget(_app());
-        await _openReceive(tester);
+    testWidgets('a committed downward pull from Request closes back to '
+        'Receive; a short pull springs back', (tester) async {
+      _phoneSize(tester);
+      await tester.pumpWidget(_app());
+      await _openReceive(tester);
+      await tester.tap(find.byKey(const ValueKey('receive-request-toggle')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.byKey(const ValueKey('send-cta-link')), findsOneWidget);
 
-        final toggle = find.byKey(const ValueKey('receive-request-toggle'));
-        final center = tester.getCenter(toggle);
-        final short = await tester.startGesture(center);
-        // Real pointers stream many small moves; a single large hop can lose
-        // the gesture arena to the scrollable behind the bubble.
-        for (var i = 0; i < 4; i++) {
-          await short.moveBy(const Offset(0, -18));
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-        await short.up();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 650));
-        final semantics = tester.ensureSemantics();
-        expect(find.bySemanticsLabel('Open Request section'), findsOneWidget);
+      // A short pull below the threshold springs back; the screen stays.
+      final origin = tester.getCenter(find.text('They get a request to pay you'));
+      final short = await tester.startGesture(origin);
+      await short.moveBy(const Offset(0, 40));
+      await tester.pump(const Duration(milliseconds: 80));
+      await short.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(find.byKey(const ValueKey('send-cta-link')), findsOneWidget);
 
-        final origin = tester.getCenter(toggle);
-        final committed = await tester.startGesture(origin);
-        for (var i = 0; i < 11; i++) {
-          await committed.moveBy(const Offset(0, -20));
-          await tester.pump(const Duration(milliseconds: 16));
-        }
-        await committed.up();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 650));
-        expect(
-          find.bySemanticsLabel(
-            'Request section, selected. Tap to return to Receive.',
-          ),
-          findsOneWidget,
-        );
-        semantics.dispose();
-      },
-    );
+      // A committed pull closes the Pay route and lands on Receive intact.
+      final pull = await tester.startGesture(origin);
+      await pull.moveBy(const Offset(0, 260));
+      await tester.pump(const Duration(milliseconds: 80));
+      await pull.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('send-cta-link')), findsNothing);
+      expect(find.text('Receive'), findsOneWidget);
+      expect(find.text('receive-sentinel'), findsNothing);
+    });
   });
 }
-
 /// Captures what the app writes to the system clipboard, via the same
 /// platform channel the Clipboard utility uses.
 class _ClipboardRecorder {

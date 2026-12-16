@@ -91,6 +91,7 @@ import 'package:azaman/widgets/pull_down_dismissible_surface.dart';
 import 'package:azaman/widgets/send/recipient_selector_sheet.dart';
 import 'package:azaman/widgets/send/pay_mode.dart';
 import 'package:azaman/widgets/send/pay_note_sheet.dart';
+import 'package:azaman/widgets/send/request_widgets.dart';
 import 'package:azaman/widgets/send/paying_from_line.dart';
 import 'package:azaman/widgets/send/send_party.dart';
 import 'package:azaman/widgets/seal/az_seal.dart' show azSealAppAccent;
@@ -124,6 +125,7 @@ class SendMoneyScreen extends ConsumerStatefulWidget {
     this.fxRateOverride,
     this.restoredDraft,
     this.skyPhaseForCaptures = 0,
+    this.initialMode = PayMode.send,
   }) : seededFriend = null;
 
   /// Chat entry: the shared composer pre-seeded with the conversation's
@@ -137,7 +139,8 @@ class SendMoneyScreen extends ConsumerStatefulWidget {
     this.skyPhaseForCaptures = 0,
   }) : seededFriend = recipient,
        initialRecipient = null,
-       restoredDraft = null;
+       restoredDraft = null,
+       initialMode = PayMode.send;
 
   /// "Send Again" seed from an activity record — carries an explicit AZM
   /// ID, which the composer resolves through the live identity contract.
@@ -160,6 +163,11 @@ class SendMoneyScreen extends ConsumerStatefulWidget {
   final PeerSendOverride? sendOverride;
 
   final SendRecipient? seededFriend;
+
+  /// The mode the screen opens in (Receive's Request pill opens Request).
+  /// The `toFriend` entry is always Send.
+  PayMode get startMode => seededFriend != null ? PayMode.send : initialMode;
+  final PayMode initialMode;
 
   /// Pins the sky's drift phase so visual captures are deterministic.
   /// Production leaves it at 0 (the sky drifts from there).
@@ -211,7 +219,7 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
   SendRecipient? _recipient;
 
   // ── Pay modes (Send / Request / Split / Pay for me) ────────────────────
-  PayMode _mode = PayMode.send;
+  late PayMode _mode = widget.startMode;
 
   /// The friends in a split (everyone except the member).
   List<SendRecipient> _splitPeople = const [];
@@ -222,10 +230,19 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
   bool _requestDone = false;
   int _requestCount = 0;
   double _requestEach = 0;
+  bool _requestVaries = false;
 
   /// One durable operation per (person, amount): a retry after a network
   /// failure reuses it, so a request can never be created twice.
   final Map<String, FinancialOperationRef> _requestRefs = {};
+
+  /// Split: amounts the member set by hand, by lower-cased username.
+  final Map<String, double> _splitOverrides = {};
+
+  /// A link request is being created.
+  bool _linkBusy = false;
+  FinancialOperationRef _linkRef = FinancialOperationRef();
+  String? _linkFingerprint;
   final Set<String> _requestsCreated = {};
 
   /// True only after the user picked a recipient in this session (see
@@ -458,7 +475,7 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
     if (_amountValue == null) return false;
     return switch (_mode) {
       PayMode.send => _recipient != null && _recipient!.canReceive,
-      PayMode.split => _splitPeople.isNotEmpty,
+      PayMode.split => _splitPeople.isNotEmpty && _shares != null,
       _ =>
         _recipient != null &&
             _recipient!.canReceive &&
@@ -466,14 +483,95 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
     };
   }
 
-  /// What each person is asked for: the whole amount, or an equal share.
-  double? get _requestShare {
+  static String _keyOf(SendRecipient r) => (r.username ?? '').toLowerCase();
+
+  /// What each person is asked, by lower-cased username. Single-person
+  /// modes ask the whole amount; a split asks the equal shares or the
+  /// amounts the member set. Null when it cannot be worked out.
+  Map<String, double>? get _shares {
     final amount = _amountValue;
     if (amount == null) return null;
-    if (_mode != PayMode.split) return amount;
+    if (_mode != PayMode.split) {
+      final r = _recipient;
+      return r == null ? null : {_keyOf(r): amount};
+    }
     if (_splitPeople.isEmpty) return null;
-    final share = PaymentRequestService.shareOf(amount, _splitPeople.length);
-    return share > 0 ? share : null;
+    return PaymentRequestService.splitShares(
+      total: amount,
+      keys: [for (final p in _splitPeople) _keyOf(p)],
+      overrides: {
+        for (final e in _splitOverrides.entries)
+          if (_splitPeople.any((p) => _keyOf(p) == e.key)) e.key: e.value,
+      },
+    );
+  }
+
+  /// The one figure for a whole-screen summary: the equal share when every
+  /// share is equal, the whole amount for one person, else null.
+  double? get _requestShare {
+    final m = _shares;
+    if (m == null || m.isEmpty) return null;
+    final first = m.values.first;
+    return m.values.every((v) => v == first) ? first : null;
+  }
+
+  Future<void> _editShare(SendRecipient person) async {
+    final key = _keyOf(person);
+    final result = await showShareAmountSheet(
+      context,
+      name: person.name,
+      current: _shares?[key],
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      if (result <= 0) {
+        _splitOverrides.remove(key);
+      } else {
+        _splitOverrides[key] = result;
+      }
+      _error = null;
+    });
+  }
+
+  /// "Request link": a LINK request, then the sheet with the QR and the
+  /// link the server issued. Nothing is shown unless the server returned a
+  /// link.
+  Future<void> _requestLink() async {
+    if (_linkBusy || _requesting) return;
+    final amount = _amountValue;
+    if (amount == null) return;
+    AzamanHaptics.confirm();
+    final fingerprint = amount.toStringAsFixed(2);
+    if (_linkFingerprint != fingerprint) {
+      _linkRef = FinancialOperationRef();
+      _linkFingerprint = fingerprint;
+    }
+    setState(() {
+      _linkBusy = true;
+      _error = null;
+    });
+    try {
+      final request = await PaymentRequestService(
+        ref.read(apiClientProvider),
+      ).createLink(amountGhs: amount, ref: _linkRef);
+      if (!mounted) return;
+      setState(() => _linkBusy = false);
+      await showRequestLinkSheet(
+        context,
+        url: PaymentRequestService.shareUrlOf(request)!,
+        amountText: AzMoney.ghs(amount),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _linkBusy = false;
+        _error = e is StateError
+            ? e.message
+            : e is ApiException
+            ? e.message
+            : 'Could not reach Azaman. Check your connection and try again.';
+      });
+    }
   }
 
   void _setMode(PayMode next) {
@@ -535,10 +633,14 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
   /// already created.
   Future<void> _submitRequests() async {
     if (_requesting || !_canProgress) return;
-    final share = _requestShare;
+    final shares = _shares;
     final people = _mode.isMulti ? _splitPeople : [_recipient!];
-    if (share == null || share <= 0) {
-      setState(() => _error = 'That amount is too small to ask for.');
+    if (shares == null || shares.values.any((v) => v <= 0)) {
+      setState(
+        () => _error = _mode.isMulti
+            ? 'Those amounts do not fit the bill. Adjust them and try again.'
+            : 'That amount is too small to ask for.',
+      );
       return;
     }
     AzamanHaptics.confirm();
@@ -551,6 +653,7 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
     String? lastError;
     for (final person in people) {
       final userId = person.userId;
+      final share = shares[_keyOf(person)]!;
       final key = '${person.username}|${share.toStringAsFixed(2)}';
       if (_requestsCreated.contains(key)) continue;
       if (userId == null) {
@@ -579,7 +682,8 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
       if (missing.isEmpty) {
         _requestDone = true;
         _requestCount = people.length;
-        _requestEach = share;
+        _requestEach = _requestShare ?? _amountValue ?? 0;
+        _requestVaries = _requestShare == null;
         _stage = _SendStage.done;
       } else {
         final done = people.length - missing.length;
@@ -1243,9 +1347,9 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                       people: _splitPeople,
                       onChoose: _chooseSplitPeople,
                       compact: compact,
-                      shareText: share == null
-                          ? null
-                          : '${AzMoney.ghs(share)} each',
+                      shareText: share != null
+                          ? '${AzMoney.ghs(share)} each'
+                          : (_shares != null ? 'Custom amounts' : null),
                     )
                   else
                     SendParty(
@@ -1265,6 +1369,18 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
                                 .toggle(_recipient!.username)
                           : null,
                     ),
+                  if (_mode.isMulti && _splitPeople.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    SplitSharesList(
+                      people: _splitPeople,
+                      shares: _shares,
+                      overridden: {
+                        for (final p in _splitPeople)
+                          if (_splitOverrides.containsKey(_keyOf(p))) _keyOf(p),
+                      },
+                      onEdit: _editShare,
+                    ),
+                  ],
                   if ((_mode.isMulti || _recipient == null) &&
                       recentPeople.isNotEmpty) ...[
                     const SizedBox(height: 16),
@@ -1440,26 +1556,48 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
               Padding(
                 padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + bottomInset),
                 child: isRequestMode
-                    ? AzStagePrimaryButton(
-                        key: const ValueKey('send-cta-Request'),
-                        label: _requesting
-                            ? 'Requesting…'
-                            : switch (_mode) {
-                                PayMode.split => share == null
-                                    ? 'Request'
-                                    : 'Request ${AzMoney.ghs(share)} each',
-                                PayMode.payForMe => 'Ask to pay for me',
-                                _ => _amountValue == null
-                                    ? 'Request'
-                                    : 'Request ${AzMoney.ghs(_amountValue!)}',
-                              },
-                        enabled: _canProgress && !_requesting,
-                        onTap: _submitRequests,
-                        semanticsLabel: _canProgress
-                            ? 'Create the payment request'
-                            : _mode.isMulti
-                            ? 'Enter an amount and pick friends to continue'
-                            : 'Enter an amount and choose a friend to continue',
+                    ? Row(
+                        children: [
+                          if (_mode == PayMode.request) ...[
+                            Expanded(
+                              flex: 2,
+                              child: AzStageSecondaryButton(
+                                key: const ValueKey('send-cta-link'),
+                                label: _linkBusy ? 'Making…' : 'Link',
+                                enabled:
+                                    _amountValue != null &&
+                                    !_linkBusy &&
+                                    !_requesting,
+                                onTap: _requestLink,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(
+                            flex: 3,
+                            child: AzStagePrimaryButton(
+                              key: const ValueKey('send-cta-Request'),
+                              label: _requesting
+                                  ? 'Requesting…'
+                                  : switch (_mode) {
+                                      PayMode.split => share != null
+                                          ? 'Request ${AzMoney.ghs(share)} each'
+                                          : 'Request',
+                                      PayMode.payForMe => 'Ask to pay for me',
+                                      _ => _amountValue == null
+                                          ? 'Request'
+                                          : 'Request ${AzMoney.ghs(_amountValue!)}',
+                                    },
+                              enabled: _canProgress && !_requesting,
+                              onTap: _submitRequests,
+                              semanticsLabel: _canProgress
+                                  ? 'Create the payment request'
+                                  : _mode.isMulti
+                                  ? 'Enter an amount and pick friends to continue'
+                                  : 'Enter an amount and choose a friend to continue',
+                            ),
+                          ),
+                        ],
                       )
                     : Row(
                         children: [
@@ -1810,13 +1948,15 @@ class _SendMoneyScreenState extends ConsumerState<SendMoneyScreen> {
         sealAccent: azSealAppAccent(ref.watch(themeProvider).cardVariant),
         isRequest: true,
         title: 'Requested',
-        amountText: AzMoney.ghs(_requestEach),
+        amountText: _requestVaries
+            ? AzMoney.ghs(_amountValue ?? 0)
+            : AzMoney.ghs(_requestEach),
         recipientName: _recipient?.name ?? '',
         recipientUsername: _recipient?.username ?? '',
         detailText: _mode == PayMode.payForMe
             ? 'Asked $names to pay for you'
             : _mode.isMulti
-            ? 'each, from $names'
+            ? (_requestVaries ? 'split between $names and you' : 'each, from $names')
             : 'from $names',
         footnoteText:
             'Nothing has moved yet. It shows as paid once they accept and pay.',
