@@ -206,6 +206,21 @@ List<HomeReminderCardData> homeReminderCards(
       ),
     );
   }
+
+  // 4. DEMO ONLY: a demo build adds the seeded reminders to whatever real
+  //    signals exist, so the deck reads lived-in and the fan can be flipped
+  //    through. A seed never doubles a kind the real signals already cover.
+  //    DemoGuard.enabled is false in every real build: a real member only
+  //    ever sees real signals, and an empty deck stays the honest placeholder.
+  if (DemoGuard.enabled) {
+    final haveEyebrows = list.map((c) => c.eyebrow).toSet();
+    for (final seed in _demoReminderCards(context)) {
+      final covered =
+          (seed.eyebrow == 'SUSU' || seed.eyebrow == 'MARKETPLACE') &&
+          haveEyebrows.contains(seed.eyebrow);
+      if (!covered) list.add(seed);
+    }
+  }
   return list;
 }
 
@@ -242,6 +257,46 @@ List<HomeReminderCardData> _demoReminderCards(BuildContext context) => [
     onTap: () => context.push('/susu/susu-1'),
   ),
   HomeReminderCardData(
+    id: 'demo-bill-electricity',
+    eyebrow: 'BILLS',
+    title: 'Electricity bill is due',
+    subtitle: 'GHS 184.50 · due in 3 days',
+    icon: HugeIconsSolid.flash,
+    onTap: () => context.push(AzRoutes.bills),
+  ),
+  HomeReminderCardData(
+    id: 'demo-request-lamar',
+    eyebrow: 'REQUEST',
+    title: 'Lamar asked you for GHS 60.00',
+    subtitle: 'Waiting for you to pay or decline',
+    icon: HugeIconsSolid.moneyReceive01,
+    onTap: () => context.push(AzRoutes.paymentRequests),
+  ),
+  HomeReminderCardData(
+    id: 'demo-order-chef-abby',
+    eyebrow: 'ORDER',
+    title: "Your order from Chef Abby's is being prepared",
+    subtitle: 'Jollof and chicken · ready in about 15 min',
+    icon: HugeIconsSolid.restaurant01,
+    onTap: () => context.push(AzRoutes.ordersBookingsTab('orders')),
+  ),
+  HomeReminderCardData(
+    id: 'demo-ride-trip',
+    eyebrow: 'RIDE',
+    title: 'Accra to Kumasi bus leaves tomorrow 06:30',
+    subtitle: 'Seat 14 · boarding at Circle terminal',
+    icon: HugeIconsSolid.bus01,
+    onTap: () => context.push(AzRoutes.ordersBookingsTab('trips')),
+  ),
+  HomeReminderCardData(
+    id: 'demo-stay-coastline',
+    eyebrow: 'STAY',
+    title: 'Coastline Suites check-in on Friday',
+    subtitle: '2 nights · Deluxe room',
+    icon: HugeIconsSolid.hotel01,
+    onTap: () => context.push(AzRoutes.ordersBookingsTab('reservations')),
+  ),
+  HomeReminderCardData(
     id: 'demo-store-chef-abby',
     eyebrow: 'MARKETPLACE',
     title: "Chef Abby's",
@@ -249,16 +304,6 @@ List<HomeReminderCardData> _demoReminderCards(BuildContext context) => [
     icon: HugeIconsSolid.store01,
     onTap: () => context.push(
       AzRoutes.storefront('restaurant-001', name: "Chef Abby's"),
-    ),
-  ),
-  HomeReminderCardData(
-    id: 'demo-store-coastline',
-    eyebrow: 'MARKETPLACE',
-    title: 'Coastline Suites',
-    subtitle: 'Hotels in the Marketplace',
-    icon: HugeIconsSolid.building01,
-    onTap: () => context.push(
-      AzRoutes.storefront('hotel-002', name: 'Coastline Suites'),
     ),
   ),
 ];
@@ -427,10 +472,7 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
   /// The deck's card list: real signals, demo seeds in a demo build with
   /// none, or empty (front becomes the placeholder).
   List<HomeReminderCardData> _cards() {
-    final real = homeReminderCards(ref, context);
-    if (real.isNotEmpty) return real;
-    if (DemoGuard.enabled) return _demoReminderCards(context);
-    return const <HomeReminderCardData>[];
+    return homeReminderCards(ref, context);
   }
 
   /// The full rotation the deck renders: the current reminder set, plus

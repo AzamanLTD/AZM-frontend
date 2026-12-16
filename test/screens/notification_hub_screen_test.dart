@@ -16,7 +16,18 @@ class _FakeNotifications extends StateNotifier<List<AppNotification>>
   _FakeNotifications(super.initial);
 
   final List<String> read = [];
+  final List<String> deleted = [];
+
+  /// What the server answers to a dismissal.
+  bool deleteOk = true;
   int refreshed = 0;
+
+  @override
+  Future<bool> deleteNotification(String id) async {
+    deleted.add(id);
+    if (deleteOk) state = [for (final n in state) if (n.id != id) n];
+    return deleteOk;
+  }
 
   @override
   void markAsRead(String id) {
@@ -172,17 +183,60 @@ void main() {
     );
   });
 
-  testWidgets('swiping an unread row marks it read and it springs back', (
+  testWidgets('a long swipe right on a plain unread notice marks it read', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, [
+      _n('p', 'Plain notice', NotificationCategory.system, at: today),
+    ]);
+    await tester.drag(find.text('Plain notice'), const Offset(450, 0));
+    await tester.pumpAndSettle();
+    expect(fake.read, contains('p'));
+    // The row is still there (read), and the unread count went down.
+    expect(find.text('Plain notice'), findsOneWidget);
+    expect(find.text('All caught up'), findsOneWidget);
+  });
+
+  testWidgets('swiping left offers Dismiss, which removes the row on the server', (
     tester,
   ) async {
     final fake = await _pump(tester, sample());
-    await tester.drag(find.text('Susu due'), const Offset(-800, 0));
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(fake.read, contains('a'));
-    // The row is still there (read), and the unread count went down.
+    await tester.drag(find.text('Susu due'), const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('notification-swipe-dismiss-a')));
+    await tester.pumpAndSettle();
+    expect(fake.deleted, ['a']);
+    expect(find.text('Susu due'), findsNothing);
+    expect(find.text('Notification dismissed'), findsOneWidget);
+  });
+
+  testWidgets('a refused dismissal is reported as refused, not as done', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, sample());
+    fake.deleteOk = false;
+    await tester.drag(find.text('Susu due'), const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('notification-swipe-dismiss-a')));
+    await tester.pumpAndSettle();
+    expect(find.text('Notification dismissed'), findsNothing);
+    expect(find.textContaining("Couldn't remove that"), findsOneWidget);
     expect(find.text('Susu due'), findsOneWidget);
-    expect(find.text('2 unread'), findsOneWidget);
+  });
+
+  testWidgets('each row offers only the buttons that exist for it', (
+    tester,
+  ) async {
+    await _pump(tester, sample());
+    // A security alert is reviewed, never swiped away: no left buttons.
+    await tester.drag(find.text('New sign-in'), const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('notification-swipe-dismiss-c')), findsNothing);
+    expect(find.byKey(const ValueKey('notification-swipe-delete-c')), findsNothing);
+    // An order tracks on the right.
+    await tester.drag(find.text('Order moving'), const Offset(70, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('notification-swipe-track-b')), findsOneWidget);
   });
 
   testWidgets('an empty inbox shows a dash, not a claim of zero', (tester) async {

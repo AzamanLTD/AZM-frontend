@@ -1,8 +1,8 @@
 // =============================================================================
-// AZAMAN — DEMO INDICATOR AND MENU
+// AZAMAN — DEVELOPER OPTIONS (demo builds only)
 //
-// While the app runs on demo data a small "DEMO" pill floats on top of every
-// screen. It can be dragged out of the way, and tapping it opens the demo menu:
+// While the app runs on demo data the settings drawer carries one extra row,
+// "Developer options". Tapping it opens this sheet:
 //
 //   * Launch edition on or off (the glass locks, or the full app)
 //   * Network: normal, slow, flaky or offline
@@ -12,7 +12,7 @@
 //   * Reset demo data (a fresh session, back at the start)
 //
 // Nothing here exists in the real product: when demo mode is off the overlay
-// builds its child and nothing else.
+// builds its child and the drawer shows no such row.
 // =============================================================================
 
 import 'dart:async';
@@ -58,31 +58,28 @@ class _DemoSessionHostState extends State<DemoSessionHost> {
   }
 }
 
-/// Mounted once, above the navigator.
-class DemoOverlay extends ConsumerStatefulWidget {
+/// Mounted once, above the navigator. It marks the session as live demo data
+/// and otherwise only passes its child through; the way in to the developer
+/// options is the row in the settings drawer ([openDeveloperOptions]).
+class DemoOverlay extends StatefulWidget {
   const DemoOverlay({super.key, required this.child});
 
   final Widget child;
 
   @override
-  ConsumerState<DemoOverlay> createState() => _DemoOverlayState();
+  State<DemoOverlay> createState() => _DemoOverlayState();
 }
 
-class _DemoOverlayState extends ConsumerState<DemoOverlay> {
-  /// Where the pill sits; kept for the whole run so it stays where it was put.
-  static Offset? _pillAt;
-
+class _DemoOverlayState extends State<DemoOverlay> {
   @override
   void initState() {
     super.initState();
     AppConfig.demoModeListenable.addListener(_changed);
-    DemoState.instance.addListener(_changed);
   }
 
   @override
   void dispose() {
     AppConfig.demoModeListenable.removeListener(_changed);
-    DemoState.instance.removeListener(_changed);
     super.dispose();
   }
 
@@ -92,96 +89,25 @@ class _DemoOverlayState extends ConsumerState<DemoOverlay> {
 
   @override
   Widget build(BuildContext context) {
-    if (!AppConfig.demoMode) return widget.child;
-    DemoState.instance.liveSession = true;
-    final media = MediaQuery.of(context);
-    final size = media.size;
-    // Top edge, centred: clear of the header icons on both sides (it used to
-    // sit on the search button).
-    final start = Offset((size.width - 60) / 2, 1);
-    final at = _clamp(_pillAt ?? start, size, media.padding);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        widget.child,
-        Positioned(
-          left: at.dx,
-          top: at.dy,
-          child: GestureDetector(
-            onPanUpdate: (d) => setState(() {
-              _pillAt = _clamp(at + d.delta, size, media.padding);
-            }),
-            onTap: () => _openMenu(context),
-            child: _Pill(state: DemoState.instance),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Offset _clamp(Offset o, Size size, EdgeInsets pad) => Offset(
-    o.dx.clamp(4.0, size.width - 72),
-    o.dy.clamp(2.0, size.height - pad.bottom - 30),
-  );
-
-  void _openMenu(BuildContext context) {
-    final target = rootNavigatorKey.currentContext;
-    if (target == null) return;
-    unawaited(
-      showModalBottomSheet<void>(
-        context: target,
-        isScrollControlled: true,
-        useRootNavigator: true,
-        showDragHandle: true,
-        builder: (_) => const DemoMenuSheet(),
-      ),
-    );
+    if (AppConfig.demoMode) DemoState.instance.liveSession = true;
+    return widget.child;
   }
 }
 
-class _Pill extends StatelessWidget {
-  const _Pill({required this.state});
-
-  final DemoState state;
-
-  @override
-  Widget build(BuildContext context) {
-    final odd = state.network != DemoNetwork.normal || state.failNext;
-    return Material(
-      type: MaterialType.transparency,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-        decoration: BoxDecoration(
-          color: const Color(0xCC111111),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: odd ? const Color(0xFFFFB020) : const Color(0xFF3DDC84),
-              ),
-            ),
-            const SizedBox(width: 5),
-            const Text(
-              'DEMO',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.8,
-                decoration: TextDecoration.none,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+/// Opens the Developer options sheet over the app. A no-op outside demo mode.
+void openDeveloperOptions() {
+  if (!AppConfig.demoMode) return;
+  final target = rootNavigatorKey.currentContext;
+  if (target == null) return;
+  unawaited(
+    showModalBottomSheet<void>(
+      context: target,
+      isScrollControlled: true,
+      useRootNavigator: true,
+      showDragHandle: true,
+      builder: (_) => const DeveloperOptionsSheet(),
+    ),
+  );
 }
 
 /// Puts the launch edition in the state the demo server will report, now,
@@ -215,8 +141,8 @@ void applyDemoWorkRole(WidgetRef ref, bool staff) {
   refreshWorkerData(ref);
 }
 
-class DemoMenuSheet extends ConsumerWidget {
-  const DemoMenuSheet({super.key});
+class DeveloperOptionsSheet extends ConsumerWidget {
+  const DeveloperOptionsSheet({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -232,7 +158,7 @@ class DemoMenuSheet extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
             shrinkWrap: true,
             children: [
-              Text('Demo mode', style: text.titleLarge),
+              Text('Developer options', style: text.titleLarge),
               const SizedBox(height: 4),
               Text(
                 'Everything here is made up. Nothing is saved to this phone '

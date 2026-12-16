@@ -291,8 +291,11 @@ void main() {
           find.byKey(const ValueKey('susu-wheel-canvas')),
         );
         final center = canvas.center;
-        const dotSize = 44.0, dotPad = 5.0;
-        final radius = canvas.width / 2 - dotSize / 2 - dotPad - 2;
+        // The ring's geometry comes from the wheel's own helpers: the dot
+        // shrinks with the member count and the ring keeps air above (the
+        // 12-o'clock marker) and below (the slot label).
+        final dotSize = susuWheelDotSize(canvas.width, n);
+        final radius = susuWheelRadius(canvas.width, dotSize);
 
         final dots = tester.widgetList<Positioned>(find.byType(Positioned));
         expect(dots.length, n, reason: 'expected $n slot dots');

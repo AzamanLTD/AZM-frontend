@@ -3,7 +3,7 @@
 //
 // The worker hub is reached only by someone the server says is an employee
 // (GET /business-os/employees/me). The demo has no employer, so by default it
-// answers "not an employee" and Work mode never shows. The demo menu's
+// answers "not an employee" and Work mode never shows. The Developer options
 // "Work mode (employee)" switch flips [DemoState.workMode]; while it is on,
 // these answers make one coherent demo employee with FIVE jobs, one in each
 // line of work (Eat, Shop, Stay, Ride, Fuel), at the highest role a business
@@ -45,6 +45,7 @@
 // =============================================================================
 
 import 'package:azaman/demo/demo_server.dart';
+import 'package:azaman/demo/handlers/work_eat_handlers.dart';
 import 'package:azaman/demo/demo_state.dart';
 
 const _bucketName = 'work';
@@ -189,7 +190,7 @@ class _Job {
   /// The business's own Work colour; null keeps Seal blue.
   final String? theme;
 
-  /// The same member as plain staff (Work role: Staff in the demo menu).
+  /// The same member as plain staff (Work role: Staff in Developer options).
   final String staffTitle;
   final List<String> staffRights;
 
@@ -713,89 +714,6 @@ Map<String, dynamic> _housekeeping(DemoState state) {
 
 // ── Eat: the floor ──────────────────────────────────────────────────────────
 
-Map<String, dynamic> _line(
-  String id,
-  String name,
-  int qty,
-  String state,
-  String total,
-) => {
-  'tabItemId': id,
-  'name': name,
-  'quantity': qty,
-  'kitchenState': state,
-  'lineTotalGhs': total,
-};
-
-Map<String, dynamic> _floorTable(
-  String tabId,
-  String label,
-  String guest,
-  int guests,
-  String total,
-  List<Map<String, dynamic>> lines, {
-  bool mine = true,
-  List<Map<String, dynamic>> ready = const [],
-}) => {
-  'tabId': tabId,
-  'status': 'OPEN',
-  'table': {'id': 'tbl-$tabId', 'label': label},
-  'customer': {'username': guest},
-  'guestCount': guests,
-  'openedAt': DateTime.now()
-      .subtract(const Duration(minutes: 42))
-      .toIso8601String(),
-  'openedVia': 'WAITER',
-  'totalGhs': total,
-  'mine': mine,
-  'waiter': {'id': 1, 'username': 'kofi', 'role': 'MANAGER'},
-  'lines': lines,
-  'tickets': const [],
-  'readyItems': ready,
-  'counts': {'awaitingConfirmation': 0, 'inKitchen': 2},
-};
-
-Map<String, dynamic> _floor() {
-  final tables = [
-    _floorTable('tab-1', 'Table 4', 'ama.k', 3, '212.00', [
-      _line('l1', 'Jollof rice with chicken', 2, 'SERVED', '120.00'),
-      _line('l2', 'Grilled tilapia', 1, 'PREPARING', '92.00'),
-    ]),
-    _floorTable(
-      'tab-2',
-      'Table 7',
-      'Walk-in',
-      2,
-      '98.00',
-      [_line('l3', 'Waakye special', 2, 'READY', '98.00')],
-      ready: [
-        {
-          'orderId': 'ord-7',
-          'itemId': 'it-7',
-          'tabItemId': 'l3',
-          'name': 'Waakye special',
-          'quantity': 2,
-        },
-      ],
-    ),
-  ];
-  return {
-    'floor': {
-      'me': {'userId': 1},
-      'canAssign': true,
-      'tables': tables,
-      'freeTables': [
-        {'id': 'tbl-5', 'label': 'Table 5', 'seats': 4},
-        {'id': 'tbl-9', 'label': 'Table 9', 'seats': 6},
-      ],
-      'waiters': [
-        {'id': 1, 'username': 'kofi', 'role': 'MANAGER'},
-        {'id': 2, 'username': 'efua', 'role': 'WAITER'},
-      ],
-    },
-  };
-}
-
 Map<String, dynamic> _floorMenu() => {
   'menu': {
     'sections': [
@@ -1011,12 +929,9 @@ List<Map<String, Object?>> _summaryRows(_Job j) {
   }
 }
 
-Map<String, dynamic> _openItems(_Job j) {
+Map<String, dynamic> _openItems(_Job j, DemoState state) {
   final items = switch (j.vertical) {
-    'Eat' => [
-      'Table 7: bill GH₵ 186.00 not paid',
-      'Ticket #0412 ready, not served',
-    ],
+    'Eat' => eatOpenItems(state),
     'Shop' => ['Till drawer not counted', '2 pickups waiting to be collected'],
     'Stay' => ['Room 204: check-out not settled', '1 guest request still open'],
     'Ride' => ['Accra to Kumasi 18:30: 3 passengers not boarded'],
@@ -1096,6 +1011,9 @@ DemoReply? workHandler(DemoCall call) {
     return null;
   }
 
+  final eat = eatHandler(call);
+  if (eat != null) return eat;
+
   final job = _jobFor(call);
   final get = call.method == 'GET';
 
@@ -1159,7 +1077,7 @@ DemoReply? workHandler(DemoCall call) {
       case '/business-os/employees/shifts/open':
         return DemoReply.ok({'success': true, 'swaps': const []});
       case '/business-os/employees/work/open-items':
-        return DemoReply.ok(_openItems(job));
+        return DemoReply.ok(_openItems(job, state));
       case '/business-os/employees/work/today':
         return DemoReply.ok(_workToday(job));
       // Stay
@@ -1177,23 +1095,11 @@ DemoReply? workHandler(DemoCall call) {
       case '/business-os/hotel/housekeeping/mine':
         return DemoReply.ok({'success': true, ..._housekeeping(state)});
       // Eat
-      case '/dine-in/floor':
-        return DemoReply.ok({'success': true, ..._floor()});
       case '/dine-in/floor/menu':
         return DemoReply.ok({'success': true, ..._floorMenu()});
       // Ride
       case '/business-os/transit/manifests':
         return DemoReply.ok({'success': true, ..._manifests(state)});
-    }
-    final tab = RegExp(r'^/dine-in/floor/tabs/([^/]+)$').firstMatch(path);
-    if (tab != null) {
-      final tables = (_floor()['floor'] as Map)['tables'] as List;
-      final hit = tables.cast<Map<String, dynamic>>().where(
-        (t) => t['tabId'] == tab.group(1),
-      );
-      if (hit.isNotEmpty) {
-        return DemoReply.ok({'success': true, 'table': hit.first});
-      }
     }
   }
 

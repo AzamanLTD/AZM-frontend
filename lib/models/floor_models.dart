@@ -44,12 +44,23 @@ class FloorLine {
   /// Null for a state this app does not know (a newer backend).
   final KitchenState? kitchenState;
   final String? lineTotalGhs;
+
+  /// PROPOSED course-hold fields: when the waiter asked, when the kitchen
+  /// confirmed and who confirmed.
+  final DateTime? holdAskedAt;
+  final DateTime? heldAt;
+  final String? heldBy;
+  final String? holdReason;
   const FloorLine({
     required this.tabItemId,
     required this.name,
     required this.quantity,
     this.kitchenState,
     this.lineTotalGhs,
+    this.holdAskedAt,
+    this.heldAt,
+    this.heldBy,
+    this.holdReason,
   });
 
   factory FloorLine.fromJson(Map<String, dynamic> j) => FloorLine(
@@ -58,7 +69,17 @@ class FloorLine {
     quantity: _int(j['quantity']),
     kitchenState: KitchenState.parse(_str(j['kitchenState'])),
     lineTotalGhs: _str(j['lineTotalGhs']),
+    holdAskedAt: _date(j['holdAskedAt']),
+    heldAt: _date(j['heldAt']),
+    heldBy: _str(j['heldBy']),
+    holdReason: _str(j['holdReason']),
   );
+
+  /// The kitchen confirmed the hold.
+  bool get isCourseHeld => heldAt != null;
+
+  /// The waiter asked and the kitchen has not confirmed yet.
+  bool get isHoldAsked => holdAskedAt != null && heldAt == null;
 }
 
 class FloorTicketItem {
