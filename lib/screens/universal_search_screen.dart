@@ -1,65 +1,49 @@
 // =============================================================================
 // AZAMAN — Universal Search Overlay
 //
-// A Revolut/Linear-style universal search that searches across:
-//   • Screens (quick navigation)
-//   • Marketplace businesses
-//   • Transactions
-//   • People (friends/contacts)
-//   • Susu groups
-//   • Vaults
+// One search for the places you can go and the money you have moved. It is a
+// page on the two tones: the field sits on the upper tone, results and the
+// jump-to list on the lower tone. Searches pages today, and the transactions
+// already loaded in Activity when the money lock is open. Nothing is searched
+// on the server, and the empty state says so plainly.
 //
-// Reference: Linear (command palette search), Revolut (universal search),
-//            Telegram (search across everything), Notion (quick find)
+// Reference: Revolut and Cash App search (one field, grouped results, recent
+// money first), Linear (command palette).
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'package:azaman/launch/launch_edition.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/models/currency_model.dart';
+import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/transaction_history_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
+import 'package:azaman/screens/activity/activity_entry.dart';
+import 'package:azaman/screens/activity/activity_widgets.dart';
+import 'package:azaman/screens/activity/transaction_receipt_screen.dart';
+import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_state_illustration.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 
 // ── Search result model ──────────────────────────────────────────────────────
 
 enum SearchCategory {
-  actions('Actions', HugeIconsSolid.search01, Color(0xFF3B97F7)),
-  businesses('Businesses', HugeIconsSolid.store01, Color(0xFF10B981)),
-  people('People', HugeIconsSolid.userGroup, Color(0xFF9C59FF)),
-  money('Money', HugeIconsSolid.moneyReceiveFlow01, Color(0xFFFFD700)),
-  groups('Groups', HugeIconsSolid.group01, Color(0xFFF59E0B)),
-  vaults('Vaults', HugeIconsSolid.safeBox, Color(0xFF6366F1)),
-  pages('Pages', HugeIconsSolid.dashboardSquare01, Color(0xFF64748B));
+  activity('Activity', HugeIconsSolid.note01),
+  pages('Pages', HugeIconsSolid.dashboardSquare01);
 
   final String label;
   final IconData icon;
-  final Color color;
-  const SearchCategory(this.label, this.icon, this.color);
-}
-
-class SearchResult {
-  final String id;
-  final String title;
-  final String? subtitle;
-  final SearchCategory category;
-  final IconData icon;
-  final VoidCallback? onTap;
-
-  const SearchResult({
-    required this.id,
-    required this.title,
-    this.subtitle,
-    required this.category,
-    required this.icon,
-    this.onTap,
-  });
+  const SearchCategory(this.label, this.icon);
 }
 
 // ── Quick actions (always available) ────────────────────────────────────────
@@ -189,6 +173,9 @@ final _quickActions = <_QuickAction>[
 
 // ── Universal Search Screen ─────────────────────────────────────────────────
 
+/// The most records shown under Activity, so pages are never pushed off.
+const int kSearchActivityLimit = 5;
+
 class UniversalSearchScreen extends ConsumerStatefulWidget {
   const UniversalSearchScreen({super.key});
 
@@ -201,7 +188,6 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
   final _searchController = TextEditingController();
   final _focusNode = FocusNode();
   String _query = '';
-  List<SearchResult> _results = [];
 
   @override
   void initState() {
@@ -222,234 +208,272 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
       if (a.route == null || !ref.read(pathWaitsProvider(a.route!))) a,
   ];
 
-  void _performSearch(String query) {
-    final q = query.toLowerCase().trim();
-    if (q.isEmpty) {
-      setState(() => _results = []);
-      return;
+  List<_QuickAction> _matchingActions(String q) => [
+    for (final a in _visibleQuickActions())
+      if (a.title.toLowerCase().contains(q) ||
+          a.keywords.any((k) => k.contains(q)))
+        a,
+  ];
+
+  /// Records already loaded for Activity that match [q]. Nothing is built
+  /// while the money lock is closed, and nothing is fetched just to search.
+  List<ActivityEntry> _matchingActivity(String q, {required bool locked}) {
+    if (locked) return const [];
+    final items = ref.watch(transactionHistoryProvider).items;
+    final out = <ActivityEntry>[];
+    for (final r in items) {
+      final e = ActivityEntry(r);
+      final hay = [
+        e.title,
+        e.typeLabel,
+        e.reference,
+        e.record.description,
+      ].join(' ').toLowerCase();
+      if (hay.contains(q)) out.add(e);
+      if (out.length == kSearchActivityLimit) break;
     }
+    return out;
+  }
 
-    final results = <SearchResult>[];
+  void _openReceipt(ActivityEntry entry) {
+    AzamanHaptics.nav();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TransactionReceiptScreen(entry: entry),
+      ),
+    );
+  }
 
-    // Search quick actions / pages
-    for (final action in _visibleQuickActions()) {
-      final titleMatch = action.title.toLowerCase().contains(q);
-      final keywordMatch = action.keywords.any((k) => k.contains(q));
-      if (titleMatch || keywordMatch) {
-        results.add(
-          SearchResult(
-            id: 'action_${action.title}',
-            title: action.title,
-            subtitle: action.subtitle,
-            category: SearchCategory.pages,
-            icon: action.icon,
-            onTap: () => _openQuickAction(context, action),
-          ),
-        );
-      }
+  void _leave() {
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(AzRoutes.shell);
     }
-
-    // TODO: When backend search endpoint is available, add network results
-    // for businesses, people, transactions, susu groups, vaults
-
-    setState(() => _results = results);
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
+    final locked = !ref.watch(moneyAccessProvider).canViewMoney;
+    final cediFirst = ref.watch(currencyProvider) == DisplayCurrency.ghs;
+    final q = _query.trim().toLowerCase();
 
-    return Scaffold(
-      backgroundColor: Colors.black54,
-      body: SafeArea(
-        child: Container(
-          margin: const EdgeInsets.only(top: 60),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            children: [
-              // ── Search header ───────────────────────────────────────────────
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 12, 12),
-                child: Row(
-                  children: [
-                    Icon(
-                      HugeIconsSolid.search01,
-                      size: 20,
-                      color: colors.textTertiary,
+    final Widget body;
+    if (q.isEmpty) {
+      body = _jumpTo(tone);
+    } else {
+      final actions = _matchingActions(q);
+      final activity = _matchingActivity(q, locked: locked);
+      body = actions.isEmpty && activity.isEmpty
+          ? ActivityMessage(
+              scene: AzStateScene.search,
+              title: 'Nothing found for "${_query.trim()}"',
+              body: locked
+                  ? 'Pages are searched here. Unlock your money to search '
+                        'your activity too.'
+                  : 'Pages and your loaded activity are searched here. '
+                        'Contacts and businesses are not searched yet.',
+              tone: tone,
+            )
+          : _results(tone, actions, activity, cediFirst);
+    }
+
+    return AzTwoToneScope(
+      tone: tone,
+      child: Scaffold(
+        backgroundColor: tone.lowerFill,
+        body: Column(
+          children: [
+            ColoredBox(
+              color: tone.upperFill,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: AzDoodleWallpaper(
+                      page: DoodlePage.home,
+                      ink: tone.upper.textPrimary,
+                      fadeBottom: 30,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: TextField(
-                        controller: _searchController,
-                        focusNode: _focusNode,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: 'Search anything...',
-                          hintStyle: TextStyle(
-                            color: colors.textTertiary,
-                            fontSize: 16,
+                  ),
+                  SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 6, 16, 16),
+                      child: Row(
+                        children: [
+                          AzFrameIconButton(
+                            key: const ValueKey('search-back'),
+                            icon: HugeIconsStroke.arrowLeft01,
+                            label: 'Back',
+                            onTap: _leave,
                           ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          isDense: true,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        textInputAction: TextInputAction.search,
-                        onChanged: (value) {
-                          _query = value;
-                          _performSearch(value);
-                        },
-                        onSubmitted: _performSearch,
+                          const SizedBox(width: 6),
+                          Expanded(child: _field(tone)),
+                        ],
                       ),
                     ),
-                    if (_query.isNotEmpty)
-                      GestureDetector(
-                        onTap: () {
-                          AzamanHaptics.nav();
-                          _searchController.clear();
-                          setState(() {
-                            _query = '';
-                            _results = [];
-                          });
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: colors.softSurface,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            HugeIconsSolid.cancel01,
-                            size: 16,
-                            color: colors.textTertiary,
-                          ),
-                        ),
-                      )
-                    else
-                      GestureDetector(
-                        onTap: () => Navigator.of(context).pop(),
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: Text(
-                            'Cancel',
-                            style: TextStyle(
-                              color: colors.textTertiary,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-
-              Divider(height: 1, color: colors.border),
-
-              // ── Results ─────────────────────────────────────────────────────
-              Expanded(
-                child: _query.isEmpty
-                    ? _buildQuickActions(colors)
-                    : _results.isEmpty
-                    ? _buildEmptyState(colors)
-                    : _buildResults(colors),
-              ),
-            ],
-          ),
+            ),
+            Expanded(child: body),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildQuickActions(AzamanColors colors) {
-    final actions = _visibleQuickActions();
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: actions.length,
-      itemBuilder: (context, index) {
-        final action = actions[index];
-        return _SearchTile(
-          icon: action.icon,
-          iconColor: SearchCategory.pages.color,
-          title: action.title,
-          subtitle: action.subtitle,
-          colors: colors,
-          onTap: () => _openQuickAction(context, action),
-        ).animate().fadeIn(duration: 200.ms).slideX(begin: 0.05, end: 0);
-      },
-    );
-  }
-
-  Widget _buildEmptyState(AzamanColors colors) {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+  Widget _field(AzTwoTone tone) {
+    final ink = tone.upper.textPrimary;
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: ShapeDecoration(
+        color: tone.chipFill,
+        shape: activitySquircle(48),
+      ),
+      child: Row(
         children: [
-          Icon(HugeIconsSolid.search01, size: 48, color: colors.textTertiary),
-          const SizedBox(height: 16),
-          Text(
-            'No results for "$_query"',
-            style: TextStyle(color: colors.textTertiary, fontSize: 15),
+          Icon(
+            HugeIconsStroke.search01,
+            size: 20,
+            color: tone.upper.textTertiary,
           ),
-          const SizedBox(height: 8),
-          Text(
-            'Try searching for actions, pages, or features',
-            style: TextStyle(color: colors.textTertiary, fontSize: 13),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Semantics(
+              textField: true,
+              label: 'Search',
+              child: TextField(
+                key: const ValueKey('search-field'),
+                controller: _searchController,
+                focusNode: _focusNode,
+                style: AzText.body.copyWith(
+                  color: ink,
+                  fontWeight: FontWeight.w500,
+                ),
+                cursorColor: ink,
+                decoration: InputDecoration(
+                  hintText: 'Search pages and activity',
+                  hintStyle: AzText.body.copyWith(
+                    color: tone.upper.textTertiary,
+                  ),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+                textInputAction: TextInputAction.search,
+                onChanged: (v) => setState(() => _query = v),
+              ),
+            ),
           ),
+          if (_query.isNotEmpty)
+            Semantics(
+              button: true,
+              label: 'Clear search',
+              child: GestureDetector(
+                key: const ValueKey('search-clear'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  AzamanHaptics.nav();
+                  _searchController.clear();
+                  setState(() => _query = '');
+                },
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Icon(
+                    HugeIconsStroke.cancel01,
+                    size: 18,
+                    color: tone.upper.textTertiary,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildResults(AzamanColors colors) {
-    // Group results by category
-    final grouped = <SearchCategory, List<SearchResult>>{};
-    for (final r in _results) {
-      grouped.putIfAbsent(r.category, () => []).add(r);
-    }
+  Widget _jumpTo(AzTwoTone tone) {
+    final actions = _visibleQuickActions();
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 120),
+      children: [
+        _GroupLabel('Jump to', tone),
+        for (final a in actions)
+          _SearchTile(
+            key: ValueKey('search-page-${a.title}'),
+            icon: a.icon,
+            title: a.title,
+            tone: tone,
+            onTap: () => _openQuickAction(context, a),
+          ),
+      ],
+    );
+  }
 
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: grouped.length,
-      itemBuilder: (context, groupIndex) {
-        final category = grouped.keys.elementAt(groupIndex);
-        final items = grouped[category]!;
+  Widget _results(
+    AzTwoTone tone,
+    List<_QuickAction> actions,
+    List<ActivityEntry> activity,
+    bool cediFirst,
+  ) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 120),
+      children: [
+        if (activity.isNotEmpty) ...[
+          _GroupLabel(SearchCategory.activity.label, tone),
+          for (final e in activity)
+            ActivityRow(
+              key: ValueKey('search-activity-${e.record.id}'),
+              entry: e,
+              colors: tone.lower,
+              secondaryInk: tone.lowerSecondaryInk,
+              cediFirst: cediFirst,
+              onTap: () => _openReceipt(e),
+            ),
+        ],
+        if (actions.isNotEmpty) ...[
+          _GroupLabel(SearchCategory.pages.label, tone),
+          for (final a in actions)
+            _SearchTile(
+              key: ValueKey('search-page-${a.title}'),
+              icon: a.icon,
+              title: a.title,
+              tone: tone,
+              onTap: () => _openQuickAction(context, a),
+            ),
+        ],
+      ],
+    );
+  }
+}
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(left: 16, top: 12, bottom: 4),
-              child: Text(
-                category.label,
-                style: TextStyle(
-                  color: colors.textTertiary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ),
-            ...items.map(
-              (r) => _SearchTile(
-                icon: r.icon,
-                iconColor: r.category.color,
-                title: r.title,
-                subtitle: r.subtitle,
-                colors: colors,
-                onTap: r.onTap ?? () {},
-              ),
-            ),
-          ],
-        );
-      },
+class _GroupLabel extends StatelessWidget {
+  const _GroupLabel(this.label, this.tone);
+
+  final String label;
+  final AzTwoTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+      child: Semantics(
+        header: true,
+        child: Text(
+          label,
+          style: AzText.caption.copyWith(
+            color: tone.lowerSecondaryInk,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.4,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -457,77 +481,65 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
 // ── Search tile ──────────────────────────────────────────────────────────────
 
 class _SearchTile extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String? subtitle;
-  final AzamanColors colors;
-  final VoidCallback onTap;
-
   const _SearchTile({
+    super.key,
     required this.icon,
-    required this.iconColor,
     required this.title,
-    this.subtitle,
-    required this.colors,
+    required this.tone,
     required this.onTap,
   });
 
+  final IconData icon;
+  final String title;
+  final AzTwoTone tone;
+  final VoidCallback onTap;
+
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: iconColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
+    final ink = tone.lower.textPrimary;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Semantics(
+        button: true,
+        label: title,
+        excludeSemantics: true,
+        child: ScaleTap(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 56),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: ShapeDecoration(
+              color: tone.lowerCard,
+              shape: activitySquircle(18),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: ShapeDecoration(
+                    color: ink.withValues(alpha: 0.07),
+                    shape: activitySquircle(40),
+                  ),
+                  child: Icon(icon, size: 20, color: ink),
                 ),
-                child: Icon(icon, size: 18, color: iconColor),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                      ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: AzText.body.copyWith(
+                      color: ink,
+                      fontWeight: FontWeight.w600,
                     ),
-                    if (subtitle != null && subtitle!.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          subtitle!,
-                          style: TextStyle(
-                            color: colors.textTertiary,
-                            fontSize: 12,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
-              ),
-              Icon(
-                HugeIconsSolid.arrowRight01,
-                size: 16,
-                color: colors.textTertiary,
-              ),
-            ],
+                Icon(
+                  HugeIconsStroke.arrowRight01,
+                  size: 16,
+                  color: tone.lowerSecondaryInk,
+                ),
+              ],
+            ),
           ),
         ),
       ),
