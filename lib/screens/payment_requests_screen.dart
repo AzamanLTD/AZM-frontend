@@ -5,9 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import 'package:hugeicons_pro/hugeicons.dart';
+
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/theme/az_space.dart';
+import 'package:azaman/widgets/az_state_illustration.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -283,247 +290,262 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
     // update already happened, nothing further to reload here.
   }
 
+  /// What the pending requests add up to, in cedis, or null when any of them
+  /// is not a plain cedi amount (an unknown stays unknown).
+  ({int count, double? total}) _pending() {
+    var count = 0;
+    var total = 0.0;
+    var known = true;
+    for (final r in _requests) {
+      if ((r['status']?.toString() ?? '').toUpperCase() != 'PENDING') continue;
+      count++;
+      final currency = r['currency']?.toString().toUpperCase() ?? 'GHS';
+      final v = double.tryParse(r['amount']?.toString() ?? '');
+      if (currency != 'GHS' || v == null) {
+        known = false;
+      } else {
+        total += v;
+      }
+    }
+    return (count: count, total: known ? total : null);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
     final incoming = _direction == _RequestDirection.incoming;
-    return Scaffold(
-      backgroundColor: colors.surface,
-      body: SafeArea(
-        // bottom: true — the list and its last row must clear the
-        // home-indicator inset; nothing may rest under it.
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Close requests',
-                    onPressed: () {
-                      AzamanHaptics.navigation();
-                      if (context.canPop()) {
-                        context.pop();
-                      } else {
-                        context.go(AzRoutes.shell);
-                      }
-                    },
-                    icon: Icon(Icons.close, color: colors.textPrimary),
+    final pending = _pending();
+    return AzTwoToneFrame(
+      title: 'Requests',
+      doodles: DoodlePage.bills,
+      onBack: () {
+        AzamanHaptics.navigation();
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go(AzRoutes.shell);
+        }
+      },
+      onRefresh: _load,
+      actions: [
+        AzFrameIconButton(
+          icon: HugeIconsStroke.refresh,
+          label: 'Refresh requests',
+          onTap: _load,
+        ),
+      ],
+      upper: (context, tone) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  incoming ? 'Waiting for you to pay' : 'Waiting to be paid',
+                  style: TextStyle(
+                    color: tone.upper.textSecondary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
                   ),
-                  const SizedBox(width: AzSpace.sm),
-                  Expanded(
-                    child: Text(
-                      'Requests',
-                      style: AzText.titleXl.copyWith(color: colors.textPrimary),
+                ),
+                const SizedBox(height: 6),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    _loading
+                        ? '\u{2014}'
+                        : pending.count == 0
+                        ? 'GH\u{20B5} 0.00'
+                        : (pending.total == null
+                              ? '\u{2014}'
+                              : 'GH\u{20B5} ${pending.total!.toStringAsFixed(2)}'),
+                    style: AzText.money(
+                      tone.upper.textPrimary,
+                      size: 40,
+                      weight: FontWeight.w600,
+                      tracking: -0.8,
+                      height: 1.1,
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Refresh requests',
-                    onPressed: _load,
-                    icon: Icon(
-                      Icons.refresh_rounded,
-                      color: colors.textPrimary,
-                    ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  _loading
+                      ? 'Checking your requests'
+                      : pending.count == 0
+                      ? 'Nothing is waiting'
+                      : '${pending.count} ${pending.count == 1 ? 'request' : 'requests'} pending',
+                  style: TextStyle(
+                    color: tone.upper.textSecondary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
                   ),
-                ],
+                ),
+              ],
+            ),
+          ),
+          ActivityChips(
+            labels: const ['Incoming', 'Sent'],
+            selected: incoming ? 0 : 1,
+            tone: tone,
+            onSelect: (i) => _selectDirection(
+              i == 0 ? _RequestDirection.incoming : _RequestDirection.outgoing,
+            ),
+          ),
+          const SizedBox(height: 4),
+        ],
+      ),
+      lower: (context, tone) {
+        if (_loading) return ActivitySkeleton(tone: tone);
+        if (_error != null) {
+          return ActivityMessage(
+            scene: AzStateScene.error,
+            title: 'We could not load requests',
+            body: _error!,
+            tone: tone,
+            actionLabel: 'Try again',
+            onAction: _load,
+          );
+        }
+        if (_requests.isEmpty) {
+          return ActivityMessage(
+            scene: AzStateScene.emptyBox,
+            title: incoming ? 'No incoming requests' : 'No requests sent yet',
+            body: incoming
+                ? 'Requests from Azaman contacts will appear here, outside '
+                      'your chats.'
+                : 'Requests you create will be tracked here independently of '
+                      'chat.',
+            tone: tone,
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Container(
+            key: const ValueKey('payment-requests-list'),
+            clipBehavior: Clip.antiAlias,
+            decoration: ShapeDecoration(
+              color: tone.lowerCard,
+              shape: ContinuousRectangleBorder(
+                borderRadius: BorderRadius.circular(44),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _DirectionPill(
-                      label: 'Incoming',
-                      selected: incoming,
-                      onTap: () => _selectDirection(_RequestDirection.incoming),
-                    ),
-                  ),
-                  const SizedBox(width: AzSpace.sm),
-                  Expanded(
-                    child: _DirectionPill(
-                      label: 'Sent',
-                      selected: !incoming,
-                      onTap: () => _selectDirection(_RequestDirection.outgoing),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AzSpace.md),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: _load,
-                child: _loading
-                    ? ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        children: const [
-                          SizedBox(height: 160),
-                          Center(child: CircularProgressIndicator()),
-                        ],
-                      )
-                    : _error != null
-                    ? ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.all(AzSpace.xl),
-                        children: [
-                          const SizedBox(height: 100),
-                          Icon(
-                            Icons.cloud_off_rounded,
-                            color: colors.textTertiary,
-                            size: 42,
-                          ),
-                          const SizedBox(height: AzSpace.md),
-                          Text(
-                            _error!,
-                            style: AzText.body.copyWith(
-                              color: colors.textSecondary,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: AzSpace.md),
-                          Center(
-                            child: TextButton(
-                              onPressed: _load,
-                              child: const Text('Try again'),
-                            ),
-                          ),
-                        ],
-                      )
-                    : _requests.isEmpty
-                    ? ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.all(AzSpace.xl),
-                        children: [
-                          const SizedBox(height: 100),
-                          Icon(
-                            incoming
-                                ? Icons.inbox_rounded
-                                : Icons.outbox_rounded,
-                            color: colors.textTertiary,
-                            size: 46,
-                          ),
-                          const SizedBox(height: AzSpace.md),
-                          Text(
-                            incoming
-                                ? 'No incoming requests'
-                                : 'No requests sent yet',
-                            style: AzText.title.copyWith(
-                              color: colors.textPrimary,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: AzSpace.sm),
-                          Text(
-                            incoming
-                                ? 'Requests from Azaman contacts will appear here, outside your chats.'
-                                : 'Requests you create will be tracked here independently of chat.',
-                            style: AzText.body.copyWith(
-                              color: colors.textSecondary,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
-                      )
-                    : ListView.separated(
-                        key: const ValueKey('payment-requests-list'),
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(
-                          AzSpace.lg,
-                          0,
-                          AzSpace.lg,
-                          24,
-                        ),
-                        itemCount: _requests.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: AzSpace.sm),
-                        itemBuilder: (context, index) {
-                          final request = _requests[index];
-                          final status =
-                              (request['status']?.toString() ?? 'UNKNOWN')
-                                  .replaceAll('_', ' ');
-                          final terminal = _terminalStatuses.contains(
-                            (request['status']?.toString() ?? '').toUpperCase(),
-                          );
-                          return Material(
-                            color: colors.card,
-                            borderRadius: BorderRadius.circular(20),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(20),
-                              onTap: () => _openDetail(request),
-                              child: Padding(
-                                padding: const EdgeInsets.all(AzSpace.lg),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 44,
-                                      height: 44,
-                                      decoration: BoxDecoration(
-                                        color: terminal
-                                            ? colors.softSurface
-                                            : colors.isDark
-                                            ? const Color(0xFF254B39)
-                                            : const Color(0xFFC9DDCF),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Icon(
-                                        terminal
-                                            ? Icons.receipt_long_rounded
-                                            : incoming
-                                            ? Icons.south_west_rounded
-                                            : Icons.north_east_rounded,
-                                        color: terminal
-                                            ? colors.textSecondary
-                                            : colors.isDark
-                                            ? const Color(0xFFD9EBDD)
-                                            : const Color(0xFF254B39),
-                                      ),
-                                    ),
-                                    const SizedBox(width: AzSpace.md),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            _person(request),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: AzText.body.copyWith(
-                                              color: colors.textPrimary,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            status,
-                                            style: AzText.bodyS.copyWith(
-                                              color: colors.textSecondary,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: AzSpace.sm),
-                                    Text(
-                                      _amount(request),
-                                      textAlign: TextAlign.end,
-                                      style: AzText.body.copyWith(
-                                        color: colors.textPrimary,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        },
+            child: Column(
+              children: [
+                for (var i = 0; i < _requests.length; i++) ...[
+                  if (i > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 74),
+                      child: Divider(
+                        height: 1,
+                        thickness: 0.5,
+                        color: tone.lowerTrack,
                       ),
-              ),
+                    ),
+                  _RequestRow(
+                    name: _person(_requests[i]),
+                    status: (_requests[i]['status']?.toString() ?? 'UNKNOWN')
+                        .replaceAll('_', ' '),
+                    terminal: _terminalStatuses.contains(
+                      (_requests[i]['status']?.toString() ?? '').toUpperCase(),
+                    ),
+                    amount: _amount(_requests[i]),
+                    tone: tone,
+                    onTap: () => _openDetail(_requests[i]),
+                  ),
+                ],
+              ],
             ),
-          ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RequestRow extends StatelessWidget {
+  const _RequestRow({
+    required this.name,
+    required this.status,
+    required this.terminal,
+    required this.amount,
+    required this.tone,
+    required this.onTap,
+  });
+
+  final String name;
+  final String status;
+  final bool terminal;
+  final String amount;
+  final AzTwoTone tone;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final lower = tone.lower;
+    return Semantics(
+      button: true,
+      label: '$name, $amount, $status',
+      excludeSemantics: true,
+      child: ScaleTap(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 72),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            child: Row(
+              children: [
+                NameFace(
+                  name: name,
+                  muted: terminal ? tone.lowerSecondaryInk : null,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: lower.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        status,
+                        style: TextStyle(
+                          color: terminal
+                              ? tone.lowerSecondaryInk
+                              : lower.textPrimary.withValues(alpha: 0.75),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  amount,
+                  textAlign: TextAlign.end,
+                  style: AzText.money(
+                    terminal ? tone.lowerSecondaryInk : lower.textPrimary,
+                    size: 16,
+                    weight: FontWeight.w600,
+                    tracking: 0,
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -847,59 +869,6 @@ class _DetailRow extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _DirectionPill extends StatelessWidget {
-  const _DirectionPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: '$label payment requests',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 11),
-          decoration: BoxDecoration(
-            color: selected
-                ? theme.colorScheme.primary.withValues(alpha: 0.12)
-                : theme.colorScheme.surfaceContainerHighest.withValues(
-                    alpha: 0.55,
-                  ),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected
-                  ? theme.colorScheme.primary.withValues(alpha: 0.45)
-                  : theme.colorScheme.outline.withValues(alpha: 0.15),
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: AzText.body.copyWith(
-              color: selected
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.onSurface.withValues(alpha: 0.62),
-              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-            ),
-          ),
-        ),
       ),
     );
   }

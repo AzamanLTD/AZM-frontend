@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:azaman/widgets/scale_tap.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -169,7 +170,8 @@ void main() {
 
       expect(find.text('Requests'), findsOneWidget);
       expect(find.text('kwame'), findsOneWidget);
-      expect(find.text('GH₵ 25.00'), findsOneWidget);
+      // The amount shows in the pending total above and on the row.
+      expect(find.text('GH₵ 25.00'), findsWidgets);
       expect(find.text('PENDING'), findsOneWidget);
       expect(api.getCount, 1);
       // The list DTO contract has no token fields anywhere in the response.
@@ -445,17 +447,14 @@ void main() {
       await tester.scrollUntilVisible(
         lastFinder,
         200,
-        scrollable: find.descendant(
-          of: find.byKey(const ValueKey('payment-requests-list')),
-          matching: find.byType(Scrollable),
-        ),
+        scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
 
       final box =
           tester.renderObject(
                 find
-                    .ancestor(of: lastFinder, matching: find.byType(Material))
+                    .ancestor(of: lastFinder, matching: find.byType(ScaleTap))
                     .first,
               )
               as RenderBox;
@@ -511,17 +510,14 @@ void main() {
       await tester.scrollUntilVisible(
         lastFinder,
         200,
-        scrollable: find.descendant(
-          of: find.byKey(const ValueKey('payment-requests-list')),
-          matching: find.byType(Scrollable),
-        ),
+        scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
 
       final box =
           tester.renderObject(
                 find
-                    .ancestor(of: lastFinder, matching: find.byType(Material))
+                    .ancestor(of: lastFinder, matching: find.byType(ScaleTap))
                     .first,
               )
               as RenderBox;
