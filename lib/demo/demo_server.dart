@@ -5,7 +5,7 @@
 // calls, in one place and in the same shapes the real server uses.
 //
 //   1. It waits like a network would (a few hundred milliseconds, seconds when
-//      "Slow" is chosen in the demo menu).
+//      "Slow" is chosen in Developer options).
 //   2. It can fail like a network would: offline, a server error on every third
 //      change ("Flaky"), or once on demand ("Fail the next change").
 //   3. Handlers that keep session state (the launch edition, early-access

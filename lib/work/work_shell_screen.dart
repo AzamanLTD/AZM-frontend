@@ -139,9 +139,13 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     _business ??= w.highestRole && !session.isOnShift;
     final business = (_business ?? false) && w.highestRole;
 
+    final access = ref.watch(staffAccessProvider).valueOrNull;
     final tabs = [
       const WorkTabItem('Today', HugeIconsStroke.home01),
-      WorkTabItem(workTabLabel(w), workTabIcon(w)),
+      WorkTabItem(
+        workTabLabel(w, access: access),
+        workTabIcon(w, access: access),
+      ),
       const WorkTabItem('Team', HugeIconsStroke.userGroup),
       const WorkTabItem('Me', HugeIconsStroke.user),
     ];

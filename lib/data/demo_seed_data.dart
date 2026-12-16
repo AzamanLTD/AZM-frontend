@@ -20,6 +20,43 @@ class DemoSeedData {
   static const String demoUsername = 'Pyrax';
   static const String demoToken = 'demo-token-not-real';
 
+  /// The demo user's picture: a drawn man avatar (see az_avatar_art.dart).
+  static const String demoAvatar = 'art:person:man:11';
+
+  /// The drawn picture of a demo person, by username. Anyone not listed gets a
+  /// stable picture picked from their name, so no demo person is ever left
+  /// with a bare initial.
+  static String avatarFor(String name) {
+    const known = <String, String>{
+      demoUsername: demoAvatar,
+      'Bella': 'art:person:woman:1',
+      'Lamar': 'art:person:cap:7',
+      'Ibrah': 'art:person:glasses:4',
+      'Alfred': 'art:person:headphones:6',
+      'adwoa_boateng': 'art:person:gele:5',
+      'crypto_gh': 'art:person:moon:0',
+      'ama_k': 'art:person:braids:2',
+      'yaw_o': 'art:person:football:3',
+    };
+    final hit = known[name];
+    if (hit != null) return hit;
+    var h = 0;
+    for (final u in name.codeUnits) {
+      h = (h * 31 + u) & 0x7fffffff;
+    }
+    const styles = [
+      'woman',
+      'man',
+      'sun',
+      'cap',
+      'leaf',
+      'glasses',
+      'bird',
+      'braids',
+    ];
+    return 'art:person:${styles[h % styles.length]}:${h % 8}';
+  }
+
   // ── /auth/me/{id} ─────────────────────────────────────────────────────
   static Map<String, dynamic> authMe() => {
     'user': {
@@ -27,8 +64,7 @@ class DemoSeedData {
       'username': demoUsername,
       'email': 'pyrax@demo.azaman.app',
       'role': 'USER',
-      'profilePictureUrl':
-          'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/e11bc3235_generated_image.png',
+      'profilePictureUrl': demoAvatar,
       'azamanId': 'AZM-000123456',
       'availableBalance': 12450.00,
       'vendorUnallocatedBalance': 0,
@@ -73,8 +109,7 @@ class DemoSeedData {
       'friend': {
         'id': 2,
         'username': 'Bella',
-        'profilePictureUrl':
-            'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/5e57d4e1e_generated_image.png',
+        'profilePictureUrl': 'art:person:woman:1',
       },
       'latestMessage': {
         'content': 'Hey Pyrax! Are we still on for Friday?',
@@ -88,8 +123,7 @@ class DemoSeedData {
       'friend': {
         'id': 3,
         'username': 'Lamar',
-        'profilePictureUrl':
-            'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/657e2a11c_generated_image.png',
+        'profilePictureUrl': 'art:person:cap:7',
       },
       'latestMessage': {
         'content': 'Sent you the GHS 200 for the susu',
@@ -103,8 +137,7 @@ class DemoSeedData {
       'friend': {
         'id': 4,
         'username': 'Ibrah',
-        'profilePictureUrl':
-            'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/58ad74605_generated_image.png',
+        'profilePictureUrl': 'art:person:glasses:4',
       },
       'latestMessage': {
         'content': '',
@@ -463,14 +496,12 @@ class DemoSeedData {
         'fromUser': {
           'id': 5,
           'username': 'Alfred',
-          'profilePictureUrl':
-              'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/218d589c3_generated_image.png',
+          'profilePictureUrl': 'art:person:headphones:6',
         },
         'requester': {
           'id': 5,
           'username': 'Alfred',
-          'profilePictureUrl':
-              'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/218d589c3_generated_image.png',
+          'profilePictureUrl': 'art:person:headphones:6',
         },
         'createdAt': _hoursAgo(12),
         'status': 'PENDING',
@@ -497,8 +528,7 @@ class DemoSeedData {
           'userId': 1,
           'user': {
             'username': demoUsername,
-            'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/e11bc3235_generated_image.png',
+            'profilePictureUrl': 'art:person:man:11',
           },
           'role': 'ADMIN',
         },
@@ -507,8 +537,7 @@ class DemoSeedData {
           'userId': 2,
           'user': {
             'username': 'Bella',
-            'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/5e57d4e1e_generated_image.png',
+            'profilePictureUrl': 'art:person:woman:1',
           },
           'role': 'MEMBER',
         },
@@ -517,8 +546,7 @@ class DemoSeedData {
           'userId': 3,
           'user': {
             'username': 'Lamar',
-            'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/657e2a11c_generated_image.png',
+            'profilePictureUrl': 'art:person:cap:7',
           },
           'role': 'MEMBER',
         },
@@ -527,8 +555,7 @@ class DemoSeedData {
           'userId': 4,
           'user': {
             'username': 'Ibrah',
-            'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/58ad74605_generated_image.png',
+            'profilePictureUrl': 'art:person:glasses:4',
           },
           'role': 'MEMBER',
         },
@@ -549,8 +576,7 @@ class DemoSeedData {
           'userId': 1,
           'user': {
             'username': demoUsername,
-            'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/e11bc3235_generated_image.png',
+            'profilePictureUrl': 'art:person:man:11',
           },
           'role': 'ADMIN',
         },
@@ -559,8 +585,7 @@ class DemoSeedData {
           'userId': 3,
           'user': {
             'username': 'Lamar',
-            'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/657e2a11c_generated_image.png',
+            'profilePictureUrl': 'art:person:cap:7',
           },
           'role': 'MEMBER',
         },
@@ -569,8 +594,7 @@ class DemoSeedData {
           'userId': 5,
           'user': {
             'username': 'Alfred',
-            'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/218d589c3_generated_image.png',
+            'profilePictureUrl': 'art:person:headphones:6',
           },
           'role': 'MEMBER',
         },
@@ -579,8 +603,7 @@ class DemoSeedData {
           'userId': 6,
           'user': {
             'username': 'adwoa_boateng',
-            'profilePictureUrl':
-                'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/f0c3891b6_generated_image.png',
+            'profilePictureUrl': 'art:person:gele:5',
           },
           'role': 'MEMBER',
         },
@@ -844,19 +867,90 @@ class DemoSeedData {
     return {
       'success': true,
       'transactions': [
-        row('t-01', 'INTERNAL_TRANSFER', 48.00, 1, out: true, who: 'Chef Abby\'s Kitchen', note: 'Order AZM-1001'),
-        row('t-02', 'WITHDRAWAL_FIAT', 500.00, 4, out: true, status: 'PENDING', provider: 'MTN MoMo', feeGhs: 5),
-        row('t-03', 'INTERNAL_TRANSFER', 200.00, 9, who: 'Bella Owusu', note: 'For the susu'),
-        row('t-04', 'SUSU_CONTRIBUTION', 150.00, 26, out: true, who: 'Susu Circle - August'),
-        row('t-05', 'INTERNAL_TRANSFER', 35.00, 30, out: true, who: 'Kofi Mensah', note: 'Lunch'),
+        row(
+          't-01',
+          'INTERNAL_TRANSFER',
+          48.00,
+          1,
+          out: true,
+          who: 'Chef Abby\'s Kitchen',
+          note: 'Order AZM-1001',
+        ),
+        row(
+          't-02',
+          'WITHDRAWAL_FIAT',
+          500.00,
+          4,
+          out: true,
+          status: 'PENDING',
+          provider: 'MTN MoMo',
+          feeGhs: 5,
+        ),
+        row(
+          't-03',
+          'INTERNAL_TRANSFER',
+          200.00,
+          9,
+          who: 'Bella Owusu',
+          note: 'For the susu',
+        ),
+        row(
+          't-04',
+          'SUSU_CONTRIBUTION',
+          150.00,
+          26,
+          out: true,
+          who: 'Susu Circle - August',
+        ),
+        row(
+          't-05',
+          'INTERNAL_TRANSFER',
+          35.00,
+          30,
+          out: true,
+          who: 'Kofi Mensah',
+          note: 'Lunch',
+        ),
         row('t-06', 'DEPOSIT_FIAT', 1000.00, 52, provider: 'Vodafone Cash'),
-        row('t-07', 'BUSINESS_INVOICE_PAYMENT', 320.00, 75, out: true, who: 'Accra Fuel Co.', note: 'Fuel'),
+        row(
+          't-07',
+          'BUSINESS_INVOICE_PAYMENT',
+          320.00,
+          75,
+          out: true,
+          who: 'Accra Fuel Co.',
+          note: 'Fuel',
+        ),
         row('t-08', 'AZM_REWARD', 12.50, 100, note: 'Store voucher cashback'),
         row('t-09', 'SUSU_PAYOUT', 1800.00, 170, who: 'Susu Circle - July'),
-        row('t-10', 'WITHDRAWAL_FIAT', 300.00, 190, out: true, status: 'FAILED', provider: 'AirtelTigo Money'),
-        row('t-11', 'INTERNAL_TRANSFER', 80.00, 240, out: true, who: 'Ama Boateng', note: 'Cinema'),
+        row(
+          't-10',
+          'WITHDRAWAL_FIAT',
+          300.00,
+          190,
+          out: true,
+          status: 'FAILED',
+          provider: 'AirtelTigo Money',
+        ),
+        row(
+          't-11',
+          'INTERNAL_TRANSFER',
+          80.00,
+          240,
+          out: true,
+          who: 'Ama Boateng',
+          note: 'Cinema',
+        ),
         row('t-12', 'DEPOSIT_FIAT', 600.00, 330, provider: 'MTN MoMo'),
-        row('t-13', 'BUSINESS_INVOICE_PAYMENT', 95.00, 380, out: true, who: 'Bus to Kumasi', note: 'Ticket'),
+        row(
+          't-13',
+          'BUSINESS_INVOICE_PAYMENT',
+          95.00,
+          380,
+          out: true,
+          who: 'Bus to Kumasi',
+          note: 'Ticket',
+        ),
       ],
       'hasMore': false,
       'nextCursor': null,
@@ -864,6 +958,12 @@ class DemoSeedData {
   }
 
   // ── /notifications ──────────────────────────────────────────────────
+  // One row of every kind the Notification Center knows, so each swipe
+  // button can be tried: a message (Reply, Mute), a payment request (Pay), a
+  // transfer request with its id (Pay, Decline), a bill (Pay now), an order
+  // (Track), a susu turn (Open), a friend request (Review), a security alert
+  // (Review), a deposit and a welcome with nothing to open (Mark read,
+  // Delete), and a read story reaction.
   static Map<String, dynamic> notifications() => {
     'success': true,
     'notifications': [
@@ -873,20 +973,51 @@ class DemoSeedData {
         'title': 'Bella sent you a message',
         'body': 'Bella: Hey Pyrax! Are we still on for Friday?',
         'isRead': false,
-        'actionPayload': {'action': 'OPEN_CHAT'},
-        'createdAt': _hoursAgo(2),
+        'actionPayload': {
+          'action': 'OPEN_CHAT',
+          'conversationId': '101',
+          'friendName': 'Bella',
+          'friendId': '2',
+        },
+        'createdAt': _hoursAgo(0, 12),
       },
       {
         'id': 'n-2',
         'category': 'MONEY',
-        'title': 'Susu contribution due',
-        'body': 'Your contribution to Susu Circle - August is due soon.',
+        'title': 'New payment request',
+        'body': 'Lamar requested GH\u20B5 120.00 from you for the weekend trip.',
         'isRead': false,
-        'actionPayload': {'action': 'OPEN_SUSU', 'susuId': 'susu-1'},
-        'createdAt': _hoursAgo(5),
+        'actionPayload': {
+          'route': '/payment-requests',
+          'action': 'OPEN_PAYMENT_REQUESTS',
+          'requestId': 'pr-1',
+        },
+        'createdAt': _hoursAgo(0, 36),
       },
       {
         'id': 'n-3',
+        'category': 'MONEY',
+        'title': 'Ibrah asked you for GH\u20B5 45.00',
+        'body': 'Reason: "Lunch at Buka". Open to review and pay.',
+        'isRead': false,
+        'actionPayload': {
+          'action': 'OPEN_FRIEND_TRANSFER_REQUEST',
+          'friendshipId': '103',
+          'transferId': 'tr-1',
+        },
+        'createdAt': _hoursAgo(1, 30),
+      },
+      {
+        'id': 'n-4',
+        'category': 'MONEY',
+        'title': 'ECG bill due in 2 days',
+        'body': 'Your electricity bill of GH\u20B5 86.40 is due on Friday.',
+        'isRead': false,
+        'actionPayload': {'route': '/bills'},
+        'createdAt': _hoursAgo(3),
+      },
+      {
+        'id': 'n-5',
         'category': 'MONEY',
         'title': 'Order on its way',
         'body': 'Your order AZM-1001 is being prepared by the store.',
@@ -896,32 +1027,58 @@ class DemoSeedData {
           'orderId': 'ord-1001',
           'orderRef': 'AZM-1001',
         },
-        'createdAt': _hoursAgo(7),
-      },
-      {
-        'id': 'n-4',
-        'category': 'SOCIAL',
-        'title': 'New friend request',
-        'body': 'Alfred wants to be your friend.',
-        'isRead': true,
-        'actionPayload': {'action': 'OPEN_FRIEND_REQUEST'},
-        'createdAt': _hoursAgo(28),
-      },
-      {
-        'id': 'n-5',
-        'category': 'SECURITY_ACCOUNT',
-        'title': 'New sign-in on your account',
-        'body': 'A sign-in from Accra was approved with your PIN.',
-        'isRead': true,
-        'createdAt': _hoursAgo(31),
+        'createdAt': _hoursAgo(5),
       },
       {
         'id': 'n-6',
+        'category': 'MONEY',
+        'title': 'Your susu turn is next',
+        'body': 'Your contribution to Susu Circle - August is due soon.',
+        'isRead': false,
+        'actionPayload': {'action': 'OPEN_SUSU', 'susuId': 'susu-1'},
+        'createdAt': _hoursAgo(7),
+      },
+      {
+        'id': 'n-7',
+        'category': 'SOCIAL',
+        'title': 'New friend request',
+        'body': 'Alfred wants to be your friend.',
+        'isRead': false,
+        'actionPayload': {'action': 'OPEN_FRIEND_REQUEST'},
+        'createdAt': _hoursAgo(9),
+      },
+      {
+        'id': 'n-8',
+        'category': 'SECURITY_ACCOUNT',
+        'title': 'New sign-in on your account',
+        'body': 'A sign-in from Accra was approved with your PIN.',
+        'isRead': false,
+        'createdAt': _hoursAgo(26),
+      },
+      {
+        'id': 'n-9',
+        'category': 'MONEY',
+        'title': 'Deposit received',
+        'body': 'GH\u20B5 200.00 from MTN MoMo is in your balance.',
+        'isRead': false,
+        'createdAt': _hoursAgo(29),
+      },
+      {
+        'id': 'n-10',
+        'category': 'SOCIAL',
+        'title': 'Bella liked your story',
+        'body': 'Your story from Saturday has 14 likes.',
+        'isRead': true,
+        'createdAt': _hoursAgo(52),
+      },
+      {
+        'id': 'n-11',
         'category': 'SYSTEM',
         'title': 'Welcome to Azaman',
-        'body': 'Your account is ready. Explore Eat, Shop, Stay, Ride and Fuel.',
+        'body':
+            'Your account is ready. Explore Eat, Shop, Stay, Ride and Fuel.',
         'isRead': true,
-        'createdAt': _hoursAgo(80),
+        'createdAt': _hoursAgo(200),
       },
     ],
   };
@@ -929,7 +1086,9 @@ class DemoSeedData {
   // ── /notifications/unread-count ─────────────────────────────────────
   static Map<String, dynamic> unreadNotifications() => {
     'success': true,
-    'count': 3,
+    'count': (notifications()['notifications'] as List)
+        .where((n) => (n as Map)['isRead'] == false)
+        .length,
   };
 
   // ── /savings/overview ───────────────────────────────────────────────
@@ -1020,8 +1179,7 @@ class DemoSeedData {
       'susuMemberId': 'sm-1',
       'userId': 1,
       'displayName': demoUsername,
-      'avatar':
-          'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/e11bc3235_generated_image.png',
+      'avatar': 'art:person:man:11',
       'cycleSlot': 3,
       'status': 'ACTIVE',
       'role': 'ADMIN',
@@ -1030,8 +1188,7 @@ class DemoSeedData {
       'susuMemberId': 'sm-3',
       'userId': 3,
       'displayName': 'Lamar',
-      'avatar':
-          'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/657e2a11c_generated_image.png',
+      'avatar': 'art:person:cap:7',
       'cycleSlot': 2,
       'status': 'ACTIVE',
       'role': 'MEMBER',
@@ -1040,8 +1197,7 @@ class DemoSeedData {
       'susuMemberId': 'sm-5',
       'userId': 5,
       'displayName': 'Alfred',
-      'avatar':
-          'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/218d589c3_generated_image.png',
+      'avatar': 'art:person:headphones:6',
       'cycleSlot': 4,
       'status': 'ACTIVE',
       'role': 'MEMBER',
@@ -1050,8 +1206,7 @@ class DemoSeedData {
       'susuMemberId': 'sm-6',
       'userId': 6,
       'displayName': 'adwoa_boateng',
-      'avatar':
-          'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/f0c3891b6_generated_image.png',
+      'avatar': 'art:person:gele:5',
       'cycleSlot': 1,
       'status': 'ACTIVE',
       'role': 'MEMBER',
@@ -1313,8 +1468,7 @@ class DemoSeedData {
         'authorId': 2,
         'author': {
           'username': 'Bella',
-          'profilePictureUrl':
-              'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/5e57d4e1e_generated_image.png',
+          'profilePictureUrl': 'art:person:woman:1',
         },
         'hasUnseen': true,
         'isBoosted': false,
@@ -1347,8 +1501,7 @@ class DemoSeedData {
         'authorId': 3,
         'author': {
           'username': 'Lamar',
-          'profilePictureUrl':
-              'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/657e2a11c_generated_image.png',
+          'profilePictureUrl': 'art:person:cap:7',
         },
         'hasUnseen': true,
         'isBoosted': false,
@@ -1381,8 +1534,7 @@ class DemoSeedData {
         'authorId': 10,
         'author': {
           'username': 'crypto_gh',
-          'profilePictureUrl':
-              'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/2b94a3394_generated_image.png',
+          'profilePictureUrl': 'art:person:moon:0',
         },
         'hasUnseen': false,
         'isBoosted': true,
@@ -1537,8 +1689,7 @@ class DemoSeedData {
       'username': demoUsername,
       'email': 'pyrax@demo.azaman.app',
       'role': 'USER',
-      'profilePictureUrl':
-          'https://media.base44.com/images/public/6a4b8369bec68a34ddf0f3cf/e11bc3235_generated_image.png',
+      'profilePictureUrl': 'art:person:man:11',
       'azamanId': 'AZM-000123456',
       'kycStatus': 'VERIFIED',
     },

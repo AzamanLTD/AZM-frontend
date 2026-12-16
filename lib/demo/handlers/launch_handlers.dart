@@ -7,7 +7,7 @@
 //   POST /early-access           { feature } -> 201 (new) / 200 (alreadyJoined)
 //   GET  /early-access/mine      { success, features[] }
 //
-// The demo menu flips [DemoState.launchEdition]; the app then reads the new
+// Developer options flips [DemoState.launchEdition]; the app then reads the new
 // answer through its normal sync, exactly as it would after an admin change.
 // A sign-up is stored only here, and only once this "server" has said so.
 // =============================================================================

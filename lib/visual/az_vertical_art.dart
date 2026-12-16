@@ -14,6 +14,7 @@
 //   art:<vertical>[:<seed>]     a vertical's scene, e.g. art:eat:3
 //   art:dish:<kind>[:<seed>]    one kind of dish on a tile, e.g. art:dish:rice
 //   art:room:<kind>[:<seed>]    one kind of room, e.g. art:room:suite:4
+//   art:person:<style>[:<seed>] a drawn profile picture, e.g. art:person:gele:3
 //
 // The seed picks the ground tone and whether the picture is mirrored, so two
 // neighbouring tiles of the same kind do not look identical.
@@ -21,6 +22,7 @@
 
 import 'package:flutter/material.dart';
 
+import 'package:azaman/visual/az_avatar_art.dart' show azPersonArt;
 import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart'
     show StayRoomKind, kStayFacadeAsset, stayRoomAsset;
 import 'package:azaman/marketplace/experiences/restaurant/eat_renders.dart'
@@ -78,6 +80,7 @@ Widget? azArtFromUrl(String? url, {BoxFit fit = BoxFit.cover}) {
   final parts = url!.substring(kArtScheme.length).split(':');
   final head = parts.first;
   int seedAt(int i) => parts.length > i ? int.tryParse(parts[i]) ?? 0 : 0;
+  if (head == 'person') return azPersonArt(parts);
   if (head == 'dish' && parts.length >= 2) {
     final kind = EatDishKind.values.asNameMap()[parts[1]];
     if (kind != null) return AzDishArt(kind: kind, seed: seedAt(2));

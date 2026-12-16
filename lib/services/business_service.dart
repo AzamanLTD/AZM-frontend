@@ -688,6 +688,11 @@ class StaffAccess {
   ];
   bool get canWaitTables => canAny(waiterRights);
 
+  /// Seeing the kitchen queue on a phone (the business portal's kitchen board);
+  /// restaurant.kitchen.manage moves a ticket.
+  bool get canViewKitchen => can('restaurant.kitchen.view');
+  bool get canRunKitchen => can('restaurant.kitchen.manage');
+
   /// Pairing this phone with the business portal as its scanner: for staff
   /// whose job involves scanning at a counter (the till, stock, tables,
   /// check-in, cargo, product photos). Someone who may only see their shifts

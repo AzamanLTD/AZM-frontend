@@ -235,6 +235,24 @@ void main() {
     });
   });
 
+  group('payment requests and bills', () {
+    test('the server\'s payment-request notice opens the requests screen', () {
+      final a = NotificationActionDispatcher.resolve({
+        'route': '/payment-requests',
+        'action': 'OPEN_PAYMENT_REQUESTS',
+        'requestId': 'r1',
+      });
+      expect(a.resolution, NotificationActionResolution.navigable);
+      expect(a.route, '/payment-requests');
+    });
+
+    test('a bill notice with the bills route opens the bills hub', () {
+      final a = NotificationActionDispatcher.resolve({'route': '/bills'});
+      expect(a.resolution, NotificationActionResolution.navigable);
+      expect(a.route, '/bills');
+    });
+  });
+
   group('route allowlist', () {
     test('a known top-level route navigates', () {
       final a = NotificationActionDispatcher.resolve({'route': '/savings'});
