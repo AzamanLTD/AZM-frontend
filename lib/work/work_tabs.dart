@@ -18,6 +18,7 @@ import 'package:azaman/screens/worker/portal_companion_screen.dart';
 import 'package:azaman/screens/worker/worker_hub_screen.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/work/eat/work_eat_tab.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_ui.dart';
 
@@ -705,20 +706,29 @@ class WorkToolsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
     final access = ref.watch(staffAccessProvider).valueOrNull;
+    final eatTools =
+        workplace.vertical.toLowerCase() == 'eat' &&
+        access != null &&
+        (access.canWaitTables || access.canViewKitchen);
     return _Page(
       bottomInset: bottomInset,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 4),
-          child: Text(
-            workTabLabel(workplace),
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
+        if (eatTools) ...[
+          WorkEatSection(access: access, tone: tone),
+          const SizedBox(height: 8),
+          _Section('More tools', colors: colors),
+        ] else
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 4),
+            child: Text(
+              workTabLabel(workplace, access: access),
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
-        ),
         if (access == null || !access.hasWorkInApp)
           _Plain(
             colors: colors,
