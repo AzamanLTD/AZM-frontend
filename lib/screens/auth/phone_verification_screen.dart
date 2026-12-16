@@ -31,6 +31,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/contact_service.dart' show kDefaultDialCode;
 import 'package:azaman/services/phone_verification_service.dart';
+import 'package:azaman/widgets/az_code_boxes.dart';
 
 class PhoneVerificationScreen extends ConsumerStatefulWidget {
   const PhoneVerificationScreen({super.key, this.service});
@@ -343,36 +344,17 @@ class _PhoneVerificationScreenState
   }
 
   Widget _codeField(AzamanColors colors) {
-    return TextField(
+    return AzCodeBoxes(
+      fieldKey: const ValueKey('phone-code-field'),
       controller: _codeController,
       focusNode: _codeFocus,
-      keyboardType: TextInputType.number,
+      length: 6,
+      // The code just arrived by text and is checked against the number on
+      // screen, so it is shown as digits rather than dots.
+      obscure: false,
+      oneTimeCode: true,
       enabled: !_busy,
-      textAlign: TextAlign.center,
-      style: TextStyle(
-        color: colors.textPrimary,
-        fontSize: 26,
-        letterSpacing: 10,
-        fontWeight: FontWeight.w700,
-      ),
-      inputFormatters: [
-        FilteringTextInputFormatter.digitsOnly,
-        LengthLimitingTextInputFormatter(6),
-      ],
-      decoration: InputDecoration(
-        hintText: '000000',
-        hintStyle: TextStyle(color: colors.textTertiary, letterSpacing: 10),
-        filled: true,
-        fillColor: colors.card,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: colors.border),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: colors.border),
-        ),
-      ),
+      hasError: _error != null,
       onSubmitted: (_) => _verify(),
     );
   }

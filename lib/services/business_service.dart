@@ -676,6 +676,11 @@ class StaffAccess {
   bool get canAssignVehicles =>
       can('transit.fleet.manage') && can('transit.drivers.manage');
 
+  /// Fuel (PROPOSED keys, not yet in the backend): attending pumps, and
+  /// closing a shift with meter readings.
+  bool get canAttendPumps => can('fuel.pumps.attend');
+  bool get canCloseFuelShift => can('fuel.shifts.manage');
+
   /// The hotel's front desk: arrivals, departures, check-in by ID check,
   /// checkout and room moves.
   bool get canRunFrontDesk => can('hotel.front_desk.manage');

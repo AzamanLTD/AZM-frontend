@@ -24,7 +24,8 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
+import 'package:azaman/widgets/az_code_boxes.dart';
 
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/services/second_factor_gate.dart';
@@ -224,52 +225,55 @@ class _SecondFactorPromptState extends State<SecondFactorPrompt> {
             ),
           ),
           const SizedBox(height: 16),
-          TextField(
-            key: const ValueKey('second-factor-field'),
-            controller: _field,
-            autofocus: true,
-            obscureText: !_isCode && _obscured,
-            keyboardType: _isCode
-                ? TextInputType.number
-                : TextInputType.visiblePassword,
-            autofillHints: _isCode
-                ? const [AutofillHints.oneTimeCode]
-                : const [AutofillHints.password],
-            inputFormatters: _isCode
-                ? [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(6),
-                  ]
-                : null,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _submit(),
-            style: _isCode
-                ? const TextStyle(
-                    fontSize: 22,
-                    letterSpacing: 8,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  )
-                : null,
-            decoration: InputDecoration(
-              hintText: _isCode ? '000000' : 'Password',
-              errorText: widget.errorText,
-              errorMaxLines: 2,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              suffixIcon: _isCode
-                  ? null
-                  : IconButton(
-                      tooltip: _obscured ? 'Show password' : 'Hide password',
-                      icon: Icon(
-                        _obscured
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                      ),
-                      onPressed: () => setState(() => _obscured = !_obscured),
-                    ),
+          if (_isCode) ...[
+            // Six boxes, one per digit, over the same controller. An
+            // authenticator code is read off another app, so it stays visible.
+            AzCodeBoxes(
+              fieldKey: const ValueKey('second-factor-field'),
+              controller: _field,
+              length: 6,
+              autofocus: true,
+              obscure: false,
+              oneTimeCode: true,
+              hasError: widget.errorText != null,
+              onSubmitted: (_) => _submit(),
             ),
-          ),
+            if (widget.errorText != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                widget.errorText!,
+                key: const ValueKey('second-factor-error'),
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.error),
+              ),
+            ],
+          ] else
+            TextField(
+              key: const ValueKey('second-factor-field'),
+              controller: _field,
+              autofocus: true,
+              obscureText: _obscured,
+              keyboardType: TextInputType.visiblePassword,
+              autofillHints: const [AutofillHints.password],
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                hintText: 'Password',
+                errorText: widget.errorText,
+                errorMaxLines: 2,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                suffixIcon: IconButton(
+                  tooltip: _obscured ? 'Show password' : 'Hide password',
+                  icon: Icon(
+                    _obscured
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: () => setState(() => _obscured = !_obscured),
+                ),
+              ),
+            ),
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,

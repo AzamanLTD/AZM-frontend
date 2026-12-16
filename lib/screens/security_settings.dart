@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/widgets/animated_qr_dust.dart';
+import 'package:azaman/widgets/az_code_boxes.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -299,15 +300,16 @@ class _SecuritySettingsScreenState
             'Turn off two-factor authentication?',
             style: TextStyle(color: colors.textPrimary),
           ),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            maxLength: 6,
-            textAlign: TextAlign.center,
-            decoration: const InputDecoration(
-              counterText: '',
-              hintText: '6-digit code',
+          // A dialog sizes its content by intrinsic width, which the boxes'
+          // own layout cannot answer, so the width is given here.
+          content: SizedBox(
+            width: 280,
+            child: AzCodeBoxes(
+              controller: controller,
+              length: 6,
+              autofocus: true,
+              obscure: false,
+              oneTimeCode: true,
             ),
           ),
           actions: [
@@ -916,39 +918,11 @@ class _SecuritySettingsScreenState
                   style: TextStyle(fontSize: 12, color: colors.textTertiary),
                 ),
                 const SizedBox(height: 20),
-                TextField(
+                AzCodeBoxes(
                   controller: _verificationCodeController,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 28,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 12,
-                  ),
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  textAlign: TextAlign.center,
-                  decoration: InputDecoration(
-                    counterText: '',
-                    hintText: '000000',
-                    hintStyle: TextStyle(
-                      color: colors.textTertiary.withValues(alpha: 0.4),
-                      fontSize: 28,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 12,
-                    ),
-                    filled: true,
-                    fillColor: colors.card,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(
-                        color: colors.accent.withValues(alpha: 0.5),
-                      ),
-                    ),
-                  ),
+                  length: 6,
+                  obscure: false,
+                  oneTimeCode: true,
                 ),
                 const SizedBox(height: 16),
                 SizedBox(
@@ -1805,45 +1779,38 @@ class _SecuritySettingsScreenState
     required bool obscure,
     required VoidCallback onToggleObscure,
   }) {
-    return TextField(
-      controller: controller,
-      style: TextStyle(
-        color: colors.textPrimary,
-        fontSize: 24,
-        fontWeight: FontWeight.w700,
-        letterSpacing: 16,
-      ),
-      keyboardType: TextInputType.number,
-      maxLength: 4,
-      textAlign: TextAlign.center,
-      obscureText: obscure,
-      decoration: InputDecoration(
-        counterText: '',
-        labelText: label,
-        labelStyle: TextStyle(
-          color: colors.textTertiary,
-          fontSize: 13,
-          fontWeight: FontWeight.w500,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: colors.textTertiary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            // The same show / hide the field always had, now a 48dp target.
+            IconButton(
+              tooltip: obscure ? 'Show PIN' : 'Hide PIN',
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              icon: Icon(
+                obscure
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                color: colors.textTertiary,
+                size: 20,
+              ),
+              onPressed: onToggleObscure,
+            ),
+          ],
         ),
-        filled: true,
-        fillColor: colors.surface,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colors.accent.withValues(alpha: 0.5)),
-        ),
-        suffixIcon: IconButton(
-          icon: Icon(
-            obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-            color: colors.textTertiary,
-            size: 20,
-          ),
-          onPressed: onToggleObscure,
-        ),
-      ),
+        AzCodeBoxes(controller: controller, length: 4, obscure: obscure),
+      ],
     );
   }
 

@@ -9,7 +9,15 @@ import 'package:flutter/material.dart';
 /// stops) so no band is visible. Taps pass straight through; only the paint is
 /// masked.
 class TopEdgeFade extends StatelessWidget {
-  const TopEdgeFade({super.key, required this.child, this.extent = 20});
+  const TopEdgeFade({super.key, required this.child, this.extent = 20})
+    : _fromBottom = false;
+
+  /// The same fade on the bottom edge: content dissolves as it scrolls under
+  /// a composer or a bottom bar.
+  const TopEdgeFade.bottom({super.key, required this.child, this.extent = 20})
+    : _fromBottom = true;
+
+  final bool _fromBottom;
 
   final Widget child;
 
@@ -33,8 +41,8 @@ class TopEdgeFade extends StatelessWidget {
         return ShaderMask(
           blendMode: BlendMode.dstIn,
           shaderCallback: (rect) => LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
+            begin: _fromBottom ? Alignment.bottomCenter : Alignment.topCenter,
+            end: _fromBottom ? Alignment.topCenter : Alignment.bottomCenter,
             colors: [
               for (var i = 0; i <= steps; i++)
                 Color.fromRGBO(0, 0, 0, alphaAt(i / steps)),
