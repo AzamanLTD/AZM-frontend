@@ -535,6 +535,7 @@ class _BillsStore {
         identifierMasked: DemoBillsGateway._mask('ecg-001'),
         holderName: 'AMA MENSAH',
         alias: 'Home light',
+        reminderDayOfMonth: 17,
         canQuote: true,
         canPay: true,
       ),
