@@ -270,7 +270,7 @@ class ChatFinanceMomentCard extends ConsumerWidget {
   }
 
   String get _docLabel => switch (data.kind) {
-    ChatFinanceKind.request => 'Payment request',
+    ChatFinanceKind.request => 'Request',
     ChatFinanceKind.split => 'Split bill',
     ChatFinanceKind.receipt => 'Receipt',
     ChatFinanceKind.bill => 'Bill',

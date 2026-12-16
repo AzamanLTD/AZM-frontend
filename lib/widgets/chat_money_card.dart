@@ -201,7 +201,7 @@ class ChatMoneyCard extends ConsumerWidget {
 
     final card = ChatDocumentCard(
       issuer: _issuer,
-      docLabel: isRequest ? 'Payment request' : 'Transfer',
+      docLabel: isRequest ? 'Request' : 'Transfer',
       tone: tone,
       fromMe: isMe,
       eyebrow: _typeLabel,
