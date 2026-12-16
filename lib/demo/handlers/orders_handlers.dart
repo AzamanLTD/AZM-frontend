@@ -267,9 +267,55 @@ void demoSetOrderDiscount(String orderId, double discount) {
 
 double? _qty(Object? v) => v is num ? v.toDouble() : double.tryParse('$v');
 
+final Map<String, DateTime> _trackStart = <String, DateTime>{};
+
 DemoReply? ordersHandler(DemoCall call) {
   final path = call.path;
   final orders = DemoOrders.current;
+
+  // Order tracking: an order moves through the stages on its own clock, every
+  // 25 seconds from the first look, so the tracker can be seen advancing.
+  final track = RegExp(r'^/orders/([^/]+)/tracking(/timeline)?$').firstMatch(path);
+  if (call.method == 'GET' && track != null) {
+    final id = track.group(1)!;
+    final started = _trackStart.putIfAbsent(id, DateTime.now);
+    final step = (DateTime.now().difference(started).inSeconds ~/ 25).clamp(0, 3);
+    const words = ['confirmed', 'preparing', 'out_for_delivery', 'delivered'];
+    const notes = [
+      'The store accepted your order.',
+      'Your order is being prepared.',
+      'Kofi is on the way to you.',
+      'Delivered. Enjoy.',
+    ];
+    final now = DateTime.now();
+    final timeline = [
+      for (var i = 0; i <= step; i++)
+        {
+          'status': words[i],
+          'note': notes[i],
+          'timestamp': started.add(Duration(seconds: i * 25)).toUtc().toIso8601String(),
+        },
+    ];
+    if (track.group(2) != null) {
+      return DemoReply.ok({'success': true, 'timeline': timeline});
+    }
+    return DemoReply.ok({
+      'success': true,
+      'tracking': {
+        'id': 'trk-$id',
+        'orderId': id,
+        'timeline': timeline,
+        'estimatedArrival': step >= 3
+            ? null
+            : now.add(Duration(minutes: 22 - step * 7)).toUtc().toIso8601String(),
+        'actualArrival': step >= 3 ? now.toUtc().toIso8601String() : null,
+        'deliveryAddress': '14 Palm Close, East Legon, Accra',
+        if (step >= 2) 'driverName': 'Kofi Boateng',
+        if (step >= 2) 'vehiclePlate': 'GR 4821-24',
+        if (step >= 2) 'driverPhone': '+233200000000',
+      },
+    });
+  }
 
   if (call.method == 'GET' && path == '/storefront/me/orders') {
     final status = call.query['status'];
