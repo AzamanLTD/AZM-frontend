@@ -1,0 +1,203 @@
+// The notification hub tells the truth about what is waiting: unread is counted
+// from the real rows, an empty inbox shows a dash (not a claim of zero), rows
+// group by day, chips filter by category with their counts, only rows that
+// really open something carry an action word, and swiping marks a row read.
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/models/notification_model.dart';
+import 'package:azaman/providers/notification_provider.dart';
+import 'package:azaman/screens/notification_hub_screen.dart';
+
+class _FakeNotifications extends StateNotifier<List<AppNotification>>
+    implements NotificationNotifier {
+  _FakeNotifications(super.initial);
+
+  final List<String> read = [];
+  int refreshed = 0;
+
+  @override
+  void markAsRead(String id) {
+    read.add(id);
+    state = [
+      for (final n in state)
+        if (n.id == id)
+          AppNotification(
+            id: n.id,
+            title: n.title,
+            body: n.body,
+            category: n.category,
+            actionPayload: n.actionPayload,
+            createdAt: n.createdAt,
+            isRead: true,
+          )
+        else
+          n,
+    ];
+  }
+
+  @override
+  Future<int?> markAllAsRead() async => 0;
+
+  @override
+  Future<void> refresh() async => refreshed++;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+AppNotification _n(
+  String id,
+  String title,
+  NotificationCategory category, {
+  required DateTime at,
+  bool isRead = false,
+  Map<String, dynamic>? payload,
+}) => AppNotification(
+  id: id,
+  title: title,
+  body: 'Body of $title',
+  category: category,
+  actionPayload: payload,
+  createdAt: at,
+  isRead: isRead,
+);
+
+Future<_FakeNotifications> _pump(
+  WidgetTester tester,
+  List<AppNotification> rows,
+) async {
+  tester.view.physicalSize = const Size(900, 1400);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  final fake = _FakeNotifications(rows);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [notificationProvider.overrideWith((ref) => fake)],
+      child: const MaterialApp(home: NotificationHubScreen()),
+    ),
+  );
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  return fake;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({'azaman_theme': 1});
+  });
+
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day, 12);
+  final yesterday = today.subtract(const Duration(days: 1));
+  final older = today.subtract(const Duration(days: 9));
+
+  List<AppNotification> sample() => [
+    _n(
+      'a',
+      'Susu due',
+      NotificationCategory.money,
+      at: today,
+      payload: {'action': 'OPEN_SUSU', 'susuId': 'susu-1'},
+    ),
+    _n(
+      'b',
+      'Order moving',
+      NotificationCategory.money,
+      at: today,
+      payload: {'action': 'OPEN_ORDER', 'orderId': 'o1'},
+    ),
+    _n('c', 'New sign-in', NotificationCategory.securityAccount, at: yesterday),
+    _n(
+      'd',
+      'Old welcome',
+      NotificationCategory.system,
+      at: older,
+      isRead: true,
+    ),
+  ];
+
+  testWidgets('groups rows by day, newest day first', (tester) async {
+    await _pump(tester, sample());
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Yesterday'), findsOneWidget);
+    final todayY = tester.getTopLeft(find.text('Today')).dy;
+    final yesterdayY = tester.getTopLeft(find.text('Yesterday')).dy;
+    expect(todayY, lessThan(yesterdayY));
+    expect(find.text('Susu due'), findsOneWidget);
+    expect(find.text('Old welcome'), findsOneWidget);
+  });
+
+  testWidgets('the unread count comes from the real rows', (tester) async {
+    await _pump(tester, sample());
+    expect(find.text('3 unread'), findsOneWidget);
+    expect(find.byKey(const ValueKey('notification-unread-dot')), findsNWidgets(3));
+  });
+
+  testWidgets('category chips carry counts and filter the list', (tester) async {
+    await _pump(tester, sample());
+    expect(find.text('Money 2'), findsOneWidget);
+    expect(find.text('Security 1'), findsOneWidget);
+    await tester.tap(find.text('Money 2'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Susu due'), findsOneWidget);
+    expect(find.text('Order moving'), findsOneWidget);
+    expect(find.text('New sign-in'), findsNothing);
+  });
+
+  testWidgets('an empty category says so, never an invented row', (tester) async {
+    await _pump(tester, sample());
+    await tester.tap(find.text('Chat'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Nothing in Chat'), findsOneWidget);
+  });
+
+  testWidgets('only rows that open something carry an action word', (tester) async {
+    await _pump(tester, sample());
+    expect(find.text('Open'), findsOneWidget); // the Susu row
+    expect(find.text('Track'), findsOneWidget); // the order row
+    // The sign-in row is informational: no action word on it.
+    final signIn = find.ancestor(
+      of: find.text('New sign-in'),
+      matching: find.byType(Row),
+    );
+    expect(
+      find.descendant(of: signIn.first, matching: find.text('Open')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('swiping an unread row marks it read and it springs back', (
+    tester,
+  ) async {
+    final fake = await _pump(tester, sample());
+    await tester.drag(find.text('Susu due'), const Offset(-800, 0));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(fake.read, contains('a'));
+    // The row is still there (read), and the unread count went down.
+    expect(find.text('Susu due'), findsOneWidget);
+    expect(find.text('2 unread'), findsOneWidget);
+  });
+
+  testWidgets('an empty inbox shows a dash, not a claim of zero', (tester) async {
+    await _pump(tester, const []);
+    expect(find.text('—'), findsOneWidget);
+    expect(find.text('No notifications yet'), findsOneWidget);
+    expect(find.text('0 unread'), findsNothing);
+  });
+
+  testWidgets('everything read says all caught up', (tester) async {
+    await _pump(tester, [
+      _n('z', 'Read one', NotificationCategory.chat, at: today, isRead: true),
+    ]);
+    expect(find.text('All caught up'), findsOneWidget);
+    expect(find.byKey(const ValueKey('notification-unread-dot')), findsNothing);
+    expect(find.byKey(const ValueKey('notifications-mark-all')), findsNothing);
+  });
+}
