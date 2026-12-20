@@ -102,6 +102,7 @@ void main() {
           'OPEN_ORDER',
           'OPEN_SUSU',
           'OPEN_FRIEND_REQUEST',
+          'ORDER_EXPIRED',
         ]),
       );
       expect(

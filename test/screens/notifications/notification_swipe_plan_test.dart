@@ -155,4 +155,36 @@ void main() {
     );
     expect(plan.all.where((a) => a.opens), isEmpty);
   });
+
+  test('an order or booking the server let go of is read, then deleted', () {
+    for (final action in [
+      'ORDER_EXPIRED',
+      'ORDER_CANCELLED',
+      'BOOKING_RELEASED',
+    ]) {
+      final n = _n(
+        NotificationCategory.money,
+        payload: {'action': action, 'orderId': 'o1'},
+      );
+      expect(
+        NotificationSwipePlanner.kindOf(n),
+        NotificationKind.orderCancelled,
+      );
+      final plan = planner(n);
+      // Nothing is left to track or pay, so there is no Track or Pay button.
+      expect(plan.start, NotificationSwipeAction.markRead);
+      expect(plan.end, [NotificationSwipeAction.delete]);
+      expect(plan.all, isNot(contains(NotificationSwipeAction.track)));
+      expect(plan.all, isNot(contains(NotificationSwipeAction.pay)));
+    }
+    // Once read there is no Mark read either.
+    final read = planner(
+      _n(
+        NotificationCategory.money,
+        payload: {'action': 'ORDER_EXPIRED'},
+        isRead: true,
+      ),
+    );
+    expect(read.start, isNull);
+  });
 }

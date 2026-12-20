@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/top_edge_fade.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/launcher_drafts.dart';
 import 'package:azaman/services/deposit_continuations.dart';
@@ -1420,15 +1421,23 @@ class _State extends ConsumerState<NotificationOverlay>
                               ]),
                               const SizedBox(height: 8),
                               Expanded(
-                                child: showBusinessTab
-                                    ? _buildBusinessSection(
-                                        context,
-                                        colors,
-                                        bizUnread,
-                                      )
-                                    : filtered.isEmpty
-                                    ? _emptyState(colors, allN.isEmpty)
-                                    : _buildGroupedList(filtered, colors),
+                                // Rows dissolve into the panel at both ends
+                                // instead of meeting a hard line.
+                                child: TopEdgeFade(
+                                  extent: 14,
+                                  child: TopEdgeFade.bottom(
+                                    extent: 18,
+                                    child: showBusinessTab
+                                        ? _buildBusinessSection(
+                                            context,
+                                            colors,
+                                            bizUnread,
+                                          )
+                                        : filtered.isEmpty
+                                        ? _emptyState(colors, allN.isEmpty)
+                                        : _buildGroupedList(filtered, colors),
+                                  ),
+                                ),
                               ),
                               Padding(
                                 padding: const EdgeInsets.only(
