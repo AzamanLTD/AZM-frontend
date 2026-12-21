@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/marketplace/eat_order_bag.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -109,9 +111,15 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
         setState(() => _expanded = true);
       },
       child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AzSpace.md,
-          vertical: 10,
+        constraints: BoxConstraints(
+          minHeight: 48,
+          maxWidth: widget.compact
+              ? (MediaQuery.sizeOf(context).width * .59).clamp(180.0, 228.0)
+              : double.infinity,
+        ),
+        padding: EdgeInsets.symmetric(
+          horizontal: widget.compact ? 8 : AzSpace.md,
+          vertical: widget.icon == Icons.restaurant_rounded ? 5 : 10,
         ),
         // A hairline edge, no under-shadow.
         decoration: BoxDecoration(
@@ -128,8 +136,34 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
   }
 
   List<Widget> _pillContent(CartState cart, AzamanColors colors) {
+    final latest = widget.icon == Icons.restaurant_rounded
+        ? ref.watch(latestDishProvider)
+        : null;
+    final image = latest?.line(cart).image_url;
+    final arriving = latest?.pending ?? false;
+    if (latest != null) latest.pending = false;
     return [
-      Icon(widget.icon, size: 17, color: colors.accent),
+      if (widget.icon == Icons.restaurant_rounded)
+        EatOrderBag(
+          animateOnMount: arriving,
+          count: cart.itemCount,
+          tier: azTierOf(context, ref),
+          accent: colors.accent,
+          dish: (image ?? '').isEmpty
+              ? Icon(
+                  HugeIconsStroke.dish01,
+                  color: colors.textPrimary,
+                  size: 20,
+                )
+              : AzamanNetworkImage(
+                  imageUrl: image!,
+                  width: 24,
+                  height: 24,
+                  fit: BoxFit.cover,
+                ),
+        )
+      else
+        Icon(widget.icon, size: 17, color: colors.accent),
       const SizedBox(width: AzSpace.sm),
       Container(
         constraints: const BoxConstraints(minWidth: 26),
@@ -150,16 +184,21 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
       const SizedBox(width: AzSpace.sm),
       // What checkout charges: cedis when every line has a cedi price, else
       // USDC.
-      Text(
-        cart.totalLabel ?? '—',
-        key: const ValueKey('tray-rail-subtotal'),
-        // Normal tracking: the money style's display tracking (-1)
-        // collapses small figures.
-        style: AzText.money(
-          colors.textPrimary,
-          size: AzText.sizeBody,
-          weight: FontWeight.w700,
-          tracking: 0,
+      Flexible(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            cart.totalLabel ?? '—',
+            key: const ValueKey('tray-rail-subtotal'),
+            // Normal tracking: the money style's display tracking (-1)
+            // collapses small figures.
+            style: AzText.money(
+              colors.textPrimary,
+              size: AzText.sizeBody,
+              weight: FontWeight.w700,
+              tracking: 0,
+            ),
+          ),
         ),
       ),
       const SizedBox(width: AzSpace.sm),

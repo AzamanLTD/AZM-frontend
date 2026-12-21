@@ -53,6 +53,7 @@ import 'package:azaman/widgets/marketplace/business_result_card.dart'
 import 'package:azaman/widgets/marketplace/profile_joystick.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick_delegates.dart';
 import 'package:azaman/widgets/marketplace/restaurant_tray_rail.dart';
+import 'package:azaman/widgets/marketplace/eat_order_bag.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart'
     show NavScrollCompression;
 
@@ -203,6 +204,9 @@ class StorefrontFrame extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
     final tones = StorefrontTones.of(theme);
+    if (showTray && trayIcon == Icons.restaurant_rounded) {
+      ref.watch(latestDishProvider);
+    }
     final cart = ref.watch(cartProvider);
     final trayVisible =
         showTray &&
