@@ -204,6 +204,62 @@ void main() {
     expect(find.text('Add to bag · GH₵ 51.00'), findsOneWidget);
   });
 
+  testWidgets(
+    'a published range compares locally and never selects the option',
+    (t) async {
+      await pump(
+        t,
+        _p(
+          'tee',
+          extra: {
+            'category': 'RETAIL',
+            'variants': [
+              {
+                'name': 'M',
+                'bodySize': {
+                  'kind': 'shirts',
+                  'mm': {
+                    'chest': [905, 990],
+                  },
+                },
+              },
+              {
+                'name': 'L',
+                'bodySize': {
+                  'kind': 'shirts',
+                  'mm': {
+                    'chest': [991, 1100],
+                  },
+                },
+              },
+            ],
+          },
+        ),
+      );
+      final open = find.text('My sizes');
+      await t.scrollUntilVisible(
+        open,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.ensureVisible(open);
+      await t.tap(open);
+      await t.pumpAndSettle();
+      expect(find.textContaining('Still needed'), findsNWidgets(2));
+      await t.enterText(find.byKey(const Key('measure-value')), '96');
+      await t.pump();
+      expect(find.textContaining('Within this store'), findsOneWidget);
+      expect(find.textContaining('Outside range'), findsOneWidget);
+      await t.ensureVisible(find.text('Save sizes'));
+      await t.tap(find.text('Save sizes'));
+      await t.pumpAndSettle();
+      expect(
+        tester(t, find.byKey(const Key('shop-product-add'))).onPressed,
+        isNull,
+      );
+    },
+  );
+
   testWidgets('a product with sizes asks for one before it can be added', (
     t,
   ) async {
