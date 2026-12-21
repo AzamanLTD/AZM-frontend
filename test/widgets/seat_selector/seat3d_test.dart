@@ -73,6 +73,51 @@ const _colors = RideSeatPickerColors(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('every packaged shell fits its own rotating seat stage', () async {
+    final catalogue = await Seat3dCatalogue.load();
+    expect(
+      catalogue.bodies.map((b) => b.key),
+      containsAll([
+        'sedan_corolla',
+        'van_hiace',
+        'van_h1',
+        'van_sprinter',
+        'mpv_voxy',
+      ]),
+    );
+    for (final b in catalogue.bodies) {
+      expect(b.shell.any((f) => f.glass), isTrue, reason: b.key);
+      expect(b.shell.any((f) => !f.glass), isTrue, reason: b.key);
+      final layout = _layoutFor(
+        b.key == 'sedan_corolla'
+            ? 'demo-trip-4'
+            : b.key == 'mpv_voxy'
+            ? 'demo-trip-7'
+            : 'demo-trip-14',
+      );
+      for (final size in const [Size(320, 220), Size(390, 400)]) {
+        final plan = SeatStagePlan(
+          body: b,
+          seats: placeSeats(layout, b),
+          size: size,
+        );
+        for (var i = 0; i < b.frames; i++) {
+          final cam = plan.cameraAt(1, i * 360.0 / b.frames);
+          for (final face in b.shell) {
+            for (final (x, y, z) in face.vertices) {
+              final pt = cam.project(x, y, z);
+              if (!(Offset.zero & size).contains(pt)) {
+                fail('Clipped roof on ${b.key} frame $i');
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
   group('which body a vehicle gets', () {
     test('a real model gets its own body', () {
       expect(
@@ -414,7 +459,11 @@ void main() {
         for (final s in seats.where((s) => s.isBookable)) {
           final r = plan.cellFor(s);
           expect(r.width, greaterThanOrEqualTo(47.99), reason: '$trip ${s.id}');
-          expect(r.height, greaterThanOrEqualTo(47.99), reason: '$trip ${s.id}');
+          expect(
+            r.height,
+            greaterThanOrEqualTo(47.99),
+            reason: '$trip ${s.id}',
+          );
           expect(r.center.dx, inInclusiveRange(0, size.width));
           expect(r.center.dy, inInclusiveRange(0, size.height));
         }

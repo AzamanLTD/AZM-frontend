@@ -22,6 +22,26 @@ import 'package:azaman/visual/az_vehicle_catalogue.dart';
 
 const String seat3dAssetRoot = 'assets/visual/seat3d';
 
+typedef ShellPoint = (double, double, double);
+
+class ShellFace {
+  const ShellFace(this.glass, this.normal, this.vertices);
+  final bool glass;
+  final ShellPoint normal;
+  final List<ShellPoint> vertices;
+
+  factory ShellFace.read(List<dynamic> face) {
+    ShellPoint point(List<dynamic> p) => (
+      (p[0] as num).toDouble(),
+      (p[1] as num).toDouble(),
+      (p[2] as num).toDouble(),
+    );
+    return ShellFace(face.first == 'glass', point(face[1]), [
+      for (final p in face.skip(2)) point(p),
+    ]);
+  }
+}
+
 /// One rendered body: the frames, the projection and the cabin it frames.
 @immutable
 class Seat3dBody {
@@ -38,6 +58,7 @@ class Seat3dBody {
     required this.cabinYMin,
     required this.cabinYMax,
     required this.floorZ,
+    this.shell = const [],
     this.models = const [],
     this.minSeats = 0,
     this.maxSeats = 0,
@@ -75,6 +96,7 @@ class Seat3dBody {
 
   /// Catalogue model fragments this body is the real picture of ("hiace").
   final List<String> models;
+  final List<ShellFace> shell;
 
   /// The passenger-seat range this body stands for when the model is unknown.
   /// A body with maxSeats 0 is only ever chosen by its model.
@@ -135,6 +157,10 @@ class Seat3dBody {
       cabinXMax: x.reduce(math.max),
       cabinYMin: y.reduce(math.min),
       cabinYMax: y.reduce(math.max),
+      shell: [
+        for (final f in manifest['shell'] as List? ?? const [])
+          ShellFace.read(f),
+      ],
       floorZ: n(manifest['cabin_floor_z_m']),
       models: [for (final m in (entry['models'] as List? ?? const [])) '$m'],
       minSeats: (entry['minSeats'] as num?)?.toInt() ?? 0,
@@ -225,17 +251,29 @@ class Seat3dCatalogue {
   static Future<Seat3dCatalogue> load({AssetBundle? bundle}) async {
     final b = bundle ?? rootBundle;
     try {
-      final index = jsonDecode(
-        await b.loadString('$seat3dAssetRoot/index.json'),
-      ) as Map<String, dynamic>;
+      final index =
+          jsonDecode(await b.loadString('$seat3dAssetRoot/index.json'))
+              as Map<String, dynamic>;
       final out = <Seat3dBody>[];
       for (final raw in index['bodies'] as List) {
         final entry = raw as Map<String, dynamic>;
         final key = entry['key'] as String;
         try {
-          final manifest = jsonDecode(
-            await b.loadString('$seat3dAssetRoot/$key/manifest.json'),
-          ) as Map<String, dynamic>;
+          final manifest =
+              jsonDecode(
+                    await b.loadString('$seat3dAssetRoot/$key/manifest.json'),
+                  )
+                  as Map<String, dynamic>;
+          // A missing overlay must never hide a usable seat plan.
+          try {
+            manifest['shell'] = jsonDecode(
+              await b.loadString('$seat3dAssetRoot/$key/shell.json'),
+            );
+            out.add(Seat3dBody.fromJson(manifest, entry: entry));
+            continue;
+          } catch (_) {
+            manifest.remove('shell');
+          }
           out.add(Seat3dBody.fromJson(manifest, entry: entry));
         } catch (_) {
           // A body whose files are missing is left out: that vehicle gets
