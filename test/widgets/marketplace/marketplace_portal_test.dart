@@ -7,6 +7,7 @@ import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_row.dart';
+import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
 import 'package:azaman/marketplace/portholes/vertical_entrance_hero.dart';
 
 /// A label that is not the porthole row's or an entrance hero's own copy of
@@ -83,6 +84,56 @@ Future<_RecordingSearchNotifier> _pumpHome(
 }
 
 void main() {
+  testWidgets('shell discovery opens all five categories from the navigation', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(tester.view.reset);
+    final notifier = _RecordingSearchNotifier();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [businessSearchProvider.overrideWith((ref) => notifier)],
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, ref, _) => Scaffold(
+              body: const MarketplaceHomeScreen(categoriesInNavigation: true),
+              bottomNavigationBar: TextButton(
+                onPressed: () => showMarketplaceCategories(context, ref),
+                child: const Text('Open categories'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(PortholeRow), findsNothing);
+    await tester.tap(find.text('Open categories'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final row = find.byType(PortholeRow);
+    expect(row, findsOneWidget);
+    for (final label in ['Eat', 'Shop', 'Stay', 'Ride', 'Fuel']) {
+      expect(
+        find.descendant(of: row, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+    await tester.tap(find.descendant(of: row, matching: find.text('Ride')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.text('Find trips'), findsOneWidget);
+    expect(notifier.searchedCategories.last, 'LOGISTICS');
+    await tester.binding.handlePopRoute();
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.text('Open categories'), findsOneWidget);
+    expect(find.byType(PortholeRow), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
   for (final width in [360.0, 390.0, 1280.0]) {
     testWidgets('discovery at $width keeps controls aligned with results', (
       tester,

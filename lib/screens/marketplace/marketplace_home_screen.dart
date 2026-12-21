@@ -13,7 +13,7 @@
 //     _controlRow()        — Places | Items · Mix · Near you
 //     Expanded(_listMode() / _mapMode() / _mixMode())
 //
-// Category selection lives only in the porthole row at the top; there is no
+// The shell opens categories from the Marketplace pill. Standalone pages have no
 // bottom category strip, dial or grid (owner, 16 Dec 2026).
 // All list items are BusinessResultCard (Workstream D): the body opens
 // the business profile directly; the avatar opens the action panel. There
@@ -99,6 +99,7 @@ class MarketplaceHomeScreen extends ConsumerStatefulWidget {
   const MarketplaceHomeScreen({
     super.key,
     this.initialCategory,
+    this.categoriesInNavigation = false,
     this.locationResolver = const PlatformNearbyLocationResolver(),
   });
 
@@ -109,6 +110,9 @@ class MarketplaceHomeScreen extends ConsumerStatefulWidget {
   ///
   /// Added for the TASK-010b vertical launcher and future deep links.
   final String? initialCategory;
+
+  /// Standalone discovery routes have no shell nav and retain inline access.
+  final bool categoriesInNavigation;
 
   /// One-shot location resolution (services check + permission dance +
   /// current position). Injectable so the resolve STATE MACHINE is
@@ -740,6 +744,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // [HomePanelScope] for the result cards), so ink stays readable on the
     // coloured ground.
     final theme = ref.watch(themeProvider);
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     final panelColors = homePanelColors(theme);
     final panelFill = panelColors.background;
     final lowerFill = homeLowerFill(panelColors.isDark, theme.cardVariant);
@@ -837,18 +842,20 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                   // focus). Stories stay above the selectors
                                   // and feed while Mix is active: Mix is an
                                   // in-place mode of THIS page.
-                                  _storyRail(),
+                                  typing
+                                      ? const SizedBox.shrink()
+                                      : _storyRail(),
                                   // An entrance reached through a porthole
                                   // opens with that vertical's own hero in
                                   // place of the blank upper tone.
                                   // Fixed slots, so the search field keeps
                                   // its element (and focus) when the hero
                                   // folds away during a search.
-                                  _showEntranceHero()
+                                  !typing && _showEntranceHero()
                                       ? _entranceHero(panelColors)
                                       : const SizedBox.shrink(),
                                   _topSearch(panelColors),
-                                  _showEntranceHero()
+                                  !typing && _showEntranceHero()
                                       ? _entranceChips(panelColors)
                                       : const SizedBox.shrink(),
                                   // The five portholes: the marketplace's front
@@ -856,7 +863,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                   // vertical's entrance, while a search is
                                   // committed, and in Mix and the map (those
                                   // already own the whole screen).
-                                  if (widget.initialCategory == null &&
+                                  if (!typing &&
+                                      !widget.categoriesInNavigation &&
+                                      widget.initialCategory == null &&
                                       !searchActive &&
                                       !_mixActive &&
                                       _viewMode == _ViewMode.list)
@@ -2086,7 +2095,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                     : 'grid-row-${row.cards.first.bizId}',
               ),
               padding: const EdgeInsets.symmetric(vertical: 5),
-              child: MarketplaceGridRowView(row: row),
+              child: MarketplaceGridRowView(
+                row: row,
+                onStory: (bizId) => _openBusinessStories(context, bizId),
+              ),
             )
             .animate()
             .fadeIn(

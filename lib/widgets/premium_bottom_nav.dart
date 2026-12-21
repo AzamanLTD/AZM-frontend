@@ -535,9 +535,7 @@ class PremiumBottomNav extends ConsumerWidget {
         final marketplaceBand = _MarketplaceModeBand(
           height: h.clamp(48.0, 60.0),
           colors: colors,
-          // The pill IS the selected Marketplace tab: a tap is the usual
-          // active-tab retap (scroll to top / lift), a long-press the
-          // vertical launcher.
+          // The shell opens the category picker on a second tap.
           onMarketplaceTap: () => _handleTap(2),
           onMarketplaceLongPress: onTabLongPress == null
               ? null
@@ -1013,6 +1011,8 @@ class _MarketplaceModeBand extends StatelessWidget {
           button: true,
           selected: true,
           label: 'Marketplace',
+          hint: 'Explore categories',
+          onTap: onMarketplaceTap,
           excludeSemantics: true,
           child: GestureDetector(
             key: const ValueKey('marketplace-nav-pill'),
@@ -1052,6 +1052,12 @@ class _MarketplaceModeBand extends StatelessWidget {
                           color: colors.textPrimary,
                           fontWeight: FontWeight.w700,
                         ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        HugeIconsStroke.arrowUp01,
+                        color: colors.textPrimary,
+                        size: 16,
                       ),
                     ],
                   ),

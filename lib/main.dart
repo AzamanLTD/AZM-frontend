@@ -10,6 +10,8 @@ import 'dart:async';
 import 'package:azaman/demo/demo_overlay.dart';
 import 'package:azaman/launch/early_access_signup.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
 import 'package:azaman/launch/launch_edition_sync.dart';
 import 'package:azaman/router/pending_deep_link.dart';
 
@@ -661,7 +663,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
       case 2:
         return KeyedSubtree(
           key: _pageKeys[2] ??= GlobalKey(debugLabel: 'shell-page-market'),
-          child: const MarketplaceHomeScreen(),
+          child: const MarketplaceHomeScreen(categoriesInNavigation: true),
         );
       default:
         return KeyedSubtree(
@@ -729,6 +731,14 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   /// outermost scrollable to the top with `kHouseSpring`, or lifts the
   /// content (1.0 → 0.985 → 1.0) when it is already there.
   void _onActiveTabRetap() {
+    if (_selectedIndex == kMarketTabIndex) {
+      if (ref.read(marketplaceNavFocusProvider)) {
+        showMarketplaceCategories(context, ref);
+      } else {
+        ref.read(marketplaceNavFocusProvider.notifier).state = true;
+      }
+      return;
+    }
     _retap.handleRetap(
       tab: _selectedIndex,
       registry: TabScrollRegistry.instance,
@@ -936,7 +946,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     ref.watch(depositSettlementMonitorProvider);
     final plusActions = buildHomePlusActions(
       context,
-      externalRecords: !AppConfig.demoMode,
+      externalRecords: LaunchEdition.externalRecords,
       isWaiting: (f) => ref.watch(featureLockedProvider(f)),
     );
     return NavBandInsetExempt(
@@ -947,8 +957,13 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
         drawer: const SettingsDrawer(),
         child: Scaffold(
           key: _scaffoldKey,
-          backgroundColor: colors.surface,
-          extendBody: true,
+          backgroundColor: _selectedIndex == kMarketTabIndex
+              ? homeLowerFill(
+                  colors.isDark,
+                  ref.watch(theme_pkg.themeProvider).cardVariant,
+                )
+              : colors.surface,
+          extendBody: _selectedIndex != kMarketTabIndex,
           bottomNavigationBar: PremiumBottomNav(
             centeredHome: true,
             onWork:
@@ -973,15 +988,11 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
             // NEW-C (§2.3): tap on the already-active tab springs the page to
             // the top (or lifts it when already there) — closes F-025.
             onActiveTabRetap: _onActiveTabRetap,
-            // TASK-010b: a long-press on the Market tab opens the vertical
-            // launcher; the gating (Market is the only launcher-owned tab) lives
-            // in [openVerticalLauncherForTab], so the shell stays a one-line
-            // seam. Tabs 0..2 long-press inertly — TASK-018 owns those gestures.
-            onTabLongPress: (index) => openVerticalLauncherForTab(
-              index,
-              context,
-              selectTab: _onNavItemSelected,
-            ),
+            onTabLongPress: (index) {
+              if (index != kMarketTabIndex) return;
+              _onNavItemSelected(index);
+              showMarketplaceCategories(context, ref);
+            },
           ),
           // TASK-010: the nav pill compresses while the page scrolls. ONE
           // listener above the whole shell catches every ScrollNotification
