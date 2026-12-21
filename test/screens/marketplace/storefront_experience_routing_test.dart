@@ -374,6 +374,22 @@ void main() {
         find.byKey(const ValueKey('restaurant-tray-rail-expanded')),
         findsOneWidget,
       );
+      final panel = find.byKey(const ValueKey('restaurant-tray-rail-expanded'));
+      await tester.tap(
+        find.descendant(of: panel, matching: find.text('Jollof rice')),
+      );
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      final info = find.byKey(const Key('storefront-action-Info'));
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(tester.getRect(pill), moved);
+      expect(container.read(cartProvider).itemCount, 1);
+      expect(find.byKey(const Key('storefront-info-sheet')), findsNothing);
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('storefront-info-sheet')), findsOneWidget);
       container.read(cartProvider.notifier).clearCart();
     });
 

@@ -82,7 +82,15 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
       if (_expanded) {
         return Align(
           alignment: Alignment.bottomCenter,
-          child: _expandedRail(context, cart, colors),
+          child: TapRegion(
+            behavior: HitTestBehavior.opaque,
+            consumeOutsideTaps: true,
+            onTapOutside: (_) => setState(() {
+              _expanded = false;
+              _dragAccum = 0;
+            }),
+            child: _expandedRail(context, cart, colors),
+          ),
         );
       }
       return _floatingBag(cart, colors);
