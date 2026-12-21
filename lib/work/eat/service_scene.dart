@@ -109,16 +109,21 @@ class WorkHeaderArt extends ConsumerWidget {
                   children: [
                     AnimatedSwitcher(
                       duration: serviceDuration(tier),
-                      child: FittedBox(
+                      child: SizedBox(
                         key: ValueKey(title),
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          title,
-                          style: const TextStyle(
-                            fontSize: 32,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -1,
-                            color: Colors.white,
+                        height: 40,
+                        width: double.infinity,
+                        child: FittedBox(
+                          alignment: Alignment.topLeft,
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            title,
+                            style: const TextStyle(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -1,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ),

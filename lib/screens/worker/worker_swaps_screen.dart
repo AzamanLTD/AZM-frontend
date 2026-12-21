@@ -29,7 +29,8 @@ final openSwapsProvider = FutureProvider<List<dynamic>>((ref) async {
 });
 
 class WorkerSwapsScreen extends ConsumerStatefulWidget {
-  const WorkerSwapsScreen({super.key});
+  const WorkerSwapsScreen({super.key, this.embedded = false});
+  final bool embedded;
 
   @override
   ConsumerState<WorkerSwapsScreen> createState() => _WorkerSwapsScreenState();
@@ -110,23 +111,26 @@ class _WorkerSwapsScreenState extends ConsumerState<WorkerSwapsScreen> {
         .toList();
 
     return Scaffold(
-      backgroundColor: colors.scaffoldBackground,
-      appBar: AppBar(
-        title: const Text(
-          'Open Shift Swaps',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: colors.surface,
-        iconTheme: IconThemeData(color: colors.textPrimary),
-      ),
+      backgroundColor: widget.embedded
+          ? colors.background
+          : colors.scaffoldBackground,
+      appBar: widget.embedded
+          ? null
+          : AppBar(
+              title: const Text(
+                'Open Shift Swaps',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+              backgroundColor: colors.surface,
+              iconTheme: IconThemeData(color: colors.textPrimary),
+            ),
       body: RefreshIndicator(
         onRefresh: _pullToRefresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: navBandScrollPadding(
-            context,
-            base: const EdgeInsets.all(16),
-          ),
+          padding: widget.embedded
+              ? const EdgeInsets.all(16)
+              : navBandScrollPadding(context, base: const EdgeInsets.all(16)),
           children: [
             if (mineAsync.hasError)
               ShiftCoverRetry(
@@ -324,6 +328,7 @@ class _SwapCard extends StatelessWidget {
                 key: ValueKey('claim-${cover.id}'),
                 onPressed: onClaim,
                 style: FilledButton.styleFrom(
+                  minimumSize: const Size(48, 50),
                   backgroundColor: colors.accent,
                   foregroundColor: colors.isDark ? Colors.black : Colors.white,
                 ),

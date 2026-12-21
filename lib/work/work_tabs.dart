@@ -764,6 +764,7 @@ class WorkToolsTab extends ConsumerWidget {
 class WorkTeamTab extends ConsumerWidget {
   const WorkTeamTab({
     super.key,
+    this.openCover,
     required this.workplace,
     required this.tone,
     required this.bottomInset,
@@ -772,6 +773,7 @@ class WorkTeamTab extends ConsumerWidget {
   final Workplace workplace;
   final WorkTone tone;
   final double bottomInset;
+  final VoidCallback? openCover;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -797,7 +799,7 @@ class WorkTeamTab extends ConsumerWidget {
           title: 'Shift swaps',
           body: 'See shifts available for cover',
           tileKey: const ValueKey('work-open-swaps'),
-          onTap: () => context.push('/worker/swaps'),
+          onTap: openCover ?? () => context.push('/worker/swaps'),
         ),
         if (directory.hasError) ...[
           TextButton(

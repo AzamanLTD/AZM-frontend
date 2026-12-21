@@ -558,6 +558,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets(
+    'Shift cover keeps the workplace header and Back returns to Team',
+    (tester) async {
+      await _pump(tester, gm: false, floorAccess: true);
+      await tester.tap(find.byKey(const ValueKey('work-tab-Team')));
+      await _settle(tester);
+      final back = find.byKey(const ValueKey('work-nav-back'));
+      final point = tester.getCenter(back);
+      final header = tester.getTopLeft(find.text('My team'));
+      await tester.tap(find.byKey(const ValueKey('work-open-swaps')));
+      await _settle(tester);
+      expect(find.text('Open Shift Swaps'), findsNothing);
+      expect(tester.getTopLeft(find.text('Shift swaps')), header);
+      expect(tester.getCenter(back), point);
+      await tester.tap(back);
+      await _settle(tester);
+      expect(find.text('My team'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets('Eat keeps shift tools and personal tools one tap away', (
     tester,
   ) async {

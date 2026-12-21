@@ -15,6 +15,7 @@
 import 'package:flutter/material.dart';
 import 'package:azaman/work/eat/service_scene.dart';
 import 'team_chat.dart';
+import 'package:azaman/screens/worker/worker_swaps_screen.dart';
 import 'package:azaman/work/stay/work_stay_tab.dart';
 import 'package:azaman/work/ride/work_ride_tab.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
@@ -94,6 +95,7 @@ class WorkShellScreen extends ConsumerStatefulWidget {
 
 class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
   int _tab = 0;
+  String? _coverJob;
   bool _choseTab = false;
 
   /// Null until decided: the first frame that knows the role and the shift.
@@ -224,196 +226,210 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     ];
 
     final bottom = MediaQuery.of(context).padding.bottom;
-
-    return Scaffold(
-      backgroundColor: tone.upper,
-      body: Column(
-        children: [
-          _Header(
-            workplace: w,
-            tone: tone,
-            session: session,
-            business: business,
-            onSwitchMode: w.highestRole
-                ? (b) => setState(() {
-                    _business = b;
-                    _choseTab = true;
-                    _tab = 0;
-                  })
-                : null,
-            onSwitchWorkplace: () => _chooseWorkplace(w),
-            hero: stay && _tab == 1
-                ? StayServiceHeader(access: access)
-                : service
-                ? ServiceScene(floor: floor)
-                : WorkHeaderArt(
-                    compact: true,
-                    steady: true,
-                    title: switch (_tab) {
-                      2 => 'My team',
-                      3 =>
-                        dashboard?.employee?.username == null
-                            ? 'My work'
-                            : '@${dashboard!.employee!.username}',
-                      0 when !business =>
-                        session.isOnShift ? 'On shift' : 'Today',
-                      _ => switch (w.vertical.toLowerCase()) {
-                        'shop' => 'Shop floor',
-                        'ride' => 'Departures',
-                        'fuel' => 'Forecourt',
-                        'eat' => 'Service',
-                        'stay' => 'Hotel service',
-                        _ => 'Work',
+    final covering = _tab == 2 && _coverJob == w.id;
+    void closeCover() => setState(() => _coverJob = null);
+    return PopScope(
+      canPop: !covering,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && covering) closeCover();
+      },
+      child: Scaffold(
+        backgroundColor: tone.upper,
+        body: Column(
+          children: [
+            _Header(
+              workplace: w,
+              tone: tone,
+              session: session,
+              business: business,
+              onSwitchMode: w.highestRole
+                  ? (b) => setState(() {
+                      _coverJob = null;
+                      _business = b;
+                      _choseTab = true;
+                      _tab = 0;
+                    })
+                  : null,
+              onSwitchWorkplace: () => _chooseWorkplace(w),
+              hero: stay && _tab == 1
+                  ? StayServiceHeader(access: access)
+                  : service
+                  ? ServiceScene(floor: floor)
+                  : WorkHeaderArt(
+                      compact: true,
+                      steady: true,
+                      title: switch (_tab) {
+                        2 => covering ? 'Shift swaps' : 'My team',
+                        3 =>
+                          dashboard?.employee?.username == null
+                              ? 'My work'
+                              : '@${dashboard!.employee!.username}',
+                        0 when !business =>
+                          session.isOnShift ? 'On shift' : 'Today',
+                        _ => switch (w.vertical.toLowerCase()) {
+                          'shop' => 'Shop floor',
+                          'ride' => 'Departures',
+                          'fuel' => 'Forecourt',
+                          'eat' => 'Service',
+                          'stay' => 'Hotel service',
+                          _ => 'Work',
+                        },
                       },
-                    },
-                    caption: switch (_tab) {
-                      2 => teamCaption,
-                      3 => w.roleLabel,
-                      _ => w.businessName,
-                    },
-                    hotel: hotel,
-                    asset: switch (w.vertical.toLowerCase()) {
-                      'shop' => 'assets/render/shop/store.webp',
-                      'ride' => 'assets/visual/vehicles/ride_station.webp',
-                      'fuel' => 'assets/visual/vehicles/fuel_station.webp',
-                      'eat' => eat && !floor ? 'dish_grill' : 'dining_room',
-                      'stay' => rooms ? 'room_double_01' : 'facade',
-                      _ => '',
-                    },
-                    motifs: switch (w.vertical.toLowerCase()) {
-                      'shop' => const [
-                        HugeIconsStroke.store01,
-                        HugeIconsStroke.shoppingBag01,
-                        HugeIconsStroke.package,
-                      ],
-                      'ride' => const [
-                        HugeIconsStroke.bus01,
-                        HugeIconsStroke.ticket01,
-                      ],
-                      'fuel' => const [HugeIconsStroke.fuelStation],
-                      _ => null,
-                    },
-                  ),
-          ),
-          Expanded(
-            child: Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: colors.background,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(30),
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: IndexedStack(
-                index: _tab,
-                children: [
-                  if (business)
-                    WorkMyBusinessTab(
-                      openTeam: () => setState(() {
-                        _tab = 2;
-                        _choseTab = true;
-                      }),
-                      openStation: (station) {
-                        if (access == null) return;
-                        if (hotel) {
-                          ref
-                              .read(
-                                stayStationProvider(
-                                  access.business.id,
-                                ).notifier,
-                              )
-                              .state = station == WorkStation.rooms
-                              ? StayView.rooms
-                              : StayView.arrivals;
-                        } else if (station != WorkStation.tools) {
-                          ref
-                                  .read(
-                                    floorChoice(access.business.id).notifier,
-                                  )
-                                  .state =
-                              station == WorkStation.floor;
-                        }
-                        setState(() {
-                          _tab = 1;
-                          _choseTab = true;
-                        });
+                      caption: switch (_tab) {
+                        2 => covering ? w.businessName : teamCaption,
+                        3 => w.roleLabel,
+                        _ => w.businessName,
                       },
-                      workplace: w,
-                      tone: tone,
-                      bottomInset: 20,
-                      onStartShift: () => session.isOnShift
-                          ? setState(() {
-                              _business = false;
-                              _tab = 0;
-                            })
-                          : _startShift(w),
-                    )
-                  else
-                    WorkTodayTab(
-                      workplace: w,
-                      tone: tone,
-                      bottomInset: 20,
-                      onStartShift: () => _startShift(w),
-                      onEndShift: _endShift,
+                      hotel: hotel,
+                      asset: switch (w.vertical.toLowerCase()) {
+                        'shop' => 'assets/render/shop/store.webp',
+                        'ride' => 'assets/visual/vehicles/ride_station.webp',
+                        'fuel' => 'assets/visual/vehicles/fuel_station.webp',
+                        'eat' => eat && !floor ? 'dish_grill' : 'dining_room',
+                        'stay' => rooms ? 'room_double_01' : 'facade',
+                        _ => '',
+                      },
+                      motifs: switch (w.vertical.toLowerCase()) {
+                        'shop' => const [
+                          HugeIconsStroke.store01,
+                          HugeIconsStroke.shoppingBag01,
+                          HugeIconsStroke.package,
+                        ],
+                        'ride' => const [
+                          HugeIconsStroke.bus01,
+                          HugeIconsStroke.ticket01,
+                        ],
+                        'fuel' => const [HugeIconsStroke.fuelStation],
+                        _ => null,
+                      },
                     ),
-                  WorkToolsTab(workplace: w, tone: tone, bottomInset: 20),
-                  if (_tab == 2)
-                    WorkTeamTab(
-                      key: PageStorageKey('team-${w.id}'),
-                      workplace: w,
-                      tone: tone,
-                      bottomInset: 20,
-                    )
-                  else
-                    const SizedBox.shrink(),
-                  WorkMeTab(workplace: w, tone: tone, bottomInset: 20),
-                ],
-              ),
             ),
-          ),
-          Container(
-            color: colors.background,
-            padding: EdgeInsets.fromLTRB(16, 6, 16, 12 + bottom),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 316),
-                child: Row(
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                decoration: BoxDecoration(
+                  color: colors.background,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(30),
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: IndexedStack(
+                  index: _tab,
                   children: [
-                    Tooltip(
-                      message: 'Back to Azaman',
-                      excludeFromSemantics: true,
-                      child: AzGlassIconButton(
-                        key: const ValueKey('work-nav-back'),
-                        tier: AzGlassTier.solid,
-                        semanticLabel: 'Back to Azaman',
-                        onTap: _leaveWork,
-                        size: 54,
-                        child: Icon(
-                          HugeIconsStroke.arrowLeft01,
-                          size: 26,
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: WorkTabBand(
-                        items: tabs,
-                        index: _tab,
-                        tone: tone,
-                        onChanged: (i) => setState(() {
-                          _tab = i;
+                    if (business)
+                      WorkMyBusinessTab(
+                        openTeam: () => setState(() {
+                          _tab = 2;
                           _choseTab = true;
                         }),
+                        openStation: (station) {
+                          if (access == null) return;
+                          if (hotel) {
+                            ref
+                                .read(
+                                  stayStationProvider(
+                                    access.business.id,
+                                  ).notifier,
+                                )
+                                .state = station == WorkStation.rooms
+                                ? StayView.rooms
+                                : StayView.arrivals;
+                          } else if (station != WorkStation.tools) {
+                            ref
+                                    .read(
+                                      floorChoice(access.business.id).notifier,
+                                    )
+                                    .state =
+                                station == WorkStation.floor;
+                          }
+                          setState(() {
+                            _tab = 1;
+                            _choseTab = true;
+                          });
+                        },
+                        workplace: w,
+                        tone: tone,
+                        bottomInset: 20,
+                        onStartShift: () => session.isOnShift
+                            ? setState(() {
+                                _business = false;
+                                _tab = 0;
+                              })
+                            : _startShift(w),
+                      )
+                    else
+                      WorkTodayTab(
+                        workplace: w,
+                        tone: tone,
+                        bottomInset: 20,
+                        onStartShift: () => _startShift(w),
+                        onEndShift: _endShift,
                       ),
-                    ),
+                    WorkToolsTab(workplace: w, tone: tone, bottomInset: 20),
+                    if (covering)
+                      const WorkerSwapsScreen(embedded: true)
+                    else if (_tab == 2)
+                      WorkTeamTab(
+                        openCover: () => setState(() => _coverJob = w.id),
+                        key: PageStorageKey('team-${w.id}'),
+                        workplace: w,
+                        tone: tone,
+                        bottomInset: 20,
+                      )
+                    else
+                      const SizedBox.shrink(),
+                    WorkMeTab(workplace: w, tone: tone, bottomInset: 20),
                   ],
                 ),
               ),
             ),
-          ),
-        ],
+            Container(
+              color: colors.background,
+              padding: EdgeInsets.fromLTRB(16, 6, 16, 12 + bottom),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 316),
+                  child: Row(
+                    children: [
+                      Tooltip(
+                        message: covering ? 'Back to team' : 'Back to Azaman',
+                        excludeFromSemantics: true,
+                        child: AzGlassIconButton(
+                          key: const ValueKey('work-nav-back'),
+                          tier: AzGlassTier.solid,
+                          semanticLabel: covering
+                              ? 'Back to team'
+                              : 'Back to Azaman',
+                          onTap: covering ? closeCover : _leaveWork,
+                          size: 54,
+                          child: Icon(
+                            HugeIconsStroke.arrowLeft01,
+                            size: 26,
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: WorkTabBand(
+                          items: tabs,
+                          index: _tab,
+                          tone: tone,
+                          onChanged: (i) => setState(() {
+                            _coverJob = null;
+                            _tab = i;
+                            _choseTab = true;
+                          }),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -429,6 +445,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
       onShiftAtId: session.isOnShift ? session.workplace?.id : null,
     );
     if (choice == null || !mounted) return;
+    _coverJob = null;
     if (session.isOnShift) return;
     ref.read(activeWorkplaceProvider.notifier).state = choice.workplace.id;
     refreshWorkerData(ref);
