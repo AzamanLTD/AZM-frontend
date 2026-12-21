@@ -31,6 +31,7 @@ import 'package:azaman/services/home_summary_service.dart';
 import 'package:azaman/widgets/home/azm_visa_card.dart';
 import 'package:azaman/widgets/home/wallet_card_deck.dart';
 
+import '../support/wallet_deck_stage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -133,7 +134,7 @@ Future<ProviderContainer> _pumpHome(WidgetTester tester) async {
         theme: ThemeProvider.getThemeData(AzamanTheme.light),
         home: const MediaQuery(
           data: MediaQueryData(size: _surfaceSize),
-          child: Scaffold(body: AzamanHomePage()),
+          child: const WalletDeckStage(),
         ),
       ),
     ),

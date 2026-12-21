@@ -31,6 +31,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:azaman/launch/launch_edition.dart';
+import '../support/wallet_deck_stage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderBox, RenderParagraph;
 import 'package:flutter/services.dart' show FontLoader;
@@ -281,7 +282,7 @@ Future<ProviderContainer> _pumpHome(
             size: surface,
             textScaler: TextScaler.linear(textScale),
           ),
-          child: const AzamanHomePage(),
+          child: const WalletDeckStage(),
         ),
       ),
     ),

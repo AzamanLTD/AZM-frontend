@@ -30,6 +30,7 @@ import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/home/money_privacy.dart';
 import 'package:azaman/widgets/home/wallet_card_deck.dart';
+import '../support/wallet_deck_stage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart' show FontLoader;
@@ -97,7 +98,7 @@ Future<ProviderContainer> _pumpLockedHome(
         theme: ThemeProvider.getThemeData(AzamanTheme.light),
         home: MediaQuery(
           data: const MediaQueryData(size: _surfaceSize),
-          child: const Scaffold(body: AzamanHomePage()),
+          child: const WalletDeckStage(),
         ),
       ),
     ),
