@@ -1472,21 +1472,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 _showStoreManagementSheet(ref.read(themeProvider).colors),
             colors: colors,
           ),
-          if (_entranceVertical == PortholeVertical.shop)
-            _iconAction(
-              icon: HugeIconsStroke.settings02,
-              semanticLabel: 'My sizes',
-              onTap: () => showShopFitNotes(context),
-              colors: colors,
-            )
-          else
-            _iconAction(
-              icon: HugeIconsStroke.invoice01,
-              semanticLabel: 'Orders and bookings',
-              // Orders & bookings: orders, trips, reservations, bills.
-              onTap: () => context.push(AzRoutes.ordersBookings),
-              colors: colors,
-            ),
+          _iconAction(
+            icon: HugeIconsStroke.invoice01,
+            semanticLabel: 'Orders and bookings',
+            // Orders & bookings: orders, trips, reservations, bills.
+            onTap: () => context.push(AzRoutes.ordersBookings),
+            colors: colors,
+          ),
           // View mode toggle (list / map)
           Container(
             decoration: BoxDecoration(
@@ -1538,6 +1530,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         AzRouteNames.transitTrips,
       ),
       PortholeVertical.stay => _showItems,
+      PortholeVertical.shop => () => showShopFitNotes(context),
       _ => null,
     },
     isDark: colors.isDark,
