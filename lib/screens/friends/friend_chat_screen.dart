@@ -6,6 +6,8 @@
 // Socket integration for live messaging and typing indicators.
 // =============================================================================
 
+import 'package:azaman/config.dart';
+import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -149,7 +151,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
           case ChatStartAction.request:
             _openRequestModal();
           case ChatStartAction.ticket:
-            if (_sendWaits()) return;
+            if (!AppConfig.demoMode || _sendWaits()) return;
             _openTicketSheet();
         }
       });
@@ -549,15 +551,24 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
   // TRANSFER ACTIONS
   // ===========================================================================
 
-  /// Unified Send (2026-10-20): Send from a chat opens the SAME shared
-  /// SendMoneyScreen composer used from Home — seeded with this
-  /// conversation's authoritative participant identity (friendshipId is
-  /// the financial key the canonical rail requires; friendUsername is
-  /// the conversation's participant handle, never a derived display
-  /// name). Successful completion refreshes the conversation + account
-  /// state; the transfer message arrives exactly once through the
-  /// backend-created TRANSFER_SENT record.
+  void _openRecord(String kind) {
+    pushWithVerticalTransition(
+      context,
+      MoneyRouteGuard(
+        child: ExternalPaymentsScreen(
+          friendshipId: widget.friendshipId,
+          friendName: widget.friendUsername,
+          initialKind: kind,
+        ),
+      ),
+    );
+  }
+
   Future<void> _openSendComposer() async {
+    if (!AppConfig.demoMode) {
+      _openRecord('SEND');
+      return;
+    }
     // Launch edition: sending in a chat waits; show the breakable glass instead.
     if (_sendWaits()) return;
     // The SAME money gate as the /send route: a chat entry must never land
@@ -603,6 +614,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
   /// biometric/2FA safeguards, fulfill/decline flows. The modal now opens
   /// directly on Request; Send lives in the shared composer.
   void _openRequestModal() {
+    if (!AppConfig.demoMode) return _openRecord('REQUEST');
     if (_sendWaits()) return;
     showModalBottomSheet(
       context: context,
@@ -979,14 +991,18 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                 // Launch edition: while sending waits, Send, Request and
                 // Tickets are not offered at all.
                 onSendMoney:
-                    ref.watch(featureLockedProvider(LaunchFeature.send))
+                    AppConfig.demoMode &&
+                        ref.watch(featureLockedProvider(LaunchFeature.send))
                     ? null
                     : () => _openSendComposer(),
                 onRequestMoney:
-                    ref.watch(featureLockedProvider(LaunchFeature.send))
+                    AppConfig.demoMode &&
+                        ref.watch(featureLockedProvider(LaunchFeature.send))
                     ? null
                     : _openRequestModal,
-                onTickets: ref.watch(featureLockedProvider(LaunchFeature.send))
+                onTickets:
+                    !AppConfig.demoMode ||
+                        ref.watch(featureLockedProvider(LaunchFeature.send))
                     ? null
                     : _openTicketSheet,
                 onSendText: (text) {

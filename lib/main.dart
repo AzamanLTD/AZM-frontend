@@ -929,6 +929,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     ref.watch(depositSettlementMonitorProvider);
     final plusActions = buildHomePlusActions(
       context,
+      externalRecords: !AppConfig.demoMode,
       isWaiting: (f) => ref.watch(featureLockedProvider(f)),
     );
     return NavBandInsetExempt(
