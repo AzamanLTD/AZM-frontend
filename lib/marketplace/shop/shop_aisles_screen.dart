@@ -158,7 +158,7 @@ class _ShopAislesScreenState extends ConsumerState<ShopAislesScreen> {
 
   void _openCart() => Navigator.of(
     context,
-  ).push(MaterialPageRoute<void>(builder: (_) => const CartScreen()));
+  ).push(MaterialPageRoute<void>(builder: (_) => const CartScreen.external()));
 
   void _openWall(ShopShelf shelf) => Navigator.of(context).push(
     MaterialPageRoute<void>(

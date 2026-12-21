@@ -17,7 +17,8 @@ import '../storefront/services/storefront_service.dart';
 import '../providers/theme_provider.dart';
 import '../services/api_client.dart';
 import '../utils/azaman_haptics.dart';
-import 'package:azaman/marketplace/store_price.dart' show storeUsdcPriceOf;
+import 'package:azaman/marketplace/store_price.dart'
+    show storeUsdcPriceOf, cediPesewas, pesewasToGhsString;
 import 'package:azaman/widgets/azaman_network_image.dart';
 
 class StorefrontOrderSheet extends ConsumerStatefulWidget {
@@ -25,7 +26,9 @@ class StorefrontOrderSheet extends ConsumerStatefulWidget {
   final String businessName;
   final Map<String, dynamic> product;
 
+  final bool external;
   const StorefrontOrderSheet({
+    this.external = false,
     super.key,
     required this.businessProfileId,
     required this.businessName,
@@ -75,8 +78,18 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
     return urls != null && urls.isNotEmpty ? urls.first : null;
   }
 
+  bool get _canOrder =>
+      widget.external ? (cediPesewas(_priceGhs) ?? 0) > 0 : _unitPrice != null;
+
+  String _label(int quantity) {
+    if (!widget.external) return _usdc(quantity == 1 ? _unitPrice : _total);
+    final p = cediPesewas(_priceGhs);
+    if (p == null || p <= 0) return 'Price unavailable';
+    return 'GHS ${pesewasToGhsString(p * quantity)}';
+  }
+
   Future<void> _placeOrder() async {
-    if (_submitting) return;
+    if (_submitting || !_canOrder) return;
     setState(() => _submitting = true);
     AzamanHaptics.confirm();
 
@@ -86,6 +99,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
       // after a lost response) carries the SAME durable idempotency key —
       // the backend replays the committed order instead of duplicating it.
       final result = await service.placeStorefrontOrder(
+        external: widget.external,
         businessProfileId: widget.businessProfileId,
         productId: widget.product['id'] as String,
         quantity: _quantity,
@@ -211,7 +225,11 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ],
-                        if (_priceGhs != null) ...[
+                        if (widget.external)
+                          const Text(
+                            'Pay outside Azaman and keep your receipt.',
+                          )
+                        else if (_priceGhs != null) ...[
                           const SizedBox(height: 2),
                           // Separate fact, never an equivalence: the GHS
                           // LISTING price is the merchant's server-confirmed
@@ -230,7 +248,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                         Row(
                           children: [
                             Text(
-                              _usdc(_unitPrice),
+                              _label(1),
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700,
@@ -356,7 +374,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                           ),
                         ),
                         Text(
-                          _usdc(_total),
+                          _label(_quantity),
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -410,9 +428,7 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton(
-                  onPressed: _submitting || _unitPrice == null
-                      ? null
-                      : _placeOrder,
+                  onPressed: _submitting || !_canOrder ? null : _placeOrder,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: colors.accent,
                     foregroundColor: Colors.white,
@@ -436,9 +452,9 @@ class _StorefrontOrderSheetState extends ConsumerState<StorefrontOrderSheet> {
                             const Icon(Icons.shopping_bag, size: 18),
                             const SizedBox(width: 8),
                             Text(
-                              _total == null
+                              !_canOrder
                                   ? 'Price unavailable'
-                                  : 'Place Order · ${_usdc(_total)}',
+                                  : 'Place Order · ${_label(_quantity)}',
                               style: const TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w700,

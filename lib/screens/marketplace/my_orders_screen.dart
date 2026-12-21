@@ -382,6 +382,7 @@ class _OrderCard extends StatelessWidget {
                             pushWithVerticalTransition(
                               context,
                               StorefrontScreen(
+                                external: true,
                                 businessProfileId: order.businessProfileId,
                                 businessName: order.title,
                               ),

@@ -1056,7 +1056,7 @@ GoRouter _buildAppRouter() => GoRouter(
     GoRoute(
       path: AzRoutes.cart,
       name: AzRouteNames.cart,
-      builder: (_, __) => const CartScreen(),
+      builder: (_, __) => const CartScreen.external(),
     ),
     GoRoute(
       path: '/business/register',
@@ -1142,6 +1142,7 @@ GoRouter _buildAppRouter() => GoRouter(
       path: '/storefront/:businessProfileId',
       name: AzRouteNames.storefront,
       builder: (context, state) => StorefrontScreen(
+        external: true,
         businessProfileId: state.pathParameters['businessProfileId']!,
         businessName: state.uri.queryParameters['name'],
       ),

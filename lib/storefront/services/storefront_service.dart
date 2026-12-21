@@ -495,6 +495,7 @@ class StorefrontService {
   /// key → the SAME logical order); a materially different product/quantity/
   /// notes body begins a genuinely new instance.
   Future<Map<String, dynamic>> placeStorefrontOrder({
+    bool external = false,
     required String businessProfileId,
     required String productId,
     int quantity = 1,
@@ -504,6 +505,7 @@ class StorefrontService {
     FinancialOperationRef? ref,
   }) async {
     final body = {
+      if (external) 'currency': 'GHS',
       'productId': productId,
       'quantity': quantity,
       if (customerNotes != null) 'customerNotes': customerNotes,
