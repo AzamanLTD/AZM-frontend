@@ -26,7 +26,7 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/screens/marketplace/leave_review_sheet.dart';
-import 'package:azaman/models/business_models.dart';
+import 'package:azaman/services/business_service.dart';
 
 // ── Providers ───────────────────────────────────────────────────────────────
 
@@ -218,7 +218,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
       ref.invalidate(orderTrackingProvider(widget.orderId));
 
       final status = data['status'] as String? ?? '';
-      if (status == 'delivered' || status == 'completed') {
+      if (status.toUpperCase() == 'COMPLETED') {
         _reviewTriggered = false;
         Future.delayed(const Duration(seconds: 2), () {
           if (!mounted || _reviewTriggered) return;
@@ -334,27 +334,27 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
 
   bool _reviewTriggered = false;
 
-  void _showReviewPrompt() {
-    // Fetch the business profile for the review sheet
-    final tracking = ref.read(orderTrackingProvider(widget.orderId));
-    tracking.whenData((track) async {
-      final bizId = track?.businessProfileId;
-      if (bizId == null || bizId.isEmpty) return;
-
-      // Try to get the business profile — if we can't, skip silently
-      try {
-        final res = await apiClient.get('/marketplace/business/$bizId');
-        if (res.statusCode != 200 || !mounted) return;
-        final body = jsonDecode(res.body) as Map<String, dynamic>;
-        final bizData = body['business'] as Map<String, dynamic>? ?? body;
-        final biz = BusinessProfile.fromJson(bizData);
-
-        if (!mounted) return;
-        LeaveReviewSheet.show(context, business: biz);
-      } catch (_) {
-        // Silently skip if business profile can't be loaded
+  Future<void> _showReviewPrompt() async {
+    final id = widget.orderId;
+    try {
+      final tracking = await ref.read(orderTrackingProvider(id).future);
+      final businessId = tracking?.businessProfileId;
+      if (businessId == null ||
+          businessId.isEmpty ||
+          !mounted ||
+          widget.orderId != id ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
       }
-    });
+      await LeaveReviewSheet.forBusiness(
+        context,
+        businessId,
+        'your order',
+        purchase: ReviewPurchase.order(id, id),
+      );
+    } catch (_) {
+      // The review remains available from the business once tracking recovers.
+    }
   }
 
   @override
