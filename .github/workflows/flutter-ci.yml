@@ -26,9 +26,9 @@ concurrency:
 jobs:
   quality:
     runs-on: ubuntu-latest
-    # The suite takes 11-15 min on ubuntu-latest (Dec 2026); 15 cancelled
-    # healthy runs mid-test. 25 leaves headroom while still catching a hang.
-    timeout-minutes: 25
+    # The full coverage run was still completing tests at 25 minutes on
+    # ubuntu-latest. Allow for variable runner speed while retaining a cap.
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v7
