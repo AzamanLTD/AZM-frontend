@@ -167,6 +167,22 @@ void main() {
       );
     });
 
+    test('the phone download includes only the verified release APK', () {
+      final yaml = _read(_integration);
+      final phone = yaml
+          .split('name: azaman-phone-apk')
+          .last
+          .split('      - name:')
+          .first;
+      expect(yaml, contains('name: azaman-phone-apk'));
+      expect(
+        phone,
+        contains('path: build/app/outputs/flutter-apk/app-release.apk'),
+      );
+      expect(phone, isNot(contains('.aab')));
+      expect(phone, contains('if-no-files-found: error'));
+    });
+
     test('the release artifact is separate from the debug artifact', () {
       final yaml = _read(_integration);
       expect(yaml, contains('name: azaman-android-release'));
