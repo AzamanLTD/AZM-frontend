@@ -1,0 +1,39 @@
+# Normalise line endings so Windows checkouts do not produce phantom diffs.
+
+# Default: treat text as LF in the repository, check out with the platform's
+# native endings.
+* text=auto eol=lf
+
+# ---------------------------------------------------------------------------
+# Flutter tool GENERATED plugin registrants.
+#
+# These files are rewritten by the Flutter tool on every `pub get` / build, on
+# every host, in every platform folder. With core.autocrlf=true they were stored
+# as LF but checked out as CRLF, so Git reported them as modified even though
+# the working copy was byte-identical to HEAD. Pinning them to LF keeps the
+# index and the worktree in agreement and keeps `git status` honest.
+# ---------------------------------------------------------------------------
+linux/flutter/generated_plugin_registrant.cc   text eol=lf
+linux/flutter/generated_plugin_registrant.h     text eol=lf
+linux/flutter/generated_plugins.cmake          text eol=lf
+macos/Flutter/GeneratedPluginRegistrant.swift   text eol=lf
+windows/flutter/generated_plugin_registrant.cc text eol=lf
+windows/flutter/generated_plugin_registrant.h   text eol=lf
+windows/flutter/generated_plugins.cmake        text eol=lf
+
+# ---------------------------------------------------------------------------
+# Binary assets: never line-ending translated.
+# ---------------------------------------------------------------------------
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.webp  binary
+*.ico   binary
+*.ttf   binary
+*.otf   binary
+*.woff  binary
+*.woff2 binary
+*.mp3   binary
+*.wav   binary
+*.mp4   binary

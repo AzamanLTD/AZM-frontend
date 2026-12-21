@@ -14,7 +14,9 @@ Two independent, **measured** environmental causes. Neither is a product defect.
 
 Note: an earlier revision of this document attributed the old rasters to
 Roboto. Visual inspection of the PNGs disproved that — see
-"Regeneration — DONE" below.
+"Regeneration — DONE" below. The short version: the *theme* resolved to
+Roboto, but no real face was ever loaded, so the engine drew every glyph with
+its built-in **Ahem** test font. Roboto was never rasterised.
 
 ## Measurements
 
@@ -36,9 +38,21 @@ goldens:
 | `Inter` (bundled, explicitly loaded) | **17.6–18.0%** |
 
 That 18% figure is the proof: switching the golden surface to the app's real
-brand font moves the render a long way from the committed rasters. The
-committed goldens were therefore generated **with the Roboto fallback**, not
-with Inter.
+brand font moves the render a long way from the committed rasters.
+
+### What that measurement does and does not prove
+
+The table above is a **theme-configuration** measurement: it compares what the
+render looks like when the theme's resolved family is left at the framework
+default versus when the bundled `Inter` face is loaded and named. It establishes
+that the committed rasters were **not produced with a loaded app font**.
+
+It does **not** establish that Roboto drew the old glyphs. It did not. In
+`flutter_test`, with no real face registered, the engine substitutes **Ahem** —
+Flutter's built-in test font, which renders every character as a solid filled
+box. The old PNGs show exactly that. Roboto is the family the *theme object*
+reports; Ahem is the face the *rasteriser* actually used. Those are two
+different things, and the earlier wording in this document conflated them.
 
 A direct probe of the resolved theme confirms the family:
 
@@ -67,7 +81,8 @@ variable rather than tolerating it.
 `flutter_test` does not register the `pubspec.yaml` font bundle. A bare
 `ThemeData(...)` resolves to the framework default — Roboto — so
 `Text('Azaman')` in the golden surface was **never** rendered in Inter, despite
-`pubspec.yaml` declaring it.
+`pubspec.yaml` declaring it. (Resolution to Roboto is the theme's answer; the
+rasteriser's actual substitute was Ahem, per "Regeneration — DONE" below.)
 
 This matters beyond aesthetics: it means the goldens were validating a font the
 product does not ship. The harness now loads the bundled face explicitly with

@@ -72,6 +72,14 @@ semantic-review/
 .git_commit_msg
 .commit_msg
 
+# =============================================================================
+# Golden-test failure artifacts — written by matchesGoldenFile on every failed
+# run (masterImage/testImage/isolatedDiff/maskedDiff). Diagnostic output for a
+# local machine, never source. The committed baselines live under
+# test/widgets/goldens/ and ARE tracked; only this scratch dir is ignored.
+# =============================================================================
+**/failures/
+
 # AI agent / IDE assistant config and session files (internal tooling, not source)
 .cursorrules
 AZAMAN_MASTER_SOUL.md

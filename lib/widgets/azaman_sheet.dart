@@ -250,7 +250,7 @@ abstract final class AzamanSheet {
     double initialFraction = AzSheetGeometry.panelRestFraction,
     bool isDismissible = true,
   }) {
-    final maxFraction = AzSheetGeometry.panelExtendedFraction;
+    const maxFraction = AzSheetGeometry.panelExtendedFraction;
     final minFraction = (AzSheetGeometry.panelRestFraction * 0.6).clamp(
       0.0,
       maxFraction,

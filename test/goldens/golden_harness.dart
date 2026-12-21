@@ -25,6 +25,11 @@
 // is NOT evidence that a golden renders with it — this was measured, not
 // assumed. See `test/goldens/README.md` for the full finding.
 //
+// Careful with the wording: the *theme* resolving to Roboto does NOT mean Roboto
+// drew the pixels. In `flutter_test` with no registered face the rasteriser
+// substitutes **Ahem** (Flutter's built-in test font, one solid box per glyph).
+// Resolved family and rasterised face are different things.
+//
 // Rule: goldens are added or *deliberately* regenerated only. Never run
 // `--update-goldens` to make a suite green — a regeneration must be a
 // reviewable diff in the commit.
