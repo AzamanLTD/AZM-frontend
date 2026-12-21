@@ -142,6 +142,10 @@ void main() {
   test(
     'dashboard follows a change of employer and refuses malformed selections',
     () async {
+      for (final id in ['job-a', 'job-b']) {
+        client.responses['/business-os/employees/my-dashboard?workplace=$id'] =
+            _json(200, {'success': true, 'dashboard': null});
+      }
       for (final id in ['job-a', 'job-b', ' ']) {
         container.read(activeWorkplaceProvider.notifier).state = id;
         await container.read(workerDashboardProvider.future);
@@ -158,6 +162,21 @@ void main() {
       // backend contract: {success:true, dashboard:<obj|null>} — null dashboard
       // resolves to null, never throws.
       expect(dash, isNull);
+    },
+  );
+
+  test(
+    'dashboard failure can be retried without reporting a missing job',
+    () async {
+      const path = '/business-os/employees/my-dashboard';
+      client.responses[path] = _json(503, {'success': false});
+      await expectLater(
+        container.read(workerDashboardProvider.future),
+        throwsFormatException,
+      );
+      client.responses[path] = _json(200, {'success': true, 'dashboard': null});
+      container.invalidate(workerDashboardProvider);
+      expect(await container.read(workerDashboardProvider.future), isNull);
     },
   );
 

@@ -278,6 +278,28 @@ class Shift {
     this.clockedOutAt,
   });
 
+  /// The shift only when the server sent everything a schedule shows: whose
+  /// workplace it is, its times and a status this app knows. [Shift.fromJson]
+  /// fills gaps with defaults, which would put an invented shift on screen.
+  static Shift? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    const statuses = {
+      'SCHEDULED',
+      'CLOCKED_IN',
+      'CLOCKED_OUT',
+      'LATE',
+      'NO_SHOW',
+    };
+    if ('${raw['id'] ?? ''}'.trim().isEmpty ||
+        '${raw['businessProfileId'] ?? ''}'.trim().isEmpty ||
+        !statuses.contains(raw['status']) ||
+        DateTime.tryParse('${raw['startTime']}') == null ||
+        DateTime.tryParse('${raw['endTime']}') == null) {
+      return null;
+    }
+    return Shift.fromJson(raw.cast<String, dynamic>());
+  }
+
   factory Shift.fromJson(Map<String, dynamic> j) {
     return Shift(
       id: j['id'] ?? '',
@@ -292,8 +314,12 @@ class Shift {
       lateMinutes: (j['lateMinutes'] as num?)?.toInt(),
       isLate: j['isLate'] == true,
       notes: j['notes'],
-      clockedInAt: DateTime.tryParse('${j['clockedInAt'] ?? j['clockInTime'] ?? ''}'),
-      clockedOutAt: DateTime.tryParse('${j['clockedOutAt'] ?? j['clockOutTime'] ?? ''}'),
+      clockedInAt: DateTime.tryParse(
+        '${j['clockedInAt'] ?? j['clockInTime'] ?? ''}',
+      ),
+      clockedOutAt: DateTime.tryParse(
+        '${j['clockedOutAt'] ?? j['clockOutTime'] ?? ''}',
+      ),
     );
   }
 

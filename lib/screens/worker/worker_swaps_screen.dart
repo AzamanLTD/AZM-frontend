@@ -111,8 +111,15 @@ class _WorkerSwapsScreenState extends ConsumerState<WorkerSwapsScreen> {
     final swapsAsync = ref.watch(openSwapsProvider);
     final mineAsync = ref.watch(myShiftCoversProvider);
     final now = DateTime.now();
+    // The server lists offers from every job; show this workplace's.
+    final businessId = ref.watch(scheduleBusinessIdProvider);
     final offers = (mineAsync.valueOrNull ?? const <ShiftCover>[])
-        .where((c) => !c.isMine && (c.end?.isAfter(now) ?? false))
+        .where(
+          (c) =>
+              !c.isMine &&
+              (businessId == null || c.businessId == businessId) &&
+              (c.end?.isAfter(now) ?? false),
+        )
         .toList();
 
     return Scaffold(

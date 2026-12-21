@@ -162,8 +162,8 @@ class WorkSession {
 class WorkSchedule {
   const WorkSchedule({required this.known, this.shifts = const []});
 
-  /// False when the server could not say. Nothing may then claim that no
-  /// shift is scheduled.
+  /// False when the server could not say, or sent a shift this app cannot
+  /// read. Nothing may then claim that no shift is scheduled.
   final bool known;
   final List<Shift> shifts;
 
@@ -241,27 +241,11 @@ Future<WorkSchedule> readWorkSchedule(ApiClient api) async {
       body['shifts'] is! List) {
     throw ApiException(message: unreadable, statusCode: res.statusCode);
   }
-  const statuses = {
-    'SCHEDULED',
-    'CLOCKED_IN',
-    'CLOCKED_OUT',
-    'LATE',
-    'NO_SHOW',
-  };
-  return WorkSchedule(
-    known: true,
-    shifts: [
-      for (final raw in body['shifts'] as List)
-        // The shared model fills a missing time or status with a default. A
-        // shift that is about to be started needs the server's own values.
-        if (raw is Map &&
-            '${raw['id'] ?? ''}'.isNotEmpty &&
-            statuses.contains(raw['status']) &&
-            DateTime.tryParse('${raw['startTime']}') != null &&
-            DateTime.tryParse('${raw['endTime']}') != null)
-          Shift.fromJson(raw.cast<String, dynamic>()),
-    ],
-  );
+  final rows = body['shifts'] as List;
+  final shifts = rows.map(Shift.tryParse).nonNulls.toList();
+  // The readable shifts can still be started, but with a row missing nothing
+  // may claim that no shift is scheduled.
+  return WorkSchedule(known: shifts.length == rows.length, shifts: shifts);
 }
 
 /// The schedule for display. A failed read is unknown, never "no shift".

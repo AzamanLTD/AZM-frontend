@@ -139,10 +139,27 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(32),
-            child: Text(
-              'You are not an active employee',
-              style: TextStyle(color: colors.textSecondary, fontSize: 15),
-            ),
+            child: dashAsync.hasError
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Could not check your workplace.',
+                        style: TextStyle(color: colors.textSecondary),
+                      ),
+                      FilledButton(
+                        onPressed: () {
+                          ref.invalidate(myWorkplacesProvider);
+                          ref.invalidate(workerDashboardProvider);
+                        },
+                        child: const Text('Try again'),
+                      ),
+                    ],
+                  )
+                : Text(
+                    'You are not an active employee',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 15),
+                  ),
           ),
         ),
       );

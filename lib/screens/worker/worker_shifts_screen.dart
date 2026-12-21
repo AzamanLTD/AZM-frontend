@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
-import 'package:azaman/config.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -20,6 +19,33 @@ class WorkerShiftsScreen extends ConsumerStatefulWidget {
 class _WorkerShiftsScreenState extends ConsumerState<WorkerShiftsScreen> {
   /// The shift being confirmed or sent. One at a time.
   String? _busyId;
+
+  @override
+  void initState() {
+    super.initState();
+    // A schedule read earlier may be old: read it again on opening.
+    if (ref.exists(myShiftsProvider)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.invalidate(myShiftsProvider);
+      });
+    }
+  }
+
+  Widget _loading(AzamanColors colors) =>
+      Center(child: CircularProgressIndicator(color: colors.accent));
+
+  Widget _retry(AzamanColors colors, String message, VoidCallback onRetry) =>
+      Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: ShiftCoverRetry(
+            key: const ValueKey('shifts-retry'),
+            colors: colors,
+            message: message,
+            onRetry: onRetry,
+          ),
+        ),
+      );
 
   Future<void> _findCover(Shift shift) async {
     if (_busyId != null) return;
@@ -117,6 +143,8 @@ class _WorkerShiftsScreenState extends ConsumerState<WorkerShiftsScreen> {
     final shiftsAsync = ref.watch(myShiftsProvider);
     final coversAsync = ref.watch(myShiftCoversProvider);
     final covers = coversAsync.hasError ? null : coversAsync.valueOrNull;
+    final businessId = ref.watch(scheduleBusinessIdProvider);
+    final workplacesLoading = ref.watch(myWorkplacesProvider).isLoading;
 
     return Scaffold(
       backgroundColor: colors.scaffoldBackground,
@@ -129,23 +157,29 @@ class _WorkerShiftsScreenState extends ConsumerState<WorkerShiftsScreen> {
         iconTheme: IconThemeData(color: colors.textPrimary),
       ),
       body: shiftsAsync.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
-        error: (_, __) => Center(
-          child: ShiftCoverRetry(
-            colors: colors,
-            message: 'Unable to load shifts',
-            onRetry: () => ref.invalidate(myShiftsProvider),
-          ),
+        // Trying again after a failure shows that it is working.
+        skipLoadingOnRefresh: !shiftsAsync.hasError,
+        loading: () => _loading(colors),
+        error: (_, __) => _retry(
+          colors,
+          'Your shifts could not be loaded.',
+          () => ref.invalidate(myShiftsProvider),
         ),
         data: (all) {
-          final selected =
-              ref.watch(activeWorkplaceProvider) ??
-              ref.watch(currentWorkplaceProvider)?.id;
-          final id = AppConfig.demoMode ? 'biz-$selected' : selected;
-          final shifts = selected == null
+          if (businessId == null) {
+            if (workplacesLoading) return _loading(colors);
+            // With one business in the list there is nothing to mix up.
+            if (all.map((s) => s.businessProfileId).toSet().length > 1) {
+              return _retry(
+                colors,
+                'Your workplaces could not be loaded, so these shifts cannot be shown by workplace.',
+                () => ref.invalidate(myWorkplacesProvider),
+              );
+            }
+          }
+          final shifts = businessId == null
               ? all
-              : all.where((s) => s.businessProfileId == id).toList();
+              : all.where((s) => s.businessProfileId == businessId).toList();
           if (shifts.isEmpty) {
             return Center(
               child: Column(
