@@ -16,7 +16,8 @@ part 'external_payment_detail.dart';
 part 'external_payment_forms.dart';
 
 class ShopReceiptButton extends StatelessWidget {
-  const ShopReceiptButton({super.key, required this.orderId});
+  const ShopReceiptButton({super.key, required this.orderId, this.api});
+  final ExternalPaymentsApi? api;
   final String orderId;
   @override
   Widget build(BuildContext context) => TextButton(
@@ -24,12 +25,12 @@ class ShopReceiptButton extends StatelessWidget {
       context,
       MoneyRouteGuard(
         child: _PaymentDetail(
-          api: ExternalPaymentsApi(shop: true),
+          api: api ?? ExternalPaymentsApi(shop: true),
           id: orderId,
         ),
       ),
     ),
-    child: const Text('Payment details'),
+    child: const Text('Quote and payment details'),
   );
 }
 
@@ -212,6 +213,9 @@ Widget _paymentContent(List<Widget> children) => Builder(
     final ink = HomePanelScope.maybeOf(context)?.textPrimary;
     const target = Size(48, 48);
     final paymentTheme = theme.copyWith(
+      // Material cards establish their own text style inside the two-tone
+      // frame. Use the panel ink even when the app theme has opposite contrast.
+      textTheme: theme.textTheme.apply(bodyColor: ink, displayColor: ink),
       filledButtonTheme: FilledButtonThemeData(
         style:
             theme.filledButtonTheme.style?.copyWith(

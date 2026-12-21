@@ -205,8 +205,33 @@ class ExternalPaymentsApi {
 
   Future<ExternalPayment> detail(String id) async {
     final data = await _envelope(() => _client.get(_recordPath(id)));
-    if (shop && data['waiting'] == true) throw const ShopPaymentPending();
+    if (shop && data['waiting'] == true) {
+      final quote = data['quote'];
+      throw ShopPaymentPending(
+        quote == null ? null : ShopQuote.fromResponse(data),
+      );
+    }
     return ExternalPayment.fromJson(data['record'] as PaymentJson);
+  }
+
+  Future<void> decideQuote(
+    String id,
+    ShopQuote quote, {
+    required bool accept,
+  }) async {
+    if (!shop || quote.status != 'SENT') {
+      throw StateError('No active Shop quote');
+    }
+    final decision = accept ? 'ACCEPTED' : 'DECLINED';
+    final data = await _envelope(
+      () => _client.post('${_recordPath(id)}/quote/decision', {
+        'version': quote.version,
+        'decision': decision,
+      }),
+    );
+    if (data['decision'] != decision || data['version'] != quote.version) {
+      throw const FormatException('Missing quote confirmation');
+    }
   }
 
   Future<ExternalPayment> uploadProof(
@@ -306,5 +331,23 @@ class _ReceiptRequest extends http.MultipartRequest {
 }
 
 class ShopPaymentPending implements Exception {
-  const ShopPaymentPending();
+  const ShopPaymentPending([this.quote]);
+  final ShopQuote? quote;
+}
+
+class ShopQuote {
+  ShopQuote.fromResponse(PaymentJson data)
+    : reference = data['orderRef'] as String,
+      title = data['title'] as String,
+      version = data['quote']['version'] as int,
+      status = data['quote']['status'] as String,
+      original = data['quote']['original'] as String,
+      total = data['quote']['total'] as String,
+      discount = data['quote']['discount'] as String,
+      expiresAt = DateTime.parse(
+        data['quote']['expiresAt'] as String,
+      ).toLocal();
+  final int version;
+  final String reference, title, status, original, total, discount;
+  final DateTime expiresAt;
 }

@@ -12,6 +12,8 @@ class _PaymentDetail extends StatefulWidget {
 class _PaymentDetailState extends State<_PaymentDetail>
     with WidgetsBindingObserver {
   ExternalPayment? _record;
+  ShopQuote? _quote;
+  bool _deciding = false;
   String? _error;
   bool _loading = false;
 
@@ -37,25 +39,89 @@ class _PaymentDetailState extends State<_PaymentDetail>
   }
 
   Future<void> _load() async {
-    if (_loading) return;
+    if (_loading || _deciding) return;
     setState(() {
       _loading = true;
+      _quote = null;
+      if (widget.api.shop) _record = null;
       _error = null;
     });
     try {
       final record = await widget.api.detail(widget.id);
       if (mounted) setState(() => _record = record);
+    } on ShopPaymentPending catch (pending) {
+      if (mounted) {
+        setState(() {
+          _quote = pending.quote;
+          if (_quote == null) {
+            _error =
+                'Waiting for the store to confirm the final amount and provide approved receiving details. Do not pay yet.';
+          }
+        });
+      }
     } catch (error) {
       if (mounted) {
         setState(
-          () => _error = error is ShopPaymentPending
-              ? 'Waiting for the store to confirm the final amount and provide approved receiving details. Do not pay yet.'
-              : _paymentError(error, 'load this payment record'),
+          () => _error = _paymentError(error, 'load this payment record'),
         );
       }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _decide(ShopQuote quote, bool accept) async {
+    if (_loading || _deciding || _quote != quote) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          accept
+              ? 'Accept quote ${quote.version}?'
+              : 'Decline quote ${quote.version}?',
+        ),
+        content: Text(
+          accept
+              ? 'Agree to GH\u20b5 ${quote.total} for ${quote.reference}. No money moves when you accept.'
+              : 'This offer will close. You can still ask the shop for a new quote.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Go back'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(accept ? 'Accept quote' : 'Decline offer'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted ||
+        confirm != true ||
+        _loading ||
+        _deciding ||
+        _quote != quote) {
+      return;
+    }
+    setState(() => _deciding = true);
+    try {
+      await widget.api.decideQuote(widget.id, quote, accept: accept);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _quote = null;
+          _deciding = false;
+          _error = error is ApiException && error.statusCode == 409
+              ? 'This quote has changed or expired. Refresh before deciding.'
+              : 'We could not confirm your decision. Refresh to check the order.';
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _deciding = false);
+    await _load();
   }
 
   Future<void> _edit(String mode) async {
@@ -72,9 +138,13 @@ class _PaymentDetailState extends State<_PaymentDetail>
   Widget build(BuildContext context) {
     final record = _loading || _error != null ? null : _record;
     return AzTwoToneFrame(
-      title: 'Payment record',
+      title: _quote == null ? 'Payment record' : 'Order quote',
       onRefresh: _load,
       upper: (context, tone) => _paymentContent([
+        if (_quote case final quote?) ...[
+          Text(quote.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+          Text('${quote.reference}  \u00b7  Quote ${quote.version}'),
+        ],
         if (record != null) ...[
           Text(
             'GH₵ ${record.amount}',
@@ -93,6 +163,59 @@ class _PaymentDetailState extends State<_PaymentDetail>
         ],
       ]),
       lower: (context, tone) => _paymentContent([
+        if (_quote case final quote?)
+          _DetailCard(
+            title: 'For this order only',
+            children: [
+              _QuotePrice('Original total', quote.original),
+              _QuotePrice('You save', quote.discount),
+              const Divider(),
+              _QuotePrice('New total', quote.total, total: true),
+              if (quote.status == 'SENT') ...[
+                Text(
+                  'Valid until ${MaterialLocalizations.of(context).formatShortDate(quote.expiresAt)} at ${TimeOfDay.fromDateTime(quote.expiresAt).format(context)}',
+                ),
+                const Text(
+                  'Accepting sets the price. Pay outside Azaman only when approved receiving details appear.',
+                ),
+                if (_deciding) const LinearProgressIndicator(),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: tone.lower.textPrimary,
+                    foregroundColor: tone.lowerCard,
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: _deciding ? null : () => _decide(quote, true),
+                  child: const Text('Accept updated quote'),
+                ),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: tone.lower.textPrimary,
+                    minimumSize: const Size(48, 48),
+                  ),
+                  onPressed: _deciding ? null : () => _decide(quote, false),
+                  child: const Text('Decline quote'),
+                ),
+              ] else ...[
+                Text(switch (quote.status) {
+                  'DECLINED' =>
+                    'Quote declined. Wait for a new offer before paying.',
+                  'EXPIRED' => 'Quote expired. Ask the store for a new offer.',
+                  'ACCEPTED' =>
+                    'Price accepted. Wait for approved receiving details before paying.',
+                  _ => 'The offer is no longer available. Do not pay.',
+                }),
+              ],
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: tone.lower.textPrimary,
+                  minimumSize: const Size(48, 48),
+                ),
+                onPressed: _deciding ? null : _load,
+                child: const Text('Refresh order'),
+              ),
+            ],
+          ),
         if (_loading && record == null)
           const Center(child: CircularProgressIndicator()),
         if (_error != null) ...[
@@ -203,6 +326,33 @@ Widget _detailLine(String label, Object? value) => Column(
     SelectableText(value?.toString() ?? '—'),
   ],
 );
+
+class _QuotePrice extends StatelessWidget {
+  const _QuotePrice(this.label, this.amount, {this.total = false});
+  final String label;
+  final String amount;
+  final bool total;
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.copyWith(
+      fontWeight: total ? FontWeight.w800 : FontWeight.w500,
+      fontSize: total ? 20 : 15,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return Semantics(
+      container: true,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        children: [
+          Text(label, style: style),
+          Text('GH\u20b5 $amount', style: style),
+        ],
+      ),
+    );
+  }
+}
 
 class _DetailCard extends StatelessWidget {
   const _DetailCard({required this.title, required this.children});
