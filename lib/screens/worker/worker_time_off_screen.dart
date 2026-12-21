@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'shift_cover.dart' show workplacePath;
+import 'package:azaman/services/workplace_headers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
@@ -18,17 +21,35 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
   bool _submitting = false;
 
   Future<void> _submitRequest() async {
+    if (_submitting || _startDate == null || _endDate == null) return;
+    final job = ref.read(activeWorkplaceProvider);
     setState(() => _submitting = true);
     try {
       final client = ref.read(apiClientProvider);
-      final res = await client.post('/business-os/employees/time-off', {
-        'type': _selectedType.name.toUpperCase(),
-        'startDate': _startDate.toIso8601String(),
-        'endDate': _endDate.toIso8601String(),
-        'reason': _reasonController.text,
-      });
-      if (res.statusCode == 201) {
-        ref.refresh(myTimeOffProvider);
+      final res = await client
+          .post(workplacePath('/business-os/employees/time-off', job), {
+            'type': _selectedType.name.toUpperCase(),
+            'startDate': _wire(_startDate!),
+            'endDate': _wire(_endDate!),
+            'reason': _reasonController.text,
+          }, headers: workplaceHeaders(job));
+      if (!mounted || ref.read(activeWorkplaceProvider) != job) return;
+      final body = jsonDecode(res.body);
+      final row = body['request'];
+      if (res.statusCode == 201 &&
+          body['success'] == true &&
+          row is Map &&
+          (row['id'] as String?)?.isNotEmpty == true &&
+          (row['businessProfileId'] == null ||
+              job == null ||
+              row['businessProfileId'] == job) &&
+          row['type'] == _selectedType.name.toUpperCase() &&
+          row['startDate'].toString().startsWith(_wire(_startDate!)) &&
+          row['endDate'].toString().startsWith(_wire(_endDate!))) {
+        ref.invalidate(myTimeOffProvider);
+        _reasonController.clear();
+        _startDate = null;
+        _endDate = null;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -37,12 +58,16 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
             ),
           );
         }
+      } else {
+        throw const FormatException();
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Failed to submit request'),
+            content: Text(
+              'Request unconfirmed. Check your requests before sending again.',
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -53,12 +78,49 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
   }
 
   TimeOffType _selectedType = TimeOffType.personal;
-  final DateTime _startDate = DateTime.now().add(const Duration(days: 1));
-  final DateTime _endDate = DateTime.now().add(const Duration(days: 3));
+  DateTime? _startDate, _endDate;
+  String _wire(DateTime date) => date.toIso8601String().split('T').first;
+  Future<void> _pickDates() async {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final job = ref.read(activeWorkplaceProvider);
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: today,
+      lastDate: DateTime(9999, 12, 31),
+      helpText: 'Choose days off',
+      saveText: 'Use dates',
+      initialDateRange: _startDate == null || _startDate!.isBefore(today)
+          ? null
+          : DateTimeRange(start: _startDate!, end: _endDate!),
+    );
+    if (range != null && mounted && job == ref.read(activeWorkplaceProvider)) {
+      setState(() {
+        _startDate = range.start;
+        _endDate = range.end;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
   final _reasonController = TextEditingController();
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(activeWorkplaceProvider, (prev, next) {
+      if (prev != next) {
+        _reasonController.clear();
+        setState(() {
+          _startDate = null;
+          _endDate = null;
+          _selectedType = TimeOffType.personal;
+        });
+      }
+    });
     final colors = ref.watch(themeProvider).colors;
     final timeOffAsync = ref.watch(myTimeOffProvider);
 
@@ -116,34 +178,31 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
                         (t) => DropdownMenuItem(value: t, child: Text(t.name)),
                       )
                       .toList(),
-                  onChanged: (v) => setState(() => _selectedType = v!),
+                  onChanged: _submitting
+                      ? null
+                      : (v) => setState(() => _selectedType = v!),
                 ),
                 const SizedBox(height: 12),
-                // Date range
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'From: ${_fmtDate(_startDate)}',
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 13,
-                        ),
-                      ),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 52),
                     ),
-                    Expanded(
-                      child: Text(
-                        'To: ${_fmtDate(_endDate)}',
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 13,
-                        ),
-                      ),
+                    onPressed: _submitting ? null : _pickDates,
+                    child: Text(
+                      _startDate == null
+                          ? 'Choose days off'
+                          : _startDate == _endDate
+                          ? _fmtDate(_startDate!)
+                          : '${_fmtDate(_startDate!)} to ${_fmtDate(_endDate!)}',
                     ),
-                  ],
+                  ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  enabled: !_submitting,
+                  maxLength: 500,
                   controller: _reasonController,
                   maxLines: 2,
                   decoration: InputDecoration(
@@ -165,7 +224,9 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
-                    onPressed: _submitting ? null : _submitRequest,
+                    onPressed: _submitting || _startDate == null
+                        ? null
+                        : _submitRequest,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: colors.accent,
                       foregroundColor: Colors.black,
@@ -209,9 +270,9 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
           timeOffAsync.when(
             loading: () =>
                 Center(child: CircularProgressIndicator(color: colors.accent)),
-            error: (_, __) => Text(
-              'Unable to load',
-              style: TextStyle(color: colors.textSecondary),
+            error: (_, __) => TextButton(
+              onPressed: () => ref.invalidate(myTimeOffProvider),
+              child: const Text('Could not load requests. Try again'),
             ),
             data: (requests) {
               if (requests.isEmpty) {
@@ -270,6 +331,7 @@ class _TimeOffTile extends StatelessWidget {
       TimeOffStatus.approved => colors.success,
       TimeOffStatus.pending => colors.warning,
       TimeOffStatus.rejected => colors.danger,
+      TimeOffStatus.cancelled => colors.textSecondary,
     };
     return Container(
       margin: const EdgeInsets.only(bottom: 8),

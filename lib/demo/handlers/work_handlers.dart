@@ -484,6 +484,7 @@ List<Map<String, dynamic>> _payroll(_Job j) => [
       'id': 'pay-${j.id}-${i + 1}',
       'employeeId': 'emp-${j.id}',
       'period': '$month 2026',
+      'currency': 'GHS',
       'grossAmount': j.salary,
       'netAmount': j.salary - 220 - i * 40,
       'ewaDeducted': i == 0 ? 200.0 : 160.0,
@@ -557,6 +558,7 @@ Map<String, dynamic> _dashboard(_Job j, DemoState state) => {
     'shiftLabel': j.shiftLabels[2],
   },
   'salaryInfo': {
+    'currency': 'GHS',
     'type': 'SALARY',
     'monthlySalary': j.salary,
     'expectedAccrued': j.salary * 0.47,
@@ -1271,6 +1273,7 @@ DemoReply? workHandler(DemoCall call) {
         return DemoReply.ok({'success': true, 'records': _payroll(job)});
       case '/business-os/employees/my-earnings':
         return DemoReply.ok({
+          'currency': 'GHS',
           'success': true,
           'ewaAvailable': 460.0,
           'accruedWages': job.salary * 0.47,
@@ -1384,7 +1387,7 @@ DemoReply? workHandler(DemoCall call) {
       'createdAt': DateTime.now().toIso8601String(),
     };
     state.poke();
-    return const DemoReply.created({'success': true});
+    return DemoReply.created({'success': true, 'request': b[id]});
   }
   if (call.method == 'POST' &&
       path == '/business-os/employees/my-ewa-request') {

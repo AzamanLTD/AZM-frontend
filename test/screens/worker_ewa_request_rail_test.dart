@@ -21,6 +21,7 @@ import 'package:http/http.dart' as http;
 
 import 'package:azaman/screens/worker/worker_ewa_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/providers/worker_provider.dart';
 
 http.Response _json(int status, Map<String, dynamic> body) => http.Response(
   jsonEncode(body),
@@ -32,6 +33,8 @@ class _EwaRailClient extends ApiClient {
   final List<String> getPaths = [];
   final List<Map<String, dynamic>> postBodies = [];
   int postCount = 0;
+  final jobs = <String?>[];
+  bool cedis = true;
   http.Response Function(int attempt) respond = (n) =>
       _json(500, {'success': false, 'message': 'network error'});
 
@@ -42,9 +45,10 @@ class _EwaRailClient extends ApiClient {
     bool requireAuth = true,
   }) async {
     getPaths.add(endpoint);
-    if (endpoint == '/business-os/employees/my-earnings') {
+    if (Uri.parse(endpoint).path == '/business-os/employees/my-earnings') {
       return _json(200, {
         'success': true,
+        if (cedis) 'currency': 'GHS',
         'ewaAvailable': 30,
         'accruedWages': 100,
         'withdrawnEarly': 0,
@@ -69,6 +73,7 @@ class _EwaRailClient extends ApiClient {
       reason: 'the corrected rail, exactly once-prefixed',
     );
     postBodies.add(Map<String, dynamic>.from(body));
+    jobs.add(headers?['x-azaman-business']);
     postCount++;
     return respond(postCount);
   }
@@ -82,6 +87,46 @@ Widget _app(WorkerEwaScreen screen, ApiClient client) {
 }
 
 void main() {
+  testWidgets(
+    'an unanswered request stays with its workplace across switches',
+    (tester) async {
+      final client = _EwaRailClient();
+      await tester.pumpWidget(_app(const WorkerEwaScreen(), client));
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(WorkerEwaScreen)),
+        listen: false,
+      );
+      for (final job in ['first', 'second', 'first']) {
+        container.read(activeWorkplaceProvider.notifier).state = job;
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).controller!.text,
+          isEmpty,
+        );
+        await tester.enterText(find.byType(TextField), '12');
+        await tester.tap(find.text('Withdraw Now'));
+        await tester.pumpAndSettle();
+      }
+      expect(client.jobs, ['first', 'second', 'first']);
+      final keys = client.postBodies
+          .map((body) => body['clientRequestId'])
+          .toList();
+      expect(keys[0], isNot(keys[1]));
+      expect(keys[0], keys[2]);
+    },
+  );
+
+  testWidgets('a balance with no confirmed cedi currency cannot be withdrawn', (
+    tester,
+  ) async {
+    final client = _EwaRailClient()..cedis = false;
+    await tester.pumpWidget(_app(const WorkerEwaScreen(), client));
+    await tester.pumpAndSettle();
+    expect(find.text('Cedi earnings unavailable'), findsOneWidget);
+    expect(find.text('Withdraw Now'), findsNothing);
+    expect(client.postBodies, isEmpty);
+  });
   testWidgets(
     'EWA withdrawal posts to the real rail with a stable clientRequestId per action',
     (tester) async {

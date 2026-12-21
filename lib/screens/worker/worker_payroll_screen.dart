@@ -27,9 +27,9 @@ class WorkerPayrollScreen extends ConsumerWidget {
         loading: () =>
             Center(child: CircularProgressIndicator(color: colors.accent)),
         error: (_, __) => Center(
-          child: Text(
-            'Unable to load payroll',
-            style: TextStyle(color: colors.textSecondary),
+          child: TextButton(
+            onPressed: () => ref.invalidate(myPayrollProvider),
+            child: const Text('Could not load payroll. Try again'),
           ),
         ),
         data: (records) {
@@ -122,73 +122,76 @@ class _PayrollTile extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Gross',
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 11,
-                      ),
-                    ),
-                    Text(
-                      'GH₵ ${record.grossAmount.toStringAsFixed(2)}',
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (record.ewaDeducted != null && record.ewaDeducted! > 0)
+          if (!record.inCedis)
+            const Text('Cedi amounts unavailable')
+          else
+            Row(
+              children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'EWA Deducted',
+                        'Gross',
                         style: TextStyle(
                           color: colors.textTertiary,
                           fontSize: 11,
                         ),
                       ),
                       Text(
-                        '-GH₵ ${record.ewaDeducted!.toStringAsFixed(2)}',
-                        style: TextStyle(color: colors.warning, fontSize: 13),
+                        'GH₵ ${record.grossAmount.toStringAsFixed(2)}',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
                   ),
                 ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      'Net',
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 11,
-                      ),
+                if (record.ewaDeducted != null && record.ewaDeducted! > 0)
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'EWA Deducted',
+                          style: TextStyle(
+                            color: colors.textTertiary,
+                            fontSize: 11,
+                          ),
+                        ),
+                        Text(
+                          '-GH₵ ${record.ewaDeducted!.toStringAsFixed(2)}',
+                          style: TextStyle(color: colors.warning, fontSize: 13),
+                        ),
+                      ],
                     ),
-                    Text(
-                      'GH₵ ${record.netAmount.toStringAsFixed(2)}',
-                      style: TextStyle(
-                        color: colors.success,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+                  ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        'Net',
+                        style: TextStyle(
+                          color: colors.textTertiary,
+                          fontSize: 11,
+                        ),
                       ),
-                    ),
-                  ],
+                      Text(
+                        'GH₵ ${record.netAmount.toStringAsFixed(2)}',
+                        style: TextStyle(
+                          color: colors.success,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
         ],
       ),
     );

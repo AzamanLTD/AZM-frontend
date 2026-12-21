@@ -1022,7 +1022,9 @@ class WorkMeTab extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                salary == null ? 'GH₵ —' : AzMoney.ghs(salary.netAccrued),
+                salary == null || !salary.inCedis
+                    ? 'GH₵ —'
+                    : AzMoney.ghs(salary.netAccrued),
                 key: const ValueKey('work-me-accrued'),
                 style: TextStyle(
                   color: colors.textPrimary,
@@ -1031,10 +1033,10 @@ class WorkMeTab extends ConsumerWidget {
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              if (salary != null)
+              if (salary != null && salary.hasPayday)
                 Text(
                   '${salary.daysUntilPayday} days until payday'
-                  '${salary.monthlySalary == null ? '' : ' · of ${AzMoney.ghs(salary.monthlySalary!, decimals: 0)} a month'}',
+                  '${!salary.inCedis || salary.monthlySalary == null ? '' : ' · of ${AzMoney.ghs(salary.monthlySalary!, decimals: 0)} a month'}',
                   style: TextStyle(color: colors.textSecondary, fontSize: 13),
                 ),
             ],
