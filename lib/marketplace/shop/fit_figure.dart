@@ -61,6 +61,14 @@ class _FitFigureState extends State<FitFigure> {
   Widget build(BuildContext context) {
     final feet = widget.point.toLowerCase().contains('foot');
     final colors = Theme.of(context).colorScheme;
+    final outside = widget.values.entries
+        .where(
+          (e) =>
+              e.key.toLowerCase().contains('foot') == feet &&
+              !fitsDrawing(e.key, e.value),
+        )
+        .map((e) => e.key)
+        .toList();
 
     return Column(
       children: [
@@ -127,7 +135,7 @@ class _FitFigureState extends State<FitFigure> {
                   full,
                   feet,
                   colors,
-                  widget.readout,
+                  outside.contains(widget.point) ? null : widget.readout,
                   turning
                       ? 1.0
                       : MediaQuery.devicePixelRatioOf(context).clamp(1.5, 2.0),
@@ -153,6 +161,13 @@ class _FitFigureState extends State<FitFigure> {
                   profileOpen = true;
                 }),
                 child: const Text('Side'),
+              ),
+              TextButton(
+                onPressed: () => setState(() {
+                  yaw = math.pi;
+                  profileOpen = false;
+                }),
+                child: const Text('Back'),
               ),
               TextButton(
                 onPressed: () => setState(() => full = true),
@@ -208,7 +223,11 @@ class _FitFigureState extends State<FitFigure> {
           ),
         ],
         Text(
-          'Illustration only. Missing measurements use example proportions.',
+          outside.isNotEmpty
+              ? '${outside.join(", ")} outside the drawing range. The original values are kept for size matching.'
+              : feet
+              ? 'Each foot uses its own length. Only entered values are used for size matching.'
+              : 'Unset areas adapt to your measurements. Only values you enter are used for size matching.',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 10),
@@ -302,6 +321,25 @@ class _Sketch extends CustomPainter {
           line
             ..color = ink.withValues(alpha: i % 5 == 0 ? .4 : .15)
             ..strokeWidth = .75,
+        );
+      }
+    }
+    if (full && !feet) {
+      // Horizon references are attached to the same heights in all views.
+      for (final y in [
+        30.0,
+        64.0,
+        82.0,
+        mesh['Left leg']![14].first.$2,
+        bottom,
+      ]) {
+        final level = project((0, y, 0)).dy;
+        canvas.drawLine(
+          Offset(size.width * .12, level),
+          Offset(size.width * .88, level),
+          line
+            ..color = ink.withValues(alpha: .1)
+            ..strokeWidth = .65,
         );
       }
     }

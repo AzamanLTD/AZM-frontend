@@ -512,7 +512,9 @@ class _FitState extends ConsumerState<_FitPage> {
                             child: FitRuler(
                               key: ValueKey(_point),
                               mm: current,
-                              origin: fitExample(_point, _shape),
+                              origin:
+                                  fitIllustration(_mm, _shape)[_point] ??
+                                  fitExample(_point, _shape),
                               inches: _inches,
                               low: low,
                               high: high,

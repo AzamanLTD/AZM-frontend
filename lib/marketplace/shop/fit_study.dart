@@ -30,9 +30,14 @@ void drawFitStudy(
     _ => ('', -1),
   };
   final zoom = scale * density;
+  Float32List? hipLight;
   for (final entry in mesh.entries) {
     final rows = entry.value, n = rows.first.length;
-    final tape = entry.key == target ? rows[ring].first.$2 : -1000.0;
+    final tape = point == 'Hips' && entry.key.endsWith('leg')
+        ? rows.first.first.$2
+        : entry.key == target
+        ? rows[ring].first.$2
+        : -1000.0;
     final small = n <= 10;
     final limb =
         entry.key.endsWith('foot') ||
@@ -69,6 +74,15 @@ void drawFitStudy(
               0.0,
               1.0,
             );
+    }
+    // The first leg ring shares the hip outline. Match its lighting too.
+    if (entry.key == 'Trunk') {
+      hipLight = light.sublist(light.length - n);
+    } else if (entry.key.endsWith('leg') && hipLight != null) {
+      final sign = entry.key.startsWith('Left') ? 1 : -1;
+      for (int col = 0; col <= 16; col++) {
+        light[(sign * (col - 3)) % 20] = hipLight[(sign * col) % 32];
+      }
     }
     void triangle(int i, int j, int k, int col, int step) {
       final (a, da, ha) = pts[i];
@@ -109,7 +123,7 @@ void drawFitStudy(
           }
           final shade =
               light[i] + p * (light[j] - light[i]) + q * (light[k] - light[i]);
-          final hatch = shade > .32 && (xx + yy * .66) % 7 < 1.12;
+          final hatch = shade > .28 && (xx + yy * .66) % 6 < .9;
           tone[offset] =
               1 + (shade * 11).round() + (ruled ? 8 : 0) + (hatch ? 4 : 0);
         }
@@ -255,6 +269,42 @@ void drawFitStudy(
   if (mesh.containsKey('Trunk')) {
     for (final s in [-1.0, 1.0]) {
       final side = s > 0 ? 'Left' : 'Right';
+      // Back yoke, side seam and seat darts follow the surface during rotation.
+      seam('Trunk', [
+        (0, 180 * s),
+        (2, 154 * s),
+        (4, 130 * s),
+        (6, 110 * s),
+      ], .48);
+      seam('Trunk', [
+        (5, 141 * s),
+        (10, 145 * s),
+        (15, 157 * s),
+        (18, 158 * s),
+        (23, 150 * s),
+        (26, 146.25 * s),
+      ], .37);
+      seam('$side leg', [
+        (0, 180 * s),
+        (4, 179 * s),
+        (7, 171 * s),
+        (12, 166 * s),
+        (16, 171 * s),
+        (22, 180 * s),
+      ], .31);
+      seam('$side leg', [
+        (3, 130 * s),
+        (5, 145 * s),
+        (6, 179 * s),
+        (5, 214 * s),
+        (4, 224 * s),
+      ], .26);
+      seam('Trunk', [
+        (3, 180 * s),
+        (12, 180 * s),
+        (18, 180 * s),
+        (26, 180 * s),
+      ], .18);
       seam('Neck', [(1, 63 * s), (3, 44 * s), (5, 9 * s)], .44);
       seam('Trunk', [(5, 0), (4, 32 * s), (4.3, 62 * s), (6, 78 * s)], .54);
       seam('Trunk', [
@@ -324,8 +374,8 @@ void drawFitStudy(
         (15, 21 * s),
         (15.6, -8 * s),
         (15, -31 * s),
-        (13, -34 * s),
-      ], .45);
+        (13.6, -29 * s),
+      ], .23);
       seam('$side leg', [(15, 5 * s), (17, 18 * s), (19, 7 * s), (22, 0)], .38);
     }
   }

@@ -31,6 +31,74 @@ int fitExample(String point, int shape) {
   };
 }
 
+/// Model-only relative changes. An entered dimension is a fixed boundary.
+/// Unset dimensions balance proximity to the chosen form with continuity
+/// between adjacent regions. These weights tune the illustration, they are
+/// not population statistics or a substitute for a customer's measurements.
+Map<String, int> fitIllustration(Map<String, int> measured, int shape) {
+  const links = <String, Map<String, double>>{
+    'Bust or chest': {'Shoulder breadth': .55, 'Waist': 1.1, 'Upper arm': .5},
+    'Shoulder breadth': {
+      'Bust or chest': .55,
+      'Upper arm': .25,
+      'Arm length': .3,
+    },
+    'Upper arm': {'Bust or chest': .5, 'Shoulder breadth': .25},
+    'Arm length': {'Shoulder breadth': .3, 'Inside leg': .55},
+    'Waist': {'Bust or chest': 1.1, 'Hips': 1.2},
+    'Hips': {'Waist': 1.2, 'Thigh': 1.8},
+    'Thigh': {'Hips': 1.8},
+    'Inside leg': {'Arm length': .55},
+  };
+  final delta = <String, double>{
+    for (final key in links.keys)
+      key: measured.containsKey(key)
+          ? math.log((measured[key]! / fitExample(key, shape)).clamp(.55, 1.65))
+          : 0,
+  };
+  // Relax log ratios instead of centimetres so propagation is independent
+  // of unit and the result does not depend on the order of edits.
+  for (int pass = 0; pass < 20; pass++) {
+    double error = 0;
+    for (final region in links.entries) {
+      if (measured.containsKey(region.key)) continue;
+      double sum = 0, weight = 1;
+      for (final link in region.value.entries) {
+        sum += link.value * delta[link.key]!;
+        weight += link.value;
+      }
+      final next = sum / weight;
+      error = math.max(error, (delta[region.key]! - next).abs());
+      delta[region.key] = next;
+    }
+    if (error < 1e-7) break;
+  }
+  return {
+    for (final key in links.keys)
+      key: (fitExample(key, shape) * math.exp(delta[key]!)).round(),
+    ...measured,
+  };
+}
+
+/// Rendering limits only. The private record keeps the original input.
+const fitDrawingLimits = <String, (int, int)>{
+  'Bust or chest': (450, 2000),
+  'Waist': (400, 2000),
+  'Hips': (480, 2000),
+  'Inside leg': (540, 1200),
+  'Arm length': (300, 950),
+  'Shoulder breadth': (240, 680),
+  'Thigh': (200, 1050),
+  'Upper arm': (140, 650),
+  'Left foot': (80, 400),
+  'Right foot': (80, 400),
+  'Foot width': (30, 180),
+};
+bool fitsDrawing(String point, int mm) {
+  final range = fitDrawingLimits[point];
+  return range != null && mm >= range.$1 && mm <= range.$2;
+}
+
 FitMesh fitMesh(
   Map<String, int> mm,
   int shape, {
@@ -38,19 +106,24 @@ FitMesh fitMesh(
   double seatProfile = 0,
 }) {
   final result = <String, List<Ring>>{};
-  double point(String label, double low, double high) =>
-      ((mm[label] ?? fitExample(label, shape)) / 10).clamp(low, high);
-  final chest = point('Bust or chest', 45, 200),
-      waist = point('Waist', 40, 200),
-      hips = point('Hips', 48, 200),
-      inseam = point('Inside leg', 54, 120),
-      arm = point('Arm length', 30, 95),
-      shoulder = point('Shoulder breadth', 24, 68),
-      thigh = point('Thigh', 20, 105),
-      upperArm = point('Upper arm', 14, 65),
-      left = point('Left foot', 8, 40),
-      right = point('Right foot', 8, 40),
-      width = point('Foot width', 3, 18);
+  final illustration = fitIllustration(mm, shape);
+  double point(String label) {
+    final (low, high) = fitDrawingLimits[label]!;
+    return (illustration[label] ?? fitExample(label, shape)).clamp(low, high) /
+        10;
+  }
+
+  final chest = point('Bust or chest'),
+      waist = point('Waist'),
+      hips = point('Hips'),
+      inseam = point('Inside leg'),
+      arm = point('Arm length'),
+      shoulder = point('Shoulder breadth'),
+      thigh = point('Thigh'),
+      upperArm = point('Upper arm'),
+      left = point('Left foot'),
+      right = point('Right foot'),
+      width = point('Foot width');
   final (depth, bust, mass) = const [
     (1.0, .6, 1.0),
     (1.05, .08, 1.12),
@@ -67,8 +140,11 @@ FitMesh fitMesh(
       H = radius(hips, .72 * depth),
       S = shoulder / 2 - 1.2,
       L = 90.0 + inseam,
-      leg = math.max(5.5, H * .46),
-      A = math.max(S + 4, math.max(W, H) + 5.8);
+      leg = math.max(4.5, H * .20 + thigh * .080),
+      A = math.min(
+        shoulder / 2 + arm * .48 - .5,
+        math.max(S + 2.0, math.max(W + 4.2, H * .63 + S * .37 + 3.2)),
+      );
   final elbow =
       30 +
       math.sqrt(
@@ -77,7 +153,20 @@ FitMesh fitMesh(
           math.pow(arm * .56, 2) - math.pow(A + .5 - shoulder / 2, 2),
         ),
       );
-  final wrist = elbow + math.sqrt(math.pow(arm * .44, 2) - 15.25);
+  // Swing the forearm toward the front in profile, preserving the two
+  // shoulder-to-elbow and elbow-to-wrist segment lengths.
+  final reach = arm * .44 * .36;
+  // Only the hand needs to clear the hip. Moving the elbow by the same
+  // amount gives the arm an unnatural outward angle on a fuller form.
+  final wristDx = (H + 4.2 - (A + .5)).clamp(-2.0, arm * .24);
+  final wrist =
+      elbow +
+      math.sqrt(math.pow(arm * .44, 2) - reach * reach - wristDx * wristDx);
+  final lowerScale = math
+      .pow(thigh / (fitExample('Thigh', shape) / 10), .44)
+      .toDouble();
+  final upperScale = math.pow(upperArm / 32, .52).toDouble();
+  final neckScale = math.pow(shoulder / 38, .38).toDouble();
   void part(
     String name,
     List<List<double>> rows, {
@@ -127,7 +216,20 @@ FitMesh fitMesh(
           final u = math.sin(2 * math.pi * k / n),
               v = math.cos(2 * math.pi * k / n);
           var px = x + rx * u, pz = z + rz * v;
-          if (foot) return (px, pz, y);
+          if (foot) {
+            if (feet) return (px, pz, y);
+            final angle = x.sign * .18;
+            final ankle = x.sign * (H * .30 + 2.1);
+            return (
+              ankle + (px - ankle) * math.cos(angle) + y * math.sin(angle),
+              pz,
+              y * math.cos(angle) - (px - ankle) * math.sin(angle),
+            );
+          }
+          if (name == 'Neck') {
+            px *= neckScale;
+            pz *= neckScale;
+          }
           double bump(double a, double b, double c, double d) => math.exp(
             -math.pow(y - a, 2) / b -
                 math.pow((isLeg ? x.sign * u : u.abs()) - c, 2) / d,
@@ -170,9 +272,14 @@ FitMesh fitMesh(
                 math.exp(-math.pow(y - 36, 2) / 22) *
                 ((y - 30) / 5).clamp(0, 1);
           } else if (hand) {
-            final angle = x.sign * .56;
+            final angle = x.sign * .64;
             px = x + rx * u * math.cos(angle) - (pz - 2) * math.sin(angle);
             pz = 2 + rx * u * math.sin(angle) + (pz - 2) * math.cos(angle);
+          }
+          if (isArm || hand) {
+            final t = ((y - 61) / 21).clamp(0.0, 1.0);
+            px += x.sign * (wristDx - 2.5) * t;
+            pz += (reach - 3) * t;
           }
           return (px, h, pz);
         }),
@@ -204,6 +311,37 @@ FitMesh fitMesh(
         rings[i] = [
           for (final (x, y, z) in line) (x + (x - cx) * f, y, z + (z - cz) * f),
         ];
+      }
+    }
+
+    // Ease each intermediate section towards its neighbours. Work in
+    // physical height (ring spacings vary), and never relax the tape
+    // lines, shoulder, elbow, wrist, knee, or ankle.
+    final fixed = torso
+        ? const {10, 18, 26}
+        : isArm
+        ? const {2, 10, 14, 20}
+        : const {6, 14, 24};
+    if (torso || isArm || isLeg) {
+      for (int pass = 0; pass < 3; pass++) {
+        final old = List<Ring>.of(rings);
+        for (int r = isLeg ? 7 : 1; r < old.length - 1; r++) {
+          if (fixed.contains(r)) continue;
+          final a = old[r - 1], b = old[r], c = old[r + 1];
+          final span = c.first.$2 - a.first.$2;
+          if (span <= 0) continue;
+          final t = (b.first.$2 - a.first.$2) / span;
+          double smooth(double x, double y, double z) =>
+              y + .4 * (x + t * (z - x) - y);
+          rings[r] = [
+            for (int k = 0; k < n; k++)
+              (
+                smooth(a[k].$1, b[k].$1, c[k].$1),
+                b[k].$2,
+                smooth(a[k].$3, b[k].$3, c[k].$3),
+              ),
+          ];
+        }
       }
     }
     result[name] = rings;
@@ -246,7 +384,8 @@ FitMesh fitMesh(
     [92, 0, 0, 2, 2],
   ], torso: true);
   for (final s in [-1.0, 1.0]) {
-    final side = s > 0 ? "Left" : "Right", b = mass * (0.7 + (0.3 * C) / 17);
+    final side = s > 0 ? "Left" : "Right",
+        b = mass * (0.55 + (0.15 * C) / 17 + .3 * upperScale);
     void limb(String name, List<List<double>> rows, {bool foot = false}) {
       part(
         "$side $name",
@@ -257,15 +396,27 @@ FitMesh fitMesh(
 
     final a = S + 1.3;
     limb("arm", [
-      [29.3, a - 2, -1, 1.7, 1.2],
-      [30, a - 0.1, -1, 2.55 * b, 3.3 * b],
-      [34.5, a + 0.1, -1, 5.25 * b, 6.1 * b],
+      [29.2, a - 2.4, -1, 1.3, 1.2],
+      [30, a - 0.1, -1, 2.25 * b, 3.3 * b],
+      [34.5, a - .15, -1, 4.95 * b, 6.1 * b],
       [38, a + (A - a) * 0.23, -0.4, 5.12 * b, 6 * b],
       [43, a + (A - a) * 0.39, 0, 4.85 * b, 5 * b],
       [48, a + (A - a) * 0.59, 0, 4.75 * b, 5.2 * b],
-      [58, A, -1, 3.6 * b, 4.1 * b],
+      [
+        58,
+        A - .03 * (A - a),
+        -1,
+        3.6 * b * math.sqrt(upperScale),
+        4.1 * b * math.sqrt(upperScale),
+      ],
       [61, A + 0.5, -1, 3.45 * b, 3.8 * b],
-      [66, A + 1, 0, 4 * b, 4.4 * b],
+      [
+        66,
+        A + 1,
+        0,
+        3.85 * b * math.sqrt(upperScale),
+        4.25 * b * math.sqrt(upperScale),
+      ],
       [73, A + 2, 1, 3.2 * b, 3.6 * b],
       [82, A + 3, 2, 2.35 * b, 2.6 * b],
       [85, A + 3, 2, 2.2 * b, 2.6 * b],
@@ -287,11 +438,11 @@ FitMesh fitMesh(
     }
     limb("thumb", [
       [86, A + 2, 4, 1.3, 1.3],
-      [90, A + .55, 5.4, 1.1, 1.1],
-      [94, A - .5, 5.9, 0.7, 0.8],
-      [94.5, A - .5, 5.9, 0.1, 0.1],
+      [90, A + .92, 5.4, 1.1, 1.1],
+      [94, A + .12, 5.9, 0.7, 0.8],
+      [94.5, A + .12, 5.9, 0.1, 0.1],
     ]);
-    final K = 90 + inseam * 0.48, F = H * 0.36 + 1.4, T = H * .49;
+    final K = 90 + inseam * 0.48, F = H * 0.30 + 1.4, T = H * .49;
     limb("leg", [
       [76, T, -1, leg * 0.55, 7],
       [81, T, -1, leg * 0.99, 9.6],
@@ -299,10 +450,10 @@ FitMesh fitMesh(
       [93, T + .32, 0.35, leg * 1.065, 10.1 * mass],
       [101, T - 0.45, 0.85, leg * 0.98, 9.7 * mass],
       [K - 12, F - 0.9, 1.4, leg * 0.74, 7.5],
-      [K - 4, F, 1, 5.2, 5.8],
-      [K, F, 1.3, 4.9, 5.5],
-      [K + 5, F, 0, 4.6, 5.3],
-      [K + 14, F + 0.6, -1.5, 5.4 * mass, 6.7 * mass],
+      [K - 4, F, 1, 5.2 * lowerScale, 5.8 * lowerScale],
+      [K, F, 1.3, 4.9 * lowerScale, 5.5 * lowerScale],
+      [K + 5, F, 0, 4.6 * lowerScale, 5.3 * lowerScale],
+      [K + 14, F + 0.6, -1.5, 5.4 * mass * lowerScale, 6.7 * mass * lowerScale],
       [L - 14, F + 0.7, -1, 3.9, 4.6],
       [L - 5, F + 0.7, 0, 2.7, 3.5],
       [L, F + 0.7, 0, 3, 3.7],

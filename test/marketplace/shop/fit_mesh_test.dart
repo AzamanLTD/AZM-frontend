@@ -12,6 +12,65 @@ double length(Ring r) {
 }
 
 void main() {
+  test('Drawing limits never change an entered value for matching', () {
+    final record = {'Waist': 2020};
+    expect(fitsDrawing('Waist', 2020), isFalse);
+    expect(fitsDrawing('Waist', 2000), isTrue);
+    expect(fitIllustration(record, 0)['Waist'], 2020);
+    expect(length(fitMesh(record, 0)['Trunk']![18]), closeTo(200, .01));
+    expect(record['Waist'], 2020);
+  });
+
+  test(
+    'Changing one size moves neighbouring areas without filling the profile',
+    () {
+      final entry = {'Hips': 1200};
+      final view = fitIllustration(entry, 0);
+      expect(view['Thigh'], greaterThan(fitExample('Thigh', 0)));
+      expect(view['Waist'], greaterThan(fitExample('Waist', 0)));
+      expect(
+        view['Bust or chest'],
+        greaterThan(fitExample('Bust or chest', 0)),
+      );
+      expect(view.containsKey('Left foot'), isFalse);
+      expect(entry, {'Hips': 1200});
+      final arm = fitMesh({'Upper arm': 410}, 0);
+      final original = fitMesh({}, 0);
+      expect(
+        length(arm['Left arm']![16]),
+        greaterThan(length(original['Left arm']![16])),
+      );
+      expect(
+        length(fitMesh(entry, 0)['Left leg']![18]),
+        greaterThan(length(original['Left leg']![18])),
+      );
+    },
+  );
+  test('Entered tape lines remain fixed across edit order and a hip sweep', () {
+    for (int hips = 920; hips <= 1300; hips += 20) {
+      final values = {
+        'Waist': 760,
+        'Hips': hips,
+        'Thigh': 620,
+        'Upper arm': 315,
+      };
+      final reverse = Map.fromEntries(values.entries.toList().reversed);
+      expect(fitIllustration(values, 2), fitIllustration(reverse, 2));
+      final m = fitMesh(values, 2, seatProfile: .7);
+      expect(length(m['Trunk']![18]), closeTo(76, .001));
+      expect(length(m['Trunk']!.last), closeTo(hips / 10, .001));
+      expect(length(m['Right leg']![6]), closeTo(62, .001));
+      expect(length(m['Left arm']![10]), closeTo(31.5, .001));
+      expect(
+        m.values
+            .expand((p) => p)
+            .expand((r) => r)
+            .every((p) => p.$1.isFinite && p.$2.isFinite && p.$3.isFinite),
+        isTrue,
+      );
+    }
+  });
+
   for (final (i, name) in fitShapes.indexed) {
     test('$name seat projection changes depth while preserving tape lines', () {
       final values = {'Waist': 800, 'Hips': 1080, 'Thigh': 620};
