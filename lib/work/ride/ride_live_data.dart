@@ -434,6 +434,41 @@ class RideLiveService {
     }
   }
 
+  Future<List<Map<String, dynamic>>> repairs(String vehicle) async {
+    if (_workplace == null) throw const FormatException();
+    final data = await _get(
+      '/business-os/transit/fleet/maintenance?vehicleId=${_id(vehicle)}',
+    );
+    return _rows(data, 'records')
+        .where(
+          (r) =>
+              r['vehicleId'] == vehicle && r['businessProfileId'] == _workplace,
+        )
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> journal(
+    String id, [
+    Map<String, dynamic>? command,
+  ]) async {
+    if (_workplace == null) throw const FormatException();
+    final path = '/business-os/transit/fleet/maintenance/${_id(id)}/journal';
+    final body = command == null
+        ? await _get(path)
+        : _ok((await _api.post(path, command, headers: _headers)).body);
+    final result = _part(body, 'journal');
+    if (result['recordId'] != id ||
+        result['version'] is! int ||
+        result['events'] is! List ||
+        (command != null &&
+            (result['version'] != command['version'] + 1 ||
+                (result['events'] as List).last['action'] !=
+                    command['action']))) {
+      throw const FormatException('Refresh the service history.');
+    }
+    return result;
+  }
+
   Future<List<FleetVehicle>> fleet() async {
     final b = await _get('/business-os/transit/fleet');
     return _rows(b, 'fleet').map(FleetVehicle.fromJson).toList();

@@ -30,6 +30,7 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/ride_crew_service.dart'
     show rideWorkplaceProvider;
 import 'package:azaman/work/ride/ride_live_data.dart';
+import 'repair_journal.dart';
 import 'package:azaman/work/shop/shop_data.dart' show ghsText;
 import 'package:azaman/work/work_ui.dart';
 
@@ -1632,6 +1633,17 @@ class RideFleetView extends ConsumerWidget {
                 _info('live-fleet-none', 'No vehicles are registered yet.'),
               for (final v in fleet) ...[
                 _vehicle(v, colors),
+                if (mayMaintain)
+                  TextButton(
+                    onPressed: () async {
+                      final service = ref.read(rideLiveServiceProvider);
+                      await showRepairJournal(context, service, v);
+                      if (context.mounted) {
+                        ref.invalidate(rideFleetProvider);
+                      }
+                    },
+                    child: Text('Service history \u00b7 ${v.plate ?? v.name}'),
+                  ),
                 if (mayMaintain && v.needsMaintenance == false)
                   TextButton(
                     onPressed: () => _report(context, ref, v),
