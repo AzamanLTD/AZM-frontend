@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/marketplace/shop/shop_product_page.dart';
+import 'package:azaman/marketplace/shop/recent_shop_visits.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 
@@ -91,6 +92,93 @@ void main() {
     await t.pump(const Duration(milliseconds: 50));
     return container;
   }
+
+  testWidgets('a different seller never appears inside this shop', (t) async {
+    final other = _p('other', extra: {'businessProfileId': 'biz-2'});
+    final c = await pump(t, _p('a'), more: [other]);
+    final seller = BusinessProfile.fromJson({
+      'id': 'biz-2',
+      'businessName': 'Other shop',
+    });
+    c.read(shopVisitsProvider.notifier).state = [
+      (seller: seller, product: other),
+    ];
+    await t.pump();
+    expect(find.byKey(const Key('shop-product-recent')), findsNothing);
+    expect(find.byKey(const Key('shop-product-more')), findsNothing);
+  });
+
+  testWidgets(
+    'hub checks the seller and outlet before opening the current listing',
+    (t) async {
+      var current = _p('a', extra: {'businessProfileId': 'biz-2'});
+      final c = ProviderContainer(
+        overrides: [
+          refreshShopListingProvider.overrideWithValue((id) async => current),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.read(shopVisitsProvider.notifier).state = [
+        (seller: _business, product: _p('a')),
+      ];
+      await t.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: const MaterialApp(home: Scaffold(body: RecentShopVisits())),
+        ),
+      );
+      await t.tap(find.byKey(const Key('recent-shop-visits')));
+      await t.pumpAndSettle();
+      final row = find.byKey(const Key('recent-biz-1-a'));
+      await t.tap(row);
+      await t.pumpAndSettle();
+      expect(
+        find.text('This listing is no longer available here.'),
+        findsOneWidget,
+      );
+      current = _p('a', extra: {'locationId': 'new-outlet'});
+      await t.tap(row);
+      await t.pumpAndSettle();
+      expect(find.byType(ShopProductPage), findsNothing);
+      current = _p('a', name: 'Updated tee');
+      await t.tap(row);
+      await t.pumpAndSettle();
+      final page = t.widget<ShopProductPage>(find.byType(ShopProductPage));
+      expect(page.business.id, 'biz-1');
+      expect(page.product.name, 'Updated tee');
+    },
+  );
+
+  testWidgets('the hub hides on clear and resets when accounts change', (
+    t,
+  ) async {
+    final account = StateProvider<String?>((ref) => 'first');
+    final c = ProviderContainer(
+      overrides: [
+        shopVisitAccountProvider.overrideWith((ref) => ref.watch(account)),
+      ],
+    );
+    addTearDown(c.dispose);
+    final visits = [(seller: _business, product: _p('a'))];
+    c.read(shopVisitsProvider.notifier).state = visits;
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: const MaterialApp(home: Scaffold(body: RecentShopVisits())),
+      ),
+    );
+    await t.tap(find.byKey(const Key('recent-shop-visits')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Clear'));
+    await t.pumpAndSettle();
+    expect(find.byType(ListTile), findsNothing);
+    c.read(shopVisitsProvider.notifier).state = visits;
+    await t.pump();
+    c.read(account.notifier).state = 'second';
+    await t.pump();
+    expect(c.read(shopVisitsProvider), isEmpty);
+    expect(find.byType(ListTile), findsNothing);
+  });
 
   final sizes = {
     'variants': [

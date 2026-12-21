@@ -39,6 +39,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/nearby_scan_triggers.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/marketplace/shop/recent_shop_visits.dart';
 import 'package:azaman/providers/marketplace_nav_focus.dart';
 import 'package:azaman/providers/marketplace_search_binding.dart';
 import 'package:azaman/services/marketplace_booking_service.dart'
@@ -1620,6 +1621,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             ],
           ),
         ),
+        const RecentShopVisits(),
       ],
     );
   }

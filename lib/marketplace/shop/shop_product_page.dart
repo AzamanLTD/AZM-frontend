@@ -34,6 +34,8 @@ import 'package:azaman/marketplace/store_price.dart'
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/product_options.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/business_service.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -49,9 +51,46 @@ import 'package:azaman/widgets/marketplace/store_order_pay.dart'
 
 /// The products this shopper looked at, newest first. Lives for the session;
 /// nothing is sent anywhere.
-final shopRecentlyViewedProvider = StateProvider<List<BusinessProduct>>(
-  (ref) => const [],
+typedef ShopVisit = ({BusinessProfile seller, BusinessProduct product});
+
+final shopVisitAccountProvider = Provider<String?>(
+  (ref) => ref.watch(
+    authProvider.select((a) => a.isAuthenticated ? a.user?.azamanId : null),
+  ),
 );
+
+final shopVisitsProvider = StateProvider<List<ShopVisit>>((ref) {
+  ref.watch(shopVisitAccountProvider);
+  return const [];
+});
+
+final shopRecentlyViewedProvider = Provider<List<BusinessProduct>>(
+  (ref) => [for (final visit in ref.watch(shopVisitsProvider)) visit.product],
+);
+
+void rememberShopVisit(
+  WidgetRef ref,
+  BusinessProfile seller,
+  BusinessProduct product,
+) {
+  if (seller.id.isEmpty ||
+      product.id.isEmpty ||
+      product.businessProfileId != seller.id) {
+    return;
+  }
+  final visits = ref.read(shopVisitsProvider.notifier);
+  visits.state = [
+    (seller: seller, product: product),
+    ...visits.state.where(
+      (v) => v.product.id != product.id || v.seller.id != seller.id,
+    ),
+  ].take(8).toList(growable: false);
+}
+
+final refreshShopListingProvider =
+    Provider<Future<BusinessProduct?> Function(String)>(
+      (ref) => ref.watch(businessServiceProvider).getProductById,
+    );
 
 /// [seen] with [product] moved to the front, at most [limit] long.
 List<BusinessProduct> shopRecentlyViewedWith(
@@ -99,9 +138,7 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
     // After the first frame: a provider may not change while the tree builds.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final seen = ref.read(shopRecentlyViewedProvider);
-      ref.read(shopRecentlyViewedProvider.notifier).state =
-          shopRecentlyViewedWith(seen, widget.product);
+      rememberShopVisit(ref, widget.business, widget.product);
     });
   }
 
@@ -188,11 +225,11 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
 
     final recent = [
       for (final p in ref.watch(shopRecentlyViewedProvider))
-        if (p.id != product.id) p,
+        if (p.id != product.id && p.businessProfileId == widget.business.id) p,
     ];
     final more = [
       for (final p in widget.moreFromShop)
-        if (p.id != product.id) p,
+        if (p.id != product.id && p.businessProfileId == widget.business.id) p,
     ];
 
     final clearance = MediaQuery.paddingOf(context).bottom;
@@ -445,6 +482,7 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
   }
 
   void _openOther(BusinessProduct other) {
+    if (other.businessProfileId != widget.business.id) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => ShopProductPage(
