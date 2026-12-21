@@ -216,6 +216,27 @@ void main() {
       );
     });
 
+    test('a product with a public photo can be added to your own story', () {
+      final withPhoto = MarketplaceShare.product(
+        _store(),
+        _product({
+          'imageUrls': ['https://img.example.com/tee.jpg'],
+        }),
+      )!;
+      expect(withPhoto.isProduct, isTrue);
+      expect(withPhoto.productId, 'p1');
+      expect(withPhoto.canAddToStory, isTrue);
+      // A story is a visual post, so a product with no public photo cannot go.
+      expect(
+        MarketplaceShare.product(_store(), _product())!.canAddToStory,
+        isFalse,
+      );
+      // A store is not a product share.
+      final store = MarketplaceShare.store(_store())!;
+      expect(store.isProduct, isFalse);
+      expect(store.canAddToStory, isFalse);
+    });
+
     test('a deal keeps its own terms', () {
       final share = MarketplaceShare.deal(
         bizId: 'BIZ-SHOP01',
@@ -290,6 +311,78 @@ void main() {
         await result(() async => _json({'success': true})),
         ShareSendResult.unconfirmed,
       );
+    });
+  });
+
+  group('adding a product to your story', () {
+    final share = MarketplaceShare.product(
+      _store(),
+      _product({
+        'imageUrls': ['https://img.example.com/tee.jpg'],
+      }),
+    )!;
+
+    http.Response storyOk() => _json({
+      'success': true,
+      'story': {'id': 42},
+    }, 201);
+
+    test('publishes the product id and an optional note to /stories', () async {
+      final client = _Client()..onSend = () async => storyOk();
+      final service = MarketplaceShareService(client);
+      expect(
+        await service.addProductToMyStory(share, note: '  love it  '),
+        StoryShareResult.added,
+      );
+      expect(client.posts.single.$1, '/stories');
+      expect(client.posts.single.$2, {'productId': 'p1', 'caption': 'love it'});
+    });
+
+    test('an empty note is left out of the request', () async {
+      final client = _Client()..onSend = () async => storyOk();
+      await MarketplaceShareService(
+        client,
+      ).addProductToMyStory(share, note: '   ');
+      expect(client.posts.single.$2, {'productId': 'p1'});
+    });
+
+    test('a refusal, a lost answer and a missing id are not "added"', () async {
+      Future<StoryShareResult> result(
+        Future<http.Response> Function() answer,
+      ) => MarketplaceShareService(
+        _Client()..onSend = answer,
+      ).addProductToMyStory(share);
+      expect(
+        await result(
+          () async => throw ApiException(message: 'no', statusCode: 400),
+        ),
+        StoryShareResult.refused,
+      );
+      expect(
+        await result(() async => throw TimeoutException('slow')),
+        StoryShareResult.unconfirmed,
+      );
+      expect(
+        await result(
+          () async => throw ApiException(message: 'error', statusCode: 500),
+        ),
+        StoryShareResult.unconfirmed,
+      );
+      expect(
+        await result(() async => _json({'success': true})),
+        StoryShareResult.unconfirmed,
+      );
+    });
+
+    test('a non-product share is refused without any call', () async {
+      final client = _Client();
+      expect(
+        await MarketplaceShareService(
+          client,
+        ).addProductToMyStory(MarketplaceShare.store(_store())!),
+        StoryShareResult.refused,
+      );
+      expect(client.posts, isEmpty);
     });
   });
 
@@ -397,6 +490,53 @@ void main() {
     testWidgets('a product off the shelf has no share button', (t) async {
       await pump(t, product: _product({'isActive': false}));
       expect(find.byKey(const Key('shop-product-share')), findsNothing);
+    });
+
+    testWidgets('a product with a photo can be added to the story, with '
+        'preview and an explicit publish', (t) async {
+      await pump(
+        t,
+        product: _product({
+          'imageUrls': ['https://img.example.com/tee.jpg'],
+        }),
+      );
+      client.onSend = () async => _json({
+        'success': true,
+        'story': {'id': 42},
+      }, 201);
+      await open(t);
+
+      final storyBtn = find.byKey(const Key('market-share-to-story'));
+      expect(storyBtn, findsOneWidget);
+      await t.tap(storyBtn);
+      await t.pumpAndSettle();
+
+      // The preview + publish confirmation: nothing posts before confirming.
+      final publish = find.byKey(const Key('market-share-story-publish'));
+      expect(publish, findsOneWidget);
+      expect(client.posts, isEmpty);
+
+      await t.enterText(
+        find.byKey(const Key('market-share-story-note')),
+        'new drop',
+      );
+      await t.tap(publish);
+      await t.pumpAndSettle();
+
+      expect(client.posts.single.$1, '/stories');
+      expect(client.posts.single.$2, {
+        'productId': 'p1',
+        'caption': 'new drop',
+      });
+      expect(find.text('Added to your story'), findsOneWidget);
+    });
+
+    testWidgets('a product without a photo offers no add-to-story action', (
+      t,
+    ) async {
+      await pump(t); // default product carries no public photo
+      await open(t);
+      expect(find.byKey(const Key('market-share-to-story')), findsNothing);
     });
   });
 }

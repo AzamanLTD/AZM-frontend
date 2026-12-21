@@ -123,6 +123,40 @@ class _MarketplaceShareSheetState extends ConsumerState<MarketplaceShareSheet> {
     }
   }
 
+  /// Opens the preview + publish confirmation for adding this product to the
+  /// signed-in person's own story. Nothing is posted until the person confirms
+  /// inside the sheet; "Added to your story" shows only after the server
+  /// returns a story id.
+  Future<void> _addToStory() async {
+    if (_sending) return;
+    final messenger = widget.messenger;
+    final result = await AzamanSheet.showPanel<StoryShareResult>(
+      context,
+      initialFraction: .78,
+      builder: (_, controller) =>
+          _AddToStoryConfirm(share: widget.share, scroll: controller),
+    );
+    if (!mounted || result == null) return; // dismissed without publishing
+    final outcome = switch (result) {
+      StoryShareResult.added => 'Added to your story',
+      StoryShareResult.refused =>
+        'Not added. This product can’t be shared right now.',
+      StoryShareResult.unconfirmed =>
+        'We could not confirm this was added. Check your story before '
+            'trying again.',
+    };
+    if (result != StoryShareResult.added) {
+      setState(() => _problem = outcome);
+      return;
+    }
+    if (ModalRoute.of(context)?.isCurrent ?? false) {
+      Navigator.of(context).pop();
+    }
+    if (messenger != null && messenger.mounted) {
+      messenger.showSnackBar(SnackBar(content: Text(outcome)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
@@ -172,6 +206,20 @@ class _MarketplaceShareSheetState extends ConsumerState<MarketplaceShareSheet> {
                       ),
                       const SizedBox(height: AzSpace.sm),
                       _SharePreview(share: widget.share, colors: colors),
+                      if (widget.share.canAddToStory) ...[
+                        const SizedBox(height: AzSpace.md),
+                        OutlinedButton.icon(
+                          key: const Key('market-share-to-story'),
+                          onPressed: _sending ? null : _addToStory,
+                          icon: const Icon(HugeIconsStroke.addCircle, size: 18),
+                          label: const Text('Add to your story'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(48),
+                            foregroundColor: colors.textPrimary,
+                            side: BorderSide(color: colors.divider),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: AzSpace.lg),
                       TextField(
                         key: const Key('market-share-search'),
@@ -326,6 +374,110 @@ class _MarketplaceShareSheetState extends ConsumerState<MarketplaceShareSheet> {
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Preview + publish confirmation for adding a product to your own story.
+///
+/// Shows exactly what will be posted (the product's public photo, name and
+/// price) and an optional note, then publishes only on an explicit tap. The
+/// story is personal — the sheet says so — and nothing posts until the server
+/// confirms. Pops with the [StoryShareResult]; dismissing pops null.
+class _AddToStoryConfirm extends ConsumerStatefulWidget {
+  const _AddToStoryConfirm({required this.share, required this.scroll});
+  final ScrollController scroll;
+
+  final MarketplaceShare share;
+
+  @override
+  ConsumerState<_AddToStoryConfirm> createState() => _AddToStoryConfirmState();
+}
+
+class _AddToStoryConfirmState extends ConsumerState<_AddToStoryConfirm> {
+  final TextEditingController _note = TextEditingController();
+  bool _publishing = false;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _publish() async {
+    if (_publishing) return;
+    setState(() => _publishing = true);
+    final result = await ref
+        .read(marketplaceShareServiceProvider)
+        .addProductToMyStory(widget.share, note: _note.text);
+    if (mounted) Navigator.of(context).pop(result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ref.watch(themeProvider).colors;
+    return SingleChildScrollView(
+      controller: widget.scroll,
+      padding: EdgeInsets.fromLTRB(
+        AzSpace.lg,
+        AzSpace.md,
+        AzSpace.lg,
+        AzSpace.lg + MediaQuery.viewInsetsOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Add to your story',
+            style: AzText.titleL.copyWith(color: colors.textPrimary),
+          ),
+          const SizedBox(height: AzSpace.sm),
+          _SharePreview(share: widget.share, colors: colors),
+          const SizedBox(height: AzSpace.sm),
+          Text(
+            'Your viewers can open this product from your story for 24 hours.',
+            style: AzText.bodyS.copyWith(color: colors.textSecondary),
+          ),
+          const SizedBox(height: AzSpace.md),
+          TextField(
+            key: const Key('market-share-story-note'),
+            controller: _note,
+            enabled: !_publishing,
+            maxLength: 500,
+            minLines: 1,
+            maxLines: 3,
+            style: AzText.body.copyWith(color: colors.textPrimary),
+            decoration: InputDecoration(
+              hintText: 'Say something about this (optional)',
+              hintStyle: AzText.body.copyWith(color: colors.textTertiary),
+              counterText: '',
+              filled: true,
+              fillColor: colors.softSurface,
+              border: const OutlineInputBorder(
+                borderRadius: AzRadius.brLg,
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: AzSpace.md),
+          FilledButton(
+            key: const Key('market-share-story-publish'),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+              backgroundColor: colors.textPrimary,
+              foregroundColor: colors.background,
+              disabledBackgroundColor: colors.softSurface,
+              disabledForegroundColor: colors.textSecondary,
+            ),
+            onPressed: _publishing ? null : _publish,
+            child: Text(
+              _publishing ? 'Publishing…' : 'Publish to your story',
+              style: AzText.button,
             ),
           ),
         ],

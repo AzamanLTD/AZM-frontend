@@ -56,6 +56,18 @@ class MarketplaceShare {
 
   bool get isDeparture => Uri.parse(link).pathSegments.first == 'ride';
 
+  /// A public product listing (carries a `?product=` reference).
+  bool get isProduct => Uri.parse(link).queryParameters.containsKey('product');
+
+  /// The product id this share points at, if it is a product share.
+  String? get productId => Uri.parse(link).queryParameters['product'];
+
+  /// True when this product can be added to the sharer's own story: it is a
+  /// public product and carries a public photo (a story is a visual post, so
+  /// there must be an image to show). The server re-validates the product.
+  bool get canAddToStory =>
+      isProduct && (productId?.isNotEmpty ?? false) && imageUrl != null;
+
   /// Public timetable fields only. Never include passengers, a seat, or a boarding code.
   static MarketplaceShare? departure({
     required String id,
@@ -253,6 +265,18 @@ enum ShareSendResult {
   unconfirmed,
 }
 
+/// The outcome of adding a product to the signed-in person's own story.
+enum StoryShareResult {
+  /// The server created the story and returned its ID.
+  added,
+
+  /// The server refused it (e.g. the product is no longer public); none posted.
+  refused,
+
+  /// No usable answer came back. It may or may not have posted.
+  unconfirmed,
+}
+
 final marketplaceShareServiceProvider = Provider<MarketplaceShareService>(
   (ref) => MarketplaceShareService(ref.watch(apiClientProvider)),
 );
@@ -366,6 +390,41 @@ class MarketplaceShareService {
           : ShareSendResult.unconfirmed;
     } catch (_) {
       return ShareSendResult.unconfirmed;
+    }
+  }
+
+  /// Adds the public product [share] to the signed-in person's OWN story,
+  /// through the existing story endpoint (POST /api/stories). No media is
+  /// uploaded: the server takes the product's public photo and re-validates
+  /// the product (public, active, in stock) before posting. The story stays
+  /// personal — it is never attributed to the shop. Call only from an explicit
+  /// publish tap; the server cannot recognise a repeat, so this never retries.
+  Future<StoryShareResult> addProductToMyStory(
+    MarketplaceShare share, {
+    String? note,
+  }) async {
+    final id = share.productId;
+    if (!share.isProduct || id == null || id.isEmpty) {
+      return StoryShareResult.refused;
+    }
+    final trimmed = note?.trim() ?? '';
+    try {
+      final res = await _api.post('/stories', {
+        'productId': id,
+        if (trimmed.isNotEmpty) 'caption': trimmed,
+      });
+      final body = jsonDecode(res.body);
+      final story = body is Map ? body['story'] : null;
+      final storyId = story is Map ? '${story['id'] ?? ''}' : '';
+      return storyId.isEmpty
+          ? StoryShareResult.unconfirmed
+          : StoryShareResult.added;
+    } on ApiException catch (e) {
+      return e.statusCode >= 400 && e.statusCode < 500 && e.statusCode != 408
+          ? StoryShareResult.refused
+          : StoryShareResult.unconfirmed;
+    } catch (_) {
+      return StoryShareResult.unconfirmed;
     }
   }
 }
