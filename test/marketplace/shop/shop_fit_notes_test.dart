@@ -53,6 +53,64 @@ void main() {
       );
     },
   );
+  test('arm, shoulder and thigh ranges match only in suitable categories', () {
+    final shirt = BodySizeRange.parse({
+      'kind': 'shirts',
+      'mm': {
+        'chest': [905, 990],
+        'shoulder': [400, 440],
+        'arm': [580, 620],
+        'upperArm': [280, 330],
+      },
+    })!;
+    final measures = {
+      'Bust or chest': 950,
+      'Shoulder breadth': 400,
+      'Arm length': 620,
+      'Upper arm': 300,
+    };
+    expect(compareBodySize(shirt, measures), startsWith('Within'));
+    expect(
+      compareBodySize(shirt, {...measures, 'Arm length': 621}),
+      'Outside range for Arm length',
+    );
+    expect(
+      compareBodySize(shirt, {'Bust or chest': 950}),
+      'Still needed \u00b7 Shoulder breadth, Arm length, Upper arm',
+    );
+    final trousers = BodySizeRange.parse({
+      'kind': 'trousers',
+      'mm': {
+        'thigh': [540, 590],
+      },
+    })!;
+    expect(compareBodySize(trousers, {'Thigh': 540}), startsWith('Within'));
+    expect(compareBodySize(trousers, {'Thigh': 539}), contains('Outside'));
+    for (final (kind, point) in [
+      ('shirts', 'thigh'),
+      ('dresses', 'thigh'),
+      ('trousers', 'arm'),
+      ('shoes', 'upperArm'),
+    ]) {
+      expect(
+        BodySizeRange.parse({
+          'kind': kind,
+          'mm': {
+            point: [300, 400],
+          },
+        }),
+        isNull,
+      );
+    }
+    // A chart saved before these points existed never asks for them.
+    final older = BodySizeRange.parse({
+      'kind': 'dresses',
+      'mm': {
+        'hips': [950, 1010],
+      },
+    })!;
+    expect(compareBodySize(older, {'Hips': 1000}), startsWith('Within'));
+  });
   test('sizing is specific to supported product categories', () {
     expect(fitCategoryFor('Trousers'), FitCategory.trousers);
     expect(fitCategoryFor('FOOTWEAR'), FitCategory.shoes);
@@ -66,6 +124,46 @@ void main() {
     for (final raw in ['0', '-2', 'NaN', '5ft', '1e2', '3..2']) {
       expect(measurementError(raw), isNotNull);
     }
+  });
+
+  testWidgets('arm length is kept with the private notes', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showShopFitNotes(context),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Open');
+    await tap('Arm length');
+    expect(
+      find.textContaining('over the elbow, to your wrist'),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextField).first, '60.5');
+    await tester.pump();
+    await tap('Save sizes');
+    await tap('Open');
+    expect(find.text('60.5'), findsNothing);
+    await tap('Arm length');
+    expect(find.text('60.5'), findsOneWidget);
+    await tap('Trousers');
+    expect(find.text('Arm length'), findsNothing);
+    await tap('Thigh');
+    expect(find.textContaining('fullest part of your thigh'), findsOneWidget);
   });
 
   testWidgets('session notes can be saved, reopened and cleared', (

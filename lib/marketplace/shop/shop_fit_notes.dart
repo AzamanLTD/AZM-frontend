@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/models/product_options.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +11,8 @@ import 'package:azaman/providers/auth_provider.dart';
 
 import 'package:azaman/visual/az_tier.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+
+part 'shop_size_matches.dart';
 
 String? measurementError(String? raw) {
   final text = raw?.trim() ?? '';
@@ -40,6 +44,10 @@ const _pointNames = {
   'waist': 'Waist',
   'hips': 'Hips',
   'inseam': 'Inside leg',
+  'shoulder': 'Shoulder breadth',
+  'arm': 'Arm length',
+  'upperArm': 'Upper arm',
+  'thigh': 'Thigh',
   'length': 'Longer foot',
   'width': 'Foot width',
 };
@@ -61,10 +69,23 @@ String compareBodySize(BodySizeRange chart, Map<String, int> measures) {
 }
 
 enum FitCategory {
-  shirts('Shirts', ['Bust or chest', 'Waist']),
-  trousers('Trousers', ['Waist', 'Hips', 'Inside leg']),
+  shirts('Shirts', [
+    'Bust or chest',
+    'Waist',
+    'Shoulder breadth',
+    'Arm length',
+    'Upper arm',
+  ]),
+  trousers('Trousers', ['Waist', 'Hips', 'Inside leg', 'Thigh']),
   shoes('Shoes', ['Left foot', 'Right foot', 'Foot width']),
-  dresses('Dresses', ['Bust or chest', 'Waist', 'Hips']);
+  dresses('Dresses', [
+    'Bust or chest',
+    'Waist',
+    'Hips',
+    'Shoulder breadth',
+    'Arm length',
+    'Upper arm',
+  ]);
 
   const FitCategory(this.label, this.points);
   final String label;
@@ -95,6 +116,14 @@ const _guides = {
       'Stand with your feet together. Measure around the widest part of your hips.',
   'Inside leg':
       'Measure down the inside of your leg from the crotch to your ankle.',
+  'Shoulder breadth':
+      'Ask someone to measure across your back, from one shoulder point to the other.',
+  'Arm length':
+      'Bend your elbow. Ask someone to measure from your shoulder point, over the elbow, to your wrist.',
+  'Upper arm':
+      'Relax your arm. Wrap the tape around the fullest part above your elbow.',
+  'Thigh':
+      'Stand with your weight even. Wrap the tape around the fullest part of your thigh.',
   'Left foot':
       'Stand with your left heel against a wall. Measure from the wall to your longest toe.',
   'Right foot':
@@ -129,6 +158,7 @@ class _FitState extends ConsumerState<_FitPage> {
   double get _scale => _inches ? 25.4 : 10;
   final _mm = <String, int>{};
   String _legacyStyle = '';
+  bool _discovery = false;
   String? _fit;
   final _input = TextEditingController();
   String? _invalid;
@@ -206,6 +236,7 @@ class _FitState extends ConsumerState<_FitPage> {
             : ((double.tryParse(v) ?? 0) * 10).round();
         if (mm != null && mm > 0) _mm[point] = mm;
       }
+      _discovery = values['discovery'] == 'yes';
       _legacyStyle = values['Fit and style'] as String? ?? '';
       _fit = values['preference'] as String?;
       _inches = values['display'] == 'in';
@@ -223,12 +254,14 @@ class _FitState extends ConsumerState<_FitPage> {
     if (_busy ||
         !_loaded ||
         ref.read(_account) != _owner ||
-        (!clear && _invalid != null))
+        (!clear && _invalid != null)) {
       return;
+    }
     final values = <String, String>{
       if (!clear) ...{
         'unit': 'mm',
         'display': _unit,
+        if (_discovery) 'discovery': 'yes',
         if (_fit != null) 'preference': _fit!,
         if (_legacyStyle.isNotEmpty) 'Fit and style': _legacyStyle,
         for (final e in _mm.entries) e.key: e.value.toString(),
@@ -243,13 +276,18 @@ class _FitState extends ConsumerState<_FitPage> {
       } else {
         await _storage.write(key: _key, value: jsonEncode(values));
       }
-      if (mounted && ref.read(_account) == _owner) Navigator.pop(context);
+      if (mounted && ref.read(_account) == _owner) {
+        ref.invalidate(_savedFit);
+        ref.invalidate(_visitedStock);
+        Navigator.pop(context);
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _busy = false;
           _error = 'Could not save changes. Please try again.';
         });
+      }
     }
   }
 
@@ -269,6 +307,10 @@ class _FitState extends ConsumerState<_FitPage> {
       'Foot width' => (30, 180),
       'Left foot' || 'Right foot' => (80, 400),
       'Inside leg' => (250, 1250),
+      'Shoulder breadth' => (200, 700),
+      'Arm length' => (150, 1000),
+      'Upper arm' => (100, 700),
+      'Thigh' => (200, 1100),
       _ => (300, 2200),
     };
     final low = current != null && current < lo ? current : lo;
@@ -530,6 +572,17 @@ class _FitState extends ConsumerState<_FitPage> {
                         const Text(
                           'No size chart is available here. Ask the shop before choosing a size.',
                         ),
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        value: _discovery,
+                        onChanged: _busy
+                            ? null
+                            : (v) => setState(() => _discovery = v),
+                        title: const Text('Show matches in shops'),
+                        subtitle: const Text(
+                          'Compare saved measurements on this device. See newly spotted items and restocks when you revisit a shop in this session. Check size availability with the shop.',
+                        ),
+                      ),
                       const SizedBox(height: 12),
                       FilledButton(
                         style: FilledButton.styleFrom(
@@ -626,11 +679,38 @@ class _GuidePainter extends CustomPainter {
     }
     canvas.drawPath(p, Paint()..color = ink.withValues(alpha: .055));
     canvas.drawPath(p, line);
+    if (point == 'Arm length') {
+      // Shoulder point, bent elbow, wrist: the tape follows the arm.
+      const stops = [Offset(183, 27), Offset(220, 68), Offset(202, 114)];
+      final arm = Path()..addPolygon(stops, false);
+      canvas.drawPath(
+        arm,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 20
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..color = ink.withValues(alpha: .12),
+      );
+      canvas.drawPath(
+        arm,
+        line
+          ..color = accent
+          ..strokeWidth = 4,
+      );
+      for (final o in stops) {
+        canvas.drawCircle(o, 5, Paint()..color = accent);
+      }
+      return;
+    }
     final (a, b) = switch (point) {
       'Left foot' ||
       'Right foot' => (const Offset(26, 116), const Offset(218, 116)),
       'Foot width' => (const Offset(83, 44), const Offset(161, 44)),
       'Inside leg' => (const Offset(122, 56), const Offset(107, 125)),
+      'Shoulder breadth' => (const Offset(61, 27), const Offset(183, 27)),
+      'Upper arm' => (const Offset(191, 45), const Offset(164, 64)),
+      'Thigh' => (const Offset(124, 66), const Offset(170, 66)),
       'Hips' when category == FitCategory.trousers => (
         const Offset(72, 42),
         const Offset(172, 42),
@@ -650,7 +730,9 @@ class _GuidePainter extends CustomPainter {
         ..color = accent
         ..strokeWidth = 4,
     );
-    for (final o in [a, b]) canvas.drawCircle(o, 5, Paint()..color = accent);
+    for (final o in [a, b]) {
+      canvas.drawCircle(o, 5, Paint()..color = accent);
+    }
   }
 
   @override

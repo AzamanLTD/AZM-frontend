@@ -30,9 +30,9 @@ class BodySizeRange {
   static BodySizeRange? parse(Object? raw) {
     if (raw is! Map || raw['mm'] is! Map) return null;
     final points = switch (raw['kind']) {
-      'shirts' => {'chest', 'waist'},
-      'trousers' => {'waist', 'hips', 'inseam'},
-      'dresses' => {'chest', 'waist', 'hips'},
+      'shirts' => {'chest', 'waist', 'shoulder', 'arm', 'upperArm'},
+      'trousers' => {'waist', 'hips', 'inseam', 'thigh'},
+      'dresses' => {'chest', 'waist', 'hips', 'shoulder', 'arm', 'upperArm'},
       'shoes' => {'length', 'width'},
       _ => null,
     };
@@ -227,8 +227,9 @@ String? optionSelectionProblem(
 ) {
   for (final g in groups) {
     final chosen = selection[g.name] ?? const [];
-    if (g.required && chosen.isEmpty)
+    if (g.required && chosen.isEmpty) {
       return 'Choose your ${g.name.toLowerCase()}';
+    }
     if (chosen.length > (g.single ? 1 : g.maxSelection)) {
       return g.single
           ? 'Choose one ${g.name}.'
