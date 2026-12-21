@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/business_provider.dart';
+import 'package:azaman/providers/marketplace_search_provider.dart';
 
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_dive_route.dart';
@@ -41,6 +42,9 @@ Future<void> openPortholeVertical(
               // A category owns its query and pagination. Returning to the hub
               // must preserve its results and the scroll position beneath us.
               overrides: [
+                marketplaceSearchProvider.overrideWith(
+                  (ref) => MarketplaceSearchNotifier(ref),
+                ),
                 businessSearchProvider.overrideWith(
                   (ref) => parent!
                       .read(businessSearchProvider.notifier)

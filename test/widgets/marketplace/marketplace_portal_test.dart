@@ -180,6 +180,16 @@ void main() {
     expect(notifier.searchedCategories.length, greaterThan(baseline));
     expect(notifier.searchedCategories.last, 'FOOD_BEVERAGE');
     expect(notifier.ownRequests, everyElement(isNull));
+    final field = find.byKey(const ValueKey('marketplace-top-search')).last;
+    for (final query in ['rice', '']) {
+      final count = notifier.searchedCategories.length;
+      await tester.enterText(field, query);
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump();
+      expect(notifier.searchedCategories.length, greaterThan(count));
+      expect(notifier.searchedCategories.last, 'FOOD_BEVERAGE');
+      expect(notifier.ownRequests, hasLength(baseline));
+    }
     // The opened screen announces its vertical and offers Places | Items.
     expect(find.byType(VerticalEntranceHero), findsOneWidget);
     expect(
