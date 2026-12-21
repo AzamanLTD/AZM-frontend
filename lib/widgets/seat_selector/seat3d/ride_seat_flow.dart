@@ -438,7 +438,7 @@ class _RideSeatFlowState extends State<RideSeatFlow>
           child: Semantics(
             container: true,
             label: _confirmed
-                ? 'Your seat in the vehicle, in 3D.'
+                ? 'Selected seat in the vehicle, in 3D.'
                 : 'Seat map seen from above. '
                       '${free.length} of ${_seats.where((s) => s.isBookable).length} seats free.',
             child: Stack(
@@ -543,7 +543,7 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final title = confirmed
         ? (selected.length == 1
-              ? 'Your seat is ${selected.first}'
+              ? 'Selected seat ${selected.first}'
               : '${selected.length} seats chosen')
         : 'Tap a seat';
     final sub = confirmed

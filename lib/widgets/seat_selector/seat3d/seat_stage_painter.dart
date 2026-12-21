@@ -905,7 +905,7 @@ class SeatStagePainter extends CustomPainter {
     final a = _smooth(0.78, 1.0, e);
     if (a < 0.02) return;
     final label = selected.length == 1
-        ? 'Your seat ${s.slot.seatLabel ?? s.id}'
+        ? 'Seat ${s.slot.seatLabel ?? s.id}'
         : '${s.slot.seatLabel ?? s.id}';
     final tp = _text(
       label,

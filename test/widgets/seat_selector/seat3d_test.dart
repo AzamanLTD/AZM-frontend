@@ -549,7 +549,7 @@ void main() {
       expect(r.controller.selectedSeats, {'2A'});
       expect(r.confirmed, [true]);
       await settle(tester);
-      expect(find.text('Your seat is 2A'), findsOneWidget);
+      expect(find.text('Selected seat 2A'), findsOneWidget);
       expect(find.byKey(const ValueKey('seat-change')), findsOneWidget);
       expect(find.byKey(const ValueKey('seat-add')), findsOneWidget);
       // The pick targets are gone: 3D is for confirming, not choosing.
@@ -655,7 +655,7 @@ void main() {
       await tester.tap(find.bySemanticsLabel(RegExp(r'^Seat 2A,')));
       await tester.pump();
       await settle(tester);
-      expect(find.text('Your seat is 2A'), findsOneWidget);
+      expect(find.text('Selected seat 2A'), findsOneWidget);
       handle.dispose();
     });
 
@@ -704,7 +704,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('seat-pick-2A')));
       await tester.pump();
       await tester.pump();
-      expect(find.text('Your seat is 2A'), findsOneWidget);
+      expect(find.text('Selected seat 2A'), findsOneWidget);
       expect(find.text('Drag to turn the vehicle'), findsNothing);
       double yaw() => tester
           .widgetList<CustomPaint>(
