@@ -120,7 +120,12 @@ class _Stores extends ApiClient {
     Map<String, dynamic>? body,
     Map<String, String>? headers,
     bool requireAuth = true,
-  }) async => _answer('PATCH', endpoint, headers);
+  }) async {
+    if (endpoint.endsWith('/barcode')) {
+      expect(body, {'stockQty': 3, 'expectedStockQty': 4});
+    }
+    return _answer('PATCH', endpoint, headers);
+  }
 }
 
 class _Socket extends Fake implements io.Socket {
@@ -216,7 +221,7 @@ void main() {
         await orders.handOver(code: 'azaman-pickup:v1:o1:246810');
         await till.lookup('6001001');
         await till.lowStock();
-        await till.setCount('p1', 3);
+        await till.setCount('p1', 3, expectedStockQty: 4);
         await till.sendCount('p1', 3);
         await till.cash(
           lines: const [TillLine(water, 1)],

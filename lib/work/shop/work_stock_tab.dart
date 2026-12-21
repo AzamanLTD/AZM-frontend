@@ -15,6 +15,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/services/api_client.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -391,7 +392,11 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
     final svc = widget.service;
     try {
       if (widget.canCount) {
-        final saved = await svc.setCount(widget.item.id, _n);
+        final saved = await svc.setCount(
+          widget.item.id,
+          _n,
+          expectedStockQty: widget.item.stock,
+        );
         HapticFeedback.mediumImpact();
         if (mounted) {
           Navigator.of(
@@ -407,6 +412,12 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
         }
       }
     } catch (e) {
+      if (mounted && e is ApiException && e.code == 'STOCK_COUNT_CHANGED') {
+        Navigator.of(
+          context,
+        ).pop('Stock changed. Check the item and count again.');
+        return;
+      }
       if (mounted) setState(() => _problem = tillErrorText(e));
     } finally {
       if (mounted) setState(() => _busy = false);

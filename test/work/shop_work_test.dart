@@ -280,7 +280,7 @@ void main() {
     test(
       'a count is applied with the right, and sent to a manager without it',
       () async {
-        final saved = await _svc().setCount('sp5', 12);
+        final saved = await _svc().setCount('sp5', 12, expectedStockQty: null);
         expect(saved.stock, 12);
         expect((await _svc().lowStock()).length, 4);
         await _svc().sendCount('sp2', 20);

@@ -457,10 +457,14 @@ class TillService {
     ], body['nextCursor']?.toString());
   }
 
-  Future<StockItem> setCount(String productId, int count) async {
+  Future<StockItem> setCount(
+    String productId,
+    int count, {
+    required int? expectedStockQty,
+  }) async {
     final res = await _api.patch(
       '/business-os/retail/products/$productId/barcode',
-      body: {'stockQty': count},
+      body: {'stockQty': count, 'expectedStockQty': expectedStockQty},
       headers: _headers,
     );
     return StockItem.fromJson(
