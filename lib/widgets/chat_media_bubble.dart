@@ -34,6 +34,8 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:azaman/router/pending_deep_link.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -46,7 +48,6 @@ import 'package:azaman/config.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/screens/chat/media_viewer_screen.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
 /// All metadata needed to render a media bubble. Wraps the wire format so
@@ -443,7 +444,7 @@ class _AudioBubbleState extends State<_AudioBubble>
     } catch (_) {
       // Fall back to the system viewer for codecs the package can't
       // handle (e.g. some HEIC-style audio variants).
-      await _openInSystemViewer(context, widget.payload);
+      if (mounted) await _openInSystemViewer(context, widget.payload);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -768,6 +769,11 @@ class _LinkBubble extends StatelessWidget {
       final uri = Uri.tryParse(url);
       if (uri == null) return;
       HapticFeedback.lightImpact();
+      final listing = marketplaceLocation(uri);
+      if (listing != null) {
+        context.push(listing);
+        return;
+      }
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
 

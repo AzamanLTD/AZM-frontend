@@ -1,0 +1,402 @@
+// Sharing a Marketplace store, product or deal to an Azaman chat: only public
+// facts go in, nothing sends without a chosen chat and a Send tap, and "Sent"
+// waits for the server's message ID.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/marketplace/share/marketplace_share.dart';
+import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
+import 'package:azaman/marketplace/shop/shop_product_page.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/services/api_client.dart';
+
+const _productLink = '$_link?product=p1';
+const _link = 'https://azaman.me/business/BIZ-SHOP01';
+
+BusinessProfile _store([Map<String, dynamic> extra = const {}]) =>
+    BusinessProfile.fromJson({
+      'id': 'biz-1',
+      'bizId': 'BIZ-SHOP01',
+      'businessName': 'Mr. Price',
+      'category': 'RETAIL',
+      'contactEmail': 'private@example.com',
+      'phoneNumber': '0240000000',
+      ...extra,
+    });
+
+BusinessProduct _product([Map<String, dynamic> extra = const {}]) =>
+    BusinessProduct.fromJson({
+      'id': 'p1',
+      'businessProfileId': 'biz-1',
+      'name': 'Cotton Crew Tee',
+      'slug': 'p1',
+      'priceUsdc': 2.0,
+      'priceGhs': '25.50',
+      'isActive': true,
+      ...extra,
+    });
+
+http.Response _json(Object body, [int status = 200]) => http.Response(
+  jsonEncode(body),
+  status,
+  headers: {'content-type': 'application/json'},
+);
+
+/// Friends arrive in the server's nested shape, over two pages.
+class _Client extends ApiClient {
+  final List<String> gets = [];
+  final List<(String, Map<String, dynamic>)> posts = [];
+  bool friendsFail = false;
+  Future<http.Response> Function() onSend = () async => _json({
+    'success': true,
+    'message': {'id': 'm1'},
+  }, 201);
+
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    gets.add(endpoint);
+    if (endpoint == '/friends?limit=100') {
+      if (friendsFail) throw ApiException(message: 'down', statusCode: 500);
+      return _json({
+        'friends': [
+          {
+            'id': 'f1',
+            'friendshipId': 'f1',
+            'friend': {'id': 7, 'username': 'ama'},
+          },
+        ],
+        'hasMore': true,
+        'nextCursor': 'f1',
+      });
+    }
+    if (endpoint == '/friends?limit=100&cursor=f1') {
+      return _json({
+        'friends': [
+          {
+            'id': 'f2',
+            'friendshipId': 'f2',
+            'friend': {'id': 8, 'username': 'kofi'},
+          },
+        ],
+        'hasMore': false,
+        'nextCursor': null,
+      });
+    }
+    if (endpoint == '/group-chats') {
+      return _json({
+        'groups': [
+          {'id': 'g1', 'name': 'Market Team', 'status': 'ACTIVE'},
+          {'id': 'g2', 'name': 'Old Team', 'status': 'ARCHIVED'},
+        ],
+      });
+    }
+    throw ApiException(message: 'not found', statusCode: 404);
+  }
+
+  @override
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) {
+    posts.add((endpoint, body));
+    return onSend();
+  }
+}
+
+const _ama = ShareRecipient(id: 'f1', name: 'ama', isGroup: false);
+const _team = ShareRecipient(id: 'g1', name: 'Market Team', isGroup: true);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+  group('what is shared', () {
+    test('a product carries its cedi price, store and public link', () {
+      final share = MarketplaceShare.product(_store(), _product())!;
+      expect(share.title, 'Cotton Crew Tee');
+      expect(share.summary, 'GH₵ 25.50 when shared · Sold by Mr. Price');
+      expect(share.link, _productLink);
+      expect(
+        share.text,
+        'Cotton Crew Tee\n'
+        'GH₵ 25.50 when shared · Sold by Mr. Price\n'
+        '$_productLink',
+      );
+    });
+
+    test('room cards contain only one public target', () {
+      final room = MarketplaceShare.deal(
+        bizId: 'BIZ-SHOP01',
+        businessName: 'Hotel',
+        title: 'Suite',
+        roomId: 'r1',
+      )!;
+      expect(room.link, '$_link?room=r1');
+      expect(
+        MarketplaceShare.deal(
+          bizId: 'BIZ-SHOP01',
+          businessName: 'Hotel',
+          title: 'Suite',
+          roomId: 'r1',
+          productId: 'p1',
+        ),
+        isNull,
+      );
+    });
+
+    test('local illustrations do not travel in a message', () {
+      final p = MarketplaceShare.product(
+        _store(),
+        _product({
+          'imageUrls': ['art:goods:fashion:6'],
+        }),
+      )!;
+      expect(p.localArtwork, 'art:goods:fashion:6');
+      expect(jsonEncode(p.preview.toJson()), isNot(contains('art:')));
+    });
+
+    test('no USDC and no contact details', () {
+      for (final share in [
+        MarketplaceShare.store(_store())!,
+        MarketplaceShare.product(_store(), _product())!,
+      ]) {
+        final sent = '${share.text}${jsonEncode(share.preview.toJson())}';
+        expect(sent, isNot(contains('USDC')));
+        expect(sent, isNot(contains('private@example.com')));
+        expect(sent, isNot(contains('0240000000')));
+      }
+    });
+
+    test('an unset price is left out, never zero', () {
+      for (final price in [null, '0.00']) {
+        final share = MarketplaceShare.product(
+          _store(),
+          _product({'priceGhs': price}),
+        )!;
+        expect(share.summary, 'Sold by Mr. Price');
+      }
+    });
+
+    test('only secure public photos are used', () {
+      final share = MarketplaceShare.product(
+        _store(),
+        _product({
+          'imageUrls': ['/uploads/a.png', 'https://img.example.com/tee.jpg'],
+        }),
+      )!;
+      expect(share.imageUrl, 'https://img.example.com/tee.jpg');
+    });
+
+    test('what a customer could not open cannot be shared', () {
+      expect(MarketplaceShare.store(_store({'bizId': ''})), isNull);
+      expect(MarketplaceShare.store(_store({'isSuspended': true})), isNull);
+      expect(
+        MarketplaceShare.product(_store(), _product({'isActive': false})),
+        isNull,
+      );
+      expect(
+        MarketplaceShare.product(
+          _store(),
+          _product({'businessProfileId': 'biz-2'}),
+        ),
+        isNull,
+      );
+    });
+
+    test('a deal keeps its own terms', () {
+      final share = MarketplaceShare.deal(
+        bizId: 'BIZ-SHOP01',
+        businessName: 'Mr. Price',
+        title: 'Two for one',
+        detail: 'Ends 24 Dec',
+      )!;
+      expect(share.summary, 'Ends 24 Dec · Sold by Mr. Price');
+      expect(share.link, _link);
+    });
+  });
+
+  group('sending', () {
+    final share = MarketplaceShare.product(_store(), _product())!;
+
+    test('every friend page loads; archived groups do not', () async {
+      final client = _Client();
+      final loaded = await MarketplaceShareService(client).recipients();
+      expect(loaded.incomplete, isFalse);
+      expect(loaded.chats.map((c) => c.name), ['ama', 'kofi', 'Market Team']);
+    });
+
+    test('one failed list still offers the other, marked incomplete', () async {
+      final client = _Client()..friendsFail = true;
+      final loaded = await MarketplaceShareService(client).recipients();
+      expect(loaded.incomplete, isTrue);
+      expect(loaded.chats.map((c) => c.name), ['Market Team']);
+    });
+
+    test('a friend and a group each get a link card', () async {
+      final client = _Client();
+      final service = MarketplaceShareService(client);
+      expect(await service.send(share, _ama), ShareSendResult.sent);
+      expect(await service.send(share, _team), ShareSendResult.sent);
+      final preview = share.preview.toJson();
+      expect(client.posts[0].$1, '/friends/chat/f1/messages');
+      expect(client.posts[0].$2, {
+        'messageType': 'LINK',
+        'content': _productLink,
+        'mediaUrl': _productLink,
+        'mediaType': 'LINK',
+        'linkPreview': preview,
+      });
+      expect(client.posts[1].$1, '/group-chats/g1/messages');
+      expect(client.posts[1].$2, {
+        'type': 'LINK',
+        'content': _productLink,
+        'media': {'url': _productLink, 'type': 'LINK', 'linkPreview': preview},
+      });
+    });
+
+    test('a refusal, a lost answer and a missing ID are not "sent"', () async {
+      Future<ShareSendResult> result(Future<http.Response> Function() answer) =>
+          MarketplaceShareService(_Client()..onSend = answer).send(share, _ama);
+      expect(
+        await result(
+          () async => throw ApiException(message: 'no', statusCode: 403),
+        ),
+        ShareSendResult.refused,
+      );
+      expect(
+        await result(() async => throw TimeoutException('slow')),
+        ShareSendResult.unconfirmed,
+      );
+      expect(
+        await result(
+          () async => throw ApiException(message: 'error', statusCode: 500),
+        ),
+        ShareSendResult.unconfirmed,
+      );
+      expect(
+        await result(() async => _json({'success': true})),
+        ShareSendResult.unconfirmed,
+      );
+    });
+  });
+
+  group('the sheet', () {
+    late _Client client;
+    late List<String> systemShares;
+
+    Future<void> pump(WidgetTester t, {BusinessProduct? product}) async {
+      client = _Client();
+      systemShares = [];
+      await t.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiClientProvider.overrideWithValue(client),
+            marketplaceSystemShareProvider.overrideWithValue(
+              (text) async => systemShares.add(text),
+            ),
+          ],
+          child: MaterialApp(
+            home: ShopProductPage(
+              business: _store(),
+              product: product ?? _product(),
+            ),
+          ),
+        ),
+      );
+      await t.pump(const Duration(milliseconds: 50));
+    }
+
+    Future<void> open(WidgetTester t) async {
+      await t.tap(find.byKey(const Key('shop-product-share')));
+      await t.pumpAndSettle();
+    }
+
+    final send = find.byKey(const Key('market-share-send'));
+    final ama = find.byKey(const ValueKey('market-share-to-friend-f1'));
+
+    testWidgets('sends only after a chat is chosen and Send is tapped', (
+      t,
+    ) async {
+      await pump(t);
+      await open(t);
+      expect(find.text('Opens the current product listing.'), findsOneWidget);
+      expect(t.widget<FilledButton>(send).onPressed, isNull);
+
+      await t.tap(ama);
+      await t.pumpAndSettle();
+      expect(client.posts, isEmpty);
+      expect(find.text('Send to ama'), findsOneWidget);
+
+      final answer = Completer<http.Response>();
+      client.onSend = () => answer.future;
+      await t.tap(send);
+      await t.pump();
+      expect(t.widget<FilledButton>(send).onPressed, isNull);
+      expect(find.text('Sent to ama'), findsNothing);
+
+      answer.complete(
+        _json({
+          'message': {'id': 'm1'},
+        }, 201),
+      );
+      await t.pumpAndSettle();
+      expect(client.posts, hasLength(1));
+      expect(find.text('Sent to ama'), findsOneWidget);
+      expect(send, findsNothing);
+      expect(find.byKey(const Key('shop-product-page')), findsOneWidget);
+    });
+
+    testWidgets('an unconfirmed send stays open and says so', (t) async {
+      await pump(t);
+      client.onSend = () async => throw TimeoutException('slow');
+      await open(t);
+      await t.tap(ama);
+      await t.pumpAndSettle();
+      await t.tap(send);
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('market-share-problem')), findsOneWidget);
+      expect(find.text('Sent to ama'), findsNothing);
+      expect(client.posts, hasLength(1));
+    });
+
+    testWidgets('search narrows the chats', (t) async {
+      await pump(t);
+      await open(t);
+      await t.enterText(find.byKey(const Key('market-share-search')), 'team');
+      await t.pumpAndSettle();
+      expect(find.text('Market Team'), findsOneWidget);
+      expect(ama, findsNothing);
+    });
+
+    testWidgets('other apps get the same public text, not a chat', (t) async {
+      await pump(t);
+      await open(t);
+      await t.tap(find.byKey(const Key('market-share-other-apps')));
+      await t.pumpAndSettle();
+      expect(systemShares, [
+        MarketplaceShare.product(_store(), _product())!.text,
+      ]);
+      expect(client.posts, isEmpty);
+    });
+
+    testWidgets('a product off the shelf has no share button', (t) async {
+      await pump(t, product: _product({'isActive': false}));
+      expect(find.byKey(const Key('shop-product-share')), findsNothing);
+    });
+  });
+}
