@@ -9,7 +9,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/business_provider.dart';
-import 'package:azaman/services/business_service.dart';
 
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_dive_route.dart';
@@ -27,6 +26,9 @@ Future<void> openPortholeVertical(
 }) {
   // Normally already loaded by the row; this only covers a cold start.
   if (tier == AzTier.full) PortholeShaders.warmUp();
+  final parent = vertical.wire == null
+      ? null
+      : ProviderScope.containerOf(context, listen: false);
   return Navigator.of(context).push<void>(
     PortholeDiveRoute<void>(
       vertical: vertical,
@@ -40,7 +42,9 @@ Future<void> openPortholeVertical(
               // must preserve its results and the scroll position beneath us.
               overrides: [
                 businessSearchProvider.overrideWith(
-                  (ref) => BusinessSearchNotifier(BusinessService()),
+                  (ref) => parent!
+                      .read(businessSearchProvider.notifier)
+                      .newSession(),
                 ),
               ],
               child: MarketplaceHomeScreen(initialCategory: vertical.wire),

@@ -157,6 +157,22 @@ void main() {
       });
     }
 
+    testWidgets('travel entrances expose the next action', (tester) async {
+      await _pumpHome(tester, category: 'LOGISTICS');
+      expect(find.text('Find trips'), findsOneWidget);
+      expect(
+        tester.getSize(find.widgetWithText(TextButton, 'Find trips')).height,
+        greaterThanOrEqualTo(48),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _pumpHome(tester, category: 'HOSPITALITY');
+      expect(find.text('Browse rooms'), findsOneWidget);
+      await tester.tap(find.text('Browse rooms'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const ValueKey('entrance-hero-stay')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('the bare marketplace has no entrance hero', (tester) async {
       await _pumpHome(tester, category: null);
       expect(find.byType(VerticalEntranceHero), findsNothing);

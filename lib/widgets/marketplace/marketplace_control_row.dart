@@ -24,7 +24,7 @@ import 'package:azaman/providers/theme_provider.dart' show AzamanColors;
 import 'package:azaman/visual/az_tier.dart';
 
 /// The two words for a vertical's Places | Items toggle (what the screen
-/// lists in each state), used as the spoken label.
+/// lists in each state), used for visible and spoken labels.
 ({String places, String items}) placesItemsWords(PortholeVertical v) =>
     switch (v) {
       PortholeVertical.eat => (places: 'Restaurants', items: 'Dishes'),
@@ -313,14 +313,14 @@ class _Segments extends StatelessWidget {
           children: [
             _seg(
               key: const ValueKey('marketplace-places'),
-              text: 'Places',
+              text: words.places,
               spoken: 'Places: ${words.places}',
               on: !itemsOn,
               onTap: onPlaces,
             ),
             _seg(
               key: const ValueKey('marketplace-items'),
-              text: 'Items',
+              text: words.items,
               spoken: 'Items: ${words.items}',
               on: itemsOn,
               onTap: onItems,
