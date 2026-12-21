@@ -1,0 +1,323 @@
+// Native version of the fitting study in AZM-assets/blender/fit/form.js.
+// Coordinates are centimetres. Positive Y points down, positive Z faces us.
+import 'dart:math' as math;
+
+typedef Vertex3 = (double, double, double);
+typedef Ring = List<Vertex3>;
+typedef FitMesh = Map<String, List<Ring>>;
+const fitShapes = ['Balanced', 'Broad', 'Curved', 'Full'];
+
+FitMesh fitMesh(Map<String, int> mm, int shape, {bool feet = false}) {
+  final result = <String, List<Ring>>{};
+  double point(String label, double fallback, double low, double high) =>
+      ((mm[label] ?? fallback * 10) / 10).clamp(low, high);
+  // Only fill in the illustration. Never write a preset to the profile.
+  final (bustRef, waistRef, hipRef, shoulderRef) = const [
+    (94.0, 76.0, 100.0, 38.0),
+    (108.0, 87.0, 99.0, 46.0),
+    (99.0, 73.0, 112.0, 38.0),
+    (120.0, 107.0, 128.0, 43.0),
+  ][shape];
+  final chest = point('Bust or chest', bustRef, 45, 200),
+      waist = point('Waist', waistRef, 40, 200),
+      hips = point('Hips', hipRef, 48, 200),
+      inseam = point('Inside leg', 78, 54, 120),
+      arm = point('Arm length', 56, 30, 95),
+      shoulder = point('Shoulder breadth', shoulderRef, 24, 68),
+      thigh = point('Thigh', 56, 20, 105),
+      upperArm = point('Upper arm', 32, 14, 65),
+      left = point('Left foot', 25, 8, 40),
+      right = point('Right foot', 25, 8, 40),
+      width = point('Foot width', 9.6, 3, 18);
+  final (depth, bust, mass) = const [
+    (1.0, .6, 1.0),
+    (1.05, .08, 1.12),
+    (.96, 1.35, 1.01),
+    (1.12, 1.05, 1.24),
+  ][shape];
+  double radius(double c, double r) {
+    final h = math.pow((1 - r) / (1 + r), 2);
+    return c / (math.pi * (1 + r) * (1 + 3 * h / (10 + math.sqrt(4 - 3 * h))));
+  }
+
+  final C = radius(chest, .74 * depth),
+      W = radius(waist, .78 * depth),
+      H = radius(hips, .72 * depth),
+      S = shoulder / 2 - 1.2,
+      L = 90.0 + inseam,
+      leg = math.max(5.5, H * .46),
+      A = math.max(S + 6, math.max(W, H) + 7);
+  final elbow =
+      30 +
+      math.sqrt(
+        math.max(
+          1,
+          math.pow(arm * .56, 2) - math.pow(A + .5 - shoulder / 2, 2),
+        ),
+      );
+  final wrist = elbow + math.sqrt(math.pow(arm * .44, 2) - 15.25);
+  void part(
+    String name,
+    List<List<double>> rows, {
+    bool foot = false,
+    bool torso = false,
+  }) {
+    if (feet && !foot) return;
+    final isArm = name.endsWith(' arm'), isLeg = name.endsWith(' leg');
+    final hand =
+        name.contains('finger') ||
+        name.endsWith('thumb') ||
+        name.endsWith('palm');
+    final n = torso
+        ? 32
+        : hand || name.contains('toe')
+        ? 10
+        : 20;
+    final rings = <Ring>[];
+    final levels = <double>[];
+    final steps = n == 10 ? 1 : 2;
+    for (int i = 0; i <= (rows.length - 1) * steps; i++) {
+      final index = i ~/ steps;
+      double coord(int j) {
+        final b = rows[index][j];
+        if (i % steps == 0) return b;
+        final a = rows[math.max(0, index - 1)][j],
+            c = rows[index + 1][j],
+            d = rows[math.min(rows.length - 1, index + 2)][j];
+        return (9 * (b + c) - a - d) / 16;
+      }
+
+      final y = coord(0),
+          x = coord(1),
+          z = coord(2),
+          rx = coord(3),
+          rz = coord(4);
+      levels.add(y);
+      final h = !(isArm || hand) || y <= 30
+          ? y
+          : y <= 61
+          ? 30 + (y - 30) * (elbow - 30) / 31
+          : y <= 82
+          ? elbow + (y - 61) * (wrist - elbow) / 21
+          : y + wrist - 82;
+      rings.add(
+        List.generate(n, (k) {
+          final u = math.sin(2 * math.pi * k / n),
+              v = math.cos(2 * math.pi * k / n);
+          var px = x + rx * u, pz = z + rz * v;
+          if (foot) return (px, pz, y);
+          double bump(double a, double b, double c, double d) => math.exp(
+            -math.pow(y - a, 2) / b -
+                math.pow((isLeg ? x.sign * u : u.abs()) - c, 2) / d,
+          );
+          if (torso) {
+            if (v > 0) {
+              pz +=
+                  (1 + bust * 2.15) * bump(45, 38, .48, .104) * v +
+                  .8 * bump(39, 34, .46, .21) * v -
+                  .52 * bump(39, 40, 0, .006) +
+                  .66 * bump(57, 34, .55, .073) +
+                  .44 * bump(72, 36, .14, .22) -
+                  .34 * bump(62, 200, 0, .003) -
+                  .42 * bump(67, 1, .01, .005);
+            } else {
+              pz -=
+                  1.2 * bump(37, 85, .6, .085) +
+                  1.15 * bump(81, 41, .43, .092) +
+                  .55 * math.exp(-u * u / .016) * -v;
+            }
+          } else if (isLeg) {
+            final knee = 90 + inseam * .48;
+            pz +=
+                math.max(0, v) *
+                (1.25 * bump(knee, 8, 0, .36) +
+                    1.1 * bump(knee - 7, 24, -.48, .13) +
+                    .9 * bump(101, 120, .27, .21));
+            px +=
+                x.sign *
+                (.64 * bump(knee + 12, 45, -.68, .33) +
+                    .55 * bump(knee, 14, .84, .21));
+          } else if (isArm) {
+            pz +=
+                v *
+                (.79 * math.exp(-math.pow(y - 48, 2) / 32) +
+                    .52 * math.exp(-math.pow(y - 66, 2) / 28));
+            px +=
+                x.sign *
+                .65 *
+                math.exp(-math.pow(y - 36, 2) / 22) *
+                ((y - 30) / 5).clamp(0, 1);
+          } else if (hand) {
+            final angle = x.sign * .56;
+            px = x + rx * u * math.cos(angle) - (pz - 2) * math.sin(angle);
+            pz = 2 + rx * u * math.sin(angle) + (pz - 2) * math.cos(angle);
+          }
+          return (px, h, pz);
+        }),
+      );
+    }
+    // Correct the circumference at each tape line without scaling adjacent joints.
+    for (final (level, target, span) in <(double, double, double)>[
+      if (torso) ...[(46, chest, 9), (64, waist, 9), (82, hips, 9)],
+      if (isArm) (48, upperArm, 14),
+      if (isLeg) (93, thigh, 19),
+    ]) {
+      final ring = rings[levels.indexOf(level)];
+      double length = 0;
+      for (int i = 0; i < n; i++) {
+        final a = ring[i], b = ring[(i + 1) % n];
+        length += math.sqrt(
+          math.pow(a.$1 - b.$1, 2) + math.pow(a.$3 - b.$3, 2),
+        );
+      }
+      for (int i = 0; i < rings.length; i++) {
+        final delta = (levels[i] - level).abs();
+        if (delta >= span) continue;
+        final f =
+            (target / length - 1) *
+            (.5 + .5 * math.cos(math.pi * delta / span));
+        final line = rings[i];
+        final cx = torso ? 0.0 : line.fold<double>(0, (s, v) => s + v.$1) / n,
+            cz = torso ? 0.0 : line.fold<double>(0, (s, v) => s + v.$3) / n;
+        rings[i] = [
+          for (final (x, y, z) in line) (x + (x - cx) * f, y, z + (z - cz) * f),
+        ];
+      }
+    }
+    result[name] = rings;
+  }
+
+  part("Head", [
+    [0, 0, -1, 0.1, 0.1],
+    [1, 0, -1, 4, 5],
+    [4, 0, -0.7, 7, 8],
+    [9, 0, 0, 8, 9.5],
+    [13, 0, 0.6, 7.5, 9],
+    [17, 0, 1.7, 6.3, 7.8],
+    [19.4, 0, 2.8, 5.8, 6.3],
+    [21.7, 0, 5.6, 3.1, 3.4],
+    [22.4, 0, 6, 0.15, 0.15],
+  ]);
+  part("Neck", [
+    [14, 0, -1, 5, 5],
+    [22, 0, -0.5, 5.1, 5.7],
+    [26, 0, -1, 5.6, 6.4],
+    [32, 0, -1, 10, 8],
+  ]);
+  part("Trunk", [
+    [24, 0, -1, 5, 5],
+    [26.5, 0, -1, S * 0.53, 6.8],
+    [29, 0, -1, S * 0.91, 8.8],
+    [33, 0, -1, S + 1.2, 10.4],
+    [40, 0, 0, C * 0.96, C * 0.67 * depth],
+    [46, 0, 0, C, C * 0.74 * depth],
+    [50, 0, -0.3, C * 0.95, C * 0.68 * depth],
+    [55, 0, -0.2, C * 0.67 + W * 0.29, C * 0.49 + W * 0.19],
+    [60, 0, 0, C * 0.23 + W * 0.76, C * 0.16 + W * 0.61],
+    [64, 0, 0, W, W * 0.78 * depth],
+    [68, 0, 0.2, W * 0.82 + H * 0.19, W * 0.65 + H * 0.15],
+    [74, 0, -0.35, W * 0.21 + H * 0.75, W * 0.18 + H * 0.54 * depth],
+    [78, 0, -0.7, H * 0.97, H * 0.7 * depth],
+    [82, 0, -1, H, H * 0.72 * depth],
+    [86, 0, -0.8, H * 0.88, H * 0.59 * depth],
+    [89, 0, 0, H * 0.47, 6.8],
+    [92, 0, 0, 2, 2],
+  ], torso: true);
+  for (final s in [-1.0, 1.0]) {
+    final side = s > 0 ? "Left" : "Right", b = mass * (0.7 + (0.3 * C) / 17);
+    void limb(String name, List<List<double>> rows, {bool foot = false}) {
+      part(
+        "$side $name",
+        rows.map((r) => [r[0], s * r[1], ...r.skip(2)]).toList(),
+        foot: foot,
+      );
+    }
+
+    final a = S + 1.3;
+    limb("arm", [
+      [28.4, a - 1, -1, 1, 1],
+      [30, a - 0.1, -1, 4 * b, 4.5 * b],
+      [34, a + 0.45, -1, 5.5 * b, 6.1 * b],
+      [38, a + (A - a) * 0.23, -0.4, 5.35 * b, 6 * b],
+      [43, a + (A - a) * 0.39, 0, 4.85 * b, 5 * b],
+      [48, a + (A - a) * 0.59, 0, 4.75 * b, 5.2 * b],
+      [58, A, -1, 3.6 * b, 4.1 * b],
+      [61, A + 0.5, -1, 3.45 * b, 3.8 * b],
+      [66, A + 1, 0, 4 * b, 4.4 * b],
+      [73, A + 2, 1, 3.2 * b, 3.6 * b],
+      [82, A + 3, 2, 2.25 * b, 2.6 * b],
+      [85, A + 3, 2, 2.2 * b, 2.6 * b],
+    ]);
+    limb("palm", [
+      [82, A + 3, 2, 1.9, 2.4],
+      [87, A + 3, 2, 2, 3.9],
+      [91, A + 2.6, 2, 1.8, 3.6],
+      [93, A + 2.5, 2, 1.5, 3],
+    ]);
+    for (var f = 0; f < 4; f++) {
+      final z = 4.7 - f * 1.75, end = 99.0 + [0, 1, 0, -2][f];
+      limb("finger $f", [
+        [91, A + 2.7, z, 1, 0.96],
+        [95, A + 2.3, z, 0.84, 0.82],
+        [end, A + 1.4, z - 0.5, 0.64, 0.65],
+        [end + 0.6, A + 1.3, z - 0.5, 0.12, 0.12],
+      ]);
+    }
+    limb("thumb", [
+      [86, A + 2, 4, 1.3, 1.3],
+      [90, A + 1, 5.4, 1.1, 1.1],
+      [94, A + 0.2, 5.9, 0.7, 0.8],
+      [94.5, A + 0.2, 5.9, 0.1, 0.1],
+    ]);
+    final K = 90 + inseam * 0.48, F = H * 0.48 + 1.5, T = H * 0.49;
+    limb("leg", [
+      [76, T, -1, leg * 0.55, 7],
+      [81, T, -1, leg * 0.99, 9.6],
+      [86, T + 0.15, 0, leg * 1.05, 10.5 * mass],
+      [93, T + 0.14, 0.35, leg * 1.065, 10.1 * mass],
+      [101, T + 0.19, 0.85, leg * 0.98, 9.7 * mass],
+      [K - 12, F - 0.9, 1.4, leg * 0.74, 7.5],
+      [K - 4, F, 1, 5.2, 5.8],
+      [K, F, 1.3, 4.9, 5.5],
+      [K + 5, F, 0, 4.6, 5.3],
+      [K + 14, F + 0.6, -1.5, 5.4 * mass, 6.7 * mass],
+      [L - 14, F + 0.7, -1, 3.9, 4.6],
+      [L - 5, F + 0.7, 0, 2.7, 3.5],
+      [L, F + 0.7, 0, 3, 3.7],
+      [L + 4, F + 0.7, 0, 2.7, 3.3],
+    ]);
+    final l = s > 0 ? left : right, w = width * 0.5, x = F + 0.7;
+    limb(
+      "foot",
+      <List<double>>[
+        [0, x, L + 3, 0.1, 0.1],
+        [0.04, x, L + 2, w * 0.49, 3.2],
+        [0.15, x, L + 1, w * 0.69, 5],
+        [0.32, x + 0.42, L + 1, w * 0.67, 4.9],
+        [0.49, x + 0.62, L + 2, w * 0.69, 3.8],
+        [0.7, x, L + 3, w, 3],
+        [0.79, x - 0.22, L + 3.6, w * 0.91, 2.4],
+        [0.85, x - 0.8, L + 4, w * 0.69, 1.7],
+        [0.88, x - 1.7, L + 4, 0.1, 0.1],
+      ].map((r) => [r.first * l - 4, ...r.skip(1)]).toList(),
+      foot: true,
+    );
+    for (var i = 0; i < 5; i++) {
+      final tx = x + w * [-0.71, -0.24, 0.14, 0.46, 0.72][i],
+          tip = <double>[1, 0.99, 0.958, 0.916, 0.87][i],
+          tw = w * [0.256, 0.19, 0.17, 0.145, 0.125][i];
+      limb(
+        "toe $i",
+        <List<double>>[
+          [0.73, tx, L + 4, 0.8 * tw, 1.2],
+          [tip - 0.068, tx, L + 4, tw, 1.48 - i * 0.13],
+          [tip - 0.025, tx, L + 4, 0.86 * tw, 1.29 - i * 0.12],
+          [tip - 0.007, tx, L + 4, 0.52 * tw, 0.74 - i * 0.07],
+          [tip, tx, L + 4, 0.12, 0.12],
+        ].map((r) => [r.first * l - 4, ...r.skip(1)]).toList(),
+        foot: true,
+      );
+    }
+  }
+  return result;
+}

@@ -9,7 +9,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/providers/auth_provider.dart';
 
-import 'package:azaman/visual/az_tier.dart';
+import 'fit_figure.dart';
+import 'fit_mesh.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 part 'shop_size_matches.dart';
@@ -152,6 +153,7 @@ class _FitPage extends ConsumerStatefulWidget {
 class _FitState extends ConsumerState<_FitPage> {
   late FitCategory _category = widget.initial ?? FitCategory.shirts;
   int _index = 0;
+  int _shape = 0;
   String get _point => _category.points[_index];
   bool _inches = false;
   String get _unit => _inches ? 'in' : 'cm';
@@ -236,6 +238,9 @@ class _FitState extends ConsumerState<_FitPage> {
             : ((double.tryParse(v) ?? 0) * 10).round();
         if (mm != null && mm > 0) _mm[point] = mm;
       }
+      _shape = fitShapes
+          .indexOf(values['shape']?.toString() ?? '')
+          .clamp(0, fitShapes.length - 1);
       _discovery = values['discovery'] == 'yes';
       _legacyStyle = values['Fit and style'] as String? ?? '';
       _fit = values['preference'] as String?;
@@ -261,6 +266,7 @@ class _FitState extends ConsumerState<_FitPage> {
       if (!clear) ...{
         'unit': 'mm',
         'display': _unit,
+        'shape': fitShapes[_shape],
         if (_discovery) 'discovery': 'yes',
         if (_fit != null) 'preference': _fit!,
         if (_legacyStyle.isNotEmpty) 'Fit and style': _legacyStyle,
@@ -403,24 +409,12 @@ class _FitState extends ConsumerState<_FitPage> {
                                     ),
                                 ],
                               ),
-                              ExcludeSemantics(
-                                child: AnimatedSwitcher(
-                                  duration:
-                                      MediaQuery.disableAnimationsOf(context) ||
-                                          azTierOf(context, ref) == AzTier.still
-                                      ? Duration.zero
-                                      : const Duration(milliseconds: 180),
-                                  child: CustomPaint(
-                                    key: ValueKey((_category, _point)),
-                                    size: const Size(244, 140),
-                                    painter: _GuidePainter(
-                                      _category,
-                                      _point,
-                                      ink,
-                                      accent,
-                                    ),
-                                  ),
-                                ),
+                              FitFigure(
+                                point: _point,
+                                values: Map.of(_mm),
+                                shape: _shape,
+                                onShape: (shape) =>
+                                    setState(() => _shape = shape),
                               ),
                               Text(
                                 _guides[_point]!,
@@ -604,141 +598,4 @@ class _FitState extends ConsumerState<_FitPage> {
       ),
     );
   }
-}
-
-class _GuidePainter extends CustomPainter {
-  const _GuidePainter(this.category, this.point, this.ink, this.accent);
-  final FitCategory category;
-  final String point;
-  final Color ink, accent;
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.scale(size.width / 244, size.height / 140);
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..strokeJoin = StrokeJoin.round
-      ..color = ink.withValues(alpha: .72);
-    final p = Path();
-    if (category == FitCategory.shoes) {
-      p.moveTo(30, 46);
-      p.quadraticBezierTo(64, 65, 84, 25);
-      p.lineTo(126, 64);
-      p.quadraticBezierTo(143, 75, 192, 79);
-      p.quadraticBezierTo(218, 79, 218, 104);
-      p.lineTo(26, 104);
-      p.close();
-      p.moveTo(27, 94);
-      p.lineTo(216, 94);
-      for (int i = 0; i < 4; i++) {
-        p.moveTo(86.0 + i * 10, 38.0 + i * 9);
-        p.relativeLineTo(-12, 9);
-      }
-      if (point == 'Foot width') {
-        p.reset();
-        p.addRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTWH(88, 8, 68, 124),
-            const Radius.circular(32),
-          ),
-        );
-        p.addRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTWH(98, 65, 48, 56),
-            const Radius.circular(21),
-          ),
-        );
-      }
-    } else if (category == FitCategory.trousers) {
-      p.moveTo(80, 12);
-      p.lineTo(164, 12);
-      p.lineTo(177, 125);
-      p.lineTo(137, 125);
-      p.lineTo(122, 56);
-      p.lineTo(107, 125);
-      p.lineTo(67, 125);
-      p.close();
-      p.moveTo(79, 24);
-      p.lineTo(165, 24);
-    } else {
-      p.moveTo(100, 12);
-      p.quadraticBezierTo(122, 44, 144, 12);
-      p.lineTo(183, 27);
-      p.lineTo(200, 62);
-      p.lineTo(169, 76);
-      p.lineTo(160, 53);
-      p.lineTo(160, 86);
-      final flare = category == FitCategory.dresses ? 22.0 : 0.0;
-      p.lineTo(160 + flare, 126);
-      p.lineTo(84 - flare, 126);
-      p.lineTo(84, 53);
-      p.lineTo(75, 76);
-      p.lineTo(44, 62);
-      p.lineTo(61, 27);
-      p.close();
-    }
-    canvas.drawPath(p, Paint()..color = ink.withValues(alpha: .055));
-    canvas.drawPath(p, line);
-    if (point == 'Arm length') {
-      // Shoulder point, bent elbow, wrist: the tape follows the arm.
-      const stops = [Offset(183, 27), Offset(220, 68), Offset(202, 114)];
-      final arm = Path()..addPolygon(stops, false);
-      canvas.drawPath(
-        arm,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 20
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..color = ink.withValues(alpha: .12),
-      );
-      canvas.drawPath(
-        arm,
-        line
-          ..color = accent
-          ..strokeWidth = 4,
-      );
-      for (final o in stops) {
-        canvas.drawCircle(o, 5, Paint()..color = accent);
-      }
-      return;
-    }
-    final (a, b) = switch (point) {
-      'Left foot' ||
-      'Right foot' => (const Offset(26, 116), const Offset(218, 116)),
-      'Foot width' => (const Offset(83, 44), const Offset(161, 44)),
-      'Inside leg' => (const Offset(122, 56), const Offset(107, 125)),
-      'Shoulder breadth' => (const Offset(61, 27), const Offset(183, 27)),
-      'Upper arm' => (const Offset(191, 45), const Offset(164, 64)),
-      'Thigh' => (const Offset(124, 66), const Offset(170, 66)),
-      'Hips' when category == FitCategory.trousers => (
-        const Offset(72, 42),
-        const Offset(172, 42),
-      ),
-      'Hips' => (const Offset(69, 108), const Offset(175, 108)),
-      'Waist' when category == FitCategory.trousers => (
-        const Offset(76, 18),
-        const Offset(168, 18),
-      ),
-      'Waist' => (const Offset(80, 86), const Offset(164, 86)),
-      _ => (const Offset(78, 56), const Offset(166, 56)),
-    };
-    canvas.drawLine(
-      a,
-      b,
-      line
-        ..color = accent
-        ..strokeWidth = 4,
-    );
-    for (final o in [a, b]) {
-      canvas.drawCircle(o, 5, Paint()..color = accent);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_GuidePainter old) =>
-      category != old.category ||
-      point != old.point ||
-      ink != old.ink ||
-      accent != old.accent;
 }

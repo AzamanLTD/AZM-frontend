@@ -166,6 +166,59 @@ void main() {
     expect(find.textContaining('fullest part of your thigh'), findsOneWidget);
   });
 
+  testWidgets('Rotating and choosing a shape never replaces measurements', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.binding.setSurfaceSize(const Size(360, 680));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showShopFitNotes(context),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> tap(String label) async {
+      final target = find.text(label).last;
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('Open');
+    await tester.enterText(find.byType(TextField).first, '96.4');
+    await tap('Balanced');
+    await tap('Curved');
+    await tap('Side');
+    await tap('Full body');
+    final turn = find.byKey(const Key('fit-turn'));
+    await tester.ensureVisible(turn);
+    await tester.pumpAndSettle();
+    expect(turn.hitTestable(), findsOneWidget);
+    await tester.drag(turn, const Offset(60, 0));
+    await tester.pumpAndSettle();
+    await tap('Save sizes');
+    await tap('Open');
+    expect(find.text('Curved'), findsOneWidget);
+    expect(find.text('96.4'), findsOneWidget);
+    await tap('Waist');
+    expect(
+      tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+      isEmpty,
+    );
+    await tap('Shoes');
+    expect(find.text('Model shape'), findsNothing);
+    expect(find.byKey(const Key('fit-figure')), findsOneWidget);
+  });
+
   testWidgets('session notes can be saved, reopened and cleared', (
     tester,
   ) async {

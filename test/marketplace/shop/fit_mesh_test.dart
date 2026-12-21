@@ -1,0 +1,54 @@
+import 'dart:math' as math;
+import 'package:azaman/marketplace/shop/fit_mesh.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+double length(Ring r) {
+  double sum = 0;
+  for (int i = 0; i < r.length; i++) {
+    final a = r[i], b = r[(i + 1) % r.length];
+    sum += math.sqrt(math.pow(a.$1 - b.$1, 2) + math.pow(a.$3 - b.$3, 2));
+  }
+  return sum;
+}
+
+void main() {
+  for (final (i, name) in fitShapes.indexed) {
+    test(
+      '$name respects measured tape lines and keeps unset points private',
+      () {
+        final values = Map.unmodifiable(<String, int>{
+          'Bust or chest': 986,
+          'Waist': 812,
+          'Hips': 1123,
+          'Thigh': 634,
+          'Upper arm': 319,
+          'Inside leg': 810,
+          'Arm length': 610,
+        }).cast<String, int>();
+        final mesh = fitMesh(values, i);
+        expect(length(mesh['Trunk']![10]), closeTo(98.6, .01));
+        expect(length(mesh['Trunk']![18]), closeTo(81.2, .01));
+        expect(length(mesh['Trunk']![26]), closeTo(112.3, .01));
+        expect(length(mesh['Left arm']![10]), closeTo(31.9, .01));
+        expect(length(mesh['Right leg']![6]), closeTo(63.4, .01));
+        expect(mesh['Left leg']![24].first.$2 - 90, 81);
+        expect(values.containsKey('Shoulder breadth'), false);
+      },
+    );
+  }
+  test('Feet change independently and use the entered width', () {
+    final m = fitMesh(
+      {'Left foot': 252, 'Right foot': 263, 'Foot width': 101},
+      0,
+      feet: true,
+    );
+    for (final (side, target) in [('Left', 25.2), ('Right', 26.3)]) {
+      final foot = m['$side foot']!;
+      expect(
+        m['$side toe 0']!.last.first.$3 - foot.first.first.$3,
+        closeTo(target, .001),
+      );
+      expect(foot[10][5].$1 - foot[10][15].$1, closeTo(10.1, .001));
+    }
+  });
+}
