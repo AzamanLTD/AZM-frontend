@@ -85,7 +85,11 @@ class _Stores extends ApiClient {
         'items': [
           {'id': 's-$named', 'name': 'Low $named', 'stockQty': 1},
         ],
-        'product': {'id': 's-$named', 'name': 'Low $named', 'stockQty': 3},
+        'product': {
+          'id': method == 'PATCH' ? 'p1' : 's-$named',
+          'name': 'Low $named',
+          'stockQty': 3,
+        },
         'intent': {'id': 'i1', 'method': 'MOMO', 'status': 'WAITING'},
         'addresses': const [],
         'options': const <String, dynamic>{},
@@ -205,6 +209,13 @@ void main() {
         expect(receipt.change, 0);
       },
     );
+    test('a response for a different product cannot confirm a count', () async {
+      final till = TillService(_Stores(), workplaceId: 'east');
+      await expectLater(
+        till.setCount('p2', 3, expectedStockQty: 4),
+        throwsFormatException,
+      );
+    });
     test('every staff call names its store', () async {
       final api = _Stores();
       final scope = ProviderContainer(

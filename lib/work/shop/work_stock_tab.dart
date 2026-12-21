@@ -101,11 +101,13 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _CountSheet(
-        item: item,
-        service: service,
-        tone: widget.tone,
-        canCount: widget.canCount,
+      builder: (_) => SingleChildScrollView(
+        child: _CountSheet(
+          item: item,
+          service: service,
+          tone: widget.tone,
+          canCount: widget.canCount,
+        ),
       ),
     );
     if (!mounted) return;
@@ -320,6 +322,13 @@ class _StockRow extends ConsumerWidget {
                           fontSize: 13,
                         ),
                       ),
+                      Text(
+                        item.reservationLabel,
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -380,11 +389,29 @@ class _CountSheet extends ConsumerStatefulWidget {
 }
 
 class _CountSheetState extends ConsumerState<_CountSheet> {
-  late int _n = widget.item.stock ?? 0;
+  late final _units = TextEditingController(
+    text: widget.item.stock?.toString() ?? '',
+  );
+  int? get _count => int.tryParse(_units.text);
+  static const _max = 1000000;
+  void _step(int change) {
+    final n = (_count ?? 0) + change;
+    if (_busy || n < 0 || n > _max) return;
+    setState(() => _units.text = n.toString());
+  }
+
+  @override
+  void dispose() {
+    _units.dispose();
+    super.dispose();
+  }
+
   bool _busy = false;
   String? _problem;
 
   Future<void> _save() async {
+    final n = _count;
+    if (_busy || n == null || n > _max || n < 0) return;
     setState(() {
       _busy = true;
       _problem = null;
@@ -394,7 +421,7 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
       if (widget.canCount) {
         final saved = await svc.setCount(
           widget.item.id,
-          _n,
+          n,
           expectedStockQty: widget.item.stock,
         );
         HapticFeedback.mediumImpact();
@@ -404,10 +431,10 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
           ).pop('${widget.item.name}: ${saved.stock ?? '—'} saved');
         }
       } else {
-        await svc.sendCount(widget.item.id, _n);
+        await svc.sendCount(widget.item.id, n);
         if (mounted) {
           Navigator.of(context).pop(
-            'Count of $_n sent to a manager. The stock changes when they apply it.',
+            'Count of $n sent to a manager. The stock changes when they apply it.',
           );
         }
       }
@@ -418,7 +445,13 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
         ).pop('Stock changed. Check the item and count again.');
         return;
       }
-      if (mounted) setState(() => _problem = tillErrorText(e));
+      if (mounted) {
+        setState(
+          () => _problem = e is ApiException && e.statusCode < 500
+              ? e.message
+              : 'Count unconfirmed. Check stock before trying again.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -432,7 +465,7 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
       height: 52,
       child: OutlinedButton(
         key: ValueKey(key),
-        onPressed: f,
+        onPressed: _busy ? null : f,
         style: OutlinedButton.styleFrom(
           padding: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
@@ -465,6 +498,18 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
               fontSize: 18,
             ),
           ),
+          Text(
+            widget.item.reservationLabel,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Count only units available to sell. Leave out items set aside for orders.',
+            style: TextStyle(color: colors.textSecondary),
+          ),
           if (widget.item.stock == null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -477,14 +522,29 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              step(HugeIconsStroke.minusSign, 'count-minus', () {
-                if (_n > 0) setState(() => _n--);
-              }),
-              SizedBox(
-                width: 90,
-                child: Text(
-                  '$_n',
+              step(HugeIconsStroke.minusSign, 'count-minus', () => _step(-1)),
+              Expanded(
+                child: TextField(
                   key: const ValueKey('count-value'),
+                  controller: _units,
+                  enabled: !_busy,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    TextInputFormatter.withFunction(
+                      (old, next) =>
+                          RegExp(r'^[0-9]*$').hasMatch(next.text) ? next : old,
+                    ),
+                  ],
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'Units',
+                    hintText: '\u2014',
+                    errorText:
+                        _units.text.isNotEmpty &&
+                            (_count == null || _count! > _max)
+                        ? 'Up to 1,000,000'
+                        : null,
+                  ),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: colors.textPrimary,
@@ -493,11 +553,7 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
                   ),
                 ),
               ),
-              step(
-                HugeIconsStroke.plusSign,
-                'count-plus',
-                () => setState(() => _n++),
-              ),
+              step(HugeIconsStroke.plusSign, 'count-plus', () => _step(1)),
             ],
           ),
           const SizedBox(height: 16),
@@ -509,7 +565,7 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
                 ? 'Save count'
                 : 'Send count to manager',
             tone: widget.tone,
-            onTap: _busy ? null : _save,
+            onTap: _busy || _count == null || _count! > _max ? null : _save,
           ),
           if (_problem != null) ...[
             const SizedBox(height: 10),

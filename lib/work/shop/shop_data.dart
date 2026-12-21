@@ -196,6 +196,7 @@ class StockItem {
     required this.id,
     required this.name,
     this.stock,
+    this.reserved,
     this.threshold,
     this.sku,
     this.photoUrl,
@@ -205,6 +206,10 @@ class StockItem {
 
   /// Null means not counted yet: the row shows "—".
   final int? stock;
+  // The server already deducts these units when an app order is placed.
+  final int? reserved;
+  String get reservationLabel =>
+      'Set aside for orders: ${reserved ?? '\u2014'}';
   final int? threshold;
   final String? sku;
 
@@ -217,6 +222,10 @@ class StockItem {
     id: '${j['id']}',
     name: '${j['name'] ?? ''}',
     stock: j['stockQty'] is num ? (j['stockQty'] as num).toInt() : null,
+    reserved: switch ((j['stockQty'], j['reservedQty'])) {
+      (int stock, int held) when held >= 0 && stock >= 0 => held,
+      _ => null,
+    },
     threshold: j['lowStockThreshold'] is num
         ? (j['lowStockThreshold'] as num).toInt()
         : null,
@@ -467,9 +476,16 @@ class TillService {
       body: {'stockQty': count, 'expectedStockQty': expectedStockQty},
       headers: _headers,
     );
-    return StockItem.fromJson(
-      Map<String, dynamic>.from(_map(res.body)['product'] as Map),
-    );
+    final result = _map(res.body);
+    final product = result['product'];
+    if (res.statusCode != 200 ||
+        result['success'] != true ||
+        product is! Map<String, dynamic> ||
+        product['id'] != productId ||
+        product['stockQty'] != count) {
+      throw const FormatException('Stock update unconfirmed.');
+    }
+    return StockItem.fromJson(product);
   }
 
   /// PROPOSED: a count a cashier cannot apply, sent to a manager.

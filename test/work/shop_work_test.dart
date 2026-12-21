@@ -68,6 +68,16 @@ StaffAccess _access(Set<String> rights) => StaffAccess(
 );
 
 void main() {
+  test('reservations are already deducted and unknown holds stay unknown', () {
+    StockItem row(int? held, {int? stock = 3}) =>
+        StockItem.fromJson({'id': 'a', 'stockQty': stock, 'reservedQty': held});
+    expect(row(5).stock, 3);
+    expect(row(5).reservationLabel, 'Set aside for orders: 5');
+    expect(row(0).reserved, 0);
+    expect(row(null).reserved, isNull);
+    expect(row(5, stock: null).reserved, isNull);
+    expect(row(-1).reserved, isNull);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   const secureStorage = MethodChannel(
     'plugins.it_nomads.com/flutter_secure_storage',
@@ -507,6 +517,21 @@ void main() {
         await _real(tester);
         await _frames(tester, 3);
         expect(find.text('Not counted yet'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('stock-found')));
+        await _frames(tester);
+        final field = find.byKey(const ValueKey('count-value'));
+        expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+        await tester.enterText(field, '1000001');
+        await tester.pump();
+        expect(find.text('Up to 1,000,000'), findsOneWidget);
+        await tester.enterText(field, '120');
+        await tester.pump();
+        expect(tester.widget<TextField>(field).controller!.text, '120');
+        await tester.tap(find.byKey(const ValueKey('count-minus')));
+        await tester.pump();
+        expect(tester.widget<TextField>(field).controller!.text, '119');
+        Navigator.of(tester.element(field)).pop();
+        await _frames(tester);
         expect(
           tester.widget<Text>(find.byKey(const ValueKey('stock-qty-sp5'))).data,
           '—',
