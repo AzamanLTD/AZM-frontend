@@ -205,6 +205,15 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     final product = widget.product;
+    final chartSizes = [
+      for (final g in _groups)
+        if (g.isVariant)
+          for (final option in g.options)
+            if (option.bodySize != null) option,
+    ];
+    final sizeCategory = chartSizes.isEmpty
+        ? fitCategoryFor(product.category)
+        : fitCategoryFor(chartSizes.first.bodySize!.kind);
     final width = MediaQuery.sizeOf(context).width;
     final photoSide = width.clamp(280.0, 520.0);
     final unavailable = shopUnavailableLabel(product);
@@ -327,16 +336,15 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                               ),
                             ),
                           ],
-                          if (_groups.any(
-                            (g) => RegExp(
-                              r'\b(size|sizing|fit|waist|length)\b',
-                              caseSensitive: false,
-                            ).hasMatch(g.name),
-                          ))
+                          if (sizeCategory case final category?)
                             TextButton.icon(
-                              onPressed: () => showShopFitNotes(context),
+                              onPressed: () => showShopFitNotes(
+                                context,
+                                category: category,
+                                sizes: chartSizes,
+                              ),
                               icon: const Icon(HugeIconsStroke.settings02),
-                              label: const Text('My fit notes'),
+                              label: const Text('My sizes'),
                             ),
                           for (final g in _groups) ...[
                             const SizedBox(height: AzSpace.xl),

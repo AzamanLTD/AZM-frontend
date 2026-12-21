@@ -166,9 +166,9 @@ void main() {
     for (var i = 0; i < 12; i++) {
       await tester.pump(const Duration(milliseconds: 120));
     }
-    expect(find.bySemanticsLabel('My fit notes'), findsOneWidget);
+    expect(find.bySemanticsLabel('My sizes'), findsOneWidget);
     expect(find.byKey(const ValueKey('marketplace-mix-entry')), findsNothing);
-    Navigator.of(tester.element(find.bySemanticsLabel('My fit notes'))).pop();
+    Navigator.of(tester.element(find.bySemanticsLabel('My sizes'))).pop();
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();

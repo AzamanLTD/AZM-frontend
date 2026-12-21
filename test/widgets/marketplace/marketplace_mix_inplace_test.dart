@@ -16,6 +16,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import '../../support/money_access_test_support.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -100,6 +101,7 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        unlockedMoneyAccess(),
         businessSearchProvider.overrideWith((ref) => search),
         marketplaceMixGatewayProvider.overrideWithValue(gateway),
       ],
@@ -131,7 +133,9 @@ void main() {
         find.byKey(const ValueKey('personal-marketplace')),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('market-store-scan')), findsOneWidget);
+      expect(find.byKey(const Key('market-presence')), findsOneWidget);
+      expect(find.text('Scan a store code'), findsNothing);
+      expect(find.byKey(const Key('market-store-scan')), findsNothing);
       expect(find.byKey(const ValueKey('marketplace-mix-entry')), findsNothing);
       expect(
         find.byKey(const ValueKey('marketplace_results_list')),

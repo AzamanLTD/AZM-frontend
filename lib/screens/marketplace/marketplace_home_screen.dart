@@ -25,8 +25,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:azaman/marketplace/shop/shop_fit_notes.dart';
 import 'package:azaman/theme/print_field.dart';
-import 'package:azaman/screens/qr_scanner_screen.dart';
+import 'package:azaman/providers/presence_session_controller.dart'
+    show presenceVisibleProvider;
+import 'package:azaman/services/presence/presence_scanner.dart';
 import 'package:azaman/widgets/home/nearby_presence_card.dart';
+import 'package:azaman/providers/money_access_provider.dart'
+    show moneyAccessProvider;
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -1471,7 +1475,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           if (_entranceVertical == PortholeVertical.shop)
             _iconAction(
               icon: HugeIconsStroke.settings02,
-              semanticLabel: 'My fit notes',
+              semanticLabel: 'My sizes',
               onTap: () => showShopFitNotes(context),
               colors: colors,
             )
@@ -1648,7 +1652,12 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   }
 
   Widget _personalHub(AzamanColors colors) {
-    final nearby = nearbyPresenceCard(ref, context);
+    final unlocked = !ref.watch(moneyAccessProvider).isLocked;
+    final available =
+        unlocked &&
+        ref.watch(presenceVisibleProvider) &&
+        ref.watch(presenceScannerProvider) is! PlatformPresenceScanner;
+    final nearby = available ? nearbyPresenceCard(ref, context) : null;
     final itemCount = ref.watch(cartProvider.select((cart) => cart.itemCount));
     final following = ref.watch(followingListProvider);
     return PrintField(
@@ -1661,59 +1670,39 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           bottom: navBandClearance(context) + kNavBandGap,
         ),
         children: [
-          if (nearby != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-              child: Material(
-                color: colors.surface,
-                borderRadius: BorderRadius.circular(22),
-                child: ListTile(
-                  leading: Icon(nearby.icon, color: colors.accent),
-                  title: Text(
-                    nearby.title,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  subtitle: Text(
-                    nearby.subtitle,
-                    style: TextStyle(color: colors.textSecondary),
-                  ),
-                  onTap: nearby.onTap,
-                ),
-              ),
-            ),
+          // Locked users see only the feature description. Never expose a branch or start a scan.
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
             child: Material(
               color: colors.card,
               borderRadius: BorderRadius.circular(24),
               child: ListTile(
-                key: const Key('market-store-scan'),
+                key: const Key('market-presence'),
                 leading: Icon(
-                  HugeIconsStroke.qrCodeScan,
-                  color: colors.textPrimary,
+                  nearby?.icon ?? HugeIconsStroke.radar03,
+                  color: colors.accent,
                 ),
                 title: Text(
-                  'Scan a store code',
+                  nearby?.title ?? 'Azaman Presence',
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 subtitle: Text(
-                  'Open a store from its Azaman QR sign',
+                  nearby?.subtitle ??
+                      (available
+                          ? 'No store device detected nearby.'
+                          : 'Find participating stores by Bluetooth. Device detection is not available yet.'),
                   style: TextStyle(color: colors.textSecondary),
                 ),
-                onTap: () async {
-                  final path = await Navigator.of(context).push<String>(
-                    MaterialPageRoute(
-                      builder: (_) => const QrScannerScreen.pickStore(),
-                    ),
-                  );
-                  if (mounted && path != null) context.push(path);
-                },
+                onTap:
+                    nearby?.onTap ??
+                    (available
+                        ? () => ref
+                              .read(nearbyPresenceControllerProvider.notifier)
+                              .requestScan(explicit: true)
+                        : null),
               ),
             ),
           ),

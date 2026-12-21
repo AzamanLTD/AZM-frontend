@@ -144,6 +144,26 @@ void main() {
   setUp(() => AppConfig.setPresenceOverrideForTest(true));
   tearDown(() => AppConfig.setPresenceOverrideForTest(null));
 
+  test(
+    'store discovery only calls discover and cannot start a session',
+    () async {
+      final client = _Client({
+        'POST /presence/discover': (
+          200,
+          <String, dynamic>{'success': true, 'candidates': <dynamic>[]},
+        ),
+      });
+      final result = await HttpPresenceGateway(client).resolve(
+        discoveryOnly: true,
+        challengeId: 'challenge',
+        nonce: 'nonce',
+        observations: const [],
+      );
+      expect(result.session, isNull);
+      expect(result.presenceToken, isNull);
+      expect(client.calls.single.path, '/presence/discover');
+    },
+  );
   group('status', () {
     test('GET /presence/status reads enabled and consentVersion', () async {
       final client = _Client({

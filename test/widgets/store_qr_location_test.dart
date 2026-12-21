@@ -1,10 +1,10 @@
-import 'package:azaman/screens/qr_scanner_screen.dart';
+import 'package:azaman/router/pending_deep_link.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('only canonical store codes open a storefront', () {
     expect(
-      storeQrLocation('https://azaman.me/business/BIZ-42'),
+      storefrontLink('https://azaman.me/business/BIZ-42'),
       '/business/BIZ-42',
     );
     for (final value in [
@@ -16,7 +16,7 @@ void main() {
       '@friend',
       'azaman://id/123',
     ]) {
-      expect(storeQrLocation(value), isNull, reason: value);
+      expect(storefrontLink(value), isNull, reason: value);
     }
   });
 }

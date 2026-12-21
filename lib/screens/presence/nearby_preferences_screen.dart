@@ -11,6 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/presence_preferences_provider.dart';
+import 'package:azaman/providers/nearby_presence_controller.dart';
+import 'package:azaman/services/presence/presence_gateway.dart';
 import 'package:azaman/providers/presence_session_controller.dart';
 
 class NearbyPreferencesScreen extends ConsumerWidget {
@@ -26,20 +28,74 @@ class NearbyPreferencesScreen extends ConsumerWidget {
         children: [
           SwitchListTile(
             value: prefs.nearbyDiscovery,
-            onChanged: (value) {
-              notifier.setNearbyDiscovery(value);
-              // Off here is off at the server too, which ends any open
-              // presence session. Turning it on goes through the consent
-              // sheet behind the Home Presence button.
+            onChanged: (value) async {
               if (!value) {
-                ref
-                    .read(presenceSessionControllerProvider.notifier)
-                    .syncDiscoveryOff();
+                ref.read(nearbyPresenceControllerProvider.notifier).cancel();
+                await notifier.setNearbyDiscovery(false);
+                if (context.mounted)
+                  await ref
+                      .read(presenceSessionControllerProvider.notifier)
+                      .syncDiscoveryOff();
+                return;
+              }
+              final status = ref.read(presenceStatusProvider).valueOrNull;
+              if (!ref.read(presenceVisibleProvider) || status == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Store detection is currently unavailable.'),
+                  ),
+                );
+                return;
+              }
+              final agreed = await showDialog<bool>(
+                context: context,
+                builder: (dialog) => AlertDialog(
+                  title: const Text('Find stores using Bluetooth?'),
+                  content: const Text(
+                    'While Marketplace is open, Azaman can send nearby store device identifiers and signal strength bands to match registered branches. This does not check you in or share your profile with a store. Turn it off here anytime.',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialog, false),
+                      child: const Text('Not now'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(dialog, true),
+                      child: const Text('Allow discovery'),
+                    ),
+                  ],
+                ),
+              );
+              if (!context.mounted ||
+                  agreed != true ||
+                  !ref.read(presenceVisibleProvider))
+                return;
+              try {
+                final gateway = ref.read(presenceApiGatewayProvider);
+                final current = await gateway.fetchPreferences();
+                if (!context.mounted || !ref.read(presenceVisibleProvider))
+                  return;
+                final saved = await gateway.savePreferences(
+                  current.copyWith(
+                    nearbyDiscovery: true,
+                    consentVersion: status.consentVersion,
+                  ),
+                );
+                if (!saved.allowsDiscovery(status.consentVersion))
+                  throw StateError('Consent not recorded');
+                if (context.mounted) await notifier.setNearbyDiscovery(true);
+              } catch (_) {
+                if (context.mounted)
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Could not enable discovery. Try again.'),
+                    ),
+                  );
               }
             },
             title: const Text('Discover stores near me'),
             subtitle: const Text(
-              'Notices a participating store when you choose to check. '
+              'Finds participating stores while Marketplace is open. '
               'Off by default.',
             ),
           ),

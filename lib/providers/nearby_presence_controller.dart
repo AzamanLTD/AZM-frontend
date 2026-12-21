@@ -249,11 +249,12 @@ class NearbyPresenceController extends StateNotifier<NearbyPresenceState> {
     // STALE GUARD: a newer scan started (or we cancelled) while this one ran.
     if (!mounted || generation != _generation) return false;
 
-    return _applyOutcome(outcome, explicit: explicit);
+    return _applyOutcome(outcome, explicit: explicit, generation: generation);
   }
 
   Future<bool> _applyOutcome(
     PresenceScanOutcome outcome, {
+    required int generation,
     required bool explicit,
   }) async {
     switch (outcome) {
@@ -307,26 +308,28 @@ class NearbyPresenceController extends StateNotifier<NearbyPresenceState> {
         state = const PresenceResolving();
         try {
           final challenge = await _gateway.requestChallenge();
-          if (!mounted) return false;
+          if (!mounted || generation != _generation) return false;
           // The nonce proves possession of the issued challenge. Sending
           // only the id would prove nothing; the server hashes the nonce it
           // issued and consumes the challenge atomically on success.
           final result = await _gateway.resolve(
+            discoveryOnly: true,
             challengeId: challenge.challengeId,
             nonce: challenge.nonce,
             observations: eligible,
             trigger: explicit ? PresenceTrigger.manual : PresenceTrigger.auto,
           );
-          if (!mounted) return false;
+          if (!mounted || generation != _generation) return false;
           return _applyCandidates(result.candidates, explicit: explicit);
         } on PresenceUnavailableException {
+          if (!mounted || generation != _generation) return false;
           _emit(
             const PresenceBlocked(PresenceBlockReason.featureFlagOff),
             PresenceBlockReason.featureFlagOff,
           );
           return false;
         } catch (e) {
-          if (!mounted) return false;
+          if (!mounted || generation != _generation) return false;
           state = PresenceError('$e');
           return false;
         }

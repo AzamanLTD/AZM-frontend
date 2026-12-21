@@ -19,7 +19,6 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:azaman/router/pending_deep_link.dart' show marketplaceLocation;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -35,20 +34,10 @@ import 'package:azaman/services/recipient_discovery_service.dart'
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
 
-String? storeQrLocation(String payload) {
-  final uri = Uri.tryParse(payload.trim());
-  if (uri == null || uri.hasQuery || uri.hasFragment) return null;
-  final path = marketplaceLocation(uri);
-  return path != null && path.startsWith('/business/') ? path : null;
-}
-
 class QrScannerScreen extends ConsumerStatefulWidget {
   /// Default mode: the audited add-friend flow (search → confirm sheet →
   /// friend request), unchanged.
-  const QrScannerScreen({super.key})
-    : pickUsername = false,
-      pickTable = false,
-      pickStore = false;
+  const QrScannerScreen({super.key}) : pickUsername = false, pickTable = false;
 
   /// pickUsername mode: the SAME audited person-identity payload contract
   /// (`azaman://user/{username}` / `@username`), but the scanner pops with
@@ -59,23 +48,15 @@ class QrScannerScreen extends ConsumerStatefulWidget {
   /// codes and dine-in table codes are rejected exactly as in add-friend
   /// mode: they are not a person-identity payload.
   const QrScannerScreen.pickUsername({super.key})
-    : pickStore = false,
-      pickUsername = true,
+    : pickUsername = true,
       pickTable = false;
 
   /// pickTable mode: a restaurant table's code (`https://azaman.app/t/…`).
   /// Pops with the table's token; any other code is refused.
   const QrScannerScreen.pickTable({super.key})
-    : pickStore = false,
-      pickUsername = false,
+    : pickUsername = false,
       pickTable = true;
 
-  const QrScannerScreen.pickStore({super.key})
-    : pickStore = true,
-      pickUsername = false,
-      pickTable = false;
-
-  final bool pickStore;
   final bool pickUsername;
   final bool pickTable;
 
@@ -109,20 +90,6 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen> {
     // Prevent duplicate processing of same code
     if (rawValue == _lastScanned) return;
     _lastScanned = rawValue;
-
-    if (widget.pickStore) {
-      final location = storeQrLocation(rawValue);
-      if (location == null) {
-        _showSnack('Scan an Azaman store code.');
-        Future.delayed(const Duration(seconds: 2), () {
-          if (mounted) _lastScanned = null;
-        });
-        return;
-      }
-      _isProcessing = true;
-      Navigator.of(context).pop(location);
-      return;
-    }
 
     if (widget.pickTable) {
       final token = eatTableToken(rawValue);
@@ -398,7 +365,7 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen> {
         backgroundColor: Colors.black,
         elevation: 0,
         title: Text(
-          widget.pickStore ? 'Scan a store code' : 'Scan QR Code',
+          'Scan QR Code',
           style: TextStyle(
             color: colors.textPrimary,
             fontSize: 17,
@@ -440,8 +407,6 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen> {
                 child: Text(
                   _isProcessing
                       ? 'Processing...'
-                      : widget.pickStore
-                      ? 'Point the camera at the store QR code'
                       : 'Point camera at an Azaman QR code',
                   style: const TextStyle(color: Colors.white70, fontSize: 13),
                 ),

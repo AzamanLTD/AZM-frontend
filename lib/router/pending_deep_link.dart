@@ -96,3 +96,11 @@ String? marketplaceLocation(Uri uri) {
     queryParameters: id == null || id.isEmpty ? null : {kind: id},
   ).toString();
 }
+
+/// Plain store links never contain a product, booking or checkout action.
+String? storefrontLink(String text) {
+  final uri = Uri.tryParse(text);
+  if (uri == null || uri.hasQuery || uri.hasFragment) return null;
+  final path = marketplaceLocation(uri);
+  return path != null && path.startsWith('/business/') ? path : null;
+}

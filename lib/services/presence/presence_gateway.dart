@@ -471,6 +471,7 @@ abstract class PresenceApiGateway {
   /// [observations] may be empty: the server still places the member from
   /// venue signals and [gps].
   Future<PresenceResolveResult> resolve({
+    bool discoveryOnly = false,
     required String challengeId,
     required String nonce,
     required List<BeaconObservation> observations,
@@ -602,6 +603,7 @@ class HttpPresenceGateway implements PresenceApiGateway {
 
   @override
   Future<PresenceResolveResult> resolve({
+    bool discoveryOnly = false,
     required String challengeId,
     required String nonce,
     required List<BeaconObservation> observations,
@@ -615,7 +617,10 @@ class HttpPresenceGateway implements PresenceApiGateway {
       gps: gps,
       trigger: trigger,
     );
-    final res = await _client.post('/presence/resolve', body);
+    final res = await _client.post(
+      discoveryOnly ? '/presence/discover' : '/presence/resolve',
+      body,
+    );
     return presenceResolveResultFromJson(_decode(res));
   });
 
@@ -784,6 +789,7 @@ class FakePresenceGateway implements PresenceApiGateway {
 
   @override
   Future<PresenceResolveResult> resolve({
+    bool discoveryOnly = false,
     required String challengeId,
     required String nonce,
     required List<BeaconObservation> observations,
@@ -804,6 +810,7 @@ class FakePresenceGateway implements PresenceApiGateway {
     if (failResolve) {
       throw const PresenceUnavailableException('resolve failed');
     }
+    if (discoveryOnly) return PresenceResolveResult(candidates);
     _current = session;
     return PresenceResolveResult(
       candidates,
