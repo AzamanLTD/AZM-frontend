@@ -10,6 +10,8 @@ import 'package:flutter/material.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'porthole_row.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/marketplace_search_provider.dart';
 
@@ -20,6 +22,52 @@ import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/visual/az_tier.dart';
 
+/// Keep one selection in memory and forget it on sign-out or account change.
+final lastMarketplaceVertical = StateProvider<PortholeVertical?>((ref) {
+  ref.watch(authProvider.select((a) => a.isAuthenticated ? a.user?.id : null));
+  return null;
+});
+
+class ResumeMarketplaceVertical extends ConsumerWidget {
+  const ResumeMarketplaceVertical({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final last = ref.watch(lastMarketplaceVertical);
+    if (last == null) return const SizedBox.shrink();
+    final colors = ref.watch(themeProvider).colors;
+    return ListTile(
+      title: Text(
+        'Return to ${last.label}',
+        style: TextStyle(
+          color: colors.textPrimary,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      trailing: IconButton(
+        icon: const Icon(HugeIconsStroke.cancel01),
+        tooltip: 'Forget last category',
+        color: colors.textSecondary,
+        onPressed: () =>
+            ref.read(lastMarketplaceVertical.notifier).state = null,
+      ),
+      onTap: () {
+        final box = context.findRenderObject() as RenderBox;
+        openPortholeVertical(
+          context,
+          vertical: last,
+          tier: azTierOf(context, ref),
+          isDark: colors.isDark,
+          origin: Rect.fromCenter(
+            center: box.localToGlobal(box.size.center(Offset.zero)),
+            width: 48,
+            height: 48,
+          ),
+        );
+      },
+    );
+  }
+}
+
 Future<void> openPortholeVertical(
   BuildContext context, {
   required PortholeVertical vertical,
@@ -29,9 +77,14 @@ Future<void> openPortholeVertical(
 }) {
   // Normally already loaded by the row; this only covers a cold start.
   if (tier == AzTier.full) PortholeShaders.warmUp();
-  final parent = vertical.wire == null
+  // Read before constructing the override. A cold hub has never searched,
+  // so resolving the same provider inside its factory creates a cycle.
+  final search = vertical.wire == null
       ? null
-      : ProviderScope.containerOf(context, listen: false);
+      : ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).read(businessSearchProvider.notifier);
   return Navigator.of(context).push<void>(
     PortholeDiveRoute<void>(
       vertical: vertical,
@@ -48,12 +101,13 @@ Future<void> openPortholeVertical(
                   (ref) => MarketplaceSearchNotifier(ref),
                 ),
                 businessSearchProvider.overrideWith(
-                  (ref) => parent!
-                      .read(businessSearchProvider.notifier)
-                      .newSession(),
+                  (ref) => search!.newSession(),
                 ),
               ],
-              child: MarketplaceHomeScreen(initialCategory: vertical.wire),
+              child: MarketplaceHomeScreen(
+                categoriesInNavigation: true,
+                initialCategory: vertical.wire,
+              ),
             ),
     ),
   );
@@ -127,6 +181,7 @@ Future<void> showMarketplaceCategories(
     ),
   );
   if (pick == null || !context.mounted) return;
+  ref.read(lastMarketplaceVertical.notifier).state = pick.$1;
   openPortholeVertical(
     context,
     vertical: pick.$1,

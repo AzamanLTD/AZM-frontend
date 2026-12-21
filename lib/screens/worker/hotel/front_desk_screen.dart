@@ -2,9 +2,7 @@
 // FRONT DESK — the hotel's day on a receptionist's phone, in the work hub.
 //
 //   • Arriving: check a guest in by scanning their code (the check-in
-//     scanner), or by looking at their photo ID and typing their AZM-ID. A
-//     stay paid in the app keeps its payment held until the guest confirms
-//     it was them.
+//     scanner), or by looking at their photo ID and typing their AZM-ID.
 //   • Leaving: check out. An open room bill stops it; the server says so.
 //   • In the hotel: move a guest to another room, or report a problem with
 //     the room.
@@ -26,6 +24,16 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
+String arrivalRoomLabel(String? status) => switch (status) {
+  'AVAILABLE' => 'Ready',
+  'OCCUPIED' => 'Occupied',
+  'DIRTY' => 'Needs cleaning',
+  'CLEANING' => 'Cleaning',
+  'MAINTENANCE' => 'Maintenance',
+  'RESERVED' => 'Reserved',
+  _ => '\u2014',
+};
+
 const _scanner = '/marketplace/business/checkin';
 
 const _months = [
@@ -45,6 +53,34 @@ const _months = [
 
 String _date(DateTime? d) =>
     d == null ? '' : '${d.day} ${_months[d.month - 1]}';
+
+Future<void> openStayCheckIn(
+  BuildContext context,
+  FrontDeskStay stay,
+  VoidCallback reload, {
+  Color? accent,
+}) async {
+  final scope = ProviderScope.containerOf(context, listen: false);
+  final how = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    shape: const ContinuousRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
+    ),
+    builder: (ctx) => UncontrolledProviderScope(
+      container: scope,
+      child: stayActionSheet(ctx, accent, _CheckInSheet(stay: stay)),
+    ),
+  );
+  if (!context.mounted) return;
+  if (how == 'scan') {
+    await context.push(_scanner);
+    if (context.mounted) reload();
+  } else if (how != null) {
+    showStaffNote(context, how, aboveWorkNav: accent != null);
+    reload();
+  }
+}
 
 class FrontDeskScreen extends ConsumerStatefulWidget {
   const FrontDeskScreen({super.key, this.today});
@@ -245,24 +281,7 @@ class _StayCardState extends ConsumerState<_StayCard> {
 
   void _reload() => ref.invalidate(frontDeskDayProvider(widget.day));
 
-  Future<void> _checkIn() async {
-    final how = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      shape: const ContinuousRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
-      ),
-      builder: (_) => _CheckInSheet(stay: widget.stay),
-    );
-    if (!mounted) return;
-    if (how == 'scan') {
-      await context.push(_scanner);
-      if (mounted) _reload();
-    } else if (how != null) {
-      showStaffNote(context, how);
-      _reload();
-    }
-  }
+  Future<void> _checkIn() => openStayCheckIn(context, widget.stay, _reload);
 
   Future<void> _checkOut() async {
     final s = widget.stay;
@@ -310,13 +329,17 @@ class _StayCardState extends ConsumerState<_StayCard> {
   }
 
   Future<void> _move() async {
+    final scope = ProviderScope.containerOf(context, listen: false);
     final moved = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       shape: const ContinuousRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
       ),
-      builder: (_) => _MoveSheet(stay: widget.stay),
+      builder: (_) => UncontrolledProviderScope(
+        container: scope,
+        child: _MoveSheet(stay: widget.stay),
+      ),
     );
     if (moved != null && mounted) {
       showStaffNote(context, '${widget.stay.guest} is now in room $moved.');
@@ -333,6 +356,8 @@ class _StayCardState extends ConsumerState<_StayCard> {
     final inHouse = s.status == 'CHECKED_IN';
     final lines = <String>[
       s.roomLabel,
+      if (widget.kind == _Kind.arriving && s.room != null)
+        arrivalRoomLabel(s.room?.status),
       if (s.partySize != null && s.partySize! > 1) '${s.partySize} guests',
       if (s.start != null && s.end != null)
         '${_date(s.start)} – ${_date(s.end)}',
@@ -370,7 +395,9 @@ class _StayCardState extends ConsumerState<_StayCard> {
               spacing: AzSpace.sm,
               runSpacing: AzSpace.sm,
               children: [
-                if (widget.kind == _Kind.arriving && confirmed)
+                if (widget.kind == _Kind.arriving &&
+                    confirmed &&
+                    (s.room?.status == null || s.room?.status == "AVAILABLE"))
                   StaffPill(
                     key: ValueKey('stay-checkin-${s.id}'),
                     label: 'Check in',
@@ -444,7 +471,7 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
       if (!mounted) return;
       Navigator.of(context).pop(
         held
-            ? '${widget.stay.guest} is checked in. They are asked to confirm it was them before the payment comes to the hotel.'
+            ? '${widget.stay.guest} is checked in. They are asked to confirm it was them.'
             : '${widget.stay.guest} is checked in.',
       );
     } catch (e) {
@@ -462,7 +489,7 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
     final scheme = Theme.of(context).colorScheme;
     final s = widget.stay;
     final ready = _looked && _id.text.trim().isNotEmpty && !_busy;
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         AzSpace.lg,
         AzSpace.lg,
@@ -483,6 +510,10 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
           FilledButton.icon(
             key: const Key('checkin-scan'),
             style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 52),
+              visualDensity: VisualDensity.standard,
+              backgroundColor: scheme.primary,
+              foregroundColor: scheme.onPrimary,
               shape: ContinuousRectangleBorder(
                 borderRadius: BorderRadius.circular(28),
               ),
@@ -532,6 +563,9 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
           OutlinedButton(
             key: const Key('checkin-by-id'),
             style: OutlinedButton.styleFrom(
+              minimumSize: const Size(48, 52),
+              visualDensity: VisualDensity.standard,
+              foregroundColor: scheme.primary,
               shape: ContinuousRectangleBorder(
                 borderRadius: BorderRadius.circular(28),
               ),

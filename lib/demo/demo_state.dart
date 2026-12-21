@@ -97,10 +97,14 @@ class DemoState extends ChangeNotifier {
   /// Work mode: when on, the demo server says the member is an employee, so
   /// the Workplace rows and the worker hub open populated. Off by default,
   /// like a customer who works nowhere. Kept for the session.
+  final shiftCovers = <String, Map<String, dynamic>>{};
+  final teamThreads = <String, List<Map<String, dynamic>>>{};
   bool _workMode = false;
   bool get workMode => _workMode;
   set workMode(bool value) {
     if (_workMode == value) return;
+    shiftCovers.clear();
+    teamThreads.clear();
     _workMode = value;
     notifyListeners();
   }
@@ -113,6 +117,8 @@ class DemoState extends ChangeNotifier {
   bool get workStaffRole => _workStaffRole;
   set workStaffRole(bool value) {
     if (_workStaffRole == value) return;
+    shiftCovers.clear();
+    teamThreads.clear();
     _workStaffRole = value;
     notifyListeners();
   }
@@ -172,6 +178,8 @@ class DemoState extends ChangeNotifier {
     _network = DemoNetwork.normal;
     _failNext = false;
     _launchEdition = false;
+    shiftCovers.clear();
+    teamThreads.clear();
     _workMode = false;
     _workStaffRole = false;
     _unlockPin = kDemoUnlockPin;

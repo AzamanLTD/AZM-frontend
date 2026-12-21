@@ -118,9 +118,9 @@ class WorkClockScreen extends ConsumerWidget {
         case WorkPhase.clockInRefused:
           title = 'Not clocked in';
           sub = role;
-          upper = _BigIcon(
+          upper = const _BigIcon(
             icon: HugeIconsStroke.alert02,
-            color: const Color(0xFFE8A33D),
+            color: Color(0xFFE8A33D),
           );
           lower = [
             WorkNote(
@@ -176,7 +176,7 @@ class WorkClockScreen extends ConsumerWidget {
                 _Line(
                   colors: colors,
                   icon: HugeIconsStroke.sun01,
-                  text: 'Work look on, calmer surfaces',
+                  text: role.isEmpty ? name : role,
                 ),
                 _Line(
                   colors: colors,
@@ -186,54 +186,15 @@ class WorkClockScreen extends ConsumerWidget {
                 _Line(
                   colors: colors,
                   icon: HugeIconsStroke.clock01,
-                  text: 'Hours count from the server time',
+                  text: 'Your hours start at the confirmed time.',
                   last: true,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            _Card(
-              colors: colors,
-              children: [
-                Row(
-                  children: [
-                    WorkBadge(
-                      vertical: w?.vertical ?? '',
-                      size: 44,
-                      fill: tone.upper,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Work avatar',
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14,
-                            ),
-                          ),
-                          Text(
-                            'Your uniform avatar comes with the character update. Until then your own picture shows.',
-                            style: TextStyle(
-                              color: colors.textSecondary,
-                              fontSize: 12,
-                              height: 1.3,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                 ),
               ],
             ),
             const SizedBox(height: 14),
             WorkButton(
               key: const ValueKey('work-clock-go-today'),
-              label: 'Go to Today',
+              label: 'Return to Work',
               tone: tone,
               onTap: () => Navigator.of(context).pop(),
             ),
@@ -260,9 +221,9 @@ class WorkClockScreen extends ConsumerWidget {
         case WorkPhase.clockOutQueued:
           title = 'Clock-out not sent';
           sub = 'Your shift stays open until the server confirms';
-          upper = _BigIcon(
+          upper = const _BigIcon(
             icon: HugeIconsStroke.wifiOff01,
-            color: const Color(0xFFB9C6DD),
+            color: Color(0xFFB9C6DD),
           );
           lower = [
             WorkNote(
@@ -376,9 +337,9 @@ class WorkClockScreen extends ConsumerWidget {
           // The server refused the clock-out, or it is back to on shift.
           title = 'Shift not ended';
           sub = role;
-          upper = _BigIcon(
+          upper = const _BigIcon(
             icon: HugeIconsStroke.alert02,
-            color: const Color(0xFFE8A33D),
+            color: Color(0xFFE8A33D),
           );
           lower = [
             WorkNote(

@@ -1,6 +1,8 @@
 // =============================================================================
 // MY ROOMS — a housekeeper's day on the phone, in the work hub.
 //
+//   • Sent back: my cleans that failed their inspection, first, with what the
+//     inspector wrote. Done again the same way as any task.
 //   • Yours: the tasks given to me or that I took, most urgent first. Start
 //     one, then mark it done with a note and an "after" photo if I want.
 //     A guest's request keeps the guest's words; my note is added to them.
@@ -9,6 +11,9 @@
 //   • Done today.
 //   • Any room: "Problem" reports what is wrong, with a photo, as a repair
 //     task on the same board.
+//   • Inside Work mode ([RoomAssignments.workTone]) the same tasks lead with
+//     one big room: sent back first, then a guest's urgent request, then the
+//     rest of mine, then the ones to take. Everything else is a compact row.
 //
 // services/hotel_staff_service.dart; the server is services/hotelStaffService.
 // =============================================================================
@@ -20,11 +25,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/worker/hotel/hotel_work_pieces.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/work/work_ui.dart';
 
 class MyRoomsScreen extends ConsumerWidget {
   const MyRoomsScreen({super.key});
@@ -48,48 +55,16 @@ class MyRoomsScreen extends ConsumerWidget {
       ),
       lower: (context, tone) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-        child: rooms.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.all(AzSpace.xxl),
-            child: Center(child: CircularProgressIndicator()),
-          ),
-          error: (e, _) => StaffEmpty(
-            tone: tone,
-            text: staffSaid(e, 'Your rooms did not load. Pull to try again.'),
-          ),
-          data: (d) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              StaffHeading(title: 'Yours', tone: tone, count: d.mine.length),
-              if (d.mine.isEmpty)
-                StaffEmpty(tone: tone, text: 'Nothing given to you right now.'),
-              for (final t in d.mine) _TaskCard(task: t, tone: tone),
-              StaffHeading(
-                title: 'Nobody has these yet',
-                tone: tone,
-                count: d.open.length,
-              ),
-              if (d.open.isEmpty)
-                StaffEmpty(tone: tone, text: 'Every task has someone.'),
-              for (final t in d.open) _TaskCard(task: t, tone: tone),
-              if (d.doneToday.isNotEmpty) ...[
-                StaffHeading(
-                  title: 'Done today',
-                  tone: tone,
-                  count: d.doneToday.length,
-                ),
-                for (final t in d.doneToday) _TaskCard(task: t, tone: tone),
-              ],
-            ],
-          ),
-        ),
+        child: RoomAssignments(rooms: rooms, tone: tone),
       ),
     );
   }
 
   static String _summary(MyRooms d) {
+    final sentBack = d.sentBack.length;
     final parts = <String>[
-      '${d.mine.length} for you',
+      if (sentBack > 0) '$sentBack sent back',
+      '${d.assigned.length} for you',
       if (d.open.isNotEmpty) '${d.open.length} to take',
       if (d.doneToday.isNotEmpty) '${d.doneToday.length} done today',
     ];
@@ -97,10 +72,215 @@ class MyRoomsScreen extends ConsumerWidget {
   }
 }
 
+class RoomAssignments extends StatelessWidget {
+  const RoomAssignments({
+    super.key,
+    required this.rooms,
+    required this.tone,
+    this.workTone,
+  });
+  final AsyncValue<MyRooms> rooms;
+  final AzTwoTone tone;
+
+  /// Set inside Work mode: the lower body in Work's own layout and colours.
+  /// The Work header above it carries the title and the summary.
+  final WorkTone? workTone;
+
+  @override
+  Widget build(BuildContext context) {
+    final work = workTone;
+    return work == null
+        ? _standalone()
+        : _WorkRooms(rooms: rooms, tone: tone, work: work);
+  }
+
+  Widget _standalone() => rooms.when(
+    loading: () => const Padding(
+      padding: EdgeInsets.all(AzSpace.xxl),
+      child: Center(child: CircularProgressIndicator()),
+    ),
+    error: (e, _) => StaffEmpty(
+      tone: tone,
+      text: staffSaid(e, 'Your rooms did not load. Pull to try again.'),
+    ),
+    data: (d) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (d.sentBack.isNotEmpty) ...[
+          StaffHeading(
+            title: 'Sent back to you',
+            tone: tone,
+            count: d.sentBack.length,
+          ),
+          for (final t in d.sentBack) _TaskCard(task: t, tone: tone),
+        ],
+        StaffHeading(title: 'Yours', tone: tone, count: d.assigned.length),
+        if (d.assigned.isEmpty)
+          StaffEmpty(
+            tone: tone,
+            text: d.sentBack.isEmpty
+                ? 'Nothing given to you right now.'
+                : 'Nothing else given to you right now.',
+          ),
+        for (final t in d.assigned) _TaskCard(task: t, tone: tone),
+        StaffHeading(
+          title: 'Nobody has these yet',
+          tone: tone,
+          count: d.open.length,
+        ),
+        if (d.open.isEmpty)
+          StaffEmpty(tone: tone, text: 'Every task has someone.'),
+        for (final t in d.open) _TaskCard(task: t, tone: tone),
+        if (d.doneToday.isNotEmpty) ...[
+          StaffHeading(
+            title: 'Done today',
+            tone: tone,
+            count: d.doneToday.length,
+          ),
+          for (final t in d.doneToday) _TaskCard(task: t, tone: tone),
+        ],
+      ],
+    ),
+  );
+}
+
+/// The accent for words and icons on Work's lower panel: the business's Work
+/// colour, moved light or dark enough to read there.
+Color _workInk(WorkTone work, bool dark) =>
+    HSLColor.fromColor(work.seed).withLightness(dark ? 0.74 : 0.24).toColor();
+
+/// Something that needs attention: sent back, or urgent.
+Color _attentionInk(bool dark) =>
+    dark ? const Color(0xFFFFCB88) : const Color(0xFF90491C);
+
+/// My rooms inside Work mode: one big room to do next, then compact rows.
+class _WorkRooms extends ConsumerWidget {
+  const _WorkRooms({
+    required this.rooms,
+    required this.tone,
+    required this.work,
+  });
+  final AsyncValue<MyRooms> rooms;
+  final AzTwoTone tone;
+  final WorkTone work;
+
+  static bool _urgentGuest(HousekeepingTask t) => t.urgent && t.forGuest;
+
+  /// A guest's urgent tasks first; the server's order is kept otherwise.
+  static List<HousekeepingTask> _ranked(List<HousekeepingTask> tasks) => [
+    ...tasks.where(_urgentGuest),
+    ...tasks.where((t) => !_urgentGuest(t)),
+  ];
+
+  /// The room to do next: sent back, then a guest's urgent request (mine
+  /// before one nobody has), then the rest of mine, then the ones to take.
+  static HousekeepingTask? _leadOf(MyRooms d) =>
+      _ranked(d.sentBack).firstOrNull ??
+      [...d.assigned, ...d.open].where(_urgentGuest).firstOrNull ??
+      d.assigned.firstOrNull ??
+      d.open.firstOrNull;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = ref.watch(themeProvider).colors;
+
+    Widget quiet(String text) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: AzSpace.sm),
+      child: Text(
+        text,
+        style: AzText.bodyL.copyWith(color: colors.textSecondary),
+      ),
+    );
+
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsets.only(top: AzSpace.xl, bottom: AzSpace.xs),
+      child: Semantics(
+        header: true,
+        child: Text(
+          text,
+          style: AzText.titleL.copyWith(color: colors.textPrimary),
+        ),
+      ),
+    );
+
+    return rooms.when(
+      loading: () => Padding(
+        padding: const EdgeInsets.all(AzSpace.xxl),
+        child: Center(
+          child: CircularProgressIndicator(
+            color: _workInk(work, colors.isDark),
+          ),
+        ),
+      ),
+      error: (e, _) =>
+          quiet(staffSaid(e, 'Your rooms did not load. Pull to try again.')),
+      data: (d) {
+        final lead = _leadOf(d);
+        List<HousekeepingTask> rest(List<HousekeepingTask> tasks) =>
+            _ranked(tasks).where((t) => t.id != lead?.id).toList();
+        final sentBack = rest(d.sentBack);
+        final assigned = rest(d.assigned);
+        final open = rest(d.open);
+
+        List<Widget> rows(List<HousekeepingTask> tasks) => [
+          for (final (i, t) in tasks.indexed)
+            _TaskCard(
+              key: ValueKey('work-task-${t.id}'),
+              task: t,
+              tone: tone,
+              work: work,
+              divided: i > 0,
+            ),
+        ];
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (d.mine.isEmpty) quiet('Nothing given to you right now.'),
+            if (lead != null)
+              _TaskCard(
+                key: ValueKey('work-task-${lead.id}'),
+                task: lead,
+                tone: tone,
+                work: work,
+                lead: true,
+              ),
+            if (sentBack.isNotEmpty) ...[
+              heading('Also sent back'),
+              ...rows(sentBack),
+            ],
+            if (assigned.isNotEmpty) ...[heading('Yours'), ...rows(assigned)],
+            if (open.isNotEmpty || d.open.isEmpty) heading('To take'),
+            ...rows(open),
+            if (d.open.isEmpty) quiet('Every task has someone.'),
+            if (d.doneToday.isNotEmpty) ...[
+              heading('Done today'),
+              ...rows(d.doneToday),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
 class _TaskCard extends ConsumerStatefulWidget {
-  const _TaskCard({required this.task, required this.tone});
+  const _TaskCard({
+    super.key,
+    required this.task,
+    required this.tone,
+    this.work,
+    this.lead = false,
+    this.divided = false,
+  });
   final HousekeepingTask task;
   final AzTwoTone tone;
+
+  /// Set inside Work mode; [lead] is then the big first room and the others
+  /// are compact rows, [divided] from the row above.
+  final WorkTone? work;
+  final bool lead;
+  final bool divided;
 
   @override
   ConsumerState<_TaskCard> createState() => _TaskCardState();
@@ -113,10 +293,20 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
     setState(() => _busy = true);
     try {
       await ref.read(hotelStaffServiceProvider).take(widget.task.id);
-      if (mounted) showStaffNote(context, 'Room ${_room()} is yours.');
+      if (mounted) {
+        showStaffNote(
+          context,
+          'Room ${_room()} is yours.',
+          aboveWorkNav: widget.work != null,
+        );
+      }
     } catch (e) {
       if (mounted) {
-        showStaffNote(context, staffSaid(e, 'It did not go through.'));
+        showStaffNote(
+          context,
+          staffSaid(e, 'It did not go through.'),
+          aboveWorkNav: widget.work != null,
+        );
       }
     } finally {
       if (mounted) {
@@ -133,10 +323,19 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
       shape: const ContinuousRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
       ),
-      builder: (_) => _DoneSheet(task: widget.task),
+      builder: (ctx) => stayActionSheet(
+        ctx,
+        widget.work?.seed,
+        _DoneSheet(task: widget.task),
+      ),
     );
     if (finished == true && mounted) {
-      showStaffNote(context, 'Done. Room ${_room()} is off your list.');
+      ref.invalidate(frontDeskDayProvider);
+      showStaffNote(
+        context,
+        'Done. Room ${_room()} is off your list.',
+        aboveWorkNav: widget.work != null,
+      );
       ref.invalidate(myRoomsProvider);
     }
   }
@@ -151,12 +350,371 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
 
   String _room() => widget.task.room?.number ?? '';
 
+  bool get _finished =>
+      !(widget.task.status == 'PENDING' || widget.task.status == 'IN_PROGRESS');
+
+  /// How a finished task ended.
+  String get _outcome {
+    final t = widget.task;
+    return switch (t.status) {
+      'FAILED' =>
+        t.inspectionReason == null
+            ? 'Did not pass inspection'
+            : 'Did not pass inspection: ${t.inspectionReason}',
+      'INSPECTED' => 'Checked and passed',
+      _ => 'Done',
+    };
+  }
+
+  // ── Work mode ──────────────────────────────────────────────────────────────
+
+  static const _cleans = {
+    'CHECKOUT_CLEAN',
+    'DAILY_REFRESH',
+    'DEEP_CLEAN',
+    'GUEST_HOUSEKEEPING',
+  };
+
+  /// The one next step for a task: its key, its words and what it does.
+  /// [long] is the big button's wording.
+  ({Key key, String label, VoidCallback run}) _step({required bool long}) {
+    final t = widget.task;
+    final noun = _cleans.contains(t.taskType) ? 'clean' : 'task';
+    if (!t.mine) {
+      return (
+        key: ValueKey('task-take-${t.id}'),
+        label: long ? 'Take this room' : 'Take',
+        run: _take,
+      );
+    }
+    if (t.underWay) {
+      return (
+        key: ValueKey('task-done-${t.id}'),
+        label: long ? 'Finish $noun' : 'Finish',
+        run: _done,
+      );
+    }
+    return (
+      key: ValueKey('task-start-${t.id}'),
+      label: long ? 'Start $noun' : 'Start',
+      run: _take,
+    );
+  }
+
+  /// A guest asked for it, or a guest is staying in the room.
+  String? get _guestWord {
+    final t = widget.task;
+    if (!t.forGuest) return null;
+    return t.taskType.startsWith('GUEST_') ? 'Guest request' : 'Guest';
+  }
+
+  /// The room type as words: "DELUXE_SUITE" reads "Deluxe suite".
+  String? get _roomType {
+    final raw = widget.task.room?.roomType;
+    if (raw == null || raw != raw.toUpperCase()) return raw;
+    final words = raw.replaceAll('_', ' ').toLowerCase();
+    return '${words[0].toUpperCase()}${words.substring(1)}';
+  }
+
+  Widget _workLead(WorkTone work) {
+    final t = widget.task;
+    final colors = ref.watch(themeProvider).colors;
+    final attention = t.needsRework || t.urgent;
+    final badgeInk = attention
+        ? _attentionInk(colors.isDark)
+        : _workInk(work, colors.isDark);
+    final badge = t.needsRework
+        ? 'Sent back'
+        : t.urgent
+        ? 'Urgent'
+        : !t.mine
+        ? 'To take'
+        : t.underWay
+        ? 'In progress'
+        : 'To start';
+    final facts = [
+      if (t.room?.floor != null) 'Floor ${t.room!.floor}',
+      ?_roomType,
+      if (t.urgent && t.needsRework) 'Urgent',
+      ?_guestWord,
+    ].join('  /  ');
+    final step = _step(long: true);
+    return Container(
+      key: ValueKey('task-${t.id}'),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 6),
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                'ROOM',
+                style: AzText.eyebrow.copyWith(color: colors.textSecondary),
+              ),
+              const SizedBox(width: AzSpace.sm),
+              Expanded(
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Icon(
+                      attention
+                          ? HugeIconsStroke.alert02
+                          : HugeIconsStroke.bedSingle01,
+                      size: 19,
+                      color: badgeInk,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        badge,
+                        style: AzText.button.copyWith(color: badgeInk),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 132),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    t.room?.number ?? '—',
+                    style: AzText.hero.copyWith(
+                      color: colors.textPrimary,
+                      fontFeatures: AzText.tabular,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AzSpace.lg),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t.label,
+                      style: AzText.title.copyWith(color: colors.textPrimary),
+                    ),
+                    if (facts.isNotEmpty)
+                      Text(
+                        facts,
+                        style: AzText.body.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (t.needsRework) ...[
+            const SizedBox(height: AzSpace.sm),
+            _InspectionReason(
+              key: ValueKey('task-reason-${t.id}'),
+              reason: t.inspectionReason,
+              tone: widget.tone,
+              ink: colors.textPrimary,
+            ),
+          ],
+          if (t.description != null) ...[
+            const SizedBox(height: AzSpace.sm),
+            Text(
+              t.description!,
+              style: AzText.body.copyWith(color: colors.textSecondary),
+            ),
+          ],
+          const SizedBox(height: AzSpace.lg),
+          WorkButton(
+            key: step.key,
+            label: _busy ? 'Saving…' : step.label,
+            tone: work,
+            onTap: _busy ? null : step.run,
+          ),
+          if (t.room != null)
+            TextButton.icon(
+              key: ValueKey('task-problem-${t.id}'),
+              style: TextButton.styleFrom(
+                foregroundColor: colors.textSecondary,
+                minimumSize: const Size(48, 48),
+                textStyle: AzText.button,
+              ),
+              onPressed: _problem,
+              icon: const Icon(HugeIconsStroke.wrench01, size: 18),
+              label: const Text('Problem in this room'),
+            )
+          else
+            const SizedBox(height: AzSpace.md),
+        ],
+      ),
+    );
+  }
+
+  Widget _workRow(WorkTone work) {
+    final t = widget.task;
+    final colors = ref.watch(themeProvider).colors;
+    final ink = _workInk(work, colors.isDark);
+    final urgent = t.urgent && !_finished;
+    final facts = [
+      if (t.room?.floor != null) 'Floor ${t.room!.floor}',
+      ?_guestWord,
+      if (_finished) _outcome,
+    ].join('  /  ');
+
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          t.label,
+          style: AzText.bodyL.copyWith(
+            color: colors.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (urgent || facts.isNotEmpty)
+          Text.rich(
+            TextSpan(
+              children: [
+                if (urgent)
+                  TextSpan(
+                    text: 'Urgent',
+                    style: TextStyle(
+                      color: _attentionInk(colors.isDark),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                if (urgent && facts.isNotEmpty) const TextSpan(text: '  /  '),
+                TextSpan(text: facts),
+              ],
+            ),
+            style: AzText.body.copyWith(color: colors.textSecondary),
+          ),
+        if (t.needsRework)
+          _InspectionReason(
+            key: ValueKey('task-reason-${t.id}'),
+            reason: t.inspectionReason,
+            tone: widget.tone,
+            ink: colors.textPrimary,
+          ),
+        if (t.description != null)
+          Text(
+            t.description!,
+            style: AzText.body.copyWith(color: colors.textSecondary),
+          ),
+      ],
+    );
+
+    return Container(
+      key: ValueKey('task-${t.id}'),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: widget.divided
+          ? BoxDecoration(
+              border: Border(top: BorderSide(color: colors.divider)),
+            )
+          : null,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // Large text or a narrow phone: the buttons go under the words.
+          final under =
+              box.maxWidth < 320 ||
+              MediaQuery.textScalerOf(context).scale(10) > 13;
+          return Row(
+            children: [
+              Container(
+                width: 57,
+                height: 48,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: ShapeDecoration(
+                  color: ink.withValues(alpha: 0.1),
+                  shape: ContinuousRectangleBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    t.room?.number ?? '—',
+                    style: AzText.title.copyWith(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: AzText.tabular,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: under && !_finished
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [words, _rowActions(colors, ink)],
+                      )
+                    : words,
+              ),
+              if (!under && !_finished) _rowActions(colors, ink),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _rowActions(AzamanColors colors, Color ink) {
+    final room = widget.task.room;
+    final step = _step(long: false);
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (room != null)
+          IconButton(
+            key: ValueKey('task-problem-${widget.task.id}'),
+            tooltip: 'Problem in room ${room.number}',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: _problem,
+            icon: Icon(
+              HugeIconsStroke.wrench01,
+              size: 20,
+              color: colors.textSecondary,
+            ),
+          ),
+        TextButton(
+          key: step.key,
+          style: TextButton.styleFrom(
+            foregroundColor: ink,
+            minimumSize: const Size(56, 48),
+            padding: const EdgeInsets.symmetric(horizontal: AzSpace.md),
+            textStyle: AzText.button,
+          ),
+          onPressed: _busy ? null : step.run,
+          child: _busy
+              ? SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: ink),
+                )
+              : Text(step.label),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final work = widget.work;
+    if (work != null) return widget.lead ? _workLead(work) : _workRow(work);
     final t = widget.task;
     final tone = widget.tone;
     final c = tone.lower;
-    final finished = !(t.status == 'PENDING' || t.status == 'IN_PROGRESS');
+    final finished = _finished;
     final Widget? action = finished
         ? null
         : !t.mine
@@ -219,11 +777,18 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      if (t.needsRework) _Tag(label: 'Do again', tone: tone),
                       if (t.urgent && !finished)
                         _Tag(label: 'Urgent', tone: tone),
                       if (t.forGuest) _Tag(label: 'Guest', tone: tone),
                     ],
                   ),
+                  if (t.needsRework)
+                    _InspectionReason(
+                      key: ValueKey('task-reason-${t.id}'),
+                      reason: t.inspectionReason,
+                      tone: tone,
+                    ),
                   if (t.description != null) ...[
                     const SizedBox(height: 2),
                     Text(
@@ -237,11 +802,7 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
-                        t.status == 'FAILED'
-                            ? 'Did not pass inspection'
-                            : t.status == 'INSPECTED'
-                            ? 'Checked and passed'
-                            : 'Done',
+                        _outcome,
                         style: AzText.bodyS.copyWith(
                           color: tone.lowerSecondaryInk,
                         ),
@@ -281,6 +842,50 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
             if (action != null) ...[const SizedBox(width: AzSpace.sm), action],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Why the inspector sent a clean back, in their words.
+class _InspectionReason extends StatelessWidget {
+  const _InspectionReason({
+    super.key,
+    required this.reason,
+    required this.tone,
+    this.ink,
+  });
+  final String? reason;
+  final AzTwoTone tone;
+
+  /// Work mode's own text colour; the lower tone's when null.
+  final Color? ink;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = this.ink ?? tone.lower.textPrimary;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AzSpace.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(HugeIconsStroke.alert02, size: 16, color: ink),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              reason == null
+                  ? 'Did not pass inspection. No reason was written.'
+                  : 'Inspector: $reason',
+              style: AzText.body.copyWith(
+                color: ink,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -364,7 +969,7 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final room = widget.task.room?.number;
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         AzSpace.lg,
         AzSpace.lg,
@@ -377,8 +982,8 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
         children: [
           Text(
             room == null
-                ? '${widget.task.label}: done'
-                : 'Room $room: ${widget.task.label.toLowerCase()} done',
+                ? 'Finish ${widget.task.label.toLowerCase()}'
+                : 'Finish ${widget.task.label.toLowerCase()} in room $room',
             style: AzText.title,
           ),
           const SizedBox(height: AzSpace.sm),
@@ -392,11 +997,14 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
               hintText: 'A note, if any. e.g. left at the door',
             ),
           ),
-          Row(
+          Wrap(
             children: [
               OutlinedButton.icon(
                 key: const Key('done-photo'),
                 style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 52),
+                  visualDensity: VisualDensity.standard,
+                  foregroundColor: scheme.primary,
                   shape: ContinuousRectangleBorder(
                     borderRadius: BorderRadius.circular(28),
                   ),
@@ -426,6 +1034,10 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
           FilledButton(
             key: const Key('done-send'),
             style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 52),
+              visualDensity: VisualDensity.standard,
+              backgroundColor: scheme.primary,
+              foregroundColor: scheme.onPrimary,
               shape: ContinuousRectangleBorder(
                 borderRadius: BorderRadius.circular(28),
               ),

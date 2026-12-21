@@ -250,7 +250,8 @@ void main() {
       expect(find.text('Name on ID: Ama Owusu Mensah'), findsOneWidget);
       expect(find.text('ID verified'), findsOneWidget);
       expect(find.text('Circle → Kumasi'), findsOneWidget);
-      expect(find.text('Paid in Azaman'), findsOneWidget);
+      expect(find.text('Payment recorded'), findsOneWidget);
+      expect(find.text('Paid in Azaman'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('board-by-id-bk-1')));
       await _frames(tester);
@@ -426,21 +427,29 @@ void main() {
         ['bk-1', 'I was at home'],
       ]);
       expect(
-        find.text('Reported. The fare stays held while we look into it.'),
+        find.text('Reported. We will review the boarding record.'),
         findsOneWidget,
       );
     });
 
-    testWidgets('a reported trip says the fare is held', (tester) async {
-      await pumpTrips(
-        tester,
-        _FakeService(trips: [idChecked(payment: 'REPORTED')]),
-      );
-      expect(find.byKey(const ValueKey('boarding-answer-bk-1')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('boarding-reported-bk-1')),
-        findsOneWidget,
-      );
-    });
+    testWidgets(
+      'a reported trip shows the boarding review without promising a hold',
+      (tester) async {
+        await pumpTrips(
+          tester,
+          _FakeService(trips: [idChecked(payment: 'REPORTED')]),
+        );
+        expect(
+          find.byKey(const ValueKey('boarding-answer-bk-1')),
+          findsNothing,
+        );
+        expect(find.textContaining('boarding under review'), findsOneWidget);
+        expect(find.textContaining('fare is held'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('boarding-reported-bk-1')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }

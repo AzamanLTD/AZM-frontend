@@ -243,7 +243,10 @@ class _VerticalEntranceHeroState extends State<VerticalEntranceHero>
       container: true,
       header: true,
       label: '${v.label}. ${entranceTagline(v)}',
+      explicitChildNodes:
+          v == PortholeVertical.shop && widget.onExplore != null,
       child: ExcludeSemantics(
+        excluding: v != PortholeVertical.shop || widget.onExplore == null,
         child: SizedBox(
           key: ValueKey('entrance-hero-${v.name}'),
           height: kEntranceHeroHeight,
@@ -297,6 +300,9 @@ class _VerticalEntranceHeroState extends State<VerticalEntranceHero>
                         children: [
                           Text(
                             v.label,
+                            textScaler: MediaQuery.textScalerOf(
+                              context,
+                            ).clamp(maxScaleFactor: 1.2),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -306,17 +312,36 @@ class _VerticalEntranceHeroState extends State<VerticalEntranceHero>
                               letterSpacing: -0.6,
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            entranceTagline(v),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: widget.mutedInk,
-                              fontSize: 14,
-                              height: 1.3,
+                          if (v == PortholeVertical.shop &&
+                              widget.onExplore != null)
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                ),
+                                foregroundColor: widget.ink,
+                                backgroundColor: v.color.withValues(alpha: .15),
+                                minimumSize: const Size(48, 48),
+                              ),
+                              onPressed: widget.onExplore,
+                              child: const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text('My sizes'),
+                              ),
+                            )
+                          else ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              entranceTagline(v),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: widget.mutedInk,
+                                fontSize: 14,
+                                height: 1.3,
+                              ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),

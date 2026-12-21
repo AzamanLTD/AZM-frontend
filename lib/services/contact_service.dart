@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_contacts/flutter_contacts.dart';
 import 'package:http/http.dart' as http;
 
+import '../widgets/inbox/search_friendship.dart';
 import 'api_client.dart';
 
 // =============================================================================
@@ -28,11 +29,16 @@ import 'api_client.dart';
 //
 // The server hashes in memory for the duration of the request; nothing is
 // persisted. Its projection is deliberately minimal: azamanId, displayName,
-// avatar only — no User.id, no email, no balance, no KYC, and crucially no
-// echo of which submitted number matched. That is the projection this file
-// parses; it must never ask for more.
+// avatar — no email, no balance, no KYC, and crucially no echo of which
+// submitted number matched — plus the caller's own friendship with that
+// person. An accepted friend also carries the id and username their chat
+// opens with. This file must never ask for more.
 //
-// WHAT NEVER LEAVES THE DEVICE
+// WHAT IS SENT, AND WHEN
+//
+// Only numbers the user chose: one person picked in the system picker, or one
+// number typed. Never the address book, never in the background, never on
+// launch.
 //
 // Numbers only, normalized to E.164. No contact names, no label ("mum",
 // "work"), no email fields, no address-book identifiers, and no raw numbers
@@ -71,11 +77,19 @@ String? normalizeToE164(
   String raw, {
   String defaultDialCode = kDefaultDialCode,
 }) {
-  var s = raw.trim();
+  // Address books carry invisible direction marks around numbers; left in,
+  // they hide a leading "+".
+  var s = raw
+      .replaceAll(RegExp(r'[\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]'), '')
+      .trim();
+  // Dialler codes (*170#) are not phone numbers.
+  if (s.contains('*') || s.contains('#')) return null;
+  // An extension or a second number after the first is not part of it.
+  s = s.split(RegExp(r'ext|x|[,;/]', caseSensitive: false)).first.trim();
   if (s.isEmpty) return null;
 
   // Keep a leading + (an explicit international number), drop everything else
-  // that is not a digit: spaces, dashes, dots, parens, extensions.
+  // that is not a digit: spaces, dashes, dots, parens.
   final hasPlus = s.startsWith('+');
   var digits = s.replaceAll(RegExp(r'[^\d]'), '');
   if (digits.isEmpty) return null;
@@ -88,6 +102,12 @@ String? normalizeToE164(
   }
 
   if (hasPlus) return _validated('+$digits');
+
+  // A Ghana number saved without its leading 0 (27 123 4567) is nine digits.
+  // Checked before the dial codes: 27 is also South Africa's.
+  if (defaultDialCode == '+233' && RegExp(r'^[235]\d{8}$').hasMatch(digits)) {
+    return _validated('+233$digits');
+  }
 
   // Already carries a known country code?
   for (final code in _knownDialCodes) {
@@ -112,8 +132,16 @@ String? normalizeToE164(
   return _validated('+$dial$digits');
 }
 
-String? _validated(String candidate) =>
-    RegExp(r'^\+\d{7,15}$').hasMatch(candidate) ? candidate : null;
+String? _validated(String candidate) {
+  // Ghana numbers have exactly nine digits after +233. People often keep the
+  // trunk 0 as well: +233 (0)24 412 3456.
+  if (candidate.startsWith('+233')) {
+    var national = candidate.substring(4);
+    if (national.startsWith('0')) national = national.substring(1);
+    return RegExp(r'^[1-9]\d{8}$').hasMatch(national) ? '+233$national' : null;
+  }
+  return RegExp(r'^\+\d{7,15}$').hasMatch(candidate) ? candidate : null;
+}
 
 /// One matched Azaman member, exactly as the server projects it.
 @immutable
@@ -122,14 +150,49 @@ class MatchedContact {
     required this.azamanId,
     required this.displayName,
     this.avatar,
+    this.standing = SearchFriendship.none,
+    this.friendshipId,
+    this.friendId,
+    this.username,
   });
 
-  /// The public handle (`AZM-000000123`). There is no User.id here by design.
+  /// The public handle (`AZM-000000123`).
   final String azamanId;
   final String displayName;
   final String? avatar;
 
+  /// Where the signed-in user stands with this person.
+  final SearchFriendship standing;
+  final String? friendshipId;
+
+  /// Sent for an accepted friend only; a stranger has no User.id here by
+  /// design.
+  final int? friendId;
+  final String? username;
+
+  /// A chat opens only on an accepted friendship the server named.
+  bool get canChat =>
+      standing == SearchFriendship.friends &&
+      (friendshipId ?? '').isNotEmpty &&
+      (username ?? '').isNotEmpty &&
+      friendId != null;
+
+  MatchedContact withStanding(
+    SearchFriendship standing, {
+    int? friendId,
+    String? username,
+  }) => MatchedContact(
+    azamanId: azamanId,
+    displayName: displayName,
+    avatar: avatar,
+    standing: standing,
+    friendshipId: friendshipId,
+    friendId: friendId ?? this.friendId,
+    username: username ?? this.username,
+  );
+
   factory MatchedContact.fromDiscoverJson(Map<String, dynamic> json) {
+    final friend = json['friend'];
     return MatchedContact(
       azamanId: (json['azamanId'] ?? '').toString(),
       // The server falls back to username when displayName is unset, but a
@@ -139,6 +202,10 @@ class MatchedContact {
           ? 'Azaman member'
           : json['displayName'].toString(),
       avatar: json['avatar']?.toString(),
+      standing: searchFriendshipState(json),
+      friendshipId: json['friendshipId']?.toString(),
+      friendId: friend is Map ? int.tryParse('${friend['id']}') : null,
+      username: friend is Map ? friend['username']?.toString() : null,
     );
   }
 
@@ -147,10 +214,52 @@ class MatchedContact {
       other is MatchedContact &&
       other.azamanId == azamanId &&
       other.displayName == displayName &&
-      other.avatar == avatar;
+      other.avatar == avatar &&
+      other.standing == standing &&
+      other.friendshipId == friendshipId &&
+      other.friendId == friendId &&
+      other.username == username;
 
   @override
-  int get hashCode => Object.hash(azamanId, displayName, avatar);
+  int get hashCode => Object.hash(
+    azamanId,
+    displayName,
+    avatar,
+    standing,
+    friendshipId,
+    friendId,
+    username,
+  );
+}
+
+enum ContactPickOutcome { chosen, cancelled, denied }
+
+/// What came back from the system contact picker.
+@immutable
+class ContactPick {
+  const ContactPick.chosen(this.numbers) : outcome = ContactPickOutcome.chosen;
+  const ContactPick.cancelled()
+    : outcome = ContactPickOutcome.cancelled,
+      numbers = const [];
+  const ContactPick.denied()
+    : outcome = ContactPickOutcome.denied,
+      numbers = const [];
+
+  final ContactPickOutcome outcome;
+
+  /// The chosen person's numbers, as saved. No name is kept.
+  final List<String> numbers;
+}
+
+/// The server's answer to a friend request or an acceptance: the person with
+/// their new standing, or the reason it did not happen.
+@immutable
+class FriendActionResult {
+  const FriendActionResult.done(MatchedContact this.person) : message = null;
+  const FriendActionResult.failed(String this.message) : person = null;
+
+  final MatchedContact? person;
+  final String? message;
 }
 
 /// Why a discovery call ended the way it did. A caller must be able to show
@@ -161,10 +270,11 @@ enum ContactDiscoveryStatus {
   /// The call completed; [ContactDiscoveryResult.matches] may still be empty.
   ok,
 
-  /// The user declined the OS permission (or the platform has no picker).
+  /// The user declined the OS permission, or closed the picker (see
+  /// [ContactDiscoveryResult.cancelled]).
   permissionDenied,
 
-  /// Nothing usable in the address book after normalization.
+  /// The chosen contact, or the typed text, has no usable number.
   noNumbers,
 
   /// The request failed (network, auth, server). Not a "no matches" answer.
@@ -178,6 +288,7 @@ class ContactDiscoveryResult {
     this.matches = const <MatchedContact>[],
     this.message,
     this.normalizedCount = 0,
+    this.cancelled = false,
   });
 
   final ContactDiscoveryStatus status;
@@ -186,6 +297,10 @@ class ContactDiscoveryResult {
 
   /// How many numbers were actually submitted (after normalization + dedupe).
   final int normalizedCount;
+
+  /// The user closed the picker without choosing. Nothing was refused and
+  /// nothing was sent.
+  final bool cancelled;
 
   bool get isOk => status == ContactDiscoveryStatus.ok;
   bool get hasMatches => matches.isNotEmpty;
@@ -197,82 +312,142 @@ class ContactDiscoveryResult {
 }
 
 class ContactService {
-  ContactService._({ApiClient? api}) : _api = api ?? apiClient;
+  ContactService._({
+    ApiClient? api,
+    Future<ContactPick> Function()? pickContact,
+  }) : _api = api ?? apiClient,
+       _pickContact = pickContact ?? _pickFromDevice;
 
   static final ContactService instance = ContactService._();
 
   /// Test seam: a contact service wired to an [ApiClient] built on an
   /// injected `http.Client`, so the wire body can be asserted exactly.
   @visibleForTesting
-  factory ContactService.withClient(ApiClient api) =>
-      ContactService._(api: api);
+  factory ContactService.withClient(
+    ApiClient api, {
+    Future<ContactPick> Function()? pickContact,
+  }) => ContactService._(api: api, pickContact: pickContact);
 
   final ApiClient _api;
+  final Future<ContactPick> Function() _pickContact;
 
-  /// The server caps a discovery call at 1000 numbers; batches are sized to
-  /// that limit rather than letting a large address book fail the whole call.
+  /// The server caps a discovery call at 1000 numbers; a longer list of
+  /// chosen numbers is split to that limit rather than refused.
   static const int kMaxNumbersPerCall = 1000;
 
-  /// Collect E.164 numbers from the device address book. Permission is asked
-  /// HERE, but only after the caller has shown its own explanation: the OS
-  /// prompt must never be the first thing a new user sees.
+  /// Let the user choose ONE person in the system picker and check whether
+  /// that person is on Azaman. Only the chosen person's numbers are sent; the
+  /// address book is never listed, uploaded or watched in the background.
+  ///
+  /// Call this from a tap only. On Android the plugin needs the contacts
+  /// permission to read a chosen person's number, so the system may ask then;
+  /// iOS needs no permission at all.
   Future<ContactDiscoveryResult> discoverExistingMembers({
     String defaultDialCode = kDefaultDialCode,
-    int maxNumbers = 5000,
   }) async {
-    PermissionStatus status;
+    final ContactPick pick;
     try {
-      status = await FlutterContacts.permissions.request(PermissionType.read);
-    } catch (e) {
-      return ContactDiscoveryResult(
+      pick = await _pickContact();
+    } catch (_) {
+      return const ContactDiscoveryResult(
         status: ContactDiscoveryStatus.failed,
         message: 'Contacts are not available on this device.',
       );
     }
-    if (status != PermissionStatus.granted) {
-      return const ContactDiscoveryResult(
+    if (pick.outcome != ContactPickOutcome.chosen) {
+      return ContactDiscoveryResult(
         status: ContactDiscoveryStatus.permissionDenied,
+        cancelled: pick.outcome == ContactPickOutcome.cancelled,
       );
     }
-
-    final List<Contact> deviceContacts;
-    try {
-      // Phone numbers ONLY: names and emails are never read, let alone sent.
-      deviceContacts = await FlutterContacts.getAll(
-        properties: {ContactProperty.phone},
-      );
-    } catch (e) {
-      return const ContactDiscoveryResult(
-        status: ContactDiscoveryStatus.failed,
-        message: 'Could not read contacts.',
-      );
-    }
-
-    final normalized = <String>{};
-    for (final c in deviceContacts) {
-      for (final p in c.phones) {
-        final e164 = normalizeToE164(
-          p.number,
-          defaultDialCode: defaultDialCode,
-        );
-        if (e164 != null) normalized.add(e164);
-        if (normalized.length >= maxNumbers) break;
-      }
-      if (normalized.length >= maxNumbers) break;
-    }
-    if (normalized.isEmpty) {
-      return const ContactDiscoveryResult(
-        status: ContactDiscoveryStatus.noNumbers,
-      );
-    }
-
-    // Only the numbers cross the network, in server-sized batches.
+    final normalized = <String>{
+      for (final n in pick.numbers)
+        ?normalizeToE164(n, defaultDialCode: defaultDialCode),
+    };
     return _discoverNumbers(normalized.toList(growable: false));
   }
 
-  /// The transport half of discovery: batch, post, parse. Split out from
-  /// [discoverExistingMembers] so the contract can be tested without an
-  /// address book, a permission dialog or a device.
+  /// Check one number the user typed. Nothing is sent unless it reads as a
+  /// complete phone number.
+  Future<ContactDiscoveryResult> discoverTypedNumber(
+    String raw, {
+    String defaultDialCode = kDefaultDialCode,
+  }) async {
+    final e164 = normalizeToE164(raw, defaultDialCode: defaultDialCode);
+    return _discoverNumbers([?e164]);
+  }
+
+  static Future<ContactPick> _pickFromDevice() async {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final status = await FlutterContacts.permissions.request(
+        PermissionType.read,
+      );
+      if (status != PermissionStatus.granted &&
+          status != PermissionStatus.limited) {
+        return const ContactPick.denied();
+      }
+    }
+    final contact = await FlutterContacts.native.showPicker(
+      properties: {ContactProperty.phone},
+    );
+    if (contact == null) return const ContactPick.cancelled();
+    return ContactPick.chosen([for (final p in contact.phones) p.number]);
+  }
+
+  /// Ask to be friends with a matched member. The answer is the server's: a
+  /// request is only "sent" when it said so.
+  Future<FriendActionResult> requestFriend(MatchedContact person) =>
+      _friendAction(
+        () => _api.post('/friends/request', {
+          'addresseeAzamanId': person.azamanId,
+        }),
+        (_) => person.withStanding(SearchFriendship.requestSent),
+      );
+
+  /// Accept the request a matched member already sent.
+  Future<FriendActionResult> acceptRequest(MatchedContact person) =>
+      _friendAction(
+        () => _api.put('/friends/request/${person.friendshipId}/accept', {}),
+        (body) {
+          final row = body['friendship'];
+          final friend = row is Map ? row['requester'] : null;
+          return person.withStanding(
+            SearchFriendship.friends,
+            friendId: friend is Map ? int.tryParse('${friend['id']}') : null,
+            username: friend is Map ? friend['username']?.toString() : null,
+          );
+        },
+      );
+
+  Future<FriendActionResult> _friendAction(
+    Future<http.Response> Function() send,
+    MatchedContact Function(Map<String, dynamic> body) onDone,
+  ) async {
+    try {
+      final res = await send();
+      final body = jsonDecode(res.body);
+      if (body is! Map<String, dynamic> || body['success'] != true) {
+        return const FriendActionResult.failed('That did not go through.');
+      }
+      return FriendActionResult.done(onDone(body));
+    } on ApiException catch (e) {
+      // 4xx messages are written for the user ("A friend request already
+      // exists..."); a server fault is not.
+      return FriendActionResult.failed(
+        e.statusCode >= 400 && e.statusCode < 500
+            ? e.message
+            : _messageForStatus(e.statusCode),
+      );
+    } catch (_) {
+      return const FriendActionResult.failed(
+        'Could not reach Azaman. Try again.',
+      );
+    }
+  }
+
+  /// The transport half of discovery: batch, post, parse. For numbers the
+  /// user explicitly chose, and nothing else. Split out so the contract can be
+  /// tested without a picker, a permission dialog or a device.
   @visibleForTesting
   Future<ContactDiscoveryResult> _discoverNumbers(List<String> e164) async {
     if (e164.isEmpty) {

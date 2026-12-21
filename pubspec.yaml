@@ -237,6 +237,8 @@ flutter:
     - assets/visual/seat3d/van_hiace/
     - assets/visual/seat3d/van_h1/
     - assets/visual/seat3d/van_sprinter/
+    - assets/visual/seat3d/van_urvan/
+    - assets/visual/seat3d/coach_intercity/
 
   # Bundled Inter variable font (replaces runtime GoogleFonts.inter() fetch
   # from fonts.gstatic.com — that network round-trip was adding load-time

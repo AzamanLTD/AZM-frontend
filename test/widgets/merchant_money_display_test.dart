@@ -17,6 +17,9 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -181,13 +184,48 @@ Future<void> _pumpInvoice(
 
 // ── Business dashboard (verified USDC aggregates, authoritative GHS) ─────────
 
+class _OwnerClient extends ApiClient {
+  final calls = <String?>[];
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    calls.add(headers?['x-azaman-business']);
+    if (endpoint.contains('manifests')) {
+      return http.Response('{"success":true,"manifests":[]}', 200);
+    }
+    return http.Response(
+      '{"success":true,"overview":{"arrivalList":[{"id":"a","status":"CONFIRMED","room":{"id":"r","roomNumber":"204","status":"CLEANING"}},{"id":"b","status":"CONFIRMED","room":{"id":"s","roomNumber":"305","status":"AVAILABLE"}}],"departureList":[],"inHouseList":[]}}',
+      200,
+    );
+  }
+
+  @override
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) async {
+    calls.add(headers?['x-azaman-business']);
+    return http.Response('{"success":true}', 200);
+  }
+}
+
 class _FakeDashboardService extends BusinessService {
   _FakeDashboardService(this.stats, this.page);
+  bool failStats = false;
   final BusinessStats stats;
   final ProductPage page;
 
   @override
-  Future<BusinessStats> getBusinessStats() async => stats;
+  Future<BusinessStats> getBusinessStats() async {
+    if (failStats) throw StateError('No order data');
+    return stats;
+  }
 
   @override
   Future<ProductPage> getMyProducts({int limit = 20, String? cursor}) async =>
@@ -200,21 +238,22 @@ class _PresetBusinessNotifier extends MyBusinessNotifier {
   }
 }
 
-BusinessProfile _dashboardProfile() => const BusinessProfile(
-  id: 'biz-001',
-  bizId: 'BIZ-TEST0001',
-  businessName: 'Test Store',
-  category: 'RETAIL',
-  isVerified: true,
-  isSuspended: false,
-  kybStatus: 'APPROVED',
-  totalEscrows: 0,
-  completedEscrows: 0,
-  userId: 10,
-  totalVolume: 0,
-  averageRating: 4.5,
-  username: 'teststore',
-);
+BusinessProfile _dashboardProfile([String category = 'RETAIL']) =>
+    BusinessProfile(
+      id: 'biz-001',
+      bizId: 'BIZ-TEST0001',
+      businessName: 'Test Store',
+      category: category,
+      isVerified: true,
+      isSuspended: false,
+      kybStatus: 'APPROVED',
+      totalEscrows: 0,
+      completedEscrows: 0,
+      userId: 10,
+      totalVolume: 0,
+      averageRating: 4.5,
+      username: 'teststore',
+    );
 
 // The backend contract's dated series (revenueByDay): seven UTC buckets,
 // zero-revenue days included, backend-rendered labels. Fixed dates keep the
@@ -258,21 +297,31 @@ Future<void> _pumpDashboard(
   WidgetTester tester, {
   required FxRateSnapshot snapshot,
   BusinessStats? stats,
+  bool failStats = false,
+  _OwnerClient? client,
+  String category = 'RETAIL',
   List<BusinessProduct> products = const [],
 }) async {
   final service = _FakeDashboardService(stats ?? _dashboardStats(), (
     products: products,
     hasMore: false,
     nextCursor: null,
-  ));
+  ))..failStats = failStats;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         fxRateProvider.overrideWith((ref) async => snapshot),
+        if (client != null) ...[
+          apiClientProvider.overrideWithValue(client),
+          activeWorkplaceProvider.overrideWith((ref) => 'other-job'),
+        ],
         myBusinessProvider.overrideWith(
           (ref) => _PresetBusinessNotifier(
             service,
-            MyBusinessState(profile: _dashboardProfile(), hasLoaded: true),
+            MyBusinessState(
+              profile: _dashboardProfile(category),
+              hasLoaded: true,
+            ),
           ),
         ),
       ],
@@ -283,7 +332,140 @@ Future<void> _pumpDashboard(
   await tester.pump();
 }
 
+Future<void> _openReport(WidgetTester tester) async {
+  final report = find.byKey(const ValueKey('order-report'));
+  await tester.ensureVisible(report);
+  await tester.pump();
+  await tester.tap(report);
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+}
+
 void main() {
+  testWidgets('order figures stay behind one report until requested', (
+    tester,
+  ) async {
+    await _pumpDashboard(tester, snapshot: _freshSnapshot());
+    final total = MerchantCedi.of(usdc: 12345.67, rate: 15.38).text;
+    expect(find.text(total), findsNothing);
+    expect(find.text('20 of 40 orders completed'), findsOneWidget);
+    await _openReport(tester);
+    expect(find.text(total), findsOneWidget);
+    await _openReport(tester);
+    expect(find.text(total), findsNothing);
+  });
+  testWidgets(
+    'an order outage keeps catalogue controls and never says no orders',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await _pumpDashboard(tester, snapshot: _freshSnapshot(), failStats: true);
+      await tester.pump();
+      expect(
+        find.text('Orders unavailable. Pull down to retry.'),
+        findsOneWidget,
+      );
+      expect(find.text('No orders yet.'), findsNothing);
+      expect(find.text('MY PRODUCTS'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'Ride opens manifests for the owner without switching the active job',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final api = _OwnerClient();
+      await _pumpDashboard(
+        tester,
+        snapshot: _freshSnapshot(),
+        category: 'LOGISTICS',
+        client: api,
+      );
+      await tester.pump();
+      expect(find.text('Add Product'), findsNothing);
+      expect(find.text('My Products'), findsNothing);
+      expect(find.text('MY PRODUCTS'), findsNothing);
+      expect(find.text('+ Add'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('dashboard-trips')));
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(api.calls, isNotEmpty);
+      expect(api.calls, everyElement('biz-001'));
+      final scope = ProviderScope.containerOf(
+        tester.element(
+          find.byType(BusinessDashboardScreen, skipOffstage: false),
+        ),
+      );
+      expect(scope.read(activeWorkplaceProvider), 'other-job');
+    },
+  );
+  testWidgets('Shop leads with one store order shortcut', (tester) async {
+    await _pumpDashboard(tester, snapshot: _freshSnapshot());
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('dashboard-store-orders')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.text('Store orders'), findsOneWidget);
+    expect(find.text('Stock history').hitTestable(), findsOneWidget);
+    expect(find.text('My Products').hitTestable(), findsOneWidget);
+    expect(find.text('Add Product').hitTestable(), findsOneWidget);
+    expect(find.text('View Reviews').hitTestable(), findsOneWidget);
+    expect(find.text('No orders yet.'), findsNothing);
+  });
+  testWidgets(
+    'the owner desk and its ID sheet stay on the hotel when Work selects a different employer',
+    (tester) async {
+      final client = _OwnerClient();
+      await _pumpDashboard(
+        tester,
+        snapshot: _freshSnapshot(),
+        category: 'HOSPITALITY',
+        client: client,
+      );
+      Future<void> settle() async {
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+      }
+
+      await settle();
+      expect(find.text('Check room readiness for 1 arrival'), findsOneWidget);
+      Future<void> press(String key) async {
+        final target = find.byKey(ValueKey(key));
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await settle();
+      }
+
+      await press('owner-front-desk');
+      expect(find.byKey(const ValueKey('stay-checkin-a')), findsNothing);
+      await press('stay-checkin-b');
+      await tester.enterText(
+        find.byKey(const Key('checkin-azm-id')),
+        'AZM-000000123',
+      );
+      await press('checkin-looked');
+      await press('checkin-by-id');
+      expect(client.calls.length, greaterThanOrEqualTo(4));
+      expect(client.calls, everyElement('biz-001'));
+    },
+  );
+  testWidgets('Eat owners reach the catalogue from the service actions', (
+    tester,
+  ) async {
+    await _pumpDashboard(
+      tester,
+      snapshot: _freshSnapshot(),
+      category: 'FOOD_BEVERAGE',
+    );
+    expect(find.text('Service'), findsOneWidget);
+    final shortcut = find.text('My Products');
+    expect(shortcut.hitTestable(), findsOneWidget);
+    await tester.tap(shortcut);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('MY PRODUCTS').hitTestable(), findsOneWidget);
+  });
   testWidgets(
     'cart summary: large subtotal renders GROUPED, never raw digits',
     (tester) async {
@@ -500,6 +682,7 @@ void main() {
       products: [_dashboardProduct(priceGhs: '25.50')],
     );
 
+    await _openReport(tester);
     // An answer with no per-currency split is USDC only: converted, ≈.
     final revenue = MerchantCedi.of(usdc: 12345.67, rate: 15.38);
     expect(find.text(revenue.text), findsOneWidget);
@@ -525,6 +708,7 @@ void main() {
       usdcOrders: 1,
     );
     await _pumpDashboard(tester, snapshot: _freshSnapshot(), stats: mixed);
+    await _openReport(tester);
     final total = MerchantCedi.of(ghs: 300, usdc: 10, rate: 15.38);
     expect(total.text, startsWith('≈ GH₵ '));
     expect(find.text(total.text), findsOneWidget);
@@ -545,6 +729,7 @@ void main() {
     // A fresh screen: the dashboard reads its stats once, when it opens.
     await tester.pumpWidget(const SizedBox.shrink());
     await _pumpDashboard(tester, snapshot: _freshSnapshot(), stats: cediOnly);
+    await _openReport(tester);
     expect(find.text('GH₵ 300.00'), findsOneWidget);
     expect(find.text('GH₵ 150.00'), findsOneWidget);
   });
@@ -559,6 +744,7 @@ void main() {
       fetchedAt: old.fetchedAt,
     );
     await _pumpDashboard(tester, snapshot: stale);
+    await _openReport(tester);
     // Revenue and average: a dash with "Rate unavailable" on the figure's row.
     expect(
       find.text('${MerchantCedi.dash}  ${MerchantCedi.rateUnavailable}'),
@@ -657,6 +843,7 @@ void main() {
       products: [_dashboardProduct(priceGhs: '25.50')],
     );
 
+    await _openReport(tester);
     // The GHS display preference is a PERSONAL-rail concept; business
     // aggregates are cedis regardless of it.
     expect(
@@ -783,6 +970,7 @@ void main() {
     );
     await _pumpDashboard(tester, snapshot: _freshSnapshot(), stats: stats);
 
+    await _openReport(tester);
     // Scope is truthful: this is ORDER revenue from completed orders.
     expect(find.text('7-Day Order Revenue'), findsOneWidget);
     // In cedis: the fixture's days are USDC, converted at the rate (≈).

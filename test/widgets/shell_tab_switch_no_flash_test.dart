@@ -16,9 +16,11 @@
 // =============================================================================
 
 import 'dart:io';
+import 'package:azaman/config.dart';
 import 'dart:typed_data' show ByteData, Uint8List;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/settings/az_reveal_drawer.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -150,6 +152,54 @@ Future<({List<double> home, double targetFirst})> _switchFrameByFrame(
 }
 
 void main() {
+  testWidgets('Marketplace menu opens Shop from the shell', (tester) async {
+    AppConfig.enableDemoMode();
+    addTearDown(AppConfig.clearDemoModeOverrideForTest);
+    await _pumpShell(tester);
+    _select(tester, 2);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.tap(find.byKey(const ValueKey('marketplace-nav-pill')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Shop').last);
+    for (var i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 120));
+    }
+    expect(find.bySemanticsLabel('My sizes'), findsOneWidget);
+    expect(find.byKey(const ValueKey('marketplace-mix-entry')), findsNothing);
+    Navigator.of(tester.element(find.bySemanticsLabel('My sizes'))).pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.text('Return to Shop'), findsOneWidget);
+    await tester.tap(find.byTooltip('Forget last category'));
+    await tester.pump();
+    expect(find.text('Return to Shop'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('Home avatar opens the same drawer as the right-edge swipe', (
+    tester,
+  ) async {
+    await _pumpShell(tester);
+    final controller = tester
+        .widget<AzRevealDrawer>(find.byType(AzRevealDrawer))
+        .controller;
+    expect(controller.isOpen, isFalse);
+    await tester.tap(
+      find.byWidgetPredicate((w) => w is Hero && w.tag == 'profile-avatar'),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 650));
+    expect(controller.isOpen, isTrue);
+    controller.close();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 650));
+    expect(controller.isOpen, isFalse);
+  });
+
   testWidgets('Home → Chat: Chat is fully painted on the first frame and Home '
       'never paints again', (tester) async {
     await _pumpShell(tester);

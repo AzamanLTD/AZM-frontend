@@ -53,6 +53,7 @@ import 'package:azaman/widgets/marketplace/business_result_card.dart'
 import 'package:azaman/widgets/marketplace/profile_joystick.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick_delegates.dart';
 import 'package:azaman/widgets/marketplace/restaurant_tray_rail.dart';
+import 'package:azaman/widgets/marketplace/eat_order_bag.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart'
     show NavScrollCompression;
 
@@ -203,6 +204,9 @@ class StorefrontFrame extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
     final tones = StorefrontTones.of(theme);
+    if (showTray && trayIcon == Icons.restaurant_rounded) {
+      ref.watch(latestDishProvider);
+    }
     final cart = ref.watch(cartProvider);
     final trayVisible =
         showTray &&
@@ -210,7 +214,9 @@ class StorefrontFrame extends ConsumerWidget {
         cart.businessProfileId == business.id &&
         onOpenCart != null;
     final clearance = bandClearance(context);
-    final bottomPad = clearance + (trayVisible ? trayReserve : 0);
+    final floating = trayIcon == Icons.restaurant_rounded;
+    final bottomPad =
+        clearance + (trayVisible ? (floating ? 114.0 : trayReserve) : 0.0);
 
     final header = _Header(
       frame: this,
@@ -246,10 +252,12 @@ class StorefrontFrame extends ConsumerWidget {
                 left: AzSpace.md,
                 right: AzSpace.md,
                 bottom: clearance + AzSpace.xs,
+                top: floating ? MediaQuery.paddingOf(context).top + 76 : null,
                 child: trayVisible
                     ? RestaurantTrayRail(
                         key: const Key('storefront-tray'),
                         label: trayLabel,
+                        floating: floating,
                         compact: true,
                         icon: trayIcon,
                         onOpen: onOpenCart!,

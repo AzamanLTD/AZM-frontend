@@ -121,7 +121,8 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
   late final PhotoStudioController _controller;
   late final bool _ownsController;
   late final StudioBackdropStore _backdropStore;
-  final GlobalKey<StudioBrushViewState> _brushKey = GlobalKey<StudioBrushViewState>();
+  final GlobalKey<StudioBrushViewState> _brushKey =
+      GlobalKey<StudioBrushViewState>();
 
   late StudioTool _tool;
   MaskStrokeMode _brushMode = MaskStrokeMode.erase;
@@ -142,7 +143,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
     _ownsController = widget.controller == null;
     _controller =
         widget.controller ??
-        PhotoStudioController(engines: widget.engines ?? defaultStudioEngines());
+        PhotoStudioController(
+          engines: widget.engines ?? defaultStudioEngines(),
+        );
     _backdropStore = widget.backdrops ?? StudioBackdropStore();
     final path = widget.photoPath;
     if (_ownsController && path != null) unawaited(_controller.open(path));
@@ -174,7 +177,10 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: StudioPalette.panel,
-        title: const Text('Leave without saving?', style: TextStyle(color: StudioPalette.text)),
+        title: const Text(
+          'Leave without saving?',
+          style: TextStyle(color: StudioPalette.text),
+        ),
         content: const Text(
           'The changes to this photo will be lost.',
           style: TextStyle(color: StudioPalette.textDim),
@@ -186,7 +192,10 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Leave', style: TextStyle(color: StudioPalette.erase)),
+            child: const Text(
+              'Leave',
+              style: TextStyle(color: StudioPalette.erase),
+            ),
           ),
         ],
       ),
@@ -200,7 +209,8 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
     if (scene == null || snapshot == null) return;
     if (snapshot.isEmpty) {
       setState(() {
-        _saveError = 'Nothing is left of the product. Paint it back with Restore, or tap Undo.';
+        _saveError =
+            'Nothing is left of the product. Paint it back with Restore, or tap Undo.';
       });
       return;
     }
@@ -211,8 +221,14 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
     try {
       final directory =
           widget.exportDirectory ??
-          Directory('${(await getTemporaryDirectory()).path}${Platform.pathSeparator}photo_studio');
-      final output = await exportStudio(scene, directory: directory, engineId: _controller.engineId);
+          Directory(
+            '${(await getTemporaryDirectory()).path}${Platform.pathSeparator}photo_studio',
+          );
+      final output = await exportStudio(
+        scene,
+        directory: directory,
+        engineId: _controller.engineId,
+      );
       final save = widget.onSave;
       final result = save == null ? output : await save(output);
       if (!mounted) return;
@@ -238,7 +254,19 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
   // ── Backgrounds ───────────────────────────────────────────────────────────
 
   Future<void> _addBackdrop(ImageSource source) async {
-    final path = await widget.pickPhoto(source);
+    final String? path;
+    try {
+      path = await widget.pickPhoto(source);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saveError = source == ImageSource.camera
+              ? 'The camera could not be opened. Allow camera access for Azaman in this phone\'s settings.'
+              : 'Your photos could not be opened. Allow photo access for Azaman in this phone\'s settings.';
+        });
+      }
+      return;
+    }
     if (path == null || !mounted) return;
     StudioBackdrop backdrop;
     try {
@@ -250,7 +278,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
     final ok = await _controller.useBackgroundFile(backdrop.path);
     if (!mounted) return;
     if (!ok) {
-      setState(() => _saveError = 'That picture could not be opened. Try another one.');
+      setState(
+        () => _saveError = 'That picture could not be opened. Try another one.',
+      );
       return;
     }
     setState(() => _customColour = false);
@@ -260,7 +290,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
   Future<void> _removeBackdrop(StudioBackdrop backdrop) async {
     if (_controller.doc.background.photoId == backdrop.id) {
       _controller.apply(
-        (d) => d.copyWith(background: const StudioBackground.solid(Color(0xFFFFFFFF))),
+        (d) => d.copyWith(
+          background: const StudioBackground.solid(Color(0xFFFFFFFF)),
+        ),
       );
     }
     await _backdropStore.remove(backdrop);
@@ -304,7 +336,12 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
 
   Widget _topBar() {
     final ready = _controller.hasPhoto && !_saving;
-    Widget iconButton(String key, String tooltip, IconData icon, VoidCallback? onPressed) => IconButton(
+    Widget iconButton(
+      String key,
+      String tooltip,
+      IconData icon,
+      VoidCallback? onPressed,
+    ) => IconButton(
       key: ValueKey(key),
       tooltip: tooltip,
       onPressed: onPressed,
@@ -319,7 +356,12 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
       child: Row(
         children: [
           const SizedBox(width: 4),
-          iconButton('studio-close', 'Close', Icons.close_rounded, _saving ? null : _close),
+          iconButton(
+            'studio-close',
+            'Close',
+            Icons.close_rounded,
+            _saving ? null : _close,
+          ),
           Expanded(
             child: Semantics(
               header: true,
@@ -355,14 +397,18 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
             child: Listener(
               key: const ValueKey('studio-compare'),
               behavior: HitTestBehavior.opaque,
-              onPointerDown: ready ? (_) => setState(() => _comparing = true) : null,
+              onPointerDown: ready
+                  ? (_) => setState(() => _comparing = true)
+                  : null,
               onPointerUp: (_) => setState(() => _comparing = false),
               onPointerCancel: (_) => setState(() => _comparing = false),
               child: SizedBox(
                 width: 44,
                 height: 48,
                 child: Icon(
-                  _comparing ? Icons.visibility_rounded : Icons.visibility_outlined,
+                  _comparing
+                      ? Icons.visibility_rounded
+                      : Icons.visibility_outlined,
                   color: ready ? StudioPalette.text : StudioPalette.textFaint,
                 ),
               ),
@@ -384,7 +430,10 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
               ),
               // The weight is set on the label, not the button's text style,
               // so the label keeps the app's own typeface.
-              child: const Text('Done', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              child: const Text(
+                'Done',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+              ),
             ),
           ),
         ],
@@ -398,13 +447,20 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
       final error = _controller.loadError;
       return Center(
         child: error == null
-            ? _Busy(label: _controller.busyLabel ?? 'Opening the photo', accent: widget.accent)
+            ? _Busy(
+                label: _controller.busyLabel ?? 'Opening the photo',
+                accent: widget.accent,
+              )
             : Padding(
                 padding: const EdgeInsets.all(32),
                 child: Text(
                   error,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: StudioPalette.textDim, fontSize: 15, height: 1.4),
+                  style: const TextStyle(
+                    color: StudioPalette.textDim,
+                    fontSize: 15,
+                    height: 1.4,
+                  ),
                 ),
               ),
       );
@@ -474,7 +530,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
               color: const Color(0xB30D0E11),
               child: Center(
                 child: _Busy(
-                  label: _saving ? 'Saving your photo' : (_controller.busyLabel ?? 'Working'),
+                  label: _saving
+                      ? 'Saving your photo'
+                      : (_controller.busyLabel ?? 'Working'),
                   accent: widget.accent,
                 ),
               ),
@@ -515,7 +573,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
                       Icon(
                         tool.icon,
                         size: 22,
-                        color: tool == _tool ? widget.accent : StudioPalette.textDim,
+                        color: tool == _tool
+                            ? widget.accent
+                            : StudioPalette.textDim,
                       ),
                       const SizedBox(height: 3),
                       FittedBox(
@@ -525,8 +585,12 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
                           maxLines: 1,
                           style: TextStyle(
                             fontSize: 11,
-                            fontWeight: tool == _tool ? FontWeight.w700 : FontWeight.w500,
-                            color: tool == _tool ? widget.accent : StudioPalette.textDim,
+                            fontWeight: tool == _tool
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: tool == _tool
+                                ? widget.accent
+                                : StudioPalette.textDim,
                           ),
                         ),
                       ),
@@ -555,11 +619,16 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
       alignment: Alignment.bottomCenter,
       child: Container(
         width: double.infinity,
-        constraints: BoxConstraints(maxHeight: math.min(250, MediaQuery.sizeOf(context).height * 0.36)),
+        constraints: BoxConstraints(
+          maxHeight: math.min(250, MediaQuery.sizeOf(context).height * 0.36),
+        ),
         color: StudioPalette.panel,
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-          child: IgnorePointer(ignoring: _saving || _controller.busy, child: body),
+          child: IgnorePointer(
+            ignoring: _saving || _controller.busy,
+            child: body,
+          ),
         ),
       ),
     );
@@ -576,7 +645,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
 
   Widget _cutOutPanel() {
     final engines = _controller.availableEngines;
-    final current = engines.where((e) => e.id == _controller.engineId).firstOrNull;
+    final current = engines
+        .where((e) => e.id == _controller.engineId)
+        .firstOrNull;
     final edge = _controller.doc.edge;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -596,8 +667,13 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
         ),
         const SizedBox(height: 6),
         Text(
-          current?.hint ?? 'Choose how the product is found. Tap one again to redo it.',
-          style: const TextStyle(color: StudioPalette.textDim, fontSize: 12, height: 1.35),
+          current?.hint ??
+              'Choose how the product is found. Tap one again to redo it.',
+          style: const TextStyle(
+            color: StudioPalette.textDim,
+            fontSize: 12,
+            height: 1.35,
+          ),
         ),
         const SizedBox(height: 4),
         _StudioSlider(
@@ -605,8 +681,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
           label: 'Soft edge',
           value: edge.feather,
           accent: widget.accent,
-          onChanged: (v) =>
-              _controller.preview((d) => d.copyWith(edge: d.edge.copyWith(feather: v))),
+          onChanged: (v) => _controller.preview(
+            (d) => d.copyWith(edge: d.edge.copyWith(feather: v)),
+          ),
           onChangeEnd: (_) => _controller.commitPreview(remeasure: true),
         ),
         _StudioSlider(
@@ -617,7 +694,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
           min: -1,
           accent: widget.accent,
           centred: true,
-          onChanged: (v) => _controller.preview((d) => d.copyWith(edge: d.edge.copyWith(shift: v))),
+          onChanged: (v) => _controller.preview(
+            (d) => d.copyWith(edge: d.edge.copyWith(shift: v)),
+          ),
           onChangeEnd: (_) => _controller.commitPreview(remeasure: true),
         ),
       ],
@@ -636,8 +715,16 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
           accent: widget.accent,
           onChanged: (m) => setState(() => _brushMode = m),
           options: const [
-            (MaskStrokeMode.erase, 'Erase', Icons.remove_circle_outline_rounded),
-            (MaskStrokeMode.restore, 'Restore', Icons.add_circle_outline_rounded),
+            (
+              MaskStrokeMode.erase,
+              'Erase',
+              Icons.remove_circle_outline_rounded,
+            ),
+            (
+              MaskStrokeMode.restore,
+              'Restore',
+              Icons.add_circle_outline_rounded,
+            ),
           ],
           keyPrefix: 'studio-brush',
         ),
@@ -661,7 +748,11 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
         ),
         const Text(
           'One finger paints. Two fingers zoom in and move, for the fine parts.',
-          style: TextStyle(color: StudioPalette.textDim, fontSize: 12, height: 1.35),
+          style: TextStyle(
+            color: StudioPalette.textDim,
+            fontSize: 12,
+            height: 1.35,
+          ),
         ),
       ],
     );
@@ -690,7 +781,10 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
 
   Widget _backgroundPanel() {
     final bg = _controller.doc.background;
-    bool isSolid(Color c) => !_customColour && bg.kind == StudioBackgroundKind.solid && bg.color == c;
+    bool isSolid(Color c) =>
+        !_customColour &&
+        bg.kind == StudioBackgroundKind.solid &&
+        bg.color == c;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -705,12 +799,15 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
                 tooltip: 'No background',
                 selected: bg.isTransparent,
                 accent: widget.accent,
-                onTap: () => _setBackground(const StudioBackground.transparent()),
+                onTap: () =>
+                    _setBackground(const StudioBackground.transparent()),
                 child: const CustomPaint(painter: _CheckerSwatchPainter()),
               ),
               for (final (name, colour) in _colours)
                 _Swatch(
-                  key: ValueKey('studio-bg-${name.toLowerCase().replaceAll(' ', '-')}'),
+                  key: ValueKey(
+                    'studio-bg-${name.toLowerCase().replaceAll(' ', '-')}',
+                  ),
                   tooltip: name,
                   selected: isSolid(colour),
                   accent: widget.accent,
@@ -726,7 +823,8 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
                       bg.color == from &&
                       bg.colorB == to,
                   accent: widget.accent,
-                  onTap: () => _setBackground(StudioBackground.gradient(from, to)),
+                  onTap: () =>
+                      _setBackground(StudioBackground.gradient(from, to)),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
@@ -745,7 +843,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
                 onTap: () {
                   setState(() => _customColour = true);
                   _controller.apply(
-                    (d) => d.copyWith(background: StudioBackground.solid(_custom.toColor())),
+                    (d) => d.copyWith(
+                      background: StudioBackground.solid(_custom.toColor()),
+                    ),
                   );
                 },
                 child: const DecoratedBox(
@@ -767,14 +867,36 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
           ),
         ),
         if (_customColour) ...[
-          _colourSlider('Colour', _custom.hue, 0, 360, (v) => _custom.withHue(v)),
-          _colourSlider('Strength', _custom.saturation, 0, 1, (v) => _custom.withSaturation(v)),
-          _colourSlider('Light', _custom.lightness, 0, 1, (v) => _custom.withLightness(v)),
+          _colourSlider(
+            'Colour',
+            _custom.hue,
+            0,
+            360,
+            (v) => _custom.withHue(v),
+          ),
+          _colourSlider(
+            'Strength',
+            _custom.saturation,
+            0,
+            1,
+            (v) => _custom.withSaturation(v),
+          ),
+          _colourSlider(
+            'Light',
+            _custom.lightness,
+            0,
+            1,
+            (v) => _custom.withLightness(v),
+          ),
         ],
         const SizedBox(height: 10),
         const Text(
           'Your own backgrounds',
-          style: TextStyle(color: StudioPalette.text, fontSize: 12.5, fontWeight: FontWeight.w600),
+          style: TextStyle(
+            color: StudioPalette.text,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
         ),
         const SizedBox(height: 6),
         SizedBox(
@@ -797,13 +919,19 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
               for (final backdrop in _backdrops)
                 _BackdropTile(
                   backdrop: backdrop,
-                  selected: bg.kind == StudioBackgroundKind.photo && bg.photoId == backdrop.id,
+                  selected:
+                      bg.kind == StudioBackgroundKind.photo &&
+                      bg.photoId == backdrop.id,
                   accent: widget.accent,
                   onTap: () async {
                     setState(() => _customColour = false);
-                    final ok = await _controller.useBackgroundFile(backdrop.path);
+                    final ok = await _controller.useBackgroundFile(
+                      backdrop.path,
+                    );
                     if (!ok && mounted) {
-                      setState(() => _saveError = 'That picture could not be opened.');
+                      setState(
+                        () => _saveError = 'That picture could not be opened.',
+                      );
                     }
                   },
                   onRemove: () => unawaited(_removeBackdrop(backdrop)),
@@ -817,8 +945,10 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
             label: 'Blur',
             value: bg.blur,
             accent: widget.accent,
-            onChanged: (v) =>
-                _controller.preview((d) => d.copyWith(background: d.background.withPhotoLook(blur: v))),
+            onChanged: (v) => _controller.preview(
+              (d) =>
+                  d.copyWith(background: d.background.withPhotoLook(blur: v)),
+            ),
             onChangeEnd: (_) => _controller.commitPreview(),
           ),
           _StudioSlider(
@@ -826,8 +956,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
             label: 'Darken',
             value: bg.dim,
             accent: widget.accent,
-            onChanged: (v) =>
-                _controller.preview((d) => d.copyWith(background: d.background.withPhotoLook(dim: v))),
+            onChanged: (v) => _controller.preview(
+              (d) => d.copyWith(background: d.background.withPhotoLook(dim: v)),
+            ),
             onChangeEnd: (_) => _controller.commitPreview(),
           ),
         ] else if (_backdrops.isEmpty)
@@ -835,7 +966,11 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
             padding: EdgeInsets.only(top: 6),
             child: Text(
               'Take a picture of your counter, shelf or cloth once, and use it behind every product.',
-              style: TextStyle(color: StudioPalette.textDim, fontSize: 12, height: 1.35),
+              style: TextStyle(
+                color: StudioPalette.textDim,
+                fontSize: 12,
+                height: 1.35,
+              ),
             ),
           ),
       ],
@@ -859,7 +994,8 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
     onChanged: (v) {
       setState(() => _custom = change(v));
       _controller.preview(
-        (d) => d.copyWith(background: StudioBackground.solid(_custom.toColor())),
+        (d) =>
+            d.copyWith(background: StudioBackground.solid(_custom.toColor())),
       );
     },
     onChangeEnd: (_) => _controller.commitPreview(),
@@ -879,10 +1015,16 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
         _Segmented<StudioShadowKind>(
           value: shadow.kind,
           accent: widget.accent,
-          onChanged: (k) => _controller.apply((d) => d.copyWith(shadow: d.shadow.copyWith(kind: k))),
+          onChanged: (k) => _controller.apply(
+            (d) => d.copyWith(shadow: d.shadow.copyWith(kind: k)),
+          ),
           options: const [
             (StudioShadowKind.none, 'None', Icons.block_rounded),
-            (StudioShadowKind.contact, 'On a surface', Icons.horizontal_rule_rounded),
+            (
+              StudioShadowKind.contact,
+              'On a surface',
+              Icons.horizontal_rule_rounded,
+            ),
             (StudioShadowKind.drop, 'Lifted', Icons.layers_rounded),
           ],
           keyPrefix: 'studio-shadow',
@@ -892,7 +1034,11 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
             padding: EdgeInsets.only(top: 10),
             child: Text(
               'A shadow shows once the background has been cut away.',
-              style: TextStyle(color: StudioPalette.textDim, fontSize: 12, height: 1.35),
+              style: TextStyle(
+                color: StudioPalette.textDim,
+                fontSize: 12,
+                height: 1.35,
+              ),
             ),
           )
         else if (shadow.kind != StudioShadowKind.none) ...[
@@ -915,7 +1061,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
           ),
           _StudioSlider(
             sliderKey: const ValueKey('studio-shadow-distance'),
-            label: shadow.kind == StudioShadowKind.contact ? 'Width' : 'Distance',
+            label: shadow.kind == StudioShadowKind.contact
+                ? 'Width'
+                : 'Distance',
             value: shadow.distance,
             accent: widget.accent,
             onChanged: (v) => live((s) => s.copyWith(distance: v)),
@@ -931,36 +1079,66 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
   Widget _adjustPanel() {
     final a = _controller.doc.adjustments;
     void live(StudioAdjustments Function(StudioAdjustments a) change) =>
-        _controller.preview((d) => d.copyWith(adjustments: change(d.adjustments)));
-    Widget slider(String key, String label, double value, StudioAdjustments Function(double v) set) =>
-        _StudioSlider(
-          sliderKey: ValueKey('studio-adjust-$key'),
-          label: label,
-          value: value,
-          min: -1,
-          accent: widget.accent,
-          centred: true,
-          onChanged: (v) => live((_) => set(v)),
-          onChangeEnd: (_) => _controller.commitPreview(),
+        _controller.preview(
+          (d) => d.copyWith(adjustments: change(d.adjustments)),
         );
+    Widget slider(
+      String key,
+      String label,
+      double value,
+      StudioAdjustments Function(double v) set,
+    ) => _StudioSlider(
+      sliderKey: ValueKey('studio-adjust-$key'),
+      label: label,
+      value: value,
+      min: -1,
+      accent: widget.accent,
+      centred: true,
+      onChanged: (v) => live((_) => set(v)),
+      onChangeEnd: (_) => _controller.commitPreview(),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        slider('brightness', 'Brightness', a.brightness, (v) => _controller.doc.adjustments.copyWith(brightness: v)),
-        slider('contrast', 'Contrast', a.contrast, (v) => _controller.doc.adjustments.copyWith(contrast: v)),
-        slider('saturation', 'Colour', a.saturation, (v) => _controller.doc.adjustments.copyWith(saturation: v)),
-        slider('warmth', 'Warmth', a.warmth, (v) => _controller.doc.adjustments.copyWith(warmth: v)),
+        slider(
+          'brightness',
+          'Brightness',
+          a.brightness,
+          (v) => _controller.doc.adjustments.copyWith(brightness: v),
+        ),
+        slider(
+          'contrast',
+          'Contrast',
+          a.contrast,
+          (v) => _controller.doc.adjustments.copyWith(contrast: v),
+        ),
+        slider(
+          'saturation',
+          'Colour',
+          a.saturation,
+          (v) => _controller.doc.adjustments.copyWith(saturation: v),
+        ),
+        slider(
+          'warmth',
+          'Warmth',
+          a.warmth,
+          (v) => _controller.doc.adjustments.copyWith(warmth: v),
+        ),
         Align(
           alignment: Alignment.centerRight,
           child: TextButton(
             key: const ValueKey('studio-adjust-reset'),
             onPressed: a.isNeutral
                 ? null
-                : () => _controller.apply((d) => d.copyWith(adjustments: const StudioAdjustments())),
+                : () => _controller.apply(
+                    (d) => d.copyWith(adjustments: const StudioAdjustments()),
+                  ),
             child: Text(
               'Back to as taken',
-              style: TextStyle(color: a.isNeutral ? StudioPalette.textFaint : widget.accent),
+              style: TextStyle(
+                color: a.isNeutral ? StudioPalette.textFaint : widget.accent,
+              ),
             ),
           ),
         ),
@@ -1005,7 +1183,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
               selected: false,
               enabled: moved,
               accent: widget.accent,
-              onTap: () => _controller.apply((d) => d.copyWith(placement: const SubjectPlacement())),
+              onTap: () => _controller.apply(
+                (d) => d.copyWith(placement: const SubjectPlacement()),
+              ),
             ),
             _Choice(
               key: const ValueKey('studio-frame-turn'),
@@ -1015,7 +1195,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
               accent: widget.accent,
               onTap: () => _controller.apply(
                 (d) => d.copyWith(
-                  placement: d.placement.copyWith(rotation: d.placement.rotation + math.pi / 2),
+                  placement: d.placement.copyWith(
+                    rotation: d.placement.rotation + math.pi / 2,
+                  ),
                 ),
               ),
             ),
@@ -1024,7 +1206,11 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
         const SizedBox(height: 8),
         const Text(
           'Drag the product to move it. Pinch to resize or turn it.',
-          style: TextStyle(color: StudioPalette.textDim, fontSize: 12, height: 1.35),
+          style: TextStyle(
+            color: StudioPalette.textDim,
+            fontSize: 12,
+            height: 1.35,
+          ),
         ),
       ],
     );
@@ -1053,7 +1239,11 @@ class _Busy extends StatelessWidget {
         Text(
           label,
           textAlign: TextAlign.center,
-          style: const TextStyle(color: StudioPalette.text, fontSize: 14, height: 1.35),
+          style: const TextStyle(
+            color: StudioPalette.text,
+            fontSize: 14,
+            height: 1.35,
+          ),
         ),
       ],
     ),
@@ -1061,7 +1251,11 @@ class _Busy extends StatelessWidget {
 }
 
 class _Notice extends StatelessWidget {
-  const _Notice({required this.text, required this.isError, required this.onClose});
+  const _Notice({
+    required this.text,
+    required this.isError,
+    required this.onClose,
+  });
   final String text;
   final bool isError;
   final VoidCallback onClose;
@@ -1079,7 +1273,9 @@ class _Notice extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 1),
             child: Icon(
-              isError ? Icons.error_outline_rounded : Icons.info_outline_rounded,
+              isError
+                  ? Icons.error_outline_rounded
+                  : Icons.info_outline_rounded,
               size: 18,
               color: isError ? StudioPalette.erase : StudioPalette.textDim,
             ),
@@ -1089,7 +1285,11 @@ class _Notice extends StatelessWidget {
             child: Text(
               text,
               key: const ValueKey('studio-notice'),
-              style: const TextStyle(color: StudioPalette.text, fontSize: 13, height: 1.35),
+              style: const TextStyle(
+                color: StudioPalette.text,
+                fontSize: 13,
+                height: 1.35,
+              ),
             ),
           ),
           InkResponse(
@@ -1098,7 +1298,11 @@ class _Notice extends StatelessWidget {
             radius: 18,
             child: const Padding(
               padding: EdgeInsets.all(6),
-              child: Icon(Icons.close_rounded, size: 18, color: StudioPalette.textDim),
+              child: Icon(
+                Icons.close_rounded,
+                size: 18,
+                color: StudioPalette.textDim,
+              ),
             ),
           ),
         ],
@@ -1113,16 +1317,27 @@ class _Tag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(color: const Color(0xCC16181D), borderRadius: BorderRadius.circular(99)),
+    decoration: BoxDecoration(
+      color: const Color(0xCC16181D),
+      borderRadius: BorderRadius.circular(99),
+    ),
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: Text(text, style: const TextStyle(color: StudioPalette.text, fontSize: 12)),
+      child: Text(
+        text,
+        style: const TextStyle(color: StudioPalette.text, fontSize: 12),
+      ),
     ),
   );
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({super.key, required this.icon, required this.label, required this.onTap});
+  const _Pill({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
   final IconData icon;
   final String label;
   final VoidCallback onTap;
@@ -1141,7 +1356,10 @@ class _Pill extends StatelessWidget {
           children: [
             Icon(icon, size: 16, color: StudioPalette.text),
             const SizedBox(width: 6),
-            Text(label, style: const TextStyle(color: StudioPalette.text, fontSize: 12.5)),
+            Text(
+              label,
+              style: const TextStyle(color: StudioPalette.text, fontSize: 12.5),
+            ),
           ],
         ),
       ),
@@ -1194,7 +1412,9 @@ class _Choice extends StatelessWidget {
         : StudioPalette.text;
     return Material(
       color: selected ? accent : StudioPalette.raised,
-      shape: StadiumBorder(side: BorderSide(color: selected ? accent : StudioPalette.line)),
+      shape: StadiumBorder(
+        side: BorderSide(color: selected ? accent : StudioPalette.line),
+      ),
       child: InkWell(
         customBorder: const StadiumBorder(),
         onTap: enabled ? onTap : null,
@@ -1203,10 +1423,17 @@ class _Choice extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (icon != null) ...[Icon(icon, size: 16, color: fg), const SizedBox(width: 6)],
+              if (icon != null) ...[
+                Icon(icon, size: 16, color: fg),
+                const SizedBox(width: 6),
+              ],
               Text(
                 label,
-                style: TextStyle(color: fg, fontSize: 13, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  color: fg,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ],
           ),
@@ -1247,18 +1474,25 @@ class _Segmented<T> extends StatelessWidget {
               color: option == value ? accent : Colors.transparent,
               borderRadius: BorderRadius.circular(9),
               child: InkWell(
-                key: ValueKey('$keyPrefix-${option is Enum ? option.name : option}'),
+                key: ValueKey(
+                  '$keyPrefix-${option is Enum ? option.name : option}',
+                ),
                 borderRadius: BorderRadius.circular(9),
                 onTap: () => onChanged(option),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 9,
+                    horizontal: 4,
+                  ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(
                         icon,
                         size: 16,
-                        color: option == value ? const Color(0xFF06140E) : StudioPalette.textDim,
+                        color: option == value
+                            ? const Color(0xFF06140E)
+                            : StudioPalette.textDim,
                       ),
                       const SizedBox(width: 6),
                       Flexible(
@@ -1269,7 +1503,9 @@ class _Segmented<T> extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
-                            color: option == value ? const Color(0xFF06140E) : StudioPalette.text,
+                            color: option == value
+                                ? const Color(0xFF06140E)
+                                : StudioPalette.text,
                           ),
                         ),
                       ),
@@ -1404,7 +1640,10 @@ class _Swatch extends StatelessWidget {
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(color: selected ? accent : Colors.transparent, width: 2),
+              border: Border.all(
+                color: selected ? accent : Colors.transparent,
+                width: 2,
+              ),
             ),
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -1432,7 +1671,12 @@ class _CheckerSwatchPainter extends CustomPainter {
 }
 
 class _AddTile extends StatelessWidget {
-  const _AddTile({super.key, required this.icon, required this.label, required this.onTap});
+  const _AddTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
   final IconData icon;
   final String label;
   final VoidCallback onTap;
@@ -1456,7 +1700,13 @@ class _AddTile extends StatelessWidget {
             children: [
               Icon(icon, size: 20, color: StudioPalette.text),
               const SizedBox(height: 3),
-              Text(label, style: const TextStyle(color: StudioPalette.textDim, fontSize: 11)),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: StudioPalette.textDim,
+                  fontSize: 11,
+                ),
+              ),
             ],
           ),
         ),
@@ -1485,7 +1735,10 @@ class _BackdropTile extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: StudioPalette.panel,
-        title: const Text('Remove this background?', style: TextStyle(color: StudioPalette.text)),
+        title: const Text(
+          'Remove this background?',
+          style: TextStyle(color: StudioPalette.text),
+        ),
         content: const Text(
           'It is removed from this phone. Photos already saved keep it.',
           style: TextStyle(color: StudioPalette.textDim),
@@ -1493,11 +1746,17 @@ class _BackdropTile extends StatelessWidget {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Keep', style: TextStyle(color: StudioPalette.text)),
+            child: const Text(
+              'Keep',
+              style: TextStyle(color: StudioPalette.text),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Remove', style: TextStyle(color: StudioPalette.erase)),
+            child: const Text(
+              'Remove',
+              style: TextStyle(color: StudioPalette.erase),
+            ),
           ),
         ],
       ),
@@ -1519,7 +1778,10 @@ class _BackdropTile extends StatelessWidget {
           width: 58,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: selected ? accent : StudioPalette.line, width: selected ? 2 : 1),
+            border: Border.all(
+              color: selected ? accent : StudioPalette.line,
+              width: selected ? 2 : 1,
+            ),
           ),
           clipBehavior: Clip.antiAlias,
           child: Image.file(
@@ -1528,7 +1790,11 @@ class _BackdropTile extends StatelessWidget {
             cacheWidth: 174,
             errorBuilder: (_, _, _) => const ColoredBox(
               color: StudioPalette.raised,
-              child: Icon(Icons.broken_image_outlined, size: 18, color: StudioPalette.textFaint),
+              child: Icon(
+                Icons.broken_image_outlined,
+                size: 18,
+                color: StudioPalette.textFaint,
+              ),
             ),
           ),
         ),

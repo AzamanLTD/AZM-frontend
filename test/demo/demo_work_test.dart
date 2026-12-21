@@ -1,6 +1,7 @@
 // Work mode in the demo: off means no employer, on means five jobs, one in
 // each line of work, each with the rights and the tools that belong to it.
 import 'dart:convert';
+import 'package:azaman/services/api_client.dart' show ApiException;
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -102,12 +103,31 @@ void main() {
     var desk = await _get('/business-os/hotel/front-desk?date=2026-12-16');
     final arrivals = (desk['overview'] as Map)['arrivalList'] as List;
     final id = (arrivals.first as Map)['id'];
+    expect(arrivals.first['room']['status'], 'CLEANING');
+    await expectLater(
+      DemoServer.post('/reservations/$id/checkin-by-id', {'azamanId': 'AZM-1'}),
+      throwsA(
+        isA<ApiException>().having((e) => e.code, 'code', 'ROOM_NOT_READY'),
+      ),
+    );
+    await DemoServer.post('/business-os/hotel/housekeeping/t3/done', {});
+    final ready = await _get('/business-os/hotel/front-desk?date=2026-12-16');
+    expect(
+      ready['overview']['arrivalList'].first['room']['status'],
+      'AVAILABLE',
+    );
     await DemoServer.post('/reservations/$id/checkin-by-id', {
       'azamanId': 'AZM-1',
     });
     desk = await _get('/business-os/hotel/front-desk?date=2026-12-16');
     final after = (desk['overview'] as Map)['arrivalList'] as List;
     expect(after.length, arrivals.length - 1);
+    expect(
+      (desk['overview']['inHouseList'] as List)
+          .where((s) => s['id'] == id)
+          .single['room']['status'],
+      'OCCUPIED',
+    );
   });
 
   test('reset turns Work mode off again', () async {

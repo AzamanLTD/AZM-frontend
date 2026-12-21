@@ -91,7 +91,7 @@ class _RecordingClient extends ApiClient {
           ],
           'pagination': {'total': 1, 'limit': 50, 'offset': 0},
         });
-      case '/friends':
+      case '/friends?limit=100':
         return _json(200, {
           'success': true,
           'friends': [
@@ -222,7 +222,7 @@ void main() {
       // on the backend — the rail is '/group-chats'.
       expect(
         client.calls,
-        containsAll([('GET', '/friends'), ('GET', '/group-chats')]),
+        containsAll([('GET', '/friends?limit=100'), ('GET', '/group-chats')]),
       );
       for (final (_, path) in client.calls) {
         expect(path.startsWith('/api/'), isFalse, reason: 'saw $path');

@@ -21,6 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/shared_bill_models.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/shared_bill_service.dart';
@@ -28,6 +29,7 @@ import 'package:azaman/widgets/chat/chat_document_card.dart';
 import 'package:azaman/widgets/chat/chat_paid_moment.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
+import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
 
 /// Pays one pay-for-me request by id: loads it from the server, asks for the
@@ -45,6 +47,18 @@ Future<void> payBillRequestById(
   try {
     final r = await service.request(requestId);
     if (!context.mounted) return;
+    if (!ref.read(moneyAccessProvider).canViewMoney) {
+      blockedMoneyAccessFeedback(ref);
+      return;
+    }
+    if (r.amountGhs.isEmpty) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('The bill amount is unavailable. Try again later.'),
+        ),
+      );
+      return;
+    }
     if (!r.canPay) {
       messenger.showSnackBar(
         const SnackBar(content: Text('This request is no longer open.')),
@@ -186,6 +200,7 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
     if (snapshot == null) return const SizedBox.shrink();
     final live = ref.watch(billPayRequestProvider(snapshot.id));
     final r = live.valueOrNull ?? snapshot;
+    final locked = !ref.watch(moneyAccessProvider).canViewMoney;
     final tone =
         ChatToneScope.maybeOf(context) ?? ChatTone.of(ref.watch(themeProvider));
     return ChatPaidMoment(
@@ -197,6 +212,7 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
       landed: widget.isMe && live.valueOrNull?.status == 'PAID',
       child: BillPayRequestCardBody(
         request: r,
+        locked: locked,
         isMe: widget.isMe,
         tone: tone,
         busy: _busy,
@@ -221,6 +237,7 @@ class BillPayRequestCardBody extends StatelessWidget {
     required this.isMe,
     required this.tone,
     this.busy = false,
+    this.locked = false,
     this.canPay = false,
     this.onPay,
     this.onDecline,
@@ -233,6 +250,7 @@ class BillPayRequestCardBody extends StatelessWidget {
   final bool isMe;
   final ChatTone tone;
   final bool busy;
+  final bool locked;
   final bool canPay;
   final VoidCallback? onPay;
   final VoidCallback? onDecline;
@@ -295,7 +313,9 @@ class BillPayRequestCardBody extends StatelessWidget {
           actionKey: const Key('bill-pay-pay'),
           label: 'Pay',
           primary: true,
-          onTap: busy || !canPay ? null : onPay,
+          onTap: busy || locked || request.amountGhs.isEmpty || !canPay
+              ? null
+              : onPay,
         ),
       ],
       if (isMe && request.isPending)
@@ -304,7 +324,7 @@ class BillPayRequestCardBody extends StatelessWidget {
           label: 'Cancel request',
           onTap: busy ? null : onCancel,
         ),
-      if (paid && onReceipt != null)
+      if (paid && !locked && onReceipt != null)
         ChatDocAction(
           actionKey: const Key('bill-pay-receipt'),
           label: 'Receipt',
@@ -320,7 +340,10 @@ class BillPayRequestCardBody extends StatelessWidget {
       eyebrow: request.wholeBill ? 'Whole bill' : 'Amount to pay',
       status: _status,
       title: request.headline(forPayer: !isMe).split(' — ').first,
-      amountText: ghsOrDash(request.amountGhs),
+      amountMasked: locked,
+      amountText: locked
+          ? '\u2022\u2022\u2022\u2022'
+          : ghsOrDash(request.amountGhs),
       amountStruck: done && !paid,
       lines: [
         if (request.businessName != null)

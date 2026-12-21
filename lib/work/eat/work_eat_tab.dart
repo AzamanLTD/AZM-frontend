@@ -6,6 +6,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'service_scene.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
@@ -24,23 +25,23 @@ class WorkEatSection extends ConsumerStatefulWidget {
 }
 
 class _WorkEatSectionState extends ConsumerState<WorkEatSection> {
-  late bool _floor = widget.access.canWaitTables;
-
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final a = widget.access;
+    final floorActive = showingFloor(a, ref);
     final both = a.canWaitTables && a.canViewKitchen;
 
     Widget seg(String label, bool floor) {
-      final on = _floor == floor;
+      final on = floorActive == floor;
       return Expanded(
         child: GestureDetector(
           key: ValueKey('eat-view-${label.toLowerCase()}'),
           behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => _floor = floor),
+          onTap: () =>
+              ref.read(floorChoice(a.business.id).notifier).state = floor,
           child: Container(
-            height: 40,
+            height: 48,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: on ? widget.tone.seed : Colors.transparent,
@@ -74,9 +75,9 @@ class _WorkEatSectionState extends ConsumerState<WorkEatSection> {
             child: Row(children: [seg('Floor', true), seg('Kitchen', false)]),
           ),
         ],
-        if (_floor && a.canWaitTables)
+        if (floorActive)
           WorkFloorTab(tone: widget.tone)
-        else
+        else if (a.canViewKitchen)
           WorkKitchenTab(tone: widget.tone, canManage: a.canRunKitchen),
       ],
     );

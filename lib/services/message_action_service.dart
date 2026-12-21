@@ -62,7 +62,12 @@ class MessageActionService {
     return List<Map<String, dynamic>>.from(body['data'] as List);
   }
 
-  /// Forward a message to another conversation
+  /// Forward a message to another conversation.
+  ///
+  /// Call only from an explicit confirmation: the server cannot recognise a
+  /// repeat, so this never retries by itself. Returns the stored copy; throws
+  /// when the answer does not name one, so a caller never reports an
+  /// unconfirmed forward as done.
   static Future<Map<String, dynamic>> forwardMessage({
     required String messageId,
     required String fromContext,
@@ -76,6 +81,10 @@ class MessageActionService {
       'toConversationId': toConversationId,
     });
     final body = jsonDecode(response.body);
-    return body['data'] as Map<String, dynamic>;
+    final copy = body is Map ? body['data'] : null;
+    if (copy is! Map<String, dynamic> || '${copy['id'] ?? ''}'.isEmpty) {
+      throw const FormatException('The forwarded message was not confirmed');
+    }
+    return copy;
   }
 }

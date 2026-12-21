@@ -606,6 +606,11 @@ class BillPayRequest {
     this.paidBy,
   });
 
+  static String _amount(Object? raw) {
+    final text = raw?.toString().trim() ?? '';
+    return RegExp(r'^\d+(?:\.\d{1,2})?$').hasMatch(text) ? text : '';
+  }
+
   bool get isPending => status == 'PENDING';
 
   /// From the chat message's metadata (written when the card was sent).
@@ -614,7 +619,7 @@ class BillPayRequest {
     return BillPayRequest(
       id: _s(m['payRequestId']),
       status: _sn(m['status']) ?? 'PENDING',
-      amountGhs: _sn(m['amountGhs']) ?? '0.00',
+      amountGhs: _amount(m['amountGhs']),
       businessName: _sn(m['businessName']),
       tableLabel: _sn(m['tableLabel']),
       requesterId: _sn(m['requesterId']),
@@ -631,14 +636,17 @@ class BillPayRequest {
     return BillPayRequest(
       id: _s(j['id']),
       status: _sn(j['status']) ?? 'PENDING',
-      amountGhs: _sn(j['amountGhs']) ?? '0.00',
+      amountGhs: _amount(j['amountGhs']),
       businessName: business == null ? null : _sn(business['businessName']),
       tableLabel: _sn(j['tableLabel']),
       requesterId: requester?.id,
       requesterName: requester?.name,
       payerId: payer?.id,
       wholeBill: j['wholeBill'] == true,
-      canPay: j['canPay'] == true,
+      canPay:
+          j['canPay'] == true &&
+          j['status'] == 'PENDING' &&
+          _amount(j['amountGhs']).isNotEmpty,
       paymentId: payment == null ? null : _sn(payment['id']),
       paidBy: payment == null ? null : BillPerson.maybe(payment['paidBy']),
     );

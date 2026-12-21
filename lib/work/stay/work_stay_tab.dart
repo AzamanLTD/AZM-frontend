@@ -13,19 +13,129 @@
 // A reply is "sent" until the guest's app has shown it.
 // =============================================================================
 
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:azaman/work/eat/service_scene.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
+export 'package:azaman/screens/worker/hotel/front_desk_screen.dart'
+    show arrivalRoomLabel;
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/work/stay/stay_requests_data.dart';
 import 'package:azaman/work/work_ui.dart';
 
-enum StayView { requests, arrivals }
+enum StayView { requests, arrivals, rooms }
+
+final stayStationProvider = StateProvider.autoDispose.family<StayView?, String>(
+  (ref, id) => null,
+);
+
+StayView stayStation(StaffAccess access, WidgetRef ref) {
+  final views = liveStayViewsFor(access);
+  final choice = ref.watch(stayStationProvider(access.business.id));
+  return views.contains(choice) ? choice! : views.first;
+}
+
+class StayServiceHeader extends ConsumerStatefulWidget {
+  const StayServiceHeader({super.key, required this.access});
+  final StaffAccess access;
+  @override
+  ConsumerState<StayServiceHeader> createState() => _StayHeaderState();
+}
+
+final _deskDate = StateProvider.autoDispose<DateTime>(
+  (ref) => DateUtils.dateOnly(DateTime.now()),
+);
+
+class _StayHeaderState extends ConsumerState<StayServiceHeader>
+    with WidgetsBindingObserver {
+  late final Timer _timer;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) => _refresh());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _refresh();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  void _refresh() {
+    if (!mounted ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    final day = DateUtils.dateOnly(DateTime.now());
+    if (day != ref.read(_deskDate)) ref.read(_deskDate.notifier).state = day;
+    final access = widget.access;
+    final station =
+        ref.read(stayStationProvider(access.business.id)) ??
+        liveStayViewsFor(access).first;
+    if (station == StayView.rooms && access.canKeepRooms) {
+      if (!ref.read(myRoomsProvider).isLoading) ref.invalidate(myRoomsProvider);
+    } else if (access.canRunFrontDesk &&
+        !ref.read(frontDeskDayProvider(day)).isLoading) {
+      ref.invalidate(frontDeskDayProvider(day));
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rooms = stayStation(widget.access, ref) == StayView.rooms;
+    String caption = '\u2014';
+    if (rooms) {
+      final data = ref.watch(myRoomsProvider).asData?.value;
+      if (data != null) {
+        final count = data.sentBack.isEmpty
+            ? '${data.mine.length} assigned'
+            : '${data.sentBack.length} returned';
+        caption = '$count  /  ${data.open.length} to take';
+      }
+    } else {
+      final day = ref
+          .watch(frontDeskDayProvider(ref.watch(_deskDate)))
+          .asData
+          ?.value;
+      if (day != null) {
+        caption =
+            '${day.arrivals.length} arriving  /  ${day.departures.length} leaving';
+      }
+    }
+    return WorkHeaderArt(
+      hotel: true,
+      compact: true,
+      steady: true,
+      title: rooms ? 'My rooms' : 'Front desk',
+      caption: caption,
+      asset: rooms ? 'room_double_01' : 'facade',
+    );
+  }
+}
+
+List<StayView> liveStayViewsFor(StaffAccess a) => [
+  if (a.canRunFrontDesk) StayView.arrivals,
+  if (a.canKeepRooms) StayView.rooms,
+];
 
 List<StayView> stayViewsFor(StaffAccess a) => [
   if (a.canRunFrontDesk || a.canKeepRooms) StayView.requests,
@@ -38,7 +148,10 @@ class WorkStaySection extends ConsumerStatefulWidget {
     required this.access,
     required this.tone,
     this.clock,
+    required this.demo,
+    this.inShell = false,
   });
+  final bool demo, inShell;
   final StaffAccess access;
   final WorkTone tone;
   final DateTime Function()? clock;
@@ -48,21 +161,47 @@ class WorkStaySection extends ConsumerStatefulWidget {
 }
 
 class _WorkStaySectionState extends ConsumerState<WorkStaySection> {
-  late StayView _view = stayViewsFor(widget.access).first;
+  StayView _view = StayView.requests;
 
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    final views = stayViewsFor(widget.access);
-    final reqs = ref.watch(guestRequestsProvider).requests.valueOrNull;
+    final views = widget.demo && !widget.inShell
+        ? stayViewsFor(widget.access)
+        : liveStayViewsFor(widget.access);
+    if (widget.inShell && views.isNotEmpty) {
+      _view = stayStation(widget.access, ref);
+    }
+    if (views.isEmpty) return const SizedBox.shrink();
+    if (!views.contains(_view)) _view = views.first;
+    final reqs = widget.demo && !widget.inShell
+        ? ref.watch(guestRequestsProvider).requests.valueOrNull
+        : null;
 
     Widget seg(StayView v, String label) => Expanded(
       child: GestureDetector(
         key: ValueKey('stay-view-${v.name}'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _view = v),
+        onTap: () {
+          if (_view == v) return;
+          if (v == StayView.arrivals) {
+            ref.invalidate(frontDeskDayProvider(ref.read(_deskDate)));
+          } else if (v == StayView.rooms) {
+            ref.invalidate(myRoomsProvider);
+          }
+          if (widget.inShell) {
+            ref
+                    .read(
+                      stayStationProvider(widget.access.business.id).notifier,
+                    )
+                    .state =
+                v;
+          } else {
+            setState(() => _view = v);
+          }
+        },
         child: Container(
-          height: 40,
+          height: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: _view == v ? widget.tone.seed : Colors.transparent,
@@ -94,12 +233,21 @@ class _WorkStaySectionState extends ConsumerState<WorkStaySection> {
             ),
             child: Row(
               children: [
-                seg(StayView.requests, 'Requests ${reqs?.length ?? '—'}'),
+                if (views.contains(StayView.requests))
+                  seg(StayView.requests, 'Requests ${reqs?.length ?? '—'}'),
                 seg(StayView.arrivals, 'Arrivals'),
+                if (views.contains(StayView.rooms))
+                  seg(StayView.rooms, 'My rooms'),
               ],
             ),
           ),
-        if (_view == StayView.requests)
+        if (_view == StayView.rooms)
+          RoomAssignments(
+            workTone: widget.tone,
+            rooms: ref.watch(myRoomsProvider),
+            tone: AzTwoTone.of(ref.watch(themeProvider)),
+          )
+        else if (_view == StayView.requests)
           _Requests(
             tone: widget.tone,
             canDecide: widget.access.canRunFrontDesk,
@@ -107,6 +255,18 @@ class _WorkStaySectionState extends ConsumerState<WorkStaySection> {
           )
         else
           _Arrivals(tone: widget.tone, clock: widget.clock),
+        if (widget.demo && widget.inShell)
+          ExpansionTile(
+            key: const ValueKey('stay-view-requests'),
+            title: const Text('Guest requests preview'),
+            children: [
+              _Requests(
+                tone: widget.tone,
+                canDecide: widget.access.canRunFrontDesk,
+                clock: widget.clock,
+              ),
+            ],
+          ),
       ],
     );
   }
@@ -599,175 +759,249 @@ class _Arrivals extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
-    final now = (clock ?? DateTime.now)();
-    final day = DateTime(now.year, now.month, now.day);
+    final day = clock == null
+        ? ref.watch(_deskDate)
+        : DateUtils.dateOnly(clock!());
     final data = ref.watch(frontDeskDayProvider(day));
 
-    Widget body;
-    if (data.isLoading && !data.hasValue) {
-      body = const Padding(
-        padding: EdgeInsets.symmetric(vertical: 32),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    } else if (data.hasError && !data.hasValue) {
-      body = const WorkNote(
-        kind: WorkNoteKind.warning,
-        icon: HugeIconsStroke.wifiDisconnected01,
-        text: 'Arrivals could not be read. Nothing is shown as checked in.',
-      );
-    } else {
-      final arrivals = data.value!.arrivals;
-      body = arrivals.isEmpty
-          ? Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: Text(
-                  'No arrivals left today',
-                  style: TextStyle(color: colors.textSecondary),
-                ),
-              ),
-            )
-          : Column(
-              children: [
-                for (final s in arrivals)
-                  _ArrivalRow(
-                    key: ValueKey('arrival-${s.id}'),
-                    stay: s,
-                    tone: tone,
-                  ),
-              ],
-            );
+    void reload() {
+      if (context.mounted) ref.invalidate(frontDeskDayProvider(day));
     }
 
+    Future<void> desk() async {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => FrontDeskScreen(today: day)),
+      );
+      reload();
+    }
+
+    const deskKey = ValueKey('arrivals-open-desk');
+    Widget openDesk() => WorkButton(
+      key: deskKey,
+      label: 'Open front desk',
+      tone: tone,
+      onTap: desk,
+    );
+    if (data.hasError) {
+      return Column(
+        children: [
+          const WorkNote(
+            kind: WorkNoteKind.warning,
+            icon: HugeIconsStroke.wifiDisconnected01,
+            text: 'Could not update the desk. Pull down to try again.',
+          ),
+          openDesk(),
+        ],
+      );
+    }
+    if (!data.hasValue) return const Center(child: CircularProgressIndicator());
+    final board = data.requireValue;
+    final first = board.arrivals.firstOrNull;
+    bool ready(FrontDeskStay s) =>
+        s.status == 'CONFIRMED' && s.room?.status == 'AVAILABLE';
+    String state(FrontDeskStay s) => s.status != 'CONFIRMED'
+        ? 'Awaiting confirmation'
+        : s.room == null
+        ? 'Unassigned'
+        : arrivalRoomLabel(s.room?.status);
+    String facts(FrontDeskStay s) {
+      final n = s.start != null && s.end != null
+          ? DateUtils.dateOnly(
+              s.end!,
+            ).difference(DateUtils.dateOnly(s.start!)).inDays
+          : null;
+      final guests = s.partySize;
+      return [
+        if (guests != null) '$guests guest${guests == 1 ? '' : 's'}',
+        if (n != null && n > 0) '$n night${n == 1 ? '' : 's'}',
+      ].join('  /  ');
+    }
+
+    final ink = colors.isDark
+        ? const Color(0xff72ded4)
+        : const Color(0xff08655e);
+    Widget label(
+      String title,
+      double size, {
+      Color? color,
+      FontWeight weight = FontWeight.w700,
+    }) => Text(
+      title,
+      style: TextStyle(
+        fontSize: size,
+        color: color ?? colors.textPrimary,
+        fontWeight: weight,
+        letterSpacing: size > 24 ? -1 : 0,
+      ),
+    );
+    Widget heading(String title) => Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 6),
+      child: label(title, 20),
+    );
+    Widget row(FrontDeskStay s, {bool leaving = false}) => ListTile(
+      key: ValueKey(leaving ? 'departure-${s.id}' : 'arrival-${s.id}'),
+      contentPadding: EdgeInsets.zero,
+      leading: Container(
+        width: 60,
+        height: 48,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        decoration: BoxDecoration(
+          color: ink.withValues(alpha: .1),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: label(s.room?.number ?? '\u2014', 18),
+        ),
+      ),
+      title: label(s.guest, 16),
+      subtitle: Wrap(
+        spacing: 8,
+        runSpacing: 3,
+        children: [
+          label(
+            leaving ? 'Check-out due today' : state(s),
+            13,
+            color: !leaving && ready(s) ? ink : colors.textSecondary,
+            weight: FontWeight.w600,
+          ),
+          if (!leaving && facts(s).isNotEmpty)
+            label(
+              facts(s),
+              13,
+              color: colors.textSecondary,
+              weight: FontWeight.w500,
+            ),
+        ],
+      ),
+      trailing: Icon(HugeIconsStroke.arrowRight01, color: ink),
+      onTap: !leaving && ready(s)
+          ? () => openStayCheckIn(context, s, reload, accent: tone.seed)
+          : desk,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        body,
-        const SizedBox(height: 4),
-        WorkButton(
-          key: const ValueKey('arrivals-open-desk'),
-          label: 'Check in, walk-in and move room',
-          tone: tone,
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const FrontDeskScreen()),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Check-in matches the guest’s ID on the front desk screen. The room shows Occupied only after the server confirms.',
-          style: TextStyle(
-            color: colors.textSecondary,
-            fontSize: 12.5,
-            height: 1.35,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-String _initials(String name) {
-  final p = name
-      .trim()
-      .split(RegExp(r'\s+'))
-      .where((x) => x.isNotEmpty)
-      .toList();
-  if (p.isEmpty) return '?';
-  return (p.first[0] + (p.length > 1 ? p.last[0] : '')).toUpperCase();
-}
-
-class _ArrivalRow extends ConsumerWidget {
-  const _ArrivalRow({super.key, required this.stay, required this.tone});
-  final FrontDeskStay stay;
-  final WorkTone tone;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
-    final s = stay;
-    final nights = (s.start != null && s.end != null)
-        ? s.end!.difference(s.start!).inDays
-        : null;
-    final room = s.room;
-    final String pill;
-    final Color bg, fg;
-    if (room == null) {
-      pill = 'Unassigned';
-      bg = const Color(0xFFD9F0EA);
-      fg = const Color(0xFF0E6B5C);
-    } else if (room.status == 'AVAILABLE') {
-      pill = 'Ready';
-      bg = const Color(0xFFE5F5EC);
-      fg = const Color(0xFF1A7A48);
-    } else {
-      pill = 'Cleaning';
-      bg = const Color(0xFFFFF3D6);
-      fg = const Color(0xFF8A5A00);
-    }
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: colors.border),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              alignment: Alignment.center,
-              decoration: ShapeDecoration(
-                color: tone.seed.withValues(alpha: 0.16),
-                shape: ContinuousRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-              ),
-              child: Text(
-                _initials(s.guest),
-                style: TextStyle(color: tone.seed, fontWeight: FontWeight.w900),
-              ),
+        if (first == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: label('No arrivals left today', 17),
+          )
+        else
+          Container(
+            key: ValueKey('arrival-${first.id}'),
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: colors.card,
+              borderRadius: BorderRadius.circular(26),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    s.guest,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 15,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    label('ROOM', 12, color: colors.textSecondary),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Icon(HugeIconsStroke.key01, size: 19, color: ink),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: label(
+                              state(first),
+                              14,
+                              color: ready(first)
+                                  ? ink
+                                  : colors.isDark
+                                  ? const Color(0xffffcb88)
+                                  : const Color(0xff90491c),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  Text(
-                    '${nights == null ? '—' : '$nights night${nights == 1 ? '' : 's'}'} · ${s.roomLabel == 'No room yet' ? 'Room —' : s.roomLabel}',
-                    style: TextStyle(color: colors.textSecondary, fontSize: 13),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                pill,
-                style: TextStyle(
-                  color: fg,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 12,
+                  ],
                 ),
-              ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 100),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: label(
+                          first.room?.number ?? '\u2014',
+                          41,
+                          weight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          label(first.guest, 17),
+                          if (facts(first).isNotEmpty)
+                            label(
+                              facts(first),
+                              14,
+                              color: colors.textSecondary,
+                              weight: FontWeight.w500,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                label(
+                  ready(first)
+                      ? 'Room available for check-in.'
+                      : first.status != 'CONFIRMED'
+                      ? 'Confirm this booking before check-in.'
+                      : first.room == null
+                      ? 'No room assigned yet.'
+                      : 'Check-in opens when the room is ready.',
+                  14,
+                  color: colors.textSecondary,
+                  weight: FontWeight.w500,
+                ),
+                const SizedBox(height: 16),
+                if (ready(first))
+                  WorkButton(
+                    key: ValueKey('arrival-checkin-${first.id}'),
+                    label: 'Check in',
+                    tone: tone,
+                    onTap: () => openStayCheckIn(
+                      context,
+                      first,
+                      reload,
+                      accent: tone.seed,
+                    ),
+                  )
+                else
+                  openDesk(),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        if (first == null || ready(first))
+          TextButton(
+            key: deskKey,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              foregroundColor: ink,
+            ),
+            onPressed: desk,
+            child: const Text('Open front desk'),
+          ),
+        if (board.arrivals.length > 1) heading('Also arriving'),
+        for (final s in board.arrivals.skip(1)) row(s),
+        if (board.departures.isNotEmpty) heading('Leaving today'),
+        for (final s in board.departures) row(s, leaving: true),
+      ],
     );
   }
 }

@@ -124,6 +124,26 @@ void main() {
     expect(find.text('All sent'), findsOneWidget);
   });
 
+  testWidgets('a counter ticket boards once the server confirms it', (
+    tester,
+  ) async {
+    final (svc, _) = await _pump(
+      tester,
+      home: RideCrewTripScreen(
+        tripId: 'trip-1',
+        openScanner: (_) async => 'AZT1.TRN-1A2B3C4D.K7PQ2M',
+      ),
+    );
+    svc.trips = [crewTripWithCounterSale()];
+    svc.tickets['TRN-1A2B3C4D'] = 'K7PQ2M';
+    await tester.tap(find.byKey(const Key('crew-scan')));
+    await tester.pumpAndSettle();
+    expect(svc.sent, ['ticket:TRN-1A2B3C4D']);
+    expect(find.text('Boarded: 9A'), findsOneWidget);
+    expect(find.text('Scan a pass'), findsOneWidget);
+    expect(find.textContaining('K7PQ2M'), findsNothing);
+  });
+
   testWidgets('a delay needs how long and why, then every passenger is told', (
     tester,
   ) async {

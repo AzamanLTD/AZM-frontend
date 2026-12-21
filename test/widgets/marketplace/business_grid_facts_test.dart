@@ -65,6 +65,7 @@ void main() {
 
   test('Shop shows the item count, from the server or from the products', () {
     final b = _biz('RETAIL', {'itemCount': 24});
+    expect(businessGridSubtitle(b, follows: false), 'Browse shelves');
     expect(businessGridFacts(b, open: open), [
       'Open · Until 22:00',
       '24 items',

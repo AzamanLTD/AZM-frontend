@@ -160,13 +160,16 @@ class _ChooserSheetState extends ConsumerState<_ChooserSheet> {
   Widget _row(Workplace w, AzamanColors colors, bool disabled) {
     final selected = w.id == _selected;
     final tone = WorkTone.of(w);
-    final shift = w.todayShift;
+    final schedule = ref.watch(workScheduleProvider).valueOrNull;
+    final start =
+        w.todayShift?.start ??
+        schedule?.startableAt(w.id, DateTime.now())?.startTime;
     final pillText = w.highestRole
         ? 'Highest role'
-        : (shift != null
-              ? 'Scheduled ${workClock(shift.start)}'
-              : 'No shift today');
-    final pillGood = !w.highestRole && shift != null;
+        : (start != null
+              ? 'Scheduled ${workClock(start)}'
+              : (schedule?.known == true ? 'No shift today' : 'Shift: —'));
+    final pillGood = !w.highestRole && start != null;
     return Opacity(
       opacity: disabled ? 0.45 : 1,
       child: Container(
@@ -216,7 +219,7 @@ class _ChooserSheetState extends ConsumerState<_ChooserSheet> {
                             ),
                             Text(
                               '${w.vertical} · ${w.roleLabel}'
-                              '${w.highestRole ? ' · ${shift != null ? 'Shift ${workClock(shift.start)}' : 'No shift today'}' : ''}',
+                              '${w.highestRole ? ' · ${start != null ? 'Shift ${workClock(start)}' : (schedule?.known == true ? 'No shift today' : 'Shift: —')}' : ''}',
                               style: TextStyle(
                                 color: colors.textSecondary,
                                 fontSize: 12.5,
@@ -501,8 +504,8 @@ class _EndShiftSheetState extends ConsumerState<_EndShiftSheet> {
     );
   }
 
-  Widget _unknown(AzamanColors colors) => Padding(
-    padding: const EdgeInsets.only(top: 8),
+  Widget _unknown(AzamanColors colors) => const Padding(
+    padding: EdgeInsets.only(top: 8),
     child: WorkNote(
       kind: WorkNoteKind.info,
       icon: HugeIconsStroke.alert02,

@@ -129,7 +129,7 @@ final floorControllerProvider =
       AsyncValue<FloorSnapshot>
     >(
       (ref) => FloorController(
-        ref.read(floorServiceProvider),
+        ref.watch(floorServiceProvider),
         ref.read(socketServiceProvider),
       ),
     );

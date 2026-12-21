@@ -61,7 +61,7 @@ class MarketplaceControlRow extends StatelessWidget {
   final bool nearYouOn;
   final VoidCallback onPlaces;
   final VoidCallback onItems;
-  final VoidCallback onMix;
+  final VoidCallback? onMix;
   final VoidCallback onNearYou;
 
   Duration get _ease => switch (tier) {
@@ -102,17 +102,18 @@ class MarketplaceControlRow extends StatelessWidget {
                       ),
                       const SizedBox(width: 8),
                     ],
-                    _Pill(
-                      key: const ValueKey('marketplace-mix-entry'),
-                      icon: HugeIconsStroke.shuffle,
-                      label: 'Mix',
-                      semantics: 'Mix: shuffle across every vertical',
-                      on: mixOn,
-                      colors: colors,
-                      tier: tier,
-                      ease: _ease,
-                      onTap: onMix,
-                    ),
+                    if (onMix != null)
+                      _Pill(
+                        key: const ValueKey('marketplace-mix-entry'),
+                        icon: HugeIconsStroke.shuffle,
+                        label: 'Mix',
+                        semantics: 'Mix: shuffle across every vertical',
+                        on: mixOn,
+                        colors: colors,
+                        tier: tier,
+                        ease: _ease,
+                        onTap: onMix!,
+                      ),
                   ],
                 ),
                 // Near you stays at the far end of the row.

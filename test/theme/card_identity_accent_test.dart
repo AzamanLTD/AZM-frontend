@@ -11,7 +11,7 @@
 //   4. switching the card changes ONLY the accent family — the surface
 //      ladder, text and semantics colours never move;
 //   5. getThemeData(variant:) threads the card accent into the M3 scheme;
-//   6. persistence defaults to Blue, honours a stored variant, and the legacy
+//   6. persistence defaults to Compass, honours a stored variant, and the legacy
 //      accent preference can never override it.
 // =============================================================================
 import 'dart:math' as math;
@@ -268,14 +268,14 @@ void main() {
   });
 
   group('persistence', () {
-    test('12. fresh install defaults to Blue', () async {
+    test('12. fresh install defaults to Compass', () async {
       SharedPreferences.setMockInitialValues({});
       final p = ThemeProvider();
       await Future<void>.delayed(Duration.zero);
-      expect(p.cardVariant, BalanceCardVariant.blue);
+      expect(p.cardVariant, BalanceCardVariant.compass);
       expect(
         p.brandAccent.accent,
-        brandAccentFor(BalanceCardVariant.blue, true).accent,
+        brandAccentFor(BalanceCardVariant.compass, true).accent,
       );
       p.dispose();
     });
@@ -298,7 +298,7 @@ void main() {
         });
         final p = ThemeProvider();
         await Future<void>.delayed(Duration.zero);
-        expect(p.cardVariant, BalanceCardVariant.blue);
+        expect(p.cardVariant, BalanceCardVariant.compass);
         final prefs = await SharedPreferences.getInstance();
         expect(
           prefs.containsKey(kLegacyAccentPrefKey),

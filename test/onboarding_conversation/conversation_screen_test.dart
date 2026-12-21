@@ -309,7 +309,25 @@ void main() {
     ) async {
       await _pump(tester, reduceMotion: false);
       // Mid-arrival the line is drawn word by word.
-      expect(find.byType(Wrap), findsWidgets);
+      final question = tester.widget<Text>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Text &&
+              w.textSpan?.toPlainText() == 'What should we call you?',
+        ),
+      );
+      final words = (question.textSpan! as TextSpan).children!
+          .whereType<TextSpan>()
+          .where((s) => s.text!.trim().isNotEmpty);
+      expect(words.map((s) => s.text), [
+        'What',
+        'should',
+        'we',
+        'call',
+        'you?',
+      ]);
+      expect(words.every((s) => s.style?.color != null), isTrue);
+      expect(words.last.style!.color!.a, lessThan(1));
       await tester.tap(find.byKey(const Key('conv-thread')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 20));
@@ -330,8 +348,6 @@ void main() {
   });
 
   group('Rive set falls back to the stand-in', () {
-    late Widget Function(SlotRequest) build;
-
     Future<void> pumpSet(WidgetTester tester, SlotRequest r) async {
       await tester.pumpWidget(
         MaterialApp(

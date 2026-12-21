@@ -16,6 +16,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import '../../support/money_access_test_support.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -90,6 +91,7 @@ MixOffer _offer(String productId) => MixOffer(
 Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   WidgetTester tester, {
   bool disableAnimations = false,
+  bool shell = false,
   String? initialCategory,
 }) async {
   final gateway = _FakeGateway()
@@ -99,6 +101,7 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        unlockedMoneyAccess(),
         businessSearchProvider.overrideWith((ref) => search),
         marketplaceMixGatewayProvider.overrideWithValue(gateway),
       ],
@@ -109,7 +112,10 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
           ).copyWith(disableAnimations: disableAnimations),
           child: child!,
         ),
-        home: MarketplaceHomeScreen(initialCategory: initialCategory),
+        home: MarketplaceHomeScreen(
+          initialCategory: initialCategory,
+          categoriesInNavigation: shell,
+        ),
       ),
     ),
   );
@@ -119,6 +125,40 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
 }
 
 void main() {
+  testWidgets(
+    'shell opens personal activity without a mixed feed or a catalogue fetch',
+    (tester) async {
+      final (gateway, search) = await _pumpHome(tester, shell: true);
+      expect(
+        find.byKey(const ValueKey('personal-marketplace')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('market-presence')), findsOneWidget);
+      expect(find.text('Scan a store code'), findsNothing);
+      expect(find.byKey(const Key('market-store-scan')), findsNothing);
+      expect(find.byKey(const ValueKey('marketplace-mix-entry')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('marketplace_results_list')),
+        findsNothing,
+      );
+      expect(find.byType(MarketplaceExpandedStories), findsOneWidget);
+      expect(search.searchedCategories, isEmpty);
+      expect(gateway.calls, isEmpty);
+      final input = find.byType(EditableText).first;
+      await tester.enterText(input, 'Kofi');
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(search.searchedCategories, [null]);
+      expect(find.byKey(const ValueKey('personal-marketplace')), findsNothing);
+      await tester.enterText(input, '');
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(
+        find.byKey(const ValueKey('personal-marketplace')),
+        findsOneWidget,
+      );
+      expect(search.searchedCategories, [null]);
+    },
+  );
+
   testWidgets('the Mix button toggles the mode IN PLACE — no route is pushed', (
     tester,
   ) async {

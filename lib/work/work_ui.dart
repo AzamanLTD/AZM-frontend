@@ -10,6 +10,8 @@
 // =============================================================================
 
 import 'dart:async';
+import 'package:azaman/widgets/glass/az_glass_nav.dart';
+import 'package:azaman/widgets/glass/az_glass_tier.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -389,7 +391,7 @@ class _StampPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round;
       const dashes = 44;
       const gap = 0.35;
-      final step = 2 * math.pi / dashes;
+      const step = 2 * math.pi / dashes;
       for (var i = 0; i < dashes; i++) {
         final a = turn * 2 * math.pi + i * step;
         canvas.drawArc(rect, a, step * (1 - gap), false, p);
@@ -429,71 +431,44 @@ class WorkTabBand extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
-    return Container(
+    return SizedBox(
       key: const ValueKey('work-tab-band'),
-      height: 68,
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: colors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.10),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          for (var i = 0; i < items.length; i++)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: i == index,
-                label: items[i].label,
-                excludeSemantics: true,
-                child: InkWell(
-                  key: ValueKey('work-tab-${items[i].label}'),
-                  borderRadius: BorderRadius.circular(20),
+      height: 54,
+      child: AzGlassNav(
+        tier: AzGlassTier.solid,
+        itemCount: items.length,
+        selectedIndex: index,
+        child: Row(
+          children: [
+            for (var i = 0; i < items.length; i++)
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: i == index,
+                  label: items[i].label,
+                  excludeSemantics: true,
                   onTap: () => onChanged(i),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    decoration: BoxDecoration(
-                      color: i == index
-                          ? tone.seed.withValues(alpha: 0.14)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
+                  child: Tooltip(
+                    message: items[i].label,
+                    child: GestureDetector(
+                      key: ValueKey('work-tab-${items[i].label}'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onChanged(i),
+                      child: SizedBox.expand(
+                        child: Icon(
                           items[i].icon,
-                          size: 22,
-                          color: i == index ? tone.seed : colors.textTertiary,
+                          size: 26,
+                          color: i == index
+                              ? colors.textPrimary
+                              : colors.textSecondary,
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          items[i].label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: i == index
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: i == index ? tone.seed : colors.textTertiary,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

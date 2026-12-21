@@ -23,7 +23,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/marketplace/shop/shop_fit_notes.dart';
+import 'package:azaman/theme/print_field.dart';
+import 'package:azaman/providers/presence_session_controller.dart'
+    show presenceVisibleProvider;
+import 'package:azaman/services/presence/presence_scanner.dart';
 import 'package:azaman/widgets/home/nearby_presence_card.dart';
+import 'package:azaman/providers/money_access_provider.dart'
+    show moneyAccessProvider;
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -37,6 +44,7 @@ import 'package:azaman/widgets/glass/az_glass_tier.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/nearby_scan_triggers.dart';
+import 'package:azaman/providers/nearby_presence_controller.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/marketplace/shop/recent_shop_visits.dart';
@@ -237,9 +245,31 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   // animation frame of the keyboard.
   bool _keyboardOpen = false;
 
+  // Shell tabs remain mounted offstage. Only the foreground root owns
+  // discovery, and a covered route must not retain a pending result.
+  bool _presenceActive = false;
+  bool _visible = false;
+  bool _foreground = true;
+  void _syncDiscovery() {
+    if (!mounted || !_hubRoot) return;
+    final active = _visible && _foreground;
+    if (_presenceActive == active) return;
+    _presenceActive = active;
+    if (active) {
+      NearbyScanTriggers(ref: ref).onMarketplaceEntered();
+    } else {
+      ref.read(nearbyPresenceControllerProvider.notifier).cancel();
+      _nearbyTracker?.stop();
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _visible =
+        TickerMode.valuesOf(context).enabled &&
+        (ModalRoute.isCurrentOf(context) ?? true);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncDiscovery());
     _keyboardOpen = View.of(context).viewInsets.bottom > 0;
   }
 
@@ -252,12 +282,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   @override
   void initState() {
     super.initState();
-    // Part 6.6: entering the marketplace is an approved Nearby trigger.
-    // Deferred past first paint and fully gated by the controller.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      NearbyScanTriggers(ref: ref).onMarketplaceEntered();
-    });
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _foreground = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     // Seed the category BEFORE the first post-frame search, so a launcher or a
     // deep link lands on an already-filtered marketplace rather than flashing
     // "All" and then filtering a frame later.
@@ -285,9 +311,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref
-          .read(businessSearchProvider.notifier)
-          .search('', category: _selectedCategory);
+      if (!mounted) return;
+      if (!_showHub) _fireSearch();
       // Prefetch the signed-in user's own business profile so the
       // Register/Your-Business FAB shows the correct state immediately
       // instead of waiting on whatever triggered it before (opening the
@@ -319,7 +344,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   // ── App lifecycle: the location stream is FOREGROUND-ONLY ────────────────
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final streamConsumerActive = _nearYouActive || _viewMode == _ViewMode.map;
+    _foreground = state == AppLifecycleState.resumed;
+    _syncDiscovery();
+    final streamConsumerActive =
+        _visible && (_nearYouActive || _viewMode == _ViewMode.map);
     if (state == AppLifecycleState.resumed) {
       if (streamConsumerActive) _startNearbyUpdates();
     } else if (state != AppLifecycleState.inactive) {
@@ -349,6 +377,14 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   /// The committed query text — read from the provider, never from the
   /// controller, so the in-pill search (when it lands) and this screen agree.
+  bool get _hubRoot =>
+      widget.categoriesInNavigation && _entranceVertical == null;
+  bool get _showHub =>
+      _hubRoot &&
+      _query.isEmpty &&
+      _viewMode == _ViewMode.list &&
+      !_nearYouActive;
+
   String get _query => ref.read(marketplaceSearchProvider).text.trim();
 
   bool get _searchActive => ref.read(marketplaceSearchProvider).isActive;
@@ -382,6 +418,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   // ── Query plumbing ─────────────────────────────────────────────────────────
 
   void _onScroll() {
+    if (_showHub) return;
     if (_viewMode == _ViewMode.list &&
         _scrollCtrl.position.pixels >=
             _scrollCtrl.position.maxScrollExtent - 320) {
@@ -411,6 +448,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   }
 
   void _fireSearch() {
+    if (!mounted || _showHub) return;
     // The proximity feed follows the SAME committed query + category —
     // a typed search inside Near You re-fires the nearby search, it does
     // not silently drop the user back to the plain list.
@@ -587,7 +625,14 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     return list;
   }
 
-  Future<void> _refresh() {
+  Future<void> _refresh() async {
+    if (_showHub) {
+      await Future.wait([
+        ref.read(followingListProvider.notifier).load(),
+        if (_presenceActive) NearbyScanTriggers(ref: ref).onPullToRefresh(),
+      ]);
+      return;
+    }
     return ref
         .read(businessSearchProvider.notifier)
         .search(_query, category: _selectedCategory);
@@ -790,6 +835,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // screen. A committed search clears first; otherwise the system back
     // does its normal thing.
     final canPop = !searchActive;
+    final showHub =
+        _hubRoot &&
+        ref.watch(
+          marketplaceSearchProvider.select((s) => s.text.trim().isEmpty),
+        ) &&
+        _viewMode == _ViewMode.list &&
+        !_nearYouActive;
 
     return PopScope(
       canPop: canPop,
@@ -879,12 +931,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                     _rideRoute(panelColors)
                                   else
                                     _topSearch(panelColors),
-                                  if (widget.categoriesInNavigation &&
-                                      _entranceVertical == null &&
-                                      !typing &&
-                                      !_mixActive &&
-                                      _viewMode == _ViewMode.list)
-                                    _personalHub(panelColors),
                                   !typing &&
                                           _showEntranceHero() &&
                                           _entranceVertical !=
@@ -948,37 +994,46 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                               child: HomePanelScope(
                                 key: const ValueKey('marketplace-lower-area'),
                                 colors: colors,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    // The portholes above are the category
-                                    // selector; this row holds Places | Items,
-                                    // Mix and Near you. No star/featured
-                                    // surface.
-                                    // ── I1: the follow-onboarding spotlight card.
-                                    //    Renders itself ONLY in the proven-
-                                    //    eligible state; every other state is an
-                                    //    honest SizedBox that takes no space.
-                                    //    Non-modal by construction.
-                                    FollowOnboardingSpotlight(
-                                      userId: ref.watch(authProvider).user?.id,
-                                      onStart: () =>
-                                          FollowOnboardingSheet.open(context),
-                                    ),
-                                    if (!typing) _controlRow(colors),
-                                    Expanded(
-                                      // Listings dissolve under the control row
-                                      // instead of being cut by a hard edge.
-                                      child: TopEdgeFade(
-                                        child: _mixActive
-                                            ? _mixMode(colors)
-                                            : (_viewMode == _ViewMode.list
-                                                  ? _listMode(colors)
-                                                  : _mapMode(colors)),
+                                child: showHub
+                                    ? _personalHub(colors)
+                                    : Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          // The portholes above are the category
+                                          // selector; this row holds Places | Items,
+                                          // Mix and Near you. No star/featured
+                                          // surface.
+                                          // ── I1: the follow-onboarding spotlight card.
+                                          //    Renders itself ONLY in the proven-
+                                          //    eligible state; every other state is an
+                                          //    honest SizedBox that takes no space.
+                                          //    Non-modal by construction.
+                                          FollowOnboardingSpotlight(
+                                            userId: ref
+                                                .watch(authProvider)
+                                                .user
+                                                ?.id,
+                                            onStart: () =>
+                                                FollowOnboardingSheet.open(
+                                                  context,
+                                                ),
+                                          ),
+                                          if (!typing && !_hubRoot)
+                                            _controlRow(colors),
+                                          Expanded(
+                                            // Listings dissolve under the control row
+                                            // instead of being cut by a hard edge.
+                                            child: TopEdgeFade(
+                                              child: _mixActive
+                                                  ? _mixMode(colors)
+                                                  : (_viewMode == _ViewMode.list
+                                                        ? _listMode(colors)
+                                                        : _mapMode(colors)),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ),
-                                  ],
-                                ),
                               ),
                             ),
                           ],
@@ -1278,6 +1333,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           _openBusinessStories(context, bizId);
         },
         onBrowsePressed: () {
+          if (_hubRoot) {
+            showMarketplaceCategories(context, ref);
+            return;
+          }
           setState(() => _selectedCategory = null);
         },
       ),
@@ -1413,7 +1472,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 _showStoreManagementSheet(ref.read(themeProvider).colors),
             colors: colors,
           ),
-          // My Orders
           _iconAction(
             icon: HugeIconsStroke.invoice01,
             semanticLabel: 'Orders and bookings',
@@ -1472,6 +1530,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         AzRouteNames.transitTrips,
       ),
       PortholeVertical.stay => _showItems,
+      PortholeVertical.shop => () => showShopFitNotes(context),
       _ => null,
     },
     isDark: colors.isDark,
@@ -1578,68 +1637,193 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       ),
     ),
   );
+  // The story endpoint uses the internal profile id. Storefront routes use
+  // the public BIZ code. Older preview cards carry the code in both fields.
+  String? _storeCode(Map<String, dynamic> store) {
+    final code = (store['bizId'] ?? store['id'])?.toString() ?? '';
+    return RegExp(r'^BIZ-[a-zA-Z0-9_-]+$').hasMatch(code) ? code : null;
+  }
+
   Widget _personalHub(AzamanColors colors) {
-    final nearby = nearbyPresenceCard(ref, context);
-    final hasItems = ref.watch(cartProvider.select((cart) => !cart.isEmpty));
-    return Column(
-      children: [
-        if (nearby != null)
+    final unlocked = !ref.watch(moneyAccessProvider).isLocked;
+    final available =
+        unlocked &&
+        ref.watch(presenceVisibleProvider) &&
+        ref.watch(presenceScannerProvider) is! PlatformPresenceScanner;
+    final nearby = available ? nearbyPresenceCard(ref, context) : null;
+    final itemCount = ref.watch(cartProvider.select((cart) => cart.itemCount));
+    final following = ref.watch(followingListProvider);
+    return PrintField(
+      child: ListView(
+        key: const ValueKey('personal-marketplace'),
+        controller: _scrollCtrl,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.only(
+          top: 8,
+          // Leave room for the final store's full touch target as text grows.
+          bottom:
+              navBandClearance(context) +
+              kNavBandGap +
+              MediaQuery.textScalerOf(context).scale(16),
+        ),
+        children: [
+          // Locked users see only the feature description. Never expose a branch or start a scan.
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
             child: Material(
-              color: colors.surface,
-              borderRadius: BorderRadius.circular(22),
+              color: colors.card,
+              borderRadius: BorderRadius.circular(24),
               child: ListTile(
-                leading: Icon(nearby.icon, color: colors.accent),
+                key: const Key('market-presence'),
+                leading: Icon(
+                  nearby?.icon ?? HugeIconsStroke.radar03,
+                  color: colors.accent,
+                ),
                 title: Text(
-                  nearby.title,
+                  nearby?.title ?? 'Azaman Presence',
                   style: TextStyle(
                     color: colors.textPrimary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 subtitle: Text(
-                  nearby.subtitle,
+                  nearby?.subtitle ??
+                      (available
+                          ? 'No store device detected nearby.'
+                          : 'Find participating stores by Bluetooth. Device detection is not available yet.'),
                   style: TextStyle(color: colors.textSecondary),
                 ),
-                onTap: nearby.onTap,
+                onTap:
+                    nearby?.onTap ??
+                    (available
+                        ? () => ref
+                              .read(nearbyPresenceControllerProvider.notifier)
+                              .requestScan(explicit: true)
+                        : null),
               ),
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-          child: Row(
-            children: [
-              for (final target in [
-                (
-                  hasItems ? 'View cart' : 'Cart',
-                  AzRoutes.cart,
-                  HugeIconsStroke.shoppingCart01,
-                ),
-                ('Orders', AzRoutes.ordersBookings, HugeIconsStroke.invoice01),
-                ('Saved', AzRoutes.savedBusinesses, HugeIconsStroke.bookmark01),
-              ])
-                Expanded(
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: colors.textPrimary,
-                      minimumSize: const Size(48, 48),
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Row(
+              children: [
+                for (final target in [
+                  (
+                    itemCount > 0 ? 'Cart ($itemCount)' : 'Cart',
+                    AzRoutes.cart,
+                    HugeIconsStroke.shoppingCart01,
+                  ),
+                  (
+                    'Orders',
+                    AzRoutes.ordersBookings,
+                    HugeIconsStroke.invoice01,
+                  ),
+                  (
+                    'Saved',
+                    AzRoutes.savedBusinesses,
+                    HugeIconsStroke.bookmark01,
+                  ),
+                ])
+                  Expanded(
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.textPrimary,
+                        minimumSize: const Size(48, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                      ),
+                      onPressed: () => context.push(target.$2),
+                      icon: Icon(target.$3, size: 19, color: colors.accent),
+                      label: Text(
+                        target.$1,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    onPressed: () => context.push(target.$2),
-                    icon: Icon(target.$3, size: 19, color: colors.accent),
-                    label: Text(
-                      target.$1,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+          const ResumeMarketplaceVertical(),
+          const RecentShopVisits(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(48, 52),
+                foregroundColor: colors.textPrimary,
+                side: BorderSide(color: colors.border),
+              ),
+              onPressed: () => showMarketplaceCategories(context, ref),
+              child: const Text('Explore categories'),
+            ),
+          ),
+          FollowOnboardingSpotlight(
+            userId: ref.watch(authProvider).user?.id,
+            onStart: () => FollowOnboardingSheet.open(context),
+          ),
+          following.when(
+            loading: () => const LinearProgressIndicator(),
+            error: (_, _) => TextButton(
+              onPressed: () => ref.read(followingListProvider.notifier).load(),
+              child: const Text('Retry followed stores'),
+            ),
+            data: (stores) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 6),
+                  child: Text(
+                    'Following',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: colors.textPrimary,
                     ),
                   ),
                 ),
-            ],
+                if (stores.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Text(
+                      'Follow a business to see its stories and updates here.',
+                      style: TextStyle(color: colors.textSecondary),
+                    ),
+                  ),
+                for (final store in stores)
+                  if (_storeCode(store) case final code?)
+                    ListTile(
+                      title: Text(
+                        store['businessName']?.toString() ?? '\u2014',
+                        style: TextStyle(color: colors.textPrimary),
+                      ),
+                      leading: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: SizedBox.square(
+                          dimension: 42,
+                          child:
+                              (store['logoUrl']?.toString().trim() ?? '')
+                                  .isEmpty
+                              ? Icon(
+                                  HugeIconsStroke.store01,
+                                  color: colors.textPrimary,
+                                )
+                              : AzamanNetworkImage(
+                                  imageUrl: store['logoUrl'].toString(),
+                                  fit: BoxFit.cover,
+                                ),
+                        ),
+                      ),
+                      trailing: Icon(
+                        HugeIconsStroke.arrowRight01,
+                        color: colors.textSecondary,
+                      ),
+                      onTap: () => context.push(AzRoutes.businessProfile(code)),
+                    ),
+              ],
+            ),
           ),
-        ),
-        const RecentShopVisits(),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1834,7 +2018,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         onItems: _entranceVertical == PortholeVertical.ride
             ? _openTrips
             : _showItems,
-        onMix: () => _showMix(),
+        onMix: widget.categoriesInNavigation ? null : _showMix,
         onNearYou: _toggleNearYou,
       ),
     );
@@ -1848,6 +2032,23 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   /// production tap silently fell back to the profile. Demo mode serves the
   /// same production shape from the seeded marketplace stories.
   Future<void> _openBusinessStories(BuildContext context, String bizId) async {
+    final card = ref
+        .read(followingListProvider)
+        .valueOrNull
+        ?.where((item) => item['id'] == bizId)
+        .firstOrNull;
+    final code = _storeCode(card ?? {'id': bizId});
+    void fallback() {
+      if (!context.mounted) return;
+      if (code != null) {
+        context.push(AzRoutes.businessProfile(code));
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This store is unavailable.')),
+        );
+      }
+    }
+
     try {
       final stories = await ref
           .read(marketplaceBookingServiceProvider)
@@ -1863,11 +2064,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           heroTag: 'marketplace-story-ring-$bizId',
         );
       } else if (context.mounted) {
-        context.push('/business/$bizId');
+        fallback();
       }
     } catch (_) {
       if (context.mounted) {
-        context.push('/business/$bizId');
+        fallback();
       }
     }
   }

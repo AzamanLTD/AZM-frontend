@@ -7,10 +7,10 @@
 // RedBus and Busbud seat maps (free, held, sold, yours), Bolt Fleet vehicle
 // list with status pills, Square POS end-of-day tender breakdown.
 //
-// Boarding by scan and the passenger lists already exist (the Trips screen);
-// this tab opens it. Everything else follows the PROPOSED contract in
-// ride_data.dart. A seat turns Sold, and cash or MoMo is counted, only after
-// the server answers.
+// Against the real server this tab is RideLiveSection (ride_live_section.dart),
+// which uses only the routes the backend has. The views in THIS file follow the
+// PROPOSED contract in ride_data.dart (staff MoMo, closing a counter, assigning
+// a vehicle), which only the demo answers, so they show in demo mode alone.
 // =============================================================================
 
 import 'dart:async';
@@ -20,60 +20,112 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/config.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/work/ride/ride_data.dart';
+import 'package:azaman/work/ride/ride_live_section.dart';
 import 'package:azaman/work/work_ui.dart';
 
 enum RideView { trip, seats, counter, vehicle }
 
-List<RideView> rideViewsFor(StaffAccess a) => [
-  if (a.canRunTrips) ...[RideView.trip, RideView.seats, RideView.counter],
-  if (a.canAssignVehicles) RideView.vehicle,
-];
+RideLiveView rideStationFor(RideView v) => switch (v) {
+  RideView.trip => RideLiveView.trip,
+  RideView.seats => RideLiveView.seats,
+  RideView.counter => RideLiveView.summary,
+  RideView.vehicle => RideLiveView.vehicle,
+};
+
+/// The views this worker's rights open. On the real server each one asks for
+/// the right its own route checks (see [rideLiveViewsFor]).
+List<RideView> rideViewsFor(StaffAccess a, {bool? demo}) {
+  if (demo ?? AppConfig.demoMode) {
+    return [
+      if (a.canRunTrips) ...[RideView.trip, RideView.seats, RideView.counter],
+      if (a.canAssignVehicles) RideView.vehicle,
+    ];
+  }
+  return [
+    for (final v in rideLiveViewsFor(a))
+      switch (v) {
+        RideLiveView.trip => RideView.trip,
+        RideLiveView.seats => RideView.seats,
+        RideLiveView.summary => RideView.counter,
+        RideLiveView.vehicle => RideView.vehicle,
+      },
+  ];
+}
 
 final _phoneRe = RegExp(r'^0\d{9}$');
 
-class WorkRideSection extends ConsumerStatefulWidget {
+class WorkRideSection extends StatelessWidget {
   const WorkRideSection({
     super.key,
     required this.access,
     required this.tone,
     this.poll = const Duration(seconds: 2),
+    this.demo,
+  });
+  final StaffAccess access;
+  final WorkTone tone;
+  final Duration poll;
+
+  /// Which contract to show; the app's demo mode decides unless a test does.
+  final bool? demo;
+
+  @override
+  Widget build(BuildContext context) => (demo ?? AppConfig.demoMode)
+      ? _DemoRideSection(access: access, tone: tone, poll: poll)
+      : RideLiveSection(access: access, tone: tone);
+}
+
+class _DemoRideSection extends ConsumerStatefulWidget {
+  const _DemoRideSection({
+    required this.access,
+    required this.tone,
+    required this.poll,
   });
   final StaffAccess access;
   final WorkTone tone;
   final Duration poll;
 
   @override
-  ConsumerState<WorkRideSection> createState() => _WorkRideSectionState();
+  ConsumerState<_DemoRideSection> createState() => _DemoRideSectionState();
 }
 
-class _WorkRideSectionState extends ConsumerState<WorkRideSection> {
-  late RideView _view = rideViewsFor(widget.access).first;
+class _DemoRideSectionState extends ConsumerState<_DemoRideSection> {
+  void _select(RideView v) =>
+      ref.read(rideStationProvider(widget.access.business.id).notifier).state =
+          rideStationFor(v);
 
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    final views = rideViewsFor(widget.access);
+    final views = rideViewsFor(widget.access, demo: true);
+    if (views.isEmpty) return const SizedBox.shrink();
+    final selected = ref.watch(rideStationProvider(widget.access.business.id));
+    final view = views.firstWhere(
+      (v) => rideStationFor(v) == selected,
+      orElse: () => views.first,
+    );
     final trip = ref.watch(rideTripProvider);
 
     Widget seg(RideView v, String label) => Expanded(
       child: GestureDetector(
         key: ValueKey('ride-view-${v.name}'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _view = v),
+        onTap: () => _select(v),
         child: Container(
-          height: 40,
+          height: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: _view == v ? widget.tone.seed : Colors.transparent,
+            color: view == v ? widget.tone.seed : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
             label,
             style: TextStyle(
-              color: _view == v ? Colors.white : colors.textSecondary,
+              color: view == v ? Colors.white : colors.textSecondary,
               fontWeight: FontWeight.w800,
               fontSize: 13.5,
             ),
@@ -124,12 +176,12 @@ class _WorkRideSectionState extends ConsumerState<WorkRideSection> {
               ),
             ],
           ),
-          data: (t) => switch (_view) {
+          data: (t) => switch (view) {
             RideView.trip => _TripView(
               trip: t,
               tone: widget.tone,
               canVehicle: widget.access.canAssignVehicles,
-              onGo: (v) => setState(() => _view = v),
+              onGo: (v) => _select(v),
             ),
             RideView.seats => _SeatsView(
               trip: t,

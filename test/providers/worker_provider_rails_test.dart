@@ -14,6 +14,7 @@
 // =============================================================================
 
 import 'dart:convert';
+import 'package:azaman/models/employee_models.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -49,6 +50,26 @@ class _RailRecordingClient extends ApiClient {
 }
 
 void main() {
+  test('Only explicitly named reviews can show a giver', () {
+    for (final flag in [true, false, null]) {
+      final review = EmployeeFeedback.fromJson({
+        'id': '1',
+        'rating': 4,
+        'isAnonymous': flag,
+        'giverEmployee': {
+          'user': {'username': 'Ama'},
+        },
+      });
+      expect(
+        review.giverName,
+        flag == null
+            ? 'Name not shown'
+            : flag
+            ? 'Anonymous'
+            : 'Ama',
+      );
+    }
+  });
   late _RailRecordingClient client;
   late ProviderContainer container;
 
@@ -142,6 +163,10 @@ void main() {
   test(
     'dashboard follows a change of employer and refuses malformed selections',
     () async {
+      for (final id in ['job-a', 'job-b']) {
+        client.responses['/business-os/employees/my-dashboard?workplace=$id'] =
+            _json(200, {'success': true, 'dashboard': null});
+      }
       for (final id in ['job-a', 'job-b', ' ']) {
         container.read(activeWorkplaceProvider.notifier).state = id;
         await container.read(workerDashboardProvider.future);
@@ -158,6 +183,21 @@ void main() {
       // backend contract: {success:true, dashboard:<obj|null>} — null dashboard
       // resolves to null, never throws.
       expect(dash, isNull);
+    },
+  );
+
+  test(
+    'dashboard failure can be retried without reporting a missing job',
+    () async {
+      const path = '/business-os/employees/my-dashboard';
+      client.responses[path] = _json(503, {'success': false});
+      await expectLater(
+        container.read(workerDashboardProvider.future),
+        throwsFormatException,
+      );
+      client.responses[path] = _json(200, {'success': true, 'dashboard': null});
+      container.invalidate(workerDashboardProvider);
+      expect(await container.read(workerDashboardProvider.future), isNull);
     },
   );
 
@@ -193,6 +233,69 @@ void main() {
       expect(client.getPaths, ['/business-os/employees/my-shifts']);
       expect(shifts, hasLength(1));
       expect(shifts.first.id, 'shift-1');
+    },
+  );
+
+  test('missing and refused personal data never become empty lists', () async {
+    client.responses['/business-os/employees/my-payroll'] = _json(503, {
+      'success': false,
+    });
+    client.responses['/business-os/time-off/my-requests'] = _json(200, {
+      'success': true,
+    });
+    client.responses['/business-os/employees/my-feedback'] = _json(200, {
+      'success': false,
+      'feedback': [],
+    });
+    client.responses['/business-os/employees/my-earnings'] = _json(403, {
+      'success': false,
+    });
+    await expectLater(
+      container.read(myPayrollProvider.future),
+      throwsFormatException,
+    );
+    await expectLater(
+      container.read(myTimeOffProvider.future),
+      throwsFormatException,
+    );
+    await expectLater(
+      container.read(myFeedbackProvider.future),
+      throwsFormatException,
+    );
+    await expectLater(
+      container.read(myEwaProvider.future),
+      throwsFormatException,
+    );
+  });
+  test(
+    'decimal payroll values retain their currency and real deduction fields',
+    () async {
+      client.responses['/business-os/employees/my-payroll'] = _json(200, {
+        'success': true,
+        'records': [
+          {
+            'id': 'old',
+            'grossAmount': '110.23',
+            'netAmount': '105.23',
+            'ewaDeduction': '5',
+            'paidAt': '2026-11-18T10:00:00Z',
+            'status': 'PROCESSED',
+          },
+          {
+            'id': 'ghs',
+            'currency': 'GHS',
+            'grossAmount': '0.00',
+            'netAmount': '0.00',
+            'status': 'PROCESSED',
+          },
+        ],
+      });
+      final rows = await container.read(myPayrollProvider.future);
+      expect(rows.first.inCedis, isFalse);
+      expect(rows.first.ewaDeducted, 5);
+      expect(rows.first.processedAt?.day, 18);
+      expect(rows.last.inCedis, isTrue);
+      expect(rows.last.netAmount, 0);
     },
   );
 

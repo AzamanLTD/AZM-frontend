@@ -610,6 +610,34 @@ void main() {
       );
     });
 
+    for (final (name, result, line) in [
+      (
+        'a chosen contact with no number is said so',
+        const PermissionResult(PermissionOutcome.granted, noNumber: true),
+        'That contact has no phone number we can check.',
+      ),
+      (
+        'one person not found is not "none of your contacts"',
+        const PermissionResult(PermissionOutcome.granted, friendsFound: 0),
+        'We could not find that person on Azaman.',
+      ),
+      (
+        'closing the contact picker points to Chats, not Settings',
+        const PermissionResult(PermissionOutcome.denied),
+        'No problem. You can find friends any time from Chats.',
+      ),
+    ]) {
+      test(name, () async {
+        r.repo.onCity = (_) async {};
+        r.perms.results[OnboardingPermission.contacts] = result;
+        await toPermissions();
+        await r.c.decidePermission(allow: false);
+        await r.c.decidePermission(allow: true);
+        expect(r.s.thread.map((t) => t.text), contains(line));
+        expect(r.s.step, ConvStep.kyc);
+      });
+    }
+
     test('a failed lookup is said, not hidden', () async {
       r.repo.onCity = (_) async {};
       r.perms.results[OnboardingPermission.contacts] = const PermissionResult(

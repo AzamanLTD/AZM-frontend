@@ -25,6 +25,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/marketplace/eat_order_bag.dart';
 import 'package:azaman/marketplace/share/marketplace_share.dart';
 import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
 import 'package:flutter/services.dart';
@@ -1146,7 +1147,7 @@ class _EatServeYourselfState extends ConsumerState<EatServeYourself>
             ),
             const SizedBox(height: AzSpace.sm),
             KeyedSubtree(
-              key: _trayKey,
+              key: ordering.atTable ? _trayKey : null,
               child: ordering.atTable
                   ? _BillBar(
                       tab: ordering.tab!,
@@ -1158,7 +1159,8 @@ class _EatServeYourselfState extends ConsumerState<EatServeYourself>
                   : _TrayBar(
                       config: _config,
                       colors: c,
-                      still: tier == AzTier.still,
+                      tier: tier,
+                      bagKey: _trayKey,
                       onTap: () => _openTray(c),
                     ),
             ),
@@ -1358,7 +1360,7 @@ class _ServingTableState extends State<_ServingTable> {
           child: Transform.scale(
             scale: 1 - 0.36 * away,
             child: Transform.rotate(
-              angle: widget.tier == AzTier.full ? d * 0.5 : 0,
+              angle: widget.tier == AzTier.full ? d * 0.08 : 0,
               child: child,
             ),
           ),
@@ -1418,41 +1420,78 @@ class EatPlate extends StatelessWidget {
   final double diameter;
   final bool greyed;
 
-  static const Color _ceramic = Color(0xFFF8F5EF);
-  static const Color _ceramicLine = Color(0x2615181C);
-
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: diameter,
-      height: diameter,
-      padding: EdgeInsets.all(diameter * 0.085),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: _ceramic,
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0x40000000),
-            blurRadius: diameter * 0.09,
-            offset: Offset(0, diameter * 0.05),
-          ),
+    final photo = eatPhotoOf(product);
+    // Keep the merchant's composition intact. A rectangular photo already
+    // includes its surroundings and should never be cut into a second plate.
+    final framed = photo.url != null && !photo.cutout;
+    final picture = EatDishPicture(
+      product: product,
+      icon: icon,
+      colors: colors,
+      height: diameter * .88,
+      greyed: greyed,
+      photoFit: BoxFit.contain,
+    );
+    final radius = BorderRadius.circular(diameter * .13);
+    return SizedBox.square(
+      dimension: diameter,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (framed)
+            Container(
+              key: const ValueKey('serve-merchant-photo'),
+              padding: EdgeInsets.all(diameter * .024),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: radius,
+                border: Border.all(color: colors.border),
+              ),
+              child: ClipRRect(
+                borderRadius: radius * .83,
+                child: SizedBox.expand(child: picture),
+              ),
+            )
+          else ...[
+            // A low ceramic base in perspective. The item stays upright,
+            // including bottled drinks and boxes with a transparent cut-out.
+            Positioned(
+              bottom: diameter * .065,
+              width: diameter * .94,
+              height: diameter * .33,
+              child: DecoratedBox(
+                key: const ValueKey('serve-table-base'),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8F5EF),
+                  borderRadius: BorderRadius.all(
+                    Radius.elliptical(diameter * .47, diameter * .165),
+                  ),
+                  border: Border.all(color: const Color(0x2615181C)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFFCBC5BA),
+                      offset: Offset(0, diameter * .025),
+                    ),
+                    BoxShadow(
+                      color: const Color(0x33000000),
+                      offset: Offset(0, diameter * .055),
+                      blurRadius: diameter * .07,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              bottom: diameter * .16,
+              left: diameter * .06,
+              right: diameter * .06,
+              child: ClipRRect(borderRadius: radius, child: picture),
+            ),
+          ],
         ],
-      ),
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: _ceramicLine),
-        ),
-        child: ClipOval(
-          child: EatDishPicture(
-            product: product,
-            icon: icon,
-            colors: colors,
-            height: diameter * 0.83,
-            greyed: greyed,
-          ),
-        ),
       ),
     );
   }
@@ -1551,22 +1590,24 @@ class _TrayBar extends ConsumerWidget {
   const _TrayBar({
     required this.config,
     required this.colors,
-    required this.still,
+    required this.tier,
+    required this.bagKey,
     required this.onTap,
   });
 
   final EatPageConfig config;
   final AzamanColors colors;
-  final bool still;
+  final AzTier tier;
+  final GlobalKey bagKey;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final still = tier == AzTier.still;
     final c = colors;
     final cart = ref.watch(cartProvider);
     final mine = cart.businessProfileId == config.business.id && !cart.isEmpty;
-    final lines = mine ? cart.items : const <CartItem>[];
-    final shown = lines.reversed.take(3).toList(growable: false);
+    final latest = ref.watch(latestDishProvider);
     final words = mine
         ? '${cart.itemCount} on your tray'
         : 'Your tray is empty';
@@ -1575,21 +1616,16 @@ class _TrayBar extends ConsumerWidget {
       colors: c,
       semanticLabel: mine ? '$words, ${_cediTotal(cart)}. Open tray' : words,
       onTap: mine ? onTap : null,
-      leading: shown.isEmpty
-          ? Icon(HugeIconsStroke.shoppingBasket01, color: c.textSecondary)
-          : SizedBox(
-              width: 36.0 + (shown.length - 1) * 20,
-              height: 36,
-              child: Stack(
-                children: [
-                  for (var i = shown.length - 1; i >= 0; i--)
-                    Positioned(
-                      left: i * 20.0,
-                      child: _linePlate(config, shown[i], c, 36),
-                    ),
-                ],
-              ),
-            ),
+      leading: EatOrderBag(
+        key: bagKey,
+        accent: c.accent,
+        count: mine ? cart.itemCount : 0,
+        tier: tier,
+        externalFlight: true,
+        dish: !mine
+            ? const SizedBox.shrink()
+            : _linePlate(config, latest.line(cart), c, 24),
+      ),
       title: AnimatedSwitcher(
         duration: still ? Duration.zero : const Duration(milliseconds: 200),
         layoutBuilder: (current, previous) => Stack(

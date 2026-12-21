@@ -9,6 +9,7 @@ import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/product_options.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/marketplace/shop/shop_fit_notes.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -1013,6 +1014,11 @@ class _StoreRackState extends State<_StoreRack> {
     return Column(
       key: const Key('shop-shelves'),
       children: [
+        ShopSizeMatches(
+          business: widget.business,
+          products: rows.expand((r) => r.products),
+          onOpen: widget.onOpen,
+        ),
         Row(
           children: [
             Expanded(

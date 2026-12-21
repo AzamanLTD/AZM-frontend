@@ -26,7 +26,12 @@ StudioOutput output({bool withCutout = true}) => StudioOutput(
   engineId: 'plain-background',
 );
 
-Map<String, dynamic> product(String id, String name, {List<String> images = const [], Map<String, dynamic>? media}) => {
+Map<String, dynamic> product(
+  String id,
+  String name, {
+  List<String> images = const [],
+  Map<String, dynamic>? media,
+}) => {
   'id': id,
   'businessProfileId': 'biz-1',
   'name': name,
@@ -52,11 +57,21 @@ class FakeApi extends ApiClient {
   final List<(String, Map<String, dynamic>?)> patches = [];
 
   @override
-  Future<http.Response> get(String endpoint, {Map<String, String>? headers, bool requireAuth = true}) async {
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
     if (listStatus != 200) {
-      return http.Response(jsonEncode({'success': false, 'message': 'no'}), listStatus);
+      return http.Response(
+        jsonEncode({'success': false, 'message': 'no'}),
+        listStatus,
+      );
     }
-    return http.Response(jsonEncode({'success': true, 'products': products, 'hasMore': false}), 200);
+    return http.Response(
+      jsonEncode({'success': true, 'products': products, 'hasMore': false}),
+      200,
+    );
   }
 
   @override
@@ -68,95 +83,177 @@ class FakeApi extends ApiClient {
   }) async {
     patches.add((endpoint, body));
     if (endpoint.endsWith('/photos') && photosRoute != 200) {
-      return http.Response(jsonEncode({'success': false, 'message': 'no'}), photosRoute);
+      return http.Response(
+        jsonEncode({'success': false, 'message': 'no'}),
+        photosRoute,
+      );
     }
     final id = endpoint.split('/')[3];
     final existing = products.firstWhere((p) => p['id'] == id);
-    return http.Response(jsonEncode({'success': true, 'product': {...existing, ...?body}}), 200);
+    return http.Response(
+      jsonEncode({
+        'success': true,
+        'product': {...existing, ...?body},
+      }),
+      200,
+    );
   }
+}
+
+/// A server whose photos call can fail once and then recover.
+class RecoveringApi extends FakeApi {
+  RecoveringApi(super.products);
+  int status = 500;
+  @override
+  int get photosRoute => status;
 }
 
 void main() {
   group('uploading what the editor made', () {
-    test('the picture and the cut-out are both uploaded and returned', () async {
-      final sent = <String>[];
-      final photo = await uploadStudioOutput(output(), (file) async {
-        sent.add(file.path);
-        return 'https://cdn.example/${file.path}';
-      });
-      expect(sent, ['picture.jpg', 'picture-cutout.png']);
-      expect(photo.imageUrl, 'https://cdn.example/picture.jpg');
-      expect(photo.cutoutUrl, 'https://cdn.example/picture-cutout.png');
-      expect(photo.media, {
-        'cutoutUrl': 'https://cdn.example/picture-cutout.png',
-        'studio': {'frame': 'square', 'engine': 'plain-background'},
-      });
-    });
+    test(
+      'the picture and the cut-out are both uploaded and returned',
+      () async {
+        final sent = <String>[];
+        final photo = await uploadStudioOutput(output(), (file) async {
+          sent.add(file.path);
+          return 'https://cdn.example/${file.path}';
+        });
+        expect(sent, ['picture.jpg', 'picture-cutout.png']);
+        expect(photo.imageUrl, 'https://cdn.example/picture.jpg');
+        expect(photo.cutoutUrl, 'https://cdn.example/picture-cutout.png');
+        expect(photo.media, {
+          'cutoutUrl': 'https://cdn.example/picture-cutout.png',
+          'studio': {'frame': 'square', 'engine': 'plain-background'},
+        });
+      },
+    );
 
     test('a photo kept whole has no cut-out to upload', () async {
-      final photo = await uploadStudioOutput(output(withCutout: false), (file) async => 'https://cdn.example/a.jpg');
+      final photo = await uploadStudioOutput(
+        output(withCutout: false),
+        (file) async => 'https://cdn.example/a.jpg',
+      );
       expect(photo.cutoutUrl, isNull);
       expect(photo.media.containsKey('cutoutUrl'), isFalse);
     });
 
-    test('a picture that uploaded is kept even when its cut-out did not', () async {
-      final photo = await uploadStudioOutput(output(), (file) async {
-        if (file.path.contains('cutout')) throw const SocketException('gone');
-        return 'https://cdn.example/a.jpg';
-      });
-      expect(photo.imageUrl, 'https://cdn.example/a.jpg');
-      expect(photo.cutoutUrl, isNull);
-    });
+    test(
+      'a picture that uploaded is kept even when its cut-out did not',
+      () async {
+        final photo = await uploadStudioOutput(output(), (file) async {
+          if (file.path.contains('cutout')) throw const SocketException('gone');
+          return 'https://cdn.example/a.jpg';
+        });
+        expect(photo.imageUrl, 'https://cdn.example/a.jpg');
+        expect(photo.cutoutUrl, isNull);
+      },
+    );
 
-    test('a failed upload becomes a sentence that says the edit is safe', () async {
-      await expectLater(
-        uploadStudioOutput(output(), (file) async => throw const SocketException('offline')),
-        throwsA(
-          isA<StudioSaveFailure>().having((e) => e.message, 'message', contains('Your edit is still here')),
-        ),
-      );
-    });
+    test(
+      'a failed upload becomes a sentence that says the edit is safe',
+      () async {
+        await expectLater(
+          uploadStudioOutput(
+            output(),
+            (file) async => throw const SocketException('offline'),
+          ),
+          throwsA(
+            isA<StudioSaveFailure>().having(
+              (e) => e.message,
+              'message',
+              contains('Your edit is still here'),
+            ),
+          ),
+        );
+      },
+    );
 
-    test('a refusal from the business service says who can fix it too', () async {
-      await expectLater(
-        uploadStudioOutput(
-          output(),
-          (file) async => throw const BusinessServiceException(statusCode: 403, message: 'no'),
-        ),
-        throwsA(isA<StudioSaveFailure>().having((e) => e.message, 'message', contains('Ask the owner'))),
-      );
-    });
+    test(
+      'a refusal from the business service says who can fix it too',
+      () async {
+        await expectLater(
+          uploadStudioOutput(
+            output(),
+            (file) async => throw const BusinessServiceException(
+              statusCode: 403,
+              message: 'no',
+            ),
+          ),
+          throwsA(
+            isA<StudioSaveFailure>().having(
+              (e) => e.message,
+              'message',
+              contains('Ask the owner'),
+            ),
+          ),
+        );
+      },
+    );
 
     test('a refusal says who can fix it', () async {
       await expectLater(
         uploadStudioOutput(
           output(),
-          (file) async => throw ApiException(message: 'Forbidden', statusCode: 403),
+          (file) async =>
+              throw ApiException(message: 'Forbidden', statusCode: 403),
         ),
-        throwsA(isA<StudioSaveFailure>().having((e) => e.message, 'message', contains('Ask the owner'))),
+        throwsA(
+          isA<StudioSaveFailure>().having(
+            (e) => e.message,
+            'message',
+            contains('Ask the owner'),
+          ),
+        ),
       );
     });
 
-    test('the new picture goes first, others are kept, never more than ten', () {
-      const photo = ProductPhoto(imageUrl: 'new');
-      expect(photo.firstAmong(const ['a', 'b']), ['new', 'a', 'b']);
-      expect(photo.firstAmong(const ['a', 'new']), ['new', 'a']);
-      expect(photo.firstAmong(List.generate(12, (i) => 'p$i')), hasLength(10));
-    });
+    test(
+      'the new picture goes first, others are kept, never more than ten',
+      () {
+        const photo = ProductPhoto(imageUrl: 'new');
+        expect(photo.firstAmong(const ['a', 'b']), ['new', 'a', 'b']);
+        expect(photo.firstAmong(const ['a', 'new']), ['new', 'a']);
+        expect(
+          photo.firstAmong(List.generate(12, (i) => 'p$i')),
+          hasLength(10),
+        );
+      },
+    );
   });
 
   group('the product', () {
     test('reads its cut-out from media, and only an https one', () {
       expect(
-        BusinessProduct.fromJson(product('p1', 'Kelewele', media: {'cutoutUrl': 'https://cdn.example/c.png'})).cutoutUrl,
+        BusinessProduct.fromJson(
+          product(
+            'p1',
+            'Kelewele',
+            media: {'cutoutUrl': 'https://cdn.example/c.png'},
+          ),
+        ).cutoutUrl,
         'https://cdn.example/c.png',
       );
-      expect(BusinessProduct.fromJson(product('p1', 'Kelewele')).cutoutUrl, isNull);
       expect(
-        BusinessProduct.fromJson(product('p1', 'Kelewele', media: {'cutoutUrl': 'http://cdn.example/c.png'})).cutoutUrl,
+        BusinessProduct.fromJson(product('p1', 'Kelewele')).cutoutUrl,
         isNull,
       );
-      expect(BusinessProduct.fromJson({...product('p1', 'Kelewele'), 'media': 'nonsense'}).cutoutUrl, isNull);
+      expect(
+        BusinessProduct.fromJson(
+          product(
+            'p1',
+            'Kelewele',
+            media: {'cutoutUrl': 'http://cdn.example/c.png'},
+          ),
+        ).cutoutUrl,
+        isNull,
+      );
+      expect(
+        BusinessProduct.fromJson({
+          ...product('p1', 'Kelewele'),
+          'media': 'nonsense',
+        }).cutoutUrl,
+        isNull,
+      );
     });
 
     test('saving photos uses the photos-only call', () async {
@@ -175,21 +272,36 @@ void main() {
       expect(updated.cutoutUrl, 'https://cdn.example/c.png');
     });
 
-    test('a backend from before that call falls back to the full update', () async {
-      final api = FakeApi([product('p1', 'Kelewele')], photosRoute: 404);
-      final updated = await BusinessService(apiClient: api).updateProductPhotos(
-        'p1',
-        imageUrls: const ['https://cdn.example/a.jpg'],
-      );
-      expect(api.patches.map((p) => p.$1), ['/business/products/p1/photos', '/business/products/p1']);
-      expect(updated.primaryImage, 'https://cdn.example/a.jpg');
-    });
+    test(
+      'a backend from before that call falls back to the full update',
+      () async {
+        final api = FakeApi([product('p1', 'Kelewele')], photosRoute: 404);
+        final updated = await BusinessService(apiClient: api)
+            .updateProductPhotos(
+              'p1',
+              imageUrls: const ['https://cdn.example/a.jpg'],
+            );
+        expect(api.patches.map((p) => p.$1), [
+          '/business/products/p1/photos',
+          '/business/products/p1',
+        ]);
+        expect(updated.primaryImage, 'https://cdn.example/a.jpg');
+      },
+    );
 
     test('a refusal is a refusal, not a fallback', () async {
       final api = FakeApi([product('p1', 'Kelewele')], photosRoute: 403);
       await expectLater(
-        BusinessService(apiClient: api).updateProductPhotos('p1', imageUrls: const []),
-        throwsA(isA<BusinessServiceException>().having((e) => e.statusCode, 'status', 403)),
+        BusinessService(
+          apiClient: api,
+        ).updateProductPhotos('p1', imageUrls: const []),
+        throwsA(
+          isA<BusinessServiceException>().having(
+            (e) => e.statusCode,
+            'status',
+            403,
+          ),
+        ),
       );
       expect(api.patches, hasLength(1));
     });
@@ -212,7 +324,10 @@ void main() {
       expect(access(['restaurant.menu.manage']).canShootProducts, isTrue);
       expect(access(['retail.manage']).canShootProducts, isTrue);
       expect(access(['*']).canShootProducts, isTrue);
-      expect(access(['shifts.view', 'reservations.manage']).canShootProducts, isFalse);
+      expect(
+        access(['shifts.view', 'reservations.manage']).canShootProducts,
+        isFalse,
+      );
     });
 
     test('photo-only staff have work in the app, without check-in', () {
@@ -224,55 +339,78 @@ void main() {
   });
 
   group('the product photos screen', () {
-    Future<void> pump(WidgetTester tester, FakeApi api, {ProductPhotoMaker? makePhoto}) async {
+    Future<void> pump(
+      WidgetTester tester,
+      FakeApi api, {
+      ProductPhotoMaker? makePhoto,
+    }) async {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
-            home: ProductPhotosScreen(service: BusinessService(apiClient: api), makePhoto: makePhoto),
+            home: ProductPhotosScreen(
+              service: BusinessService(apiClient: api),
+              makePhoto: makePhoto,
+            ),
           ),
         ),
       );
       await tester.pumpAndSettle();
     }
 
-    testWidgets('lists every product, the ones without a photo first, and counts them', (tester) async {
-      final api = FakeApi([
-        product('p1', 'Waakye', images: ['https://cdn.example/w.jpg']),
-        product('p2', 'Kelewele'),
-        product('p3', 'Banku'),
-      ]);
-      await pump(tester, api);
-      expect(find.text('2 products still need a photo. Tap one to take it.'), findsOneWidget);
-      final names = ['Banku', 'Kelewele', 'Waakye'].map((n) => tester.getTopLeft(find.text(n))).toList();
-      // Banku and Kelewele (no photo) come before Waakye.
-      expect(names[0].dy <= names[2].dy, isTrue);
-      expect(names[1].dy <= names[2].dy, isTrue);
-      expect(find.text('No photo yet'), findsNWidgets(2));
-    });
+    testWidgets(
+      'lists every product, the ones without a photo first, and counts them',
+      (tester) async {
+        final api = FakeApi([
+          product('p1', 'Waakye', images: ['https://cdn.example/w.jpg']),
+          product('p2', 'Kelewele'),
+          product('p3', 'Banku'),
+        ]);
+        await pump(tester, api);
+        expect(
+          find.text('2 products still need a photo. Tap one to take it.'),
+          findsOneWidget,
+        );
+        final names = [
+          'Banku',
+          'Kelewele',
+          'Waakye',
+        ].map((n) => tester.getTopLeft(find.text(n))).toList();
+        // Banku and Kelewele (no photo) come before Waakye.
+        expect(names[0].dy <= names[2].dy, isTrue);
+        expect(names[1].dy <= names[2].dy, isTrue);
+        expect(find.text('No photo yet'), findsNWidgets(2));
+      },
+    );
 
-    testWidgets('a new photo is saved on the product through the photos-only call', (tester) async {
-      final api = FakeApi([
-        product('p2', 'Kelewele', images: ['https://cdn.example/old.jpg']),
-      ]);
-      await pump(
-        tester,
-        api,
-        makePhoto: (context, product) async => const ProductPhoto(
-          imageUrl: 'https://cdn.example/new.jpg',
-          cutoutUrl: 'https://cdn.example/new-cutout.png',
-          edit: {'frame': 'square'},
-        ),
-      );
-      await tester.tap(find.byKey(const ValueKey('product-photo-p2')));
-      await tester.pumpAndSettle();
-      expect(api.patches.single.$1, '/business/products/p2/photos');
-      expect(api.patches.single.$2!['imageUrls'], ['https://cdn.example/new.jpg', 'https://cdn.example/old.jpg']);
-      expect(api.patches.single.$2!['media'], {
-        'cutoutUrl': 'https://cdn.example/new-cutout.png',
-        'studio': {'frame': 'square'},
-      });
-      expect(find.text('Kelewele has its new photo.'), findsOneWidget);
-    });
+    testWidgets(
+      'a new photo is saved on the product through the photos-only call',
+      (tester) async {
+        final api = FakeApi([
+          product('p2', 'Kelewele', images: ['https://cdn.example/old.jpg']),
+        ]);
+        await pump(
+          tester,
+          api,
+          makePhoto: (context, product) async => const ProductPhoto(
+            imageUrl: 'https://cdn.example/new.jpg',
+            cutoutUrl: 'https://cdn.example/new-cutout.png',
+            edit: {'frame': 'square'},
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('product-photo-p2')));
+        await tester.pumpAndSettle();
+        expect(api.patches.single.$1, '/business/products/p2/photos');
+        expect(api.patches.single.$2!['imageUrls'], [
+          'https://cdn.example/new.jpg',
+          'https://cdn.example/old.jpg',
+        ]);
+        expect(api.patches.single.$2!['media'], {
+          'cutoutUrl': 'https://cdn.example/new-cutout.png',
+          'studio': {'frame': 'square'},
+        });
+        expect(find.text('Kelewele has its new photo.'), findsOneWidget);
+      },
+    );
 
     testWidgets('backing out of the studio changes nothing', (tester) async {
       final api = FakeApi([product('p2', 'Kelewele')]);
@@ -282,22 +420,61 @@ void main() {
       expect(api.patches, isEmpty);
     });
 
-    testWidgets('a refused save says so and leaves the product as it was', (tester) async {
+    testWidgets('a refused save says so and leaves the product as it was', (
+      tester,
+    ) async {
       final api = FakeApi([product('p2', 'Kelewele')], photosRoute: 403);
       await pump(
         tester,
         api,
-        makePhoto: (context, product) async => const ProductPhoto(imageUrl: 'https://cdn.example/new.jpg'),
+        makePhoto: (context, product) async =>
+            const ProductPhoto(imageUrl: 'https://cdn.example/new.jpg'),
       );
       await tester.tap(find.byKey(const ValueKey('product-photo-p2')));
       await tester.pumpAndSettle();
-      expect(find.text('You are not allowed to change this product\'s photo.'), findsOneWidget);
+      expect(
+        find.text('You are not allowed to change this product\'s photo.'),
+        findsOneWidget,
+      );
       expect(find.text('No photo yet'), findsOneWidget);
+    });
+
+    testWidgets('a save that failed can be tried again without a new photo', (
+      tester,
+    ) async {
+      final api = RecoveringApi([product('p2', 'Kelewele')]);
+      var shoots = 0;
+      await pump(
+        tester,
+        api,
+        makePhoto: (context, product) async {
+          shoots++;
+          return const ProductPhoto(imageUrl: 'https://cdn.example/new.jpg');
+        },
+      );
+      await tester.tap(find.byKey(const ValueKey('product-photo-p2')));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('could not be saved on the product'),
+        findsOneWidget,
+      );
+
+      api.status = 200;
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(shoots, 1);
+      expect(api.patches.last.$2!['imageUrls'], [
+        'https://cdn.example/new.jpg',
+      ]);
+      expect(find.text('Kelewele has its new photo.'), findsOneWidget);
     });
 
     testWidgets('someone without the right is told who to ask', (tester) async {
       await pump(tester, FakeApi([], listStatus: 403));
-      expect(find.textContaining('Ask the owner for the product photos right'), findsOneWidget);
+      expect(
+        find.textContaining('Ask the owner for the product photos right'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('an empty catalogue says so', (tester) async {
@@ -307,14 +484,18 @@ void main() {
   });
 
   group('choosing where the photo comes from', () {
-    testWidgets('camera or gallery, with advice for a clean cut-out', (tester) async {
+    testWidgets('camera or gallery, with advice for a clean cut-out', (
+      tester,
+    ) async {
       ImageSource? chosen;
       await tester.pumpWidget(
         MaterialApp(
           home: Builder(
             builder: (context) => TextButton(
-              onPressed: () async =>
-                  chosen = await showStudioSourceSheet(context, accent: const Color(0xFF34D399)),
+              onPressed: () async => chosen = await showStudioSourceSheet(
+                context,
+                accent: const Color(0xFF34D399),
+              ),
               child: const Text('open'),
             ),
           ),

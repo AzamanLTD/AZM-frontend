@@ -358,7 +358,7 @@ void main() {
       );
     });
 
-    Future<void> pumpCard(WidgetTester tester, BillPayRequest r, {required bool isMe, bool canPay = true, VoidCallback? onPay, VoidCallback? onDecline}) async {
+    Future<void> pumpCard(WidgetTester tester, BillPayRequest r, {required bool isMe, bool canPay = true, bool locked = false, VoidCallback? onPay, VoidCallback? onDecline}) async {
       final theme = ThemeProvider();
       await tester.pumpWidget(
         ProviderScope(
@@ -370,6 +370,7 @@ void main() {
                   isMe: isMe,
                   tone: ChatTone.of(theme),
                   canPay: canPay,
+                  locked: locked,
                   onPay: onPay,
                   onDecline: onDecline,
                   onCancel: () {},
@@ -380,6 +381,21 @@ void main() {
         ),
       );
     }
+
+    testWidgets('a hidden or missing amount never permits payment', (tester) async {
+      final card = BillPayRequest.fromMessageMetadata(payRequestMetadata())!;
+      var paid = 0;
+      await pumpCard(tester, card, isMe: false, locked: true, onPay: () => paid++);
+      expect(find.text(ghs(card.amountGhs)), findsNothing);
+      await tester.tap(find.byKey(const Key('bill-pay-pay')));
+      final missing = BillPayRequest.fromJson({'id':'missing','status':'PENDING','canPay':true});
+      expect(missing.canPay, isFalse);
+      await pumpCard(tester, missing, isMe: false, onPay: () => paid++);
+      expect(find.text(ghs('0.00')), findsNothing);
+      expect(find.text('\u2014'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('bill-pay-pay')));
+      expect(paid, 0);
+    });
 
     testWidgets('the friend sees Pay and Decline; Pay waits for the live state', (tester) async {
       var paid = 0;

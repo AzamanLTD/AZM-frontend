@@ -34,8 +34,6 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import 'package:azaman/router/pending_deep_link.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -78,7 +76,9 @@ class ChatMediaPayload {
     final preview = json['linkPreview'];
     final waveform = json['mediaWaveformPeaks'];
     return ChatMediaPayload(
-      type: (json['messageType'] ?? 'TEXT').toString().toUpperCase(),
+      type: (json['mediaType'] ?? json['type'] ?? json['messageType'] ?? 'TEXT')
+          .toString()
+          .toUpperCase(),
       url: json['mediaUrl']?.toString(),
       mimeType: json['mediaMimeType']?.toString(),
       size: json['mediaSize'] is int ? json['mediaSize'] as int : null,
@@ -763,29 +763,24 @@ class _LinkBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final preview = payload.linkPreview;
-    final url = payload.caption ?? preview?.url ?? '';
+    final url = [payload.url, payload.caption, preview?.url]
+        .whereType<String>()
+        .map((v) => v.trim())
+        .firstWhere((value) {
+          final uri = Uri.tryParse(value);
+          return uri != null &&
+              (uri.scheme == 'https' || uri.scheme == 'http') &&
+              uri.host.isNotEmpty &&
+              uri.userInfo.isEmpty;
+        }, orElse: () => '');
 
     Future<void> open() async {
       if (url.isEmpty) return;
       final uri = Uri.tryParse(url);
       if (uri == null) return;
       HapticFeedback.lightImpact();
-      final listing = marketplaceLocation(uri);
-      if (listing != null) {
-        // A single-product link opens a small preview over the chat first: a
-        // live lookup confirms the store and item, the photos swipe, and only
-        // an explicit "Open in store" pushes into the storefront (at the exact
-        // product). Dismissing the preview leaves the conversation untouched.
-        // Store, room and ride links keep opening the store directly.
-        final product = chatProductRef(listing);
-        if (product != null) {
-          final opened = await showChatProductPreview(context, product);
-          if (opened && context.mounted) context.push(product.listing);
-          return;
-        }
-        context.push(listing);
-        return;
-      }
+      if (await openChatListing(context, uri)) return;
+      if (!context.mounted) return;
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
 
@@ -852,9 +847,9 @@ class _LinkBubble extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (preview.siteName != null)
+                  if (url.isNotEmpty)
                     Text(
-                      preview.siteName!.toUpperCase(),
+                      Uri.parse(url).host.toUpperCase(),
                       style: TextStyle(
                         color: colors.textTertiary,
                         fontSize: 9,

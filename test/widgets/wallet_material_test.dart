@@ -104,7 +104,9 @@ void main() {
   for (final size in const [Size(360, 640), Size(390, 844)]) {
     testWidgets('selector fits ${size.width.toInt()}x${size.height.toInt()} '
         'and commits card and wallet together', (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+        kBalanceCardVariantPrefKey: BalanceCardVariant.blue.storageValue,
+      });
       tester.view.physicalSize = size * 3;
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
@@ -195,7 +197,9 @@ void main() {
   for (final reduced in const [false, true]) {
     testWidgets('card skins flip in the crate and save only on Apply '
         '(reduced motion: $reduced)', (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+        kBalanceCardVariantPrefKey: BalanceCardVariant.blue.storageValue,
+      });
       tester.view.physicalSize = const Size(390, 844) * 3;
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);

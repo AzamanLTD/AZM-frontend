@@ -164,15 +164,17 @@ void main() {
         return (n, body?.key);
       }
 
-      // Sprinter and HiAce get their own body; the Urvan and the Yutong coach
-      // have none, so they show the top view alone (never another vehicle).
+      // All four departures have their own cutaway models.
       expect(await pick('trip-001', 'Mercedes-Benz', 'Sprinter 450'), (
         20,
         'van_sprinter',
       ));
       expect(await pick('trip-002', 'Toyota', 'HiAce'), (12, 'van_hiace'));
-      expect(await pick('trip-003', 'Nissan', 'Urvan'), (24, null));
-      expect(await pick('trip-004', 'Yutong', 'ZK6122'), (40, null));
+      expect(await pick('trip-003', 'Nissan', 'Urvan'), (16, 'van_urvan'));
+      expect(await pick('trip-004', 'Yutong', 'ZK6122'), (
+        40,
+        'coach_intercity',
+      ));
     },
   );
 }

@@ -361,6 +361,35 @@ void main() {
       );
       final deco = box.decoration! as BoxDecoration;
       expect(deco.boxShadow ?? const [], isEmpty);
+      expect(rect.height, greaterThan(80));
+      await tester.drag(pill, const Offset(-500, -500));
+      await tester.pumpAndSettle();
+      final moved = tester.getRect(pill);
+      expect(moved.left, greaterThanOrEqualTo(0));
+      expect(moved.left, lessThan(rect.left));
+      expect(moved.top, greaterThanOrEqualTo(70));
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('restaurant-tray-rail-expanded')),
+        findsOneWidget,
+      );
+      final panel = find.byKey(const ValueKey('restaurant-tray-rail-expanded'));
+      await tester.tap(
+        find.descendant(of: panel, matching: find.text('Jollof rice')),
+      );
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      final info = find.byKey(const Key('storefront-action-Info'));
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(tester.getRect(pill), moved);
+      expect(container.read(cartProvider).itemCount, 1);
+      expect(find.byKey(const Key('storefront-info-sheet')), findsNothing);
+      await tester.tap(info);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('storefront-info-sheet')), findsOneWidget);
       container.read(cartProvider.notifier).clearCart();
     });
 

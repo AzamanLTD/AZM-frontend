@@ -35,10 +35,27 @@ final staffPhotoPickerProvider = Provider<Future<File?> Function()>((ref) {
   };
 });
 
-void showStaffNote(BuildContext context, String text) {
+void showStaffNote(
+  BuildContext context,
+  String text, {
+  bool aboveWorkNav = false,
+}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text)));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(text),
+        behavior: aboveWorkNav ? SnackBarBehavior.floating : null,
+        margin: aboveWorkNav
+            ? EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                82 + MediaQuery.paddingOf(context).bottom,
+              )
+            : null,
+      ),
+    );
 }
 
 class StaffCard extends StatelessWidget {
@@ -167,13 +184,17 @@ class StaffEmpty extends StatelessWidget {
 /// they take one, a photo. It becomes a repair task for the room on the
 /// housekeeping board. Returns true when it was sent.
 Future<bool> showRoomProblemSheet(BuildContext context, StaffRoom room) async {
+  final scope = ProviderScope.containerOf(context, listen: false);
   final sent = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     shape: const ContinuousRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
     ),
-    builder: (_) => _ProblemSheet(room: room),
+    builder: (_) => UncontrolledProviderScope(
+      container: scope,
+      child: _ProblemSheet(room: room),
+    ),
   );
   if (sent == true && context.mounted) {
     showStaffNote(context, 'Sent. Room ${room.number} is on the repair list.');
@@ -312,4 +333,20 @@ class _ProblemSheetState extends ConsumerState<_ProblemSheet> {
       ),
     );
   }
+}
+
+Widget stayActionSheet(BuildContext context, Color? accent, Widget child) {
+  final base = Theme.of(context);
+  final scheme = accent == null
+      ? base.colorScheme
+      : ColorScheme.fromSeed(seedColor: accent, brightness: base.brightness);
+  return Theme(
+    data: base.copyWith(
+      colorScheme: base.colorScheme.copyWith(
+        primary: scheme.primary,
+        onPrimary: scheme.onPrimary,
+      ),
+    ),
+    child: SafeArea(top: false, child: child),
+  );
 }

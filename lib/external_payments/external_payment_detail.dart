@@ -14,6 +14,7 @@ class _PaymentDetailState extends State<_PaymentDetail>
   ExternalPayment? _record;
   ShopQuote? _quote;
   bool _deciding = false;
+  int _submitted = 0;
   String? _error;
   bool _loading = false;
 
@@ -130,7 +131,13 @@ class _PaymentDetailState extends State<_PaymentDetail>
       _PaymentForm(api: widget.api, mode: mode, record: _record!),
     );
     if (!mounted) return;
-    if (result != null) setState(() => _record = result);
+    if (result != null) {
+      // Return to the status header after a successful submission.
+      setState(() {
+        _record = result;
+        _submitted++;
+      });
+    }
     await _load();
   }
 
@@ -138,6 +145,7 @@ class _PaymentDetailState extends State<_PaymentDetail>
   Widget build(BuildContext context) {
     final record = _loading || _error != null ? null : _record;
     return AzTwoToneFrame(
+      key: ValueKey(_submitted),
       title: _quote == null ? 'Payment record' : 'Order quote',
       onRefresh: _load,
       upper: (context, tone) => _paymentContent([
@@ -267,12 +275,16 @@ class _PaymentDetailState extends State<_PaymentDetail>
                     DateTime.tryParse(proof['paidAt']?.toString() ?? ''),
                   ),
                 ),
-                OutlinedButton(
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 52),
+                  ),
+                  icon: const Icon(HugeIconsStroke.image01),
                   onPressed: () => _openPaymentPage<void>(
                     context,
                     _PrivateReceipt(api: widget.api, id: record.id),
                   ),
-                  child: const Text('View private receipt'),
+                  label: const Text('View private receipt'),
                 ),
               ],
             ),
@@ -322,8 +334,19 @@ String? _cedis(Object? amount) => amount == null ? null : 'GH₵ $amount';
 Widget _detailLine(String label, Object? value) => Column(
   crossAxisAlignment: CrossAxisAlignment.start,
   children: [
-    Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
-    SelectableText(value?.toString() ?? '—'),
+    Text(
+      label,
+      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+    ),
+    const SizedBox(height: 2),
+    SelectableText(
+      value?.toString() ?? '—',
+      style: const TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w700,
+        fontFeatures: [FontFeature.tabularFigures()],
+      ),
+    ),
   ],
 );
 
@@ -366,7 +389,21 @@ class _DetailCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
-        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        Row(
+          children: [
+            const Icon(HugeIconsStroke.invoice01, size: 22),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        const Divider(height: 1),
         ...children,
       ],
     ),

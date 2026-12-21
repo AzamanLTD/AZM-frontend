@@ -935,8 +935,15 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: '/marketplace/transit/:tripId/seats',
       name: AzRouteNames.transitSeatSelection,
-      builder: (context, state) =>
-          TransitSeatSelectionScreen(tripId: state.pathParameters['tripId']!),
+      builder: (context, state) {
+        // Replacing a departure in the same browser tab must discard the
+        // previous seat controller and any passenger details.
+        final tripId = state.pathParameters['tripId']!;
+        return TransitSeatSelectionScreen(
+          key: ValueKey(tripId),
+          tripId: tripId,
+        );
+      },
     ),
     GoRoute(
       path: '/business-market',
@@ -944,6 +951,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       // ?category=<wire> opens the marketplace on that category (home
       // cards, notifications).
       builder: (_, state) => MarketplaceHomeScreen(
+        categoriesInNavigation: true,
         initialCategory: state.uri.queryParameters['category'],
       ),
     ),
@@ -1368,8 +1376,15 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       name: AzRouteNames.storyCreation,
       builder: (context, state) {
         final extra = state.extra as Map<String, dynamic>? ?? {};
+        final media = extra['mediaFile'];
+        if (media is! File && media is! XFile) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: const Center(child: Text('Choose a photo or video first.')),
+          );
+        }
         return StoryCreationScreen(
-          mediaFile: extra['mediaFile'] as File,
+          mediaFile: media is File ? media : File((media as XFile).path),
           isVideo: extra['isVideo'] as bool? ?? false,
         );
       },

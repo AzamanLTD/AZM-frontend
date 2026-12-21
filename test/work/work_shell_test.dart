@@ -2,7 +2,11 @@
 // On Shift one tap away, staff land on Today, a clock-in says "Clocking in" until
 // the server answers, and unknown figures read "—".
 import 'dart:async';
+import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/services/hotel_staff_service.dart';
 import 'dart:convert';
+import 'package:azaman/work/shop/work_shop_tab.dart';
+import 'package:azaman/work/ride/ride_live_section.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:azaman/models/employee_models.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/services/business_service.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/work/work_session.dart';
@@ -89,6 +95,11 @@ Future<_Server> _pump(
   WidgetTester tester, {
   required bool gm,
   bool shift = true,
+  bool failAccessOnce = false,
+  bool floorAccess = false,
+  String? station,
+  Set<String>? hotelRights,
+  WorkSchedule schedule = WorkSchedule.unknown,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
@@ -106,11 +117,79 @@ Future<_Server> _pump(
           ),
         ),
         myWorkplacesProvider.overrideWith(
-          (ref) async => [_job(gm: gm, shift: shift)],
+          (ref) async => [
+            if (station != null)
+              Workplace(
+                id: station,
+                businessName: 'Test',
+                vertical: station,
+                roleLabel: 'General manager',
+                highestRole: true,
+              )
+            else if (hotelRights != null)
+              Workplace(
+                id: 'stay',
+                businessName: 'The Courtyard',
+                vertical: 'Stay',
+                roleLabel: gm ? 'General manager' : 'Housekeeper',
+                highestRole: gm,
+              )
+            else
+              _job(gm: gm, shift: shift),
+          ],
         ),
+        if (hotelRights != null) ...[
+          frontDeskDayProvider.overrideWith(
+            (ref, day) async =>
+                const FrontDeskDay(arrivals: [], departures: [], inHouse: []),
+          ),
+          myRoomsProvider.overrideWith(
+            (ref) async => const MyRooms(mine: [], open: [], doneToday: []),
+          ),
+        ],
         workerDashboardProvider.overrideWith((ref) async => _dash(gm: gm)),
-        staffAccessProvider.overrideWith((ref) async => null),
+        staffAccessProvider.overrideWith((ref) async {
+          if (failAccessOnce) {
+            failAccessOnce = false;
+            throw StateError('offline');
+          }
+          if (station != null) {
+            return StaffAccess(
+              business: BusinessProfile.fromJson({
+                'id': station,
+                'bizId': 'BIZ-TEST',
+                'businessName': 'Test',
+                'category': station == 'Shop' ? 'RETAIL' : 'LOGISTICS',
+              }),
+              permissions: station == 'Shop'
+                  ? {'retail.view', 'orders.view'}
+                  : {'transit.counter.sell', 'transit.trips.view'},
+            );
+          }
+          if (hotelRights != null) {
+            return StaffAccess(
+              business: BusinessProfile.fromJson({
+                'id': 'stay',
+                'businessName': 'The Courtyard',
+                'category': 'HOSPITALITY',
+              }),
+              permissions: hotelRights,
+            );
+          }
+          if (floorAccess) {
+            return StaffAccess(
+              business: BusinessProfile.fromJson({
+                'id': 'eat',
+                'businessName': 'Restaurant',
+                'category': 'FOOD_BEVERAGE',
+              }),
+              permissions: const {'restaurant.floor.serve'},
+            );
+          }
+          return null;
+        }),
         myShiftsProvider.overrideWith((ref) async => <Shift>[]),
+        workScheduleProvider.overrideWith((ref) async => schedule),
         workTodayProvider.overrideWith(
           (ref) async => const WorkToday(
             metrics: [('Tables', '5'), ('Orders', '14'), ('Tips', null)],
@@ -143,6 +222,109 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  for (final station in ['Shop', 'Ride']) {
+    testWidgets('$station manager opens the chosen permitted tool directly', (
+      tester,
+    ) async {
+      final shop = station == 'Shop';
+      await _pump(
+        tester,
+        gm: true,
+        station: station,
+        schedule: shop ? const WorkSchedule(known: true) : WorkSchedule.unknown,
+      );
+      expect(
+        find.text(
+          shop
+              ? 'No shift scheduled for the rest of today'
+              : 'Schedule unavailable',
+        ),
+        findsOneWidget,
+      );
+      final target = find.byKey(
+        ValueKey(shop ? 'manage-shop-pickups' : 'manage-ride-counter'),
+      );
+      expect(target.hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(ValueKey(shop ? 'manage-shop-till' : 'manage-ride-trip')),
+        findsNothing,
+      );
+      final back = find.byKey(const ValueKey('work-nav-back'));
+      final origin = tester.getCenter(back);
+      await tester.tap(target);
+      await _settle(tester);
+      expect(tester.getCenter(back), origin);
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(WorkShellScreen)),
+      );
+      if (shop) {
+        expect(scope.read(shopStationProvider(station)), ShopView.pickups);
+      } else {
+        expect(scope.read(rideStationProvider(station)), RideLiveView.summary);
+      }
+    });
+  }
+  testWidgets(
+    'Stay manager opens either station from Business with the same detached Back',
+    (tester) async {
+      await _pump(
+        tester,
+        gm: true,
+        hotelRights: {'hotel.front_desk.manage', 'hotel.housekeeping.manage'},
+      );
+      final back = find.byKey(const ValueKey('work-nav-back'));
+      final origin = tester.getCenter(back);
+      for (final rooms in [true, false]) {
+        await tester.tap(find.text(rooms ? 'My rooms' : 'Front desk').first);
+        await _settle(tester);
+        expect(
+          find.byKey(
+            ValueKey(rooms ? 'work-tab-Rooms' : 'work-tab-Front desk'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            rooms ? '0 assigned  /  0 to take' : '0 arriving  /  0 leaving',
+          ),
+          findsOneWidget,
+        );
+        expect(tester.getCenter(back), origin);
+        await tester.tap(find.byKey(const ValueKey('work-tab-Business')));
+        await _settle(tester);
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('Stay housekeeping has no reception switch or desk shortcut', (
+    tester,
+  ) async {
+    await _pump(tester, gm: false, hotelRights: {'hotel.housekeeping.manage'});
+    await tester.tap(find.byKey(const ValueKey('work-tab-Rooms')));
+    await _settle(tester);
+    expect(find.text('My rooms'), findsOneWidget);
+    expect(find.byKey(const ValueKey('stay-view-arrivals')), findsNothing);
+    expect(find.byKey(const ValueKey('work-front-desk')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'A failed staff lookup allows a retry before declaring no tools',
+    (tester) async {
+      await _pump(tester, gm: false, failAccessOnce: true);
+      await tester.tap(find.byKey(const ValueKey('work-tab-Floor')));
+      await _settle(tester);
+      expect(
+        find.textContaining('Could not check your permissions'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('No tools for your role'), findsNothing);
+      await tester.tap(find.text('Retry'));
+      await _settle(tester);
+      expect(find.textContaining('No tools for your role'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'a General manager lands on My Business, On Shift is one tap away',
     (tester) async {
@@ -151,7 +333,23 @@ void main() {
         find.byKey(const ValueKey('work-business-start-shift')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('work-tab-band')), findsNothing);
+      expect(find.byKey(const ValueKey('work-tab-band')), findsOneWidget);
+      final back = find.byKey(const ValueKey('work-nav-back'));
+      final position = tester.getCenter(back);
+      for (final label in ['Floor', 'Team', 'Me', 'Business']) {
+        final tab = find.byKey(ValueKey('work-tab-$label'));
+        expect(tester.getSize(tab).shortestSide, greaterThanOrEqualTo(48));
+        await tester.tap(tab);
+        await _settle(tester);
+        expect(tester.getCenter(back), position);
+        expect(
+          find.byKey(const ValueKey('work-business-start-shift')),
+          label == 'Business' ? findsOneWidget : findsNothing,
+        );
+        if (label == 'Me') {
+          expect(find.byKey(const ValueKey('work-me-accrued')), findsOneWidget);
+        }
+      }
 
       await tester.tap(find.byKey(const ValueKey('work-mode-shift')));
       await _settle(tester);
@@ -164,6 +362,33 @@ void main() {
         find.byKey(const ValueKey('work-business-start-shift')),
         findsOneWidget,
       );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Work keeps the manager controls clear of the safe area on a small phone',
+    (tester) async {
+      await _pump(tester, gm: true);
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.padding = const FakeViewPadding(bottom: 24);
+      await _settle(tester);
+      final dock = find.byKey(const ValueKey('work-tab-band'));
+      final back = find.byKey(const ValueKey('work-nav-back'));
+      expect(tester.getBottomLeft(dock).dy, lessThanOrEqualTo(616));
+      expect(tester.getRect(back).right, lessThan(tester.getRect(dock).left));
+      for (final label in ['Business', 'Floor', 'Team', 'Me']) {
+        final tab = find.byKey(ValueKey('work-tab-$label'));
+        expect(tab.hitTestable(), findsOneWidget);
+        expect(tester.getSize(tab).shortestSide, greaterThanOrEqualTo(48));
+      }
+      await tester.tap(find.byKey(const ValueKey('work-tab-Me')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('work-mode-shift')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('work-tab-Today')), findsOneWidget);
+      expect(find.byKey(const ValueKey('work-me-accrued')), findsNothing);
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -184,6 +409,60 @@ void main() {
     expect(find.byKey(const ValueKey('work-tab-Floor')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'Eat managers can jump straight to the floor without duplicate tools',
+    (tester) async {
+      await _pump(tester, gm: true, floorAccess: true);
+      expect(find.byKey(const ValueKey('work-floor')), findsNothing);
+      await tester.tap(find.text('Floor').first);
+      await _settle(tester);
+      expect(find.text('My tables'), findsOneWidget);
+      expect(find.byKey(const ValueKey('work-floor')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a confirmed waiter goes to the floor even after visiting Today',
+    (tester) async {
+      final server = await _pump(tester, gm: false, floorAccess: true);
+      for (final label in ['Floor', 'Today']) {
+        await tester.tap(find.byKey(ValueKey('work-tab-$label')));
+        await _settle(tester);
+      }
+      await tester.tap(find.byKey(const ValueKey('work-start-shift')));
+      await _settle(tester);
+      server.answer.complete(
+        http.Response(
+          jsonEncode({
+            'success': true,
+            'serverTime': '2026-12-16T08:02:07.000',
+            'shift': {
+              'id': 'eat-today',
+              'status': 'CLOCKED_IN',
+              'clockedInAt': '2026-12-16T08:02:07.000',
+            },
+          }),
+          200,
+        ),
+      );
+      await _settle(tester);
+      expect(find.text('You are on shift'), findsOneWidget);
+      expect(
+        find.text('Confirmed by Chef Abby\'s at 08:02:07'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('work-clock-go-today')));
+      await _settle(tester);
+      expect(find.text('My tables'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('work-tab-Today')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('work-end-shift')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('clock-in waits on the server, then confirms with its time', (
     tester,
@@ -229,6 +508,98 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Today never calls an unread schedule "no shift"', (
+    tester,
+  ) async {
+    await _pump(tester, gm: false, shift: false);
+    expect(
+      find.textContaining('could not be read, so today\'s shift is unknown'),
+      findsOneWidget,
+    );
+    expect(find.text('No shift scheduled today'), findsNothing);
+    expect(find.text('Nothing scheduled yet.'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Today shows the shift the schedule names', (tester) async {
+    final now = DateTime.now();
+    await _pump(
+      tester,
+      gm: false,
+      shift: false,
+      schedule: WorkSchedule(
+        known: true,
+        shifts: [
+          Shift(
+            id: 'mine',
+            businessProfileId: 'eat',
+            employeeId: 'e1',
+            shiftDate: now,
+            startTime: now.subtract(const Duration(minutes: 5)),
+            endTime: now.add(const Duration(hours: 8)),
+            status: ShiftStatus.scheduled,
+          ),
+        ],
+      ),
+    );
+    expect(find.textContaining('Your shift today is'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a read schedule with nothing in it says so', (tester) async {
+    await _pump(
+      tester,
+      gm: false,
+      shift: false,
+      schedule: const WorkSchedule(known: true),
+    );
+    expect(find.text('No shift scheduled today'), findsOneWidget);
+    expect(find.text('Nothing scheduled yet.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'Shift cover keeps the workplace header and Back returns to Team',
+    (tester) async {
+      await _pump(tester, gm: false, floorAccess: true);
+      await tester.tap(find.byKey(const ValueKey('work-tab-Team')));
+      await _settle(tester);
+      final back = find.byKey(const ValueKey('work-nav-back'));
+      final point = tester.getCenter(back);
+      final header = tester.getTopLeft(find.text('My team'));
+      await tester.tap(find.byKey(const ValueKey('work-open-swaps')));
+      await _settle(tester);
+      expect(find.text('Open Shift Swaps'), findsNothing);
+      expect(tester.getTopLeft(find.text('Shift swaps')), header);
+      expect(tester.getCenter(back), point);
+      await tester.tap(back);
+      await _settle(tester);
+      expect(find.text('My team'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('Eat keeps shift tools and personal tools one tap away', (
+    tester,
+  ) async {
+    await _pump(tester, gm: false, floorAccess: true);
+    await tester.tap(find.byKey(const ValueKey('work-tab-Team')));
+    await _settle(tester);
+    expect(find.text('My team'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('work-open-swaps')).hitTestable(),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('work-tab-Me')));
+    await _settle(tester);
+    for (final key in ['shifts', 'payroll', 'time-off']) {
+      expect(
+        find.byKey(ValueKey('work-me-$key')).hitTestable(),
+        findsOneWidget,
+      );
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Me shows pay in cedi only', (tester) async {
     await _pump(tester, gm: false);
     await tester.tap(find.byKey(const ValueKey('work-tab-Me')));
@@ -237,6 +608,7 @@ void main() {
     expect(find.textContaining('GH₵'), findsWidgets);
     expect(find.textContaining(r'$'), findsNothing);
     expect(find.textContaining('USDC'), findsNothing);
+    expect(find.text('Withdraw'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }

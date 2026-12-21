@@ -20,6 +20,13 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:intl/intl.dart';
+import 'package:azaman/models/marketplace_booking_models.dart';
+import 'package:azaman/providers/hotel_marketplace_provider.dart';
+import 'package:azaman/services/marketplace_booking_service.dart';
+import 'package:azaman/router/pending_deep_link.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -31,6 +38,8 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+
+part 'chat_listing_preview.dart';
 
 /// A chat link that resolves to one Marketplace product.
 ///
@@ -86,7 +95,7 @@ Future<bool> showChatProductPreview(
   return opened ?? false;
 }
 
-enum _Phase { loading, ready, unavailable }
+enum _Phase { loading, ready, unavailable, failed }
 
 class _ChatProductPreview extends ConsumerStatefulWidget {
   const _ChatProductPreview({
@@ -131,7 +140,9 @@ class _ChatProductPreviewState extends ConsumerState<_ChatProductPreview> {
       final valid =
           business != null &&
           !business.isSuspended &&
+          business.bizId == ref0.bizId &&
           product != null &&
+          product.id == ref0.productId &&
           product.isActive &&
           product.businessProfileId.isNotEmpty &&
           product.businessProfileId == business.id;
@@ -142,7 +153,7 @@ class _ChatProductPreviewState extends ConsumerState<_ChatProductPreview> {
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _phase = _Phase.unavailable);
+      setState(() => _phase = _Phase.failed);
     }
   }
 
@@ -161,6 +172,23 @@ class _ChatProductPreviewState extends ConsumerState<_ChatProductPreview> {
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
       child: switch (_phase) {
         _Phase.loading => _LoadingState(colors: colors),
+        _Phase.failed => Column(
+          children: [
+            Text(
+              'Could not load this item',
+              style: TextStyle(color: colors.textPrimary),
+            ),
+            _SecondaryButton(
+              colors: colors,
+              label: 'Try again',
+              onTap: () {
+                setState(() => _phase = _Phase.loading);
+                _load();
+              },
+            ),
+            _SecondaryButton(colors: colors, label: 'Close', onTap: _dismiss),
+          ],
+        ),
         _Phase.unavailable => _UnavailableState(
           colors: colors,
           onClose: _dismiss,
@@ -272,9 +300,7 @@ class _ReadyState extends StatelessWidget {
   Widget build(BuildContext context) {
     // Only public https photos belong in the swipe (local `art:` artwork and
     // other schemes are never fetched here).
-    final photos = product.imageUrls
-        .where((u) => u.startsWith('https://'))
-        .toList(growable: false);
+    final photos = _photos(product.imageUrls);
     final priceExact = AzMoney.ghsExact(product.priceGhs);
 
     return Column(
@@ -357,7 +383,7 @@ class _ReadyState extends StatelessWidget {
         _PrimaryButton(
           colors: colors,
           label: 'Open in store',
-          icon: Icons.storefront_outlined,
+          icon: HugeIconsStroke.store01,
           onTap: onOpen,
         ),
         const SizedBox(height: 10),
@@ -539,19 +565,21 @@ class _PrimaryButton extends StatelessWidget {
         onTap: onTap,
         borderRadius: AzRadius.brLg,
         child: Container(
-          height: 52,
+          constraints: const BoxConstraints(minHeight: 52),
           alignment: Alignment.center,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon, color: colors.onAccent, size: 19),
               const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  color: colors.onAccent,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: colors.onAccent,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],

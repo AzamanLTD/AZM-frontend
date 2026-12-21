@@ -28,6 +28,10 @@ http.Response _json(int status, Map<String, dynamic> body) => http.Response(
 class _RecordingClient extends ApiClient {
   final List<(String method, String path)> calls = [];
   final List<Map<String, dynamic>> postBodies = [];
+  Map<String, dynamic> forwardAnswer = {
+    'success': true,
+    'data': {'id': 'fwd-1'},
+  };
 
   @override
   Future<http.Response> post(
@@ -47,10 +51,7 @@ class _RecordingClient extends ApiClient {
         ],
       });
     }
-    return _json(200, {
-      'success': true,
-      'data': {'id': 'fwd-1'},
-    });
+    return _json(200, forwardAnswer);
   }
 
   @override
@@ -148,6 +149,29 @@ void main() {
       expect(client.postBodies.single['toContext'], 'group');
       expect(client.postBodies.single['toConversationId'], 'g7');
       expect(result['id'], 'fwd-1');
+    },
+  );
+
+  test(
+    'a forward the server did not name is an error, not a success',
+    () async {
+      for (final answer in <Map<String, dynamic>>[
+        {'success': true},
+        {'success': true, 'data': null},
+        {'success': true, 'data': <String, dynamic>{}},
+      ]) {
+        client.forwardAnswer = answer;
+        await expectLater(
+          MessageActionService.forwardMessage(
+            messageId: 'm1',
+            fromContext: 'direct',
+            toContext: 'group',
+            toConversationId: 'g7',
+          ),
+          throwsFormatException,
+          reason: '$answer',
+        );
+      }
     },
   );
 

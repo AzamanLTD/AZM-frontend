@@ -452,6 +452,9 @@ class BarTextField extends StatelessWidget {
                     fontSize: 18,
                     color: colors.textTertiary,
                   ),
+                  filled: false,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
                   border: InputBorder.none,
                   counterText: '',
                   contentPadding: const EdgeInsets.symmetric(

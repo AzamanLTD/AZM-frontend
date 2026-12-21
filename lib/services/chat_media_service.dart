@@ -109,6 +109,25 @@ class LinkPreview {
   };
 }
 
+/// Each authenticated attempt needs a new file stream. Only ApiClient
+/// decides whether to retry after a rejected session.
+class ChatUploadRequest extends http.MultipartRequest {
+  ChatUploadRequest(super.method, super.url, this.buildFile);
+  final Future<http.MultipartFile> Function() buildFile;
+
+  Future<http.MultipartRequest> freshBody() async {
+    final body = http.MultipartRequest(method, url)
+      ..followRedirects = false
+      ..headers.addAll(headers)
+      ..fields.addAll(fields);
+    body.files.add(await buildFile());
+    return body;
+  }
+
+  @override
+  Future<http.StreamedResponse> send() async => (await freshBody()).send();
+}
+
 class ChatMediaService {
   ChatMediaService._();
   static final ChatMediaService instance = ChatMediaService._();
@@ -183,12 +202,10 @@ class ChatMediaService {
       throw const FormatException();
     }
     final endpoint = video ? '/chat/upload/video' : '/chat/upload/image';
-    final request = http.MultipartRequest(
+    final request = ChatUploadRequest(
       'POST',
       Uri.parse('${ApiClient.baseUrl}$endpoint'),
-    );
-    request.files.add(
-      http.MultipartFile.fromBytes(
+      () async => http.MultipartFile.fromBytes(
         'file',
         bytes,
         filename: name,
@@ -204,15 +221,15 @@ class ChatMediaService {
     Map<String, String> extraFields = const {},
   }) async {
     final uri = Uri.parse('${ApiClient.baseUrl}$endpoint');
-    final request = http.MultipartRequest('POST', uri);
-    request.fields.addAll(extraFields);
-    request.files.add(
-      await http.MultipartFile.fromPath(
+    final request = ChatUploadRequest(
+      'POST',
+      uri,
+      () => http.MultipartFile.fromPath(
         'file',
         file.path,
         contentType: _guessMediaType(file.path),
       ),
-    );
+    )..fields.addAll(extraFields);
     return _sendUpload(endpoint, request);
   }
 
@@ -228,7 +245,9 @@ class ChatMediaService {
       );
     }
     final body = jsonDecode(response.body);
-    if (body is! Map<String, dynamic>) {
+    if (body is! Map<String, dynamic> ||
+        body['url'] is! String ||
+        (body['url'] as String).trim().isEmpty) {
       throw const ChatMediaUploadException(
         statusCode: 0,
         body: 'Malformed response',

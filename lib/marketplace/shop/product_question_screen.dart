@@ -21,9 +21,20 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
     super.key,
     required this.business,
     required this.product,
-  });
-  final BusinessProfile business;
-  final BusinessProduct product;
+  }) : businessId = null,
+       name = null,
+       canReply = true;
+  const ProductQuestionScreen.support({
+    super.key,
+    required String this.businessId,
+    required String this.name,
+    required this.canReply,
+  }) : business = null,
+       product = null;
+  final String? businessId, name;
+  final bool canReply;
+  final BusinessProfile? business;
+  final BusinessProduct? product;
   @override
   ConsumerState<ProductQuestionScreen> createState() => _Questions();
 }
@@ -101,13 +112,18 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
     });
     try {
       final api = ref.read(apiClientProvider);
-      final id = widget.business.id;
+      final id = widget.businessId ?? widget.business!.id;
       final response = send
-          ? await api.post('/direct-messages/product-question', {
-              'businessId': id,
-              'productId': widget.product.id,
-              'text': text,
-            })
+          ? await api.post(
+              widget.product == null
+                  ? '/direct-messages/my-thread'
+                  : '/direct-messages/product-question',
+              {
+                'businessId': id,
+                if (widget.product != null) 'productId': widget.product!.id,
+                'text': text,
+              },
+            )
           : await api.get(
               '/direct-messages/my-thread?businessId=${Uri.encodeQueryComponent(id)}',
             );
@@ -165,7 +181,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
   Widget build(BuildContext context) {
     final c = ref.watch(themeProvider).colors;
     final history = _history;
-    final shop = widget.business.businessName;
+    final shop = widget.name ?? widget.business!.businessName;
     final compact =
         MediaQuery.sizeOf(context).height -
             MediaQuery.viewInsetsOf(context).bottom <
@@ -188,47 +204,48 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
         top: false,
         child: Column(
           children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(18, 0, 18, compact ? 4 : 16),
-              child: Row(
-                children: [
-                  if (!compact) ...[
-                    AzamanNetworkImage(
-                      imageUrl: widget.product.primaryImage,
-                      width: 52,
-                      height: 52,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    const SizedBox(width: 12),
-                  ],
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (!compact)
+            if (widget.product != null)
+              Padding(
+                padding: EdgeInsets.fromLTRB(18, 0, 18, compact ? 4 : 16),
+                child: Row(
+                  children: [
+                    if (!compact) ...[
+                      AzamanNetworkImage(
+                        imageUrl: widget.product!.primaryImage,
+                        width: 52,
+                        height: 52,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (!compact)
+                            Text(
+                              'Asking about',
+                              style: TextStyle(
+                                color: c.textSecondary,
+                                fontSize: 13,
+                              ),
+                            ),
                           Text(
-                            'Asking about',
+                            widget.product!.name,
+                            maxLines: compact ? 1 : 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: c.textSecondary,
-                              fontSize: 13,
+                              color: c.textPrimary,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 16,
                             ),
                           ),
-                        Text(
-                          widget.product.name,
-                          maxLines: compact ? 1 : 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: c.textPrimary,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
             Expanded(
               child: Container(
                 width: double.infinity,
@@ -256,7 +273,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'Questions and replies for all your items from this shop appear here.',
+                            widget.product == null
+                                ? 'No messages yet.'
+                                : 'Questions and replies for all your items from this shop appear here.',
                             style: TextStyle(color: c.textSecondary),
                           ),
                           if (_draft.text.isEmpty)
@@ -365,7 +384,12 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
                       ),
                     ),
                   if (_busy && history != null) const LinearProgressIndicator(),
-                  if (history != null)
+                  if (!widget.canReply)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('Replies are unavailable for this business.'),
+                    )
+                  else if (history != null)
                     Padding(
                       padding: const EdgeInsets.all(10),
                       child: Row(
@@ -381,7 +405,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
                               style: TextStyle(color: c.textPrimary),
                               decoration: InputDecoration(
                                 counterText: '',
-                                hintText: 'Ask about this item',
+                                hintText: widget.product == null
+                                    ? 'Reply to $shop'
+                                    : 'Ask about this item',
                                 filled: true,
                                 fillColor: c.background,
                                 border: OutlineInputBorder(
@@ -393,7 +419,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen> {
                           ),
                           const SizedBox(width: 6),
                           IconButton.filled(
-                            tooltip: 'Send question',
+                            tooltip: widget.product == null
+                                ? 'Send reply'
+                                : 'Send question',
                             style: IconButton.styleFrom(
                               minimumSize: const Size.square(48),
                               backgroundColor: c.accent,

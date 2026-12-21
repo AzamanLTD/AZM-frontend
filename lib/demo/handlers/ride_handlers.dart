@@ -56,13 +56,11 @@ class DemoRideRoute {
   final int hour;
   final int soonHours;
 
-  /// Rows of four seats the vehicle really has. A Sprinter (5 rows, 20 seats)
-  /// and a HiAce (3 rows, 12 seats) match the bodies the 3D seat view draws; a
-  /// Urvan and a Yutong coach have no 3D body, so they show the top view only.
+  /// Rows of four seats in each sample departure.
   int get rows => switch (model) {
     'Sprinter 450' => 5,
     'HiAce' => 3,
-    'Urvan' => 6,
+    'Urvan' => 4,
     _ => 10,
   };
 

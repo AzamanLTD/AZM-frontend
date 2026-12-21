@@ -4,7 +4,8 @@
 //
 // Existing server routes used: GET /business/:bizId/products (the public shelf,
 // for the tiles), GET /business-os/retail/products/lookup (a barcode or SKU),
-// GET /business-os/retail/low-stock, PATCH /business-os/retail/products/:id/
+// GET /business-os/retail/low-stock, GET /business-os/retail/stock-movements,
+// PATCH /business-os/retail/products/:id/
 // barcode (stockQty), and POST /business-os/pos/order (a cash sale).
 //
 // PROPOSED, not in the backend (the mocks' README lists them as missing): a
@@ -23,6 +24,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/workplace_headers.dart';
 
 /// A cedi amount in pesewas (integers, so the till never rounds a double).
 int? pesewasOf(String? ghs2dp) {
@@ -137,10 +139,9 @@ class TillCart extends StateNotifier<TillCartState> {
   void clear() => state = const TillCartState();
 }
 
-final tillCartProvider =
-    StateNotifierProvider.autoDispose<TillCart, TillCartState>(
-      (ref) => TillCart(),
-    );
+/// One basket per store: a basket never follows the cashier to another store.
+final tillCartProvider = StateNotifierProvider.autoDispose
+    .family<TillCart, TillCartState, String?>((ref, workplaceId) => TillCart());
 
 class TillReceipt {
   const TillReceipt({
@@ -195,16 +196,25 @@ class StockItem {
     required this.id,
     required this.name,
     this.stock,
+    this.reserved,
     this.threshold,
     this.sku,
+    this.photoUrl,
   });
   final String id;
   final String name;
 
   /// Null means not counted yet: the row shows "—".
   final int? stock;
+  // The server already deducts these units when an app order is placed.
+  final int? reserved;
+  String get reservationLabel =>
+      'Set aside for orders: ${reserved ?? '\u2014'}';
   final int? threshold;
   final String? sku;
+
+  /// The product's first picture; null when it has none or none was sent.
+  final String? photoUrl;
 
   bool get low => stock != null && stock! <= (threshold ?? 5);
 
@@ -212,11 +222,133 @@ class StockItem {
     id: '${j['id']}',
     name: '${j['name'] ?? ''}',
     stock: j['stockQty'] is num ? (j['stockQty'] as num).toInt() : null,
+    reserved: switch ((j['stockQty'], j['reservedQty'])) {
+      (int stock, int held) when held >= 0 && stock >= 0 => held,
+      _ => null,
+    },
     threshold: j['lowStockThreshold'] is num
         ? (j['lowStockThreshold'] as num).toInt()
         : null,
     sku: j['sku']?.toString(),
+    photoUrl: _httpsUrl(
+      j['imageUrls'] is List
+          ? (j['imageUrls'] as List).whereType<String>().firstOrNull
+          : null,
+    ),
   );
+}
+
+String? _httpsUrl(Object? value) =>
+    value is String && value.startsWith('https://') ? value : null;
+
+int? _whole(Object? value) => value is num ? value.toInt() : null;
+
+/// What the history can be narrowed to, in the server's words.
+enum StockHistoryKind {
+  all('All', null),
+  sales('Sales', 'SALE'),
+  received('Received', 'RECEIPT'),
+  counts('Counts', 'COUNT');
+
+  const StockHistoryKind(this.label, this.type);
+  final String label;
+  final String? type;
+}
+
+/// One product in a movement.
+class StockMovementLine {
+  const StockMovementLine({
+    required this.effect,
+    this.name,
+    this.photoUrl,
+    this.change,
+    this.before,
+    this.after,
+    this.packs,
+  });
+  final String? packs;
+  final String? name;
+  final String? photoUrl;
+
+  /// Single units in (+) or out (−); null when the server does not know.
+  final int? change;
+
+  /// The product's own figure around the movement, when it was recorded.
+  final int? before;
+  final int? after;
+
+  /// APPLIED, NOT_TRACKED, NOT_LINKED or UNKNOWN: what the server can prove
+  /// about the product's figure.
+  final String effect;
+
+  factory StockMovementLine.fromJson(Map<String, dynamic> j) =>
+      StockMovementLine(
+        name: j['name']?.toString(),
+        photoUrl: _httpsUrl(j['photoUrl']),
+        change: _whole(j['change']),
+        before: _whole(j['before']),
+        after: _whole(j['after']),
+        effect: '${j['effect'] ?? 'UNKNOWN'}',
+        packs: switch (j['packs']) {
+          {'count': int count, 'size': int size} when count > 0 && size > 1 =>
+            '$count ${count == 1 ? 'pack' : 'packs'} of $size',
+          _ => null,
+        },
+      );
+}
+
+/// A sale, an ended order, a delivery, a count or a correction.
+class StockMovement {
+  const StockMovement({
+    required this.id,
+    required this.kind,
+    required this.held,
+    required this.lines,
+    required this.lineCount,
+    this.at,
+    this.ref,
+    this.supplier,
+    this.by,
+  });
+  final String id;
+  final String kind;
+  final DateTime? at;
+  final String? ref;
+  final String? supplier;
+  final String? by;
+
+  /// An app order not paid yet: its units are set aside, not sold.
+  final bool held;
+  final List<StockMovementLine> lines;
+
+  /// Every line of the document; a long one sends only the first of them.
+  final int lineCount;
+
+  factory StockMovement.fromJson(Map<String, dynamic> j) {
+    final lines = [
+      for (final l in (j['lines'] as List? ?? const []))
+        if (l is Map) StockMovementLine.fromJson(Map<String, dynamic>.from(l)),
+    ];
+    return StockMovement(
+      id: '${j['id']}',
+      kind: '${j['kind']}',
+      at: DateTime.tryParse('${j['at']}'),
+      ref: j['ref']?.toString(),
+      supplier: j['supplier']?.toString(),
+      by: j['by']?.toString(),
+      held: j['held'] == true,
+      lines: lines,
+      lineCount: _whole(j['lineCount']) ?? lines.length,
+    );
+  }
+}
+
+class StockMovementPage {
+  const StockMovementPage(this.movements, this.nextCursor);
+  final List<StockMovement> movements;
+
+  /// Null when this is the end.
+  final String? nextCursor;
 }
 
 /// What to tell the person at the counter when a call failed.
@@ -235,8 +367,16 @@ String tillErrorText(
 }
 
 class TillService {
-  TillService(this._api);
+  TillService(this._api, {this.workplaceId});
   final ApiClient _api;
+
+  /// The store this till sells for. Named on every staff call; the shelf is a
+  /// public read of the store its path names.
+  final String? workplaceId;
+
+  /// Read inside each call, so a malformed id fails that call and is never
+  /// sent as "no store named".
+  Map<String, String>? get _headers => workplaceHeaders(workplaceId);
 
   Map<String, dynamic> _map(String body) {
     final d = jsonDecode(body);
@@ -251,11 +391,26 @@ class TillService {
     ];
   }
 
+  Future<bool> canRecordCash() async {
+    final res = await _api.get(
+      '/business-os/pos/settlement',
+      headers: _headers,
+    );
+    final data = _map(res.body);
+    final methods = data['methods'];
+    return data['success'] == true &&
+        data['available'] == true &&
+        data['currency'] == 'GHS' &&
+        methods is List &&
+        methods.contains('CASH');
+  }
+
   /// A barcode or SKU. Returns the product id, or null when none matches.
   Future<StockItem?> lookup(String code) async {
     try {
       final res = await _api.get(
         '/business-os/retail/products/lookup?barcode=${Uri.encodeQueryComponent(code)}',
+        headers: _headers,
       );
       return StockItem.fromJson(_map(res.body));
     } on ApiException catch (e) {
@@ -263,6 +418,7 @@ class TillService {
         try {
           final res = await _api.get(
             '/business-os/retail/products/lookup?sku=${Uri.encodeQueryComponent(code)}',
+            headers: _headers,
           );
           return StockItem.fromJson(_map(res.body));
         } on ApiException catch (e2) {
@@ -275,21 +431,61 @@ class TillService {
   }
 
   Future<List<StockItem>> lowStock() async {
-    final res = await _api.get('/business-os/retail/low-stock');
+    final res = await _api.get(
+      '/business-os/retail/low-stock',
+      headers: _headers,
+    );
     return [
       for (final p in (_map(res.body)['items'] as List? ?? const []))
         if (p is Map) StockItem.fromJson(Map<String, dynamic>.from(p)),
     ];
   }
 
-  Future<StockItem> setCount(String productId, int count) async {
+  /// What moved at this store, newest first, a page at a time.
+  Future<StockMovementPage> stockMovements({
+    StockHistoryKind kind = StockHistoryKind.all,
+    String? cursor,
+  }) async {
+    final query = {'type': ?kind.type, 'cursor': ?cursor};
+    final res = await _api.get(
+      Uri(
+        path: '/business-os/retail/stock-movements',
+        queryParameters: query.isEmpty ? null : query,
+      ).toString(),
+      headers: _headers,
+    );
+    final body = _map(res.body);
+    // An answer that is not a history is a failure, never "nothing moved".
+    final rows = body['movements'];
+    if (body['success'] != true || rows is! List) {
+      throw const FormatException('The stock history could not be read.');
+    }
+    return StockMovementPage([
+      for (final m in rows)
+        if (m is Map) StockMovement.fromJson(Map<String, dynamic>.from(m)),
+    ], body['nextCursor']?.toString());
+  }
+
+  Future<StockItem> setCount(
+    String productId,
+    int count, {
+    required int? expectedStockQty,
+  }) async {
     final res = await _api.patch(
       '/business-os/retail/products/$productId/barcode',
-      body: {'stockQty': count},
+      body: {'stockQty': count, 'expectedStockQty': expectedStockQty},
+      headers: _headers,
     );
-    return StockItem.fromJson(
-      Map<String, dynamic>.from(_map(res.body)['product'] as Map),
-    );
+    final result = _map(res.body);
+    final product = result['product'];
+    if (res.statusCode != 200 ||
+        result['success'] != true ||
+        product is! Map<String, dynamic> ||
+        product['id'] != productId ||
+        product['stockQty'] != count) {
+      throw const FormatException('Stock update unconfirmed.');
+    }
+    return StockItem.fromJson(product);
   }
 
   /// PROPOSED: a count a cashier cannot apply, sent to a manager.
@@ -297,7 +493,7 @@ class TillService {
     await _api.post('/business-os/retail/count-requests', {
       'productId': productId,
       'counted': count,
-    });
+    }, headers: _headers);
   }
 
   List<Map<String, Object>> _items(List<TillLine> lines) => [
@@ -317,17 +513,29 @@ class TillService {
       'paymentMethod': 'CASH',
       'cashGiven': _money(given),
       'idempotencyKey': key,
-    });
+    }, headers: _headers);
     final b = _map(res.body);
     final order = b['order'] is Map ? b['order'] as Map : const {};
-    final ref = '${order['orderRef'] ?? ''}';
+    final ref = order['orderRef'];
+    final total = pesewasOf(b['computedGrand']?.toString());
+    final change = pesewasOf(b['change']?.toString());
+    if (b['success'] != true ||
+        b['currency'] != 'GHS' ||
+        order['status'] != 'COMPLETED' ||
+        ref is! String ||
+        ref.trim().isEmpty ||
+        total == null ||
+        change == null ||
+        (b['duplicate'] != true && total + change != given)) {
+      throw const FormatException('The till did not confirm the sale.');
+    }
     return TillReceipt(
-      orderRef: ref.isEmpty ? '—' : ref,
-      pesewas: pesewasOf(b['computedGrand']?.toString()),
+      orderRef: ref,
+      pesewas: total,
       method: 'CASH',
       lines: lines,
-      cashGiven: given,
-      change: pesewasOf(b['change']?.toString()),
+      cashGiven: total + change,
+      change: change,
     );
   }
 
@@ -343,28 +551,41 @@ class TillService {
       'method': method,
       if (phone != null) 'phone': phone,
       'idempotencyKey': key,
-    });
+    }, headers: _headers);
     return PaymentIntent.fromJson(
       Map<String, dynamic>.from(_map(res.body)['intent'] as Map),
     );
   }
 
   Future<PaymentIntent> intent(String id) async {
-    final res = await _api.get('/business-os/pos/payment-intents/$id');
+    final res = await _api.get(
+      '/business-os/pos/payment-intents/$id',
+      headers: _headers,
+    );
     return PaymentIntent.fromJson(
       Map<String, dynamic>.from(_map(res.body)['intent'] as Map),
     );
   }
 
   Future<void> cancelIntent(String id) async {
-    await _api.post('/business-os/pos/payment-intents/$id/cancel', {});
+    await _api.post(
+      '/business-os/pos/payment-intents/$id/cancel',
+      const <String, dynamic>{},
+      headers: _headers,
+    );
   }
 
   Future<void> resendIntent(String id) async {
-    await _api.post('/business-os/pos/payment-intents/$id/resend', {});
+    await _api.post(
+      '/business-os/pos/payment-intents/$id/resend',
+      const <String, dynamic>{},
+      headers: _headers,
+    );
   }
 }
 
-final tillServiceProvider = Provider<TillService>(
-  (ref) => TillService(ref.watch(apiClientProvider)),
+/// The till of one store, by BusinessProfile.id (null: the server's default).
+final tillServiceProvider = Provider.autoDispose.family<TillService, String?>(
+  (ref, workplaceId) =>
+      TillService(ref.watch(apiClientProvider), workplaceId: workplaceId),
 );

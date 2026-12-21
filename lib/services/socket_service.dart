@@ -71,6 +71,7 @@ class SocketService {
   final Set<void Function(Map<String, dynamic>, String)> _shopOrderListeners =
       <void Function(Map<String, dynamic>, String)>{};
   bool _businessOrdersJoined = false;
+  String? _businessOrdersWorkplace;
   void Function(Map<String, dynamic>)? _onBusinessOrderDelivered;
   void Function(Map<String, dynamic>)? _onOrderLocation;
   void Function(Map<String, dynamic>)? _onOrderStatus;
@@ -331,6 +332,9 @@ class SocketService {
 
   @visibleForTesting
   bool get businessOrdersJoinedForTesting => _businessOrdersJoined;
+
+  @visibleForTesting
+  String? get businessOrdersWorkplaceForTesting => _businessOrdersWorkplace;
 
   @visibleForTesting
   Set<String> get joinedDineInTabRoomsForTesting =>
@@ -751,9 +755,15 @@ class SocketService {
   /// The store's orders room, while the staff orders screen is open. The
   /// server picks the room from the signed-in person's own business and
   /// their orders rights; a refused join leaves the screen on its refresh.
-  void joinBusinessOrdersRoom() {
-    if (_businessOrdersJoined) return;
+  /// [workplaceId] names the store (BusinessProfile.id) for a person with
+  /// more than one. Null leaves the choice to the server.
+  void joinBusinessOrdersRoom({String? workplaceId}) {
+    if (_businessOrdersJoined && _businessOrdersWorkplace == workplaceId) {
+      return;
+    }
+    if (_businessOrdersJoined) leaveBusinessOrdersRoom();
     _businessOrdersJoined = true;
+    _businessOrdersWorkplace = workplaceId;
     final socket = _socket;
     if (socket != null) _emitOrdersRoom(socket, 'join_business_orders');
   }
@@ -763,13 +773,28 @@ class SocketService {
     _businessOrdersJoined = false;
     final socket = _socket;
     if (socket != null) _emitOrdersRoom(socket, 'leave_business_orders');
+    _businessOrdersWorkplace = null;
   }
 
   void _emitOrdersRoom(io.Socket socket, String event) {
+    final store = _businessOrdersWorkplace;
     socket.emitWithAck(
       event,
-      <String, dynamic>{},
+      <String, dynamic>{if (store != null) 'businessProfileId': store},
       ack: ([dynamic reply]) {
+        // A server that ignores the named store answers with the person's
+        // default store's room. Leave it: the open screen has its own refresh,
+        // and must not follow another store.
+        if (event == 'join_business_orders' &&
+            store != null &&
+            _businessOrdersJoined &&
+            _businessOrdersWorkplace == store &&
+            reply is Map &&
+            reply['ok'] == true &&
+            !(reply['rooms'] is List &&
+                (reply['rooms'] as List).contains('biz_${store}_orders'))) {
+          _emitOrdersRoom(socket, 'leave_business_orders');
+        }
         if (!AppConfig.enableNetworkLogs) return;
         final ok = reply is Map && reply['ok'] == true;
         if (!ok) debugPrint('[SocketService] $event refused: $reply');

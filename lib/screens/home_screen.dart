@@ -24,6 +24,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/print_field.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -31,7 +32,6 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:azaman/providers/nearby_scan_triggers.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/home_summary_provider.dart';
 import 'package:azaman/providers/hologram_provider.dart';
@@ -191,17 +191,10 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
   /// of the pill shows above the nav band.
   final ValueNotifier<bool> _recentCueShown = ValueNotifier<bool>(false);
 
-  /// Part 6.6 §E: Home mount + resume triggers. Non-blocking and gated by
-  /// the controller, exactly like every other trigger path.
-  NearbyScanTriggers? _nearbyTriggers;
-
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _nearbyTriggers = NearbyScanTriggers(ref: ref)..onHomeMounted();
-    });
+
     _handoff.addListener(() {
       if (mounted) setState(() {});
       // The handoff fully collapsed: the parked peek is meaningless at
@@ -243,7 +236,6 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
 
   @override
   void dispose() {
-    _nearbyTriggers?.dispose();
     // The doorway-gap measurement Timer belongs to this State's lifetime:
     // a test (or tab switch) that unmounts Home before the 1200ms
     // entrance settle would otherwise leave a pending timer behind.
@@ -510,9 +502,6 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     // A refresh is a "re-check the world" action. Exactly one threshold
     // haptic per committed pull — never doubled.
     AzamanHaptics.threshold();
-    // Part 6.6 §E: pull-to-refresh is an approved Nearby scan trigger. It
-    // goes through the same controller gate/throttle as every other path.
-    unawaited(_nearbyTriggers?.onPullToRefresh() ?? Future<void>.value());
     // NEW-D refresh reward: compare two REAL balance observations.
     final balanceBefore = ref.read(balanceDataProvider).availableBalance;
     final summaryFuture = ref.read(homeSummaryProvider.notifier).refresh();
@@ -838,10 +827,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           // without touching the global theme.
                                           _HomeUpperPanel(
                                             fill: panelFill,
-                                            glow: homePanelGlow(
-                                              colors.isDark,
-                                              theme.cardVariant,
-                                            ),
+
                                             colors: panelColors,
                                             themeData: panelTheme,
                                             scrollOffset: _scrollOffset,
@@ -921,7 +907,9 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                             KeyedSubtree(
                                               key: _walletModulesKey,
                                               child: lower(
-                                                const WalletModulesRow(),
+                                                const PrintField(
+                                                  child: WalletModulesRow(),
+                                                ),
                                               ),
                                             ),
                                             reduceMotion,
@@ -1221,7 +1209,6 @@ class _RenderRaiseInto extends RenderShiftedBox {
 class _HomeUpperPanel extends StatelessWidget {
   const _HomeUpperPanel({
     required this.fill,
-    this.glow,
     required this.colors,
     required this.themeData,
     required this.scrollOffset,
@@ -1242,7 +1229,6 @@ class _HomeUpperPanel extends StatelessWidget {
   static const double _parallaxCap = 20;
 
   final Color fill;
-  final Color? glow;
   final AzamanColors colors;
   final ThemeData themeData;
   final ValueNotifier<double> scrollOffset;
@@ -1317,37 +1303,6 @@ class _HomeUpperPanel extends StatelessWidget {
                 fadeBottom: fadeInside,
               ),
             ),
-            // The card's colour glowing faintly behind it (both modes).
-            if (glow != null)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: LayoutBuilder(
-                    builder: (context, c) {
-                      // Centred on the cards (0.575 of the panel height),
-                      // and the radius is capped from the REAL panel size
-                      // so the glow reaches zero above the panel's end.
-                      // A fixed radius ran past the end on some sizes and
-                      // was cut there, which drew a visible line.
-                      const centerY = 0.15;
-                      final h = c.maxHeight;
-                      final shortest = math.min(c.maxWidth, h);
-                      final toBottom = h * (1 - centerY) / 2;
-                      final radius = shortest <= 0
-                          ? 0.0
-                          : math.min(0.62, toBottom * 0.92 / shortest);
-                      return DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: RadialGradient(
-                            center: const Alignment(0, centerY),
-                            radius: radius,
-                            colors: [glow!, glow!.withValues(alpha: 0)],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
             body,
           ],
         ),

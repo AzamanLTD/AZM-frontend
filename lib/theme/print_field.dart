@@ -30,8 +30,10 @@ class _Field extends CustomPainter {
     final dark = brightness == Brightness.dark;
     final inks = [
       Paint()
-        ..color = (dark ? p.bright : p.mid).withValues(alpha: dark ? .27 : .22),
-      Paint()..color = p.inkAccent.withValues(alpha: .21),
+        ..color = (dark ? p.bright : p.mid).withValues(
+          alpha: dark ? .115 : .10,
+        ),
+      Paint()..color = p.inkAccent.withValues(alpha: .09),
     ];
     final compass = variant == BalanceCardVariant.compass;
     final pitch = compass ? 14.0 : 6.0;

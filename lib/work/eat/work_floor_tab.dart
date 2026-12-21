@@ -18,6 +18,8 @@
 // =============================================================================
 
 import 'dart:async';
+import 'service_scene.dart';
+import 'package:azaman/visual/az_tier.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -142,20 +144,79 @@ class _WorkFloorTabState extends ConsumerState<WorkFloorTab> {
           for (final t in snap.tables) _Cell.table(t),
           for (final f in snap.freeTables) _Cell.free(f),
         ]..sort((a, b) => a.sortKey.compareTo(b.sortKey));
-        final mine = snap.mine.length;
         final ready = snap.readyForMe;
+        final next = cells
+            .where((c) => c.table?.mine == true && c.table!.readyCount > 0)
+            .firstOrNull;
+        final tier = azTierOf(context, ref);
+        final large = MediaQuery.textScalerOf(context).scale(14) > 18;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (next != null)
+              Material(
+                color: colors.surface,
+                borderRadius: BorderRadius.circular(24),
+                child: InkWell(
+                  key: const ValueKey('floor-ready-review'),
+                  borderRadius: BorderRadius.circular(24),
+                  onTap: () => _open(next, tier),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        if (!large)
+                          DishMark(next.table!.readyItems.first.name, size: 66),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Ready to serve',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                              Text(
+                                next.label,
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                '${next.table!.readyCount} dish${next.table!.readyCount == 1 ? '' : 'es'}',
+                                style: TextStyle(color: colors.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        CircleAvatar(
+                          radius: 24,
+                          backgroundColor: widget.tone.seed,
+                          child: const Icon(
+                            HugeIconsStroke.arrowRight01,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 14),
             Text(
-              '$mine table${mine == 1 ? '' : 's'}',
+              'On the floor',
               style: TextStyle(
                 color: colors.textPrimary,
-                fontSize: 22,
+                fontSize: 21,
                 fontWeight: FontWeight.w800,
               ),
             ),
-            const SizedBox(height: 2),
             Text(
               ready > 0
                   ? '$ready dish${ready == 1 ? '' : 'es'} ready to serve'
@@ -165,21 +226,22 @@ class _WorkFloorTabState extends ConsumerState<WorkFloorTab> {
             ),
             const SizedBox(height: 12),
             GridView.count(
-              crossAxisCount: 3,
+              crossAxisCount: large ? 2 : 3,
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               mainAxisSpacing: 10,
               crossAxisSpacing: 10,
-              childAspectRatio: 1.0,
+              mainAxisExtent: large ? 178 : 133,
               children: [
                 for (final c in cells)
                   _TableTile(
                     key: ValueKey(
                       'floor-table-${c.table?.tabId ?? c.free!.id}',
                     ),
+                    duration: serviceDuration(tier),
                     cell: c,
                     tone: widget.tone,
-                    onTap: () => _open(c),
+                    onTap: () => _open(c, tier),
                   ),
               ],
             ),
@@ -198,11 +260,15 @@ class _WorkFloorTabState extends ConsumerState<WorkFloorTab> {
     );
   }
 
-  void _open(_Cell c) {
+  void _open(_Cell c, AzTier tier) {
     final t = c.table;
     if (t != null && !t.mine && t.waiter != null) return; // not theirs
     showModalBottomSheet<void>(
       context: context,
+      sheetAnimationStyle: AnimationStyle(
+        duration: serviceDuration(tier),
+        reverseDuration: serviceDuration(tier),
+      ),
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => c.free != null
@@ -215,10 +281,12 @@ class _WorkFloorTabState extends ConsumerState<WorkFloorTab> {
 class _TableTile extends ConsumerWidget {
   const _TableTile({
     super.key,
+    required this.duration,
     required this.cell,
     required this.tone,
     required this.onTap,
   });
+  final Duration duration;
   final _Cell cell;
   final WorkTone tone;
   final VoidCallback onTap;
@@ -254,62 +322,98 @@ class _TableTile extends ConsumerWidget {
         ink = colors.textSecondary.withValues(alpha: 0.7);
     }
     final mine = t?.mine ?? false;
-    final num = RegExp(r'\d+').firstMatch(cell.label)?.group(0) ?? cell.label;
-    return Opacity(
-      opacity: state == FloorCell.other ? 0.6 : 1,
-      child: Material(
-        color: fill,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(
-            color: mine ? ink : colors.border,
-            width: mine ? 2 : 1,
-          ),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      num,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
+    final num = cell.label.replaceFirst(
+      RegExp(r'^table\s+', caseSensitive: false),
+      '',
+    );
+    final caption = t == null ? 'Free' : floorCellText(t, state);
+    final other = state == FloorCell.other;
+    return Semantics(
+      label: '${cell.label}, $caption',
+      button: !other,
+      enabled: !other,
+      excludeSemantics: true,
+      onTap: other ? null : onTap,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(24),
+        onTap: other ? null : onTap,
+        child: Column(
+          children: [
+            SizedBox(
+              height: 88,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  for (int i = 0; i < 2; i++)
+                    RotatedBox(
+                      quarterTurns: i,
+                      child: Container(
+                        width: 31,
+                        height: 84,
+                        decoration: BoxDecoration(
+                          color: Color.alphaBlend(
+                            colors.textPrimary.withValues(alpha: .12),
+                            fill,
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                     ),
-                    const Spacer(),
-                    if (state == FloorCell.serveNow)
-                      Icon(
-                        HugeIconsStroke.notification02,
-                        size: 18,
-                        color: ink,
+                  AnimatedContainer(
+                    duration: duration,
+                    curve: Curves.easeOutCubic,
+                    width: 66,
+                    height: 66,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.all(5),
+                    decoration: BoxDecoration(
+                      color: Color.alphaBlend(fill, colors.surface),
+                      border: Border.all(
+                        color: mine ? ink : colors.border,
+                        width: mine ? 2 : 1,
                       ),
-                    if (state == FloorCell.held)
-                      Icon(HugeIconsStroke.pause, size: 18, color: ink),
-                  ],
-                ),
-                const Spacer(),
-                Text(
-                  t == null ? 'Free' : floorCellText(t, state),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: ink,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    height: 1.15,
+                      borderRadius: BorderRadius.circular(22),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: .07),
+                          blurRadius: 6,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        num,
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: other
+                              ? colors.textSecondary
+                              : colors.textPrimary,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
+            const SizedBox(height: 4),
+            Expanded(
+              child: Text(
+                caption,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.16,
+                  fontWeight: FontWeight.w700,
+                  color: other ? colors.textSecondary : colors.textPrimary,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -427,6 +531,8 @@ class _TableSheetState extends ConsumerState<_TableSheet> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (t.readyItems.isNotEmpty)
+              DishMark(t.readyItems.first.name, size: 58),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -922,7 +1028,7 @@ class _BillSheet extends ConsumerWidget {
           icon: HugeIconsStroke.invoice01,
           text: t?.billRequested == true
               ? 'The guest asked for the bill. The table closes when the server confirms payment.'
-              : 'The guest pays in Azaman or at the counter. The table closes when the server confirms payment.',
+              : 'The guest pays the restaurant directly. The table closes when the server confirms payment.',
         ),
       ],
     );
