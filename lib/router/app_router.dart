@@ -8,13 +8,13 @@
 // of GoRoute promotion is *deep linking*, not *all navigation*. A screen
 // only needs a GoRoute if:
 //
-//   * an FCM `actionPayload` can target it (`OPEN_TRADE`, `OPEN_DISPUTE`,
+//   * an FCM `actionPayload` can target it (`OPEN_DISPUTE`,
 //     `OPEN_FRIEND_REQUEST`, `OPEN_REFERRAL`, etc.)
 //   * a settings deep-link is desirable (`/settings`, `/profile/edit`)
 //   * a shareable URL would land users there (`/referral`)
 //
 // Sibling-to-sibling navigation inside a feature (e.g. settings → child
-// picker, marketplace → ad detail) stays imperative.
+// picker, marketplace → store page) stays imperative.
 //
 // ONE NAVIGATION AUTHORITY (2026-10-28 defect fix): the app shell is a
 // ROUTER-OWNED page at '/home' (guarded), and the splash-to-app handoff
@@ -73,8 +73,6 @@ import 'package:azaman/screens/force_update_screen.dart';
 // it must be importable here like every other route destination.
 import 'package:azaman/main.dart' show MainWrapper;
 import 'package:azaman/screens/notification_hub_screen.dart';
-import 'package:azaman/screens/active_trade_screen.dart';
-import 'package:azaman/screens/waiting_room_screen.dart';
 import 'package:azaman/screens/account_activity_screen.dart';
 import 'package:azaman/screens/account_deactivation_screen.dart';
 import 'package:azaman/screens/card_transfer_screen.dart';
@@ -104,7 +102,6 @@ import 'package:azaman/screens/story_analytics_screen.dart';
 import 'package:azaman/screens/loyalty_cards_screen.dart';
 import 'package:azaman/screens/susu/susu_position_picker_screen.dart';
 import 'package:azaman/screens/susu/susu_completion_screen.dart';
-import 'package:azaman/screens/p2p/p2p_market_list_screen.dart';
 import 'package:azaman/screens/friends/friends_hub_screen.dart';
 import 'package:azaman/screens/susu/invite_landing_screen.dart';
 import 'package:azaman/screens/susu/liability_acceptance_screen.dart';
@@ -361,52 +358,13 @@ GoRouter _buildAppRouter() => GoRouter(
       ),
     ),
 
-    // ── Trade lifecycle (keys: OPEN_TRADE / OPEN_DISPUTE) ───────────────────
-    GoRoute(
-      path: '/trade/:tradeId',
-      name: AzRouteNames.trade,
-      builder: (context, state) {
-        final tradeId = state.pathParameters['tradeId']!;
-        // Warm pushes (and only they) may carry amount/paymentMethod via
-        // extra; deep links land with the screen's defaults.
-        final extra = state.extra as Map<String, dynamic>?;
-        // A trade is money in flight: amount, counterparty and payment
-        // method. It is reachable by URL and by push, so it carries the same
-        // gate as /send.
-        return MoneyRouteGuard(
-          message: 'This trade is locked',
-          child: ActiveTradeScreen(
-            orderId: '#$tradeId',
-            amount: (extra?['amount'] as num?)?.toDouble() ?? 0.0,
-            paymentMethod:
-                extra?['paymentMethod'] as String? ?? 'Bank Transfer',
-          ),
-        );
-      },
-    ),
+    // ── Disputes (key: OPEN_DISPUTE) ───────────────────
     GoRoute(
       path: '/dispute/:disputeId',
       name: AzRouteNames.dispute,
       builder: (context, state) {
         final disputeId = state.pathParameters['disputeId']!;
         return _DisputeScreen(disputeId: disputeId);
-      },
-    ),
-
-    // ── Queue / Waiting Room (key: OPEN_QUEUE) ──────────────────────────────
-    GoRoute(
-      path: '/queue',
-      name: AzRouteNames.queue,
-      builder: (context, state) {
-        final queueId = state.uri.queryParameters['queueId'] ?? '';
-        final position =
-            int.tryParse(state.uri.queryParameters['position'] ?? '') ?? 1;
-        final adId = state.uri.queryParameters['adId'] ?? '';
-        return WaitingRoomScreen(
-          queueId: queueId,
-          queuePosition: position,
-          adId: adId,
-        );
       },
     ),
 
@@ -516,20 +474,6 @@ GoRouter _buildAppRouter() => GoRouter(
       ),
     ),
 
-    // ── Marketplace + savings (deep-linkable from FCM "trade match"
-    //    / savings reminder notifications) ────────────────────────────────
-    GoRoute(
-      path: '/marketplace',
-      name: AzRouteNames.marketplace,
-      pageBuilder: (context, state) => traversePage(
-        key: state.pageKey,
-        restorationId: state.name,
-        child: const BubbleMorphDestination(
-          tag: BubbleMorphTag.p2p,
-          child: P2PMarketListScreen(),
-        ),
-      ),
-    ),
     // ── Bills (Home bubble destination) ────────────────────────────────
     GoRoute(
       path: AzRoutes.bills,
@@ -852,9 +796,9 @@ GoRouter _buildAppRouter() => GoRouter(
     ),
 
     // ── V3 Premium Marketplace (2026-06-21) ─────────────────────────────────
-    // NOTE: the existing `/marketplace` route is the P2P crypto market (FCM
-    // `OPEN_AD` targets it), so the new *business* marketplace is mounted under
-    // `/business-market` to avoid hijacking it. The `/business/:bizId`
+    // NOTE: the business marketplace is mounted under `/business-market`. The
+    // retired USDC buy-and-sell board used to own bare `/marketplace`; that
+    // path now has no route and lands on the not-found page. The `/business/:bizId`
     // catch-style route MUST stay last among the `/business/...` group so the
     // literal sub-routes (search / register / notifications / :bizId/products)
     // win over it.
@@ -1440,13 +1384,10 @@ class _DisputeScreen extends ConsumerWidget {
 // strings the BE currently emits (per `notificationService.sendNotification`
 // callsites grepped in 2026-05) is:
 //
-//   OPEN_TRADE             tradeId           → /trade/:id
 //   OPEN_DISPUTE           disputeId         → /dispute/:id
 //   OPEN_FRIEND_REQUEST    friendshipId      → /friends
 //   OPEN_FRIEND_CHAT       friendshipId      → /friends  (FriendsHub picks the chat)
-//   PING_TOPUP             tradeId           → /trade/:id
 //   VIEW_SAVINGS           goalId            → /savings
-//   OPEN_AD                adId              → /marketplace
 //
 // Unknown actions silently no-op so a future BE-only rollout doesn't crash
 // older clients in the wild.
@@ -1462,15 +1403,6 @@ void handleNotificationTap({
   // preserves the original contract: back returns the user to wherever
   // they were, and the router's auth redirect stays authoritative.
   switch (action) {
-    case 'OPEN_TRADE':
-    case 'PING_TOPUP':
-      {
-        final tradeId = actionPayload?['tradeId']?.toString();
-        if (tradeId != null) {
-          appRouter.push(AzRoutes.trade(tradeId));
-        }
-        break;
-      }
     case 'OPEN_DISPUTE':
       {
         final disputeId = actionPayload?['disputeId']?.toString();
@@ -1485,9 +1417,6 @@ void handleNotificationTap({
       break;
     case 'VIEW_SAVINGS':
       appRouter.push(AzRoutes.savings);
-      break;
-    case 'OPEN_AD':
-      appRouter.push(AzRoutes.marketplace);
       break;
     // Phase 4 (Susu Sprint, 2026-05-31) — susu deep-link actions.
     case 'OPEN_SUSU':

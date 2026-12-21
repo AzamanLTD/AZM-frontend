@@ -36,7 +36,6 @@ enum ActivityActionType {
   viewSusu,
   viewDeposit,
   viewWithdrawal,
-  viewTrade,
   viewDetails,
 }
 
@@ -63,8 +62,6 @@ class ActivityAction {
         return 'View deposit';
       case ActivityActionType.viewWithdrawal:
         return 'View withdrawal';
-      case ActivityActionType.viewTrade:
-        return 'View trade';
       case ActivityActionType.viewDetails:
         return 'Details';
     }
@@ -198,12 +195,8 @@ class ActivityActionResolver {
       case ActivityRecordKind.withdrawal:
         return const ActivityAction(ActivityActionType.viewWithdrawal);
       case ActivityRecordKind.trade:
-        // Only a REAL trade reference can open the trade route; without
-        // one the safe fallback is the details surface (§13 "never guess").
-        final ref = t.metadata?['tradeId']?.toString() ?? t.providerRef;
-        if (ref != null && ref.isNotEmpty) {
-          return ActivityAction(ActivityActionType.viewTrade, reference: ref);
-        }
+        // An old buy-and-sell record: the trade screens are gone, so the
+        // record opens its details (never a guessed destination).
         return const ActivityAction(ActivityActionType.viewDetails);
       case ActivityRecordKind.other:
         // Unmappable type: Details. Never guess.
@@ -251,15 +244,6 @@ class ActivityActionResolver {
         // CANONICAL ROUTE: /withdraw rises from a lower layer (Workstream
         // C) — never a bare MaterialPageRoute.
         context.push(AzRoutes.withdraw());
-      case ActivityActionType.viewTrade:
-        AzamanHaptics.nav();
-        if (action.reference != null) {
-          context.push(AzRoutes.trade(action.reference!));
-        } else {
-          // No trade reference → the safe fallback surface is the
-          // canonical activity screen, reached through the router.
-          context.push(AzRoutes.accountActivity);
-        }
       case ActivityActionType.viewDetails:
         AzamanHaptics.nav();
         // CANONICAL ROUTE: the activity details surface is /account/activity

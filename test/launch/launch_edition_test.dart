@@ -62,7 +62,6 @@ void main() {
         '/home',
         '/friends',
         '/messages',
-        '/marketplace',
         '/business-market',
         '/business-market/orders',
         '/bookings',

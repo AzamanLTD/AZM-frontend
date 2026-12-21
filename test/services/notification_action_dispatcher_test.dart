@@ -7,8 +7,7 @@
 // to hold:
 //   1. Determinism — the same payload resolves to the same route from
 //      any surface (overlay, hub) because resolution is pure.
-//   2. Honesty — it never invents a destination. An OPEN_TRADE without
-//      a tradeId, an unknown action, or a route string outside the
+//   2. Honesty — it never invents a destination. An unknown action, or a route string outside the
 //      mounted allowlist resolves to unsupportedAction/informational,
 //      never to a navigation the payload never named.
 // =============================================================================
@@ -40,38 +39,24 @@ void main() {
     });
   });
 
-  group('trade lifecycle', () {
-    test('OPEN_TRADE with tradeId navigates to the trade route', () {
-      final a = NotificationActionDispatcher.resolve({
-        'action': 'OPEN_TRADE',
-        'tradeId': 'TRD-42',
+  // The buy-and-sell board and its trade screens were removed (owner
+  // decision, 17 Dec 2026). Its old push actions must resolve to
+  // unsupported and never to a route.
+  group('retired trade, queue and ad actions', () {
+    for (final payload in <Map<String, dynamic>>[
+      {'action': 'OPEN_TRADE', 'tradeId': 'TRD-42'},
+      {'action': 'OPEN_TRADE'},
+      {'action': 'PING_TOPUP', 'tradeId': 77},
+      {'action': 'OPEN_QUEUE', 'queueId': 'Q-1', 'queuePosition': 3},
+      {'action': 'OPEN_QUEUE'},
+      {'action': 'OPEN_AD'},
+    ]) {
+      test('${payload['action']} is unsupported and has no route', () {
+        final a = NotificationActionDispatcher.resolve(payload);
+        expect(a.resolution, NotificationActionResolution.unsupportedAction);
+        expect(a.route, isNull);
       });
-      expect(a.resolution, NotificationActionResolution.navigable);
-      expect(a.route, '/trade/TRD-42');
-    });
-
-    test('OPEN_TRADE without tradeId is unsupported — never invents an id', () {
-      final a = NotificationActionDispatcher.resolve({'action': 'OPEN_TRADE'});
-      expect(a.resolution, NotificationActionResolution.unsupportedAction);
-      expect(a.route, isNull);
-    });
-
-    test('OPEN_TRADE with empty-string tradeId is unsupported', () {
-      final a = NotificationActionDispatcher.resolve({
-        'action': 'OPEN_TRADE',
-        'tradeId': '',
-      });
-      expect(a.resolution, NotificationActionResolution.unsupportedAction);
-    });
-
-    test('PING_TOPUP with tradeId navigates like OPEN_TRADE', () {
-      final a = NotificationActionDispatcher.resolve({
-        'action': 'PING_TOPUP',
-        'tradeId': 77,
-      });
-      expect(a.resolution, NotificationActionResolution.navigable);
-      expect(a.route, '/trade/77');
-    });
+    }
   });
 
   group('disputes', () {
@@ -106,30 +91,6 @@ void main() {
     }
   });
 
-  group('queue', () {
-    test('OPEN_QUEUE builds the queue route with position and adId', () {
-      final a = NotificationActionDispatcher.resolve({
-        'action': 'OPEN_QUEUE',
-        'queueId': 'Q-1',
-        'queuePosition': 3,
-        'adId': 'AD-7',
-      });
-      expect(a.resolution, NotificationActionResolution.navigable);
-      expect(a.route, '/queue?queueId=Q-1&position=3&adId=AD-7');
-    });
-
-    test(
-      'OPEN_QUEUE without optional fields still navigates with defaults',
-      () {
-        final a = NotificationActionDispatcher.resolve({
-          'action': 'OPEN_QUEUE',
-        });
-        expect(a.resolution, NotificationActionResolution.navigable);
-        expect(a.route, '/queue?queueId=&position=1&adId=');
-      },
-    );
-  });
-
   group('account surfaces', () {
     test('OPEN_WALLET is informational — no dedicated route to push', () {
       final a = NotificationActionDispatcher.resolve({'action': 'OPEN_WALLET'});
@@ -151,13 +112,7 @@ void main() {
       expect(a.route, '/savings');
     });
 
-    // OPEN_AD is a P2P ad: the crypto market. OPEN_MARKETPLACE is the
-    // stores marketplace (it used to open P2P too).
-    test('OPEN_AD navigates to the P2P market', () {
-      final a = NotificationActionDispatcher.resolve({'action': 'OPEN_AD'});
-      expect(a.route, '/marketplace');
-    });
-
+    // OPEN_MARKETPLACE is the stores marketplace.
     test(
       'OPEN_MARKETPLACE opens the stores marketplace, a store, or a category',
       () {
@@ -215,10 +170,10 @@ void main() {
   });
 
   group('legacy flat-key payloads', () {
-    test('flat tradeId without action navigates to the trade', () {
+    test('flat tradeId without action opens nothing (trade screens gone)', () {
       final a = NotificationActionDispatcher.resolve({'tradeId': 'TRD-5'});
-      expect(a.resolution, NotificationActionResolution.navigable);
-      expect(a.route, '/trade/TRD-5');
+      expect(a.resolution, NotificationActionResolution.informational);
+      expect(a.route, isNull);
     });
 
     test('flat disputeId without action navigates to the dispute', () {
@@ -226,12 +181,12 @@ void main() {
       expect(a.route, '/dispute/DSP-2');
     });
 
-    test('tradeId takes precedence over disputeId in legacy payloads', () {
+    test('a flat tradeId never beats the disputeId in legacy payloads', () {
       final a = NotificationActionDispatcher.resolve({
         'tradeId': 'TRD-1',
         'disputeId': 'DSP-1',
       });
-      expect(a.route, '/trade/TRD-1');
+      expect(a.route, '/dispute/DSP-1');
     });
   });
 
@@ -273,10 +228,26 @@ void main() {
 
     test('query strings are stripped before the allowlist check', () {
       final a = NotificationActionDispatcher.resolve({
-        'route': '/marketplace?tab=near',
+        'route': '/savings?tab=goals',
       });
       expect(a.resolution, NotificationActionResolution.navigable);
-      expect(a.route, '/marketplace?tab=near');
+      expect(a.route, '/savings?tab=goals');
+    });
+
+    test('bare /marketplace (the retired board) never navigates, but its '
+        'real sub-paths do', () {
+      for (final bad in ['/marketplace', '/marketplace/', '/marketplace?x=1']) {
+        final a = NotificationActionDispatcher.resolve({'route': bad});
+        expect(
+          a.resolution,
+          NotificationActionResolution.unsupportedAction,
+          reason: bad,
+        );
+      }
+      final transit = NotificationActionDispatcher.resolve({
+        'route': '/marketplace/transit',
+      });
+      expect(transit.resolution, NotificationActionResolution.navigable);
     });
 
     test('trailing slash normalises to the known route', () {
@@ -306,7 +277,7 @@ void main() {
 
   group('determinism', () {
     test('the same payload resolves identically on repeated calls', () {
-      const payload = {'action': 'OPEN_TRADE', 'tradeId': 'TRD-9'};
+      const payload = {'action': 'OPEN_DISPUTE', 'disputeId': 'DSP-9'};
       final first = NotificationActionDispatcher.resolve(payload);
       final second = NotificationActionDispatcher.resolve(payload);
       expect(first.resolution, second.resolution);
@@ -314,7 +285,7 @@ void main() {
     });
 
     test('resolution never mutates the payload map', () {
-      final payload = {'action': 'OPEN_QUEUE', 'queueId': 'Q-1'};
+      final payload = {'action': 'OPEN_DISPUTE', 'disputeId': 'DSP-1'};
       final before = Map<String, dynamic>.from(payload);
       NotificationActionDispatcher.resolve(payload);
       expect(payload, before);

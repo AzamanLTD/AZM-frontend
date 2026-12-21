@@ -319,7 +319,7 @@ class AzamanApp extends ConsumerWidget {
             : Brightness.dark,
       ),
       child: MaterialApp.router(
-        title: 'Azaman P2P',
+        title: 'Azaman',
         debugShowCheckedModeBanner: false,
         theme: themeData,
         routerConfig: appRouter,

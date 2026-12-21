@@ -144,10 +144,6 @@ class DemoInterceptor {
         return DemoSeedData.stakes();
       case '/azm-auction/current':
         return DemoSeedData.auctionCurrent();
-      case '/p2p/ads':
-        return DemoSeedData.p2pAds();
-      case '/p2p/my-ads':
-        return DemoSeedData.emptyData();
       case '/ads/mine':
         return DemoSeedData.myAds();
       case '/stories/feed':

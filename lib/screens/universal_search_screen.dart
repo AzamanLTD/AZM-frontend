@@ -98,12 +98,6 @@ final _quickActions = <_QuickAction>[
     keywords: ['withdraw', 'cash out'],
   ),
   _QuickAction(
-    title: 'P2P trading',
-    icon: HugeIconsSolid.exchange01,
-    route: '/marketplace',
-    keywords: ['trade', 'exchange', 'buy', 'sell', 'crypto'],
-  ),
-  _QuickAction(
     title: 'Marketplace',
     icon: HugeIconsSolid.store01,
     route: AzRoutes.businessMarketHome,

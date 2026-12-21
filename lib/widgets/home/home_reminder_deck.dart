@@ -173,8 +173,7 @@ List<HomeReminderCardData> homeReminderCards(
         title: intent.title,
         subtitle: intent.subtitle,
         icon: isCart ? HugeIconsSolid.shoppingCart01 : HugeIconsSolid.store01,
-        // The stores marketplace (on the category they were browsing), never
-        // the P2P crypto market (AzRoutes.marketplace).
+        // The stores marketplace, on the category they were browsing.
         onTap: () => context.push(
           intent.kind == ResumeKind.cart
               ? AzRoutes.cart

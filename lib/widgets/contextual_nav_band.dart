@@ -64,9 +64,7 @@ abstract final class AzRouteTitles {
   static const Map<String, String> _titles = {
     AzRouteNames.home: 'Home',
     AzRouteNames.notifications: 'Notifications',
-    AzRouteNames.trade: 'Trade',
     AzRouteNames.dispute: 'Dispute',
-    AzRouteNames.queue: 'Waiting Room',
     AzRouteNames.settings: 'Settings',
     AzRouteNames.profileEdit: 'Edit Profile',
     AzRouteNames.accountActivity: 'Account Activity',
@@ -76,7 +74,6 @@ abstract final class AzRouteTitles {
     AzRouteNames.messages: 'Messages',
     AzRouteNames.referral: 'Referral',
     AzRouteNames.azmAuction: 'Auction',
-    AzRouteNames.marketplace: 'Marketplace',
     AzRouteNames.savings: 'Savings',
     AzRouteNames.deposit: 'Add Cash',
     AzRouteNames.susuHub: 'Susu',

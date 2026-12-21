@@ -26,7 +26,6 @@ const _guarded = <String>[
   // Sheets and overlays sweep.
   'lib/widgets/azaman_sheet.dart',
   'lib/widgets/notification_overlay.dart',
-  'lib/widgets/ad_detail_flip_card.dart',
   'lib/widgets/home/balance_card_selector.dart',
   // Final sweep: headers, money cards, marketplace, chat, legacy glass.
   'lib/widgets/premium_glass_container.dart',

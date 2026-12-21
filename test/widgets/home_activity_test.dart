@@ -288,17 +288,11 @@ void main() {
       );
     });
 
-    test('a trade with a real reference opens the trade route; without one '
-        'it falls back to details (never guesses)', () {
+    test('an old trade record opens its details, with or without a '
+        'reference (the trade screens are gone; never guesses)', () {
       expect(
         resolve(_record('P2P_TRADE_SETTLED', providerRef: 'trade-77')).type,
-        ActivityActionType.viewTrade,
-      );
-      expect(
-        resolve(
-          _record('P2P_TRADE_SETTLED', providerRef: 'trade-77'),
-        ).reference,
-        'trade-77',
+        ActivityActionType.viewDetails,
       );
       expect(
         resolve(_record('P2P_TRADE_SETTLED', providerRef: '')).type,

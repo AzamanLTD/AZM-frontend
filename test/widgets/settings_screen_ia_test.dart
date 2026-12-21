@@ -157,7 +157,6 @@ void main() {
       'Account Activity',
       // Notifications group.
       'Push Notifications',
-      'Trade Alerts',
       'Chat Messages',
       // Appearance group.
       'Theme',
