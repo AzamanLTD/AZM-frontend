@@ -586,11 +586,8 @@ class _BusinessDashboardScreenState
               ),
             ),
           ),
-          AnimatedSize(
-            duration: serviceDuration(azTierOf(context, ref)),
-            alignment: Alignment.topCenter,
-            curve: Curves.easeOutCubic,
-            child: !_reportOpen
+          _reportTransition(
+            !_reportOpen
                 ? const SizedBox(width: double.infinity)
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -620,6 +617,18 @@ class _BusinessDashboardScreenState
           ),
         ],
       ),
+    );
+  }
+
+  Widget _reportTransition(Widget child) {
+    final duration = serviceDuration(azTierOf(context, ref));
+    // A zero-length AnimatedSize can invalidate its own layout on expansion.
+    if (duration == Duration.zero) return child;
+    return AnimatedSize(
+      duration: duration,
+      alignment: Alignment.topCenter,
+      curve: Curves.easeOutCubic,
+      child: child,
     );
   }
 

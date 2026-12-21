@@ -848,6 +848,12 @@ void main() {
             ),
           ],
           afterPump: (t) async {
+            final report = find.byKey(const ValueKey('order-report'));
+            await t.ensureVisible(report);
+            await t.pump();
+            await t.tap(report);
+            await t.pump();
+            await t.pump(const Duration(seconds: 1));
             // Meaning: the owner sees cedis only. The USDC-kept revenue and
             // average are their cedi values at the pinned rate, marked ≈.
             final revenue = MerchantCedi.of(usdc: 12345.67, rate: 15.38);

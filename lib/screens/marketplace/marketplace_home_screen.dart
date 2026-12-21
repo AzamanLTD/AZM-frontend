@@ -1660,7 +1660,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.only(
           top: 8,
-          bottom: navBandClearance(context) + kNavBandGap,
+          // Leave room for the final store's full touch target as text grows.
+          bottom:
+              navBandClearance(context) +
+              kNavBandGap +
+              MediaQuery.textScalerOf(context).scale(16),
         ),
         children: [
           // Locked users see only the feature description. Never expose a branch or start a scan.
