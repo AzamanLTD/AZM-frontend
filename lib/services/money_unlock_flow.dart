@@ -24,6 +24,7 @@ import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
+import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/services/money_unlock.dart';
 import 'package:azaman/widgets/home/money_unlock_sheet.dart';
 
@@ -214,6 +215,23 @@ Future<MoneyUnlockResult> runMoneyUnlockFlow(
     capabilities: caps,
     userId: userId,
   );
+}
+
+/// Unlocks money from wherever the member is, with the same transition the
+/// Home lock makes. For a surface that covers the Home lock (a pay sheet).
+/// Returns true only when the proof was accepted.
+Future<bool> unlockMoneyInPlace(BuildContext context, WidgetRef ref) async {
+  final access = ref.read(moneyAccessProvider);
+  if (access.canViewMoney) return true;
+  if (access.isAuthenticating) return false; // one challenge at a time
+  final attempt = access.beginUnlock();
+  final result = await runMoneyUnlockFlow(context, ref);
+  if (result.isSuccess) {
+    access.finishUnlock(attempt);
+    return true;
+  }
+  access.cancelUnlock(attempt);
+  return false;
 }
 
 /// Demo builds only (never production): one known PIN so the flow is walkable
