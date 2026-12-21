@@ -21,6 +21,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/visual/az_vehicle_image.dart';
 
 import 'package:azaman/visual/az_avatar_art.dart' show azPersonArt;
 import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart'
@@ -140,7 +141,13 @@ Widget _mirror(int seed, Widget child) =>
 
 /// A vertical's scene on its ground: fills any box, never letterboxed.
 class AzVerticalArt extends StatelessWidget {
-  const AzVerticalArt({super.key, required this.vertical, this.seed = 0});
+  final Color? livery;
+  const AzVerticalArt({
+    super.key,
+    this.livery,
+    required this.vertical,
+    this.seed = 0,
+  });
 
   final PortholeVertical vertical;
   final int seed;
@@ -157,7 +164,7 @@ class AzVerticalArt extends StatelessWidget {
   Widget build(BuildContext context) {
     final asset = _asset;
     return _Ground(
-      color: vertical.color,
+      color: livery ?? vertical.color,
       seed: seed,
       child: LayoutBuilder(
         builder: (context, box) {
@@ -188,7 +195,15 @@ class AzVerticalArt extends StatelessWidget {
               child: SizedBox(
                 width: wide ? w : side,
                 height: side * (wide ? 1.0 : 0.86),
-                child: ExcludeSemantics(child: _mirror(seed, art)),
+                child: ExcludeSemantics(
+                  child: _mirror(
+                    seed,
+                    vehicleLivery(
+                      vertical == PortholeVertical.ride ? livery : null,
+                      art,
+                    ),
+                  ),
+                ),
               ),
             ),
           );

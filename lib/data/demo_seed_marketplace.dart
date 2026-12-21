@@ -1979,6 +1979,7 @@ class DemoMarketplaceSeed {
       'id': 'transit-001',
       'bizId': transitBizId,
       'businessName': 'Advenr',
+      'brandAccentColor': '#00A3D9',
       'category': 'LOGISTICS',
       'description':
           'Premium intercity travel. Modern fleet, professional drivers, on-time departures, comfortable seats.',
@@ -2014,6 +2015,7 @@ class DemoMarketplaceSeed {
       'id': 'transit-002',
       'bizId': transit2BizId,
       'businessName': 'Volta Lines',
+      'brandAccentColor': '#EF6F26',
       'category': 'LOGISTICS',
       'description':
           'Scenic and overnight routes through the Volta corridor. Comfortable reclining seats, live trip tracking.',

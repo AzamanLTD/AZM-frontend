@@ -445,7 +445,11 @@ Map<String, dynamic> _departure(DemoTrip t) {
   return {
     'id': t.id,
     'businessProfileId': t.route.profile,
-    'operator': {'name': biz['businessName'], 'logoUrl': biz['logoUrl']},
+    'operator': {
+      'name': biz['businessName'],
+      'logoUrl': biz['logoUrl'],
+      'accentColor': biz['brandAccentColor'] ?? biz['adAccentColor'],
+    },
     'routeName': t.route.name,
     'origin': t.route.from,
     'destination': t.route.to,

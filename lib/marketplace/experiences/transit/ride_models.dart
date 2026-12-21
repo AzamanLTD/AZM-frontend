@@ -8,6 +8,8 @@
 // figure, and the board says "Fare at booking" rather than showing USDC.
 // =============================================================================
 
+import 'dart:ui' show Color;
+
 import 'package:azaman/utils/az_money.dart';
 
 String? _ghs(dynamic v) {
@@ -52,6 +54,14 @@ class RideDeparture {
   final String businessProfileId;
   final String? operatorName;
   final String? operatorLogoUrl;
+  final String? operatorAccentHex;
+
+  Color? get operatorAccent {
+    final hex = operatorAccentHex;
+    if (hex == null || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex)) return null;
+    return Color(0xff000000 | int.parse(hex.substring(1), radix: 16));
+  }
+
   final String routeName;
   final String origin;
   final String destination;
@@ -86,6 +96,7 @@ class RideDeparture {
     required this.bookable,
     this.operatorName,
     this.operatorLogoUrl,
+    this.operatorAccentHex,
     this.arrivalAt,
     this.durationMins,
     this.delayReason,
@@ -123,6 +134,7 @@ class RideDeparture {
       businessProfileId: '${json['businessProfileId'] ?? ''}',
       operatorName: op?['name']?.toString(),
       operatorLogoUrl: op?['logoUrl']?.toString(),
+      operatorAccentHex: op?['accentColor']?.toString(),
       routeName: '${json['routeName'] ?? ''}',
       origin: '${json['origin'] ?? ''}',
       destination: '${json['destination'] ?? ''}',

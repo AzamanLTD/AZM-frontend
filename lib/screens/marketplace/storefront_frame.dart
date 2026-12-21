@@ -455,10 +455,11 @@ class _Header extends ConsumerWidget {
     // No cover photo: our own scene for the vertical (an illustration; the
     // business's own photos win as soon as it has one).
     final fallback = AzVerticalArt(
+      livery: business.storefrontAccent,
       vertical: portholeVerticalForWire(business.category),
       seed: artSeedOf(business.bizId) % 6,
     );
-    if (url == null || url.isEmpty) {
+    if (url == null || url.isEmpty || isArtUrl(url)) {
       return fallback;
     }
     return Stack(
