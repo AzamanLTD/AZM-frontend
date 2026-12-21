@@ -167,11 +167,17 @@ void main() {
         await tester.pumpAndSettle();
         final selector = find.byKey(const ValueKey('balance-card-selector'));
         expect(selector, findsOneWidget);
-        // At the end of the lift the scrim is blurred (sigma 18) and dimmed.
+        // The card selector uses a solid dimming layer in every effects mode.
         final filters = tester.widgetList<BackdropFilter>(
           find.descendant(of: selector, matching: find.byType(BackdropFilter)),
         );
-        expect(filters, mode == _Mode.full ? hasLength(1) : isEmpty);
+        expect(filters, isEmpty);
+        final scrim = find.descendant(
+          of: selector,
+          matching: find.byKey(const ValueKey('wallet-selector-scrim')),
+        );
+        expect(tester.widget<ColoredBox>(scrim).color.a, closeTo(.88, .001));
+        expect(tester.getSize(scrim), tester.getSize(selector));
         final dims = tester
             .widgetList<ColoredBox>(
               find.descendant(of: selector, matching: find.byType(ColoredBox)),

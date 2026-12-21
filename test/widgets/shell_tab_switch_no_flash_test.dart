@@ -203,8 +203,12 @@ void main() {
     _select(tester, 1);
     await tester.pump(const Duration(milliseconds: 16));
     final mid = tester.getTopLeft(find.byType(FriendsHubScreen)).dx;
-    expect(mid, greaterThan(0), reason: 'it arrives from the right');
-    expect(mid, lessThanOrEqualTo(390 * 0.04), reason: 'a glide, not a slide');
+    expect(mid, lessThan(0), reason: 'Chat is to the left of Home');
+    expect(
+      mid.abs(),
+      lessThanOrEqualTo(390 * 0.04),
+      reason: 'a glide, not a slide',
+    );
     await tester.pump(const Duration(milliseconds: 400));
     expect(tester.getTopLeft(find.byType(FriendsHubScreen)).dx, 0.0);
   });

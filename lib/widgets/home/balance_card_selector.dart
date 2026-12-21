@@ -2,14 +2,14 @@
 // AZAMAN — WALLET CARD SELECTOR (PRESS AND HOLD)
 //
 // The card comes OUT of the wallet: a deliberate press-and-hold on the Home
-// balance card lifts it, softly blurs the screen behind it and lays the three
+// balance card lifts it, dims the screen behind it and lays the three
 // card identities out side by side at EXACTLY the size the card has on Home
 // (never enlarged, never shrunken to squeeze two full cards into a row).
 //
 // WHAT THIS SCREEN OWNS
 //   • the lift: a rect tween from the card's real on-screen position to the
 //     selector's resting position, so the card visibly leaves the wallet;
-//   • the blurred, darkened Home behind it (BackdropFilter over a scrim);
+//   • the dimmed Home behind it (a single scrim);
 //   • horizontal paging across Blue / Green / Dark with the neighbouring
 //     card peeking from the right;
 //   • Apply (commits the card AND the app accent through ONE provider call)
@@ -294,6 +294,7 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
               child: FadeTransition(
                 opacity: _lift,
                 child: ColoredBox(
+                  key: const ValueKey('wallet-selector-scrim'),
                   color: (dark ? Colors.black : const Color(0xFF0B1220))
                       .withValues(alpha: .88),
                 ),

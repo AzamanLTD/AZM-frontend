@@ -241,7 +241,10 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     DemoGroups.home,
     AzRoutes.transactions,
     AzRoutes.transactions,
-    files: ['transaction_history_screen.dart', 'transaction_receipt_screen.dart'],
+    files: [
+      'transaction_history_screen.dart',
+      'transaction_receipt_screen.dart',
+    ],
   ),
   _r(
     'account-activity',
@@ -504,7 +507,8 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     DemoGroups.chat,
     AzRoutes.friends,
     AzRoutes.friends,
-    files: ['friends_hub_screen.dart'],
+    files: ['friends_hub_screen.dart', 'external_payments_screen.dart'],
+    hint: 'Open a friend and select Send to record an external payment.',
   ),
   _r(
     'messages',
@@ -585,7 +589,8 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     DemoGroups.market,
     '/business/:bizId/products',
     '/business/BIZ-RETAIL-001/products',
-    files: ['business_products_screen.dart'],
+    files: ['business_products_screen.dart', 'product_question_screen.dart'],
+    hint: 'Open a product and ask the shop a question.',
   ),
   _r(
     'business-stories',
@@ -691,6 +696,13 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     DemoGroups.ride,
     '/business-market/:bizId/transit',
     '/business-market/BIZ-TRANS-001/transit',
+  ),
+  _r(
+    'ride-shared',
+    'Shared departure',
+    DemoGroups.ride,
+    '/ride/:tripId',
+    '/ride/trip-001',
   ),
   _r(
     'ride-seats',

@@ -232,6 +232,23 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
+  // The shell Scaffold consumes the keyboard inset before building its tabs.
+  // Track only open/closed changes so the page does not rebuild on every
+  // animation frame of the keyboard.
+  bool _keyboardOpen = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _keyboardOpen = View.of(context).viewInsets.bottom > 0;
+  }
+
+  @override
+  void didChangeMetrics() {
+    final open = View.of(context).viewInsets.bottom > 0;
+    if (open != _keyboardOpen) setState(() => _keyboardOpen = open);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -747,7 +764,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // [HomePanelScope] for the result cards), so ink stays readable on the
     // coloured ground.
     final theme = ref.watch(themeProvider);
-    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final typing = _keyboardOpen || MediaQuery.viewInsetsOf(context).bottom > 0;
     final panelColors = homePanelColors(theme);
     final panelFill = panelColors.background;
     final lowerFill = homeLowerFill(panelColors.isDark, theme.cardVariant);
@@ -973,7 +990,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               ),
               // The collapsed stories and the open row are one set of avatars:
               // between the two they fly (the same morph Chat uses).
-              if (_entranceVertical == null)
+              if (!typing && _entranceVertical == null)
                 Positioned.fill(child: _storyMorph(storyExpandRatio)),
             ],
           ),

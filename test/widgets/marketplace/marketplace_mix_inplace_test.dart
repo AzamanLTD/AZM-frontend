@@ -315,7 +315,14 @@ void main() {
     final near = tester.getRect(
       find.byKey(const ValueKey('marketplace-near-you')),
     );
-    expect(mix.left, lessThan(30));
+    final row = tester.getRect(
+      find.byKey(const ValueKey('marketplace-control-row')),
+    );
+    final viewport = tester.getRect(find.byType(MarketplaceHomeScreen));
+    expect(row.center.dx, closeTo(viewport.center.dx, 0.1));
+    expect(row.width, viewport.width.clamp(0, 720));
+    expect(mix.left - row.left, 16);
+    expect(row.right - near.right, 16);
     expect(near.left, greaterThan(mix.right + 8));
   });
 

@@ -170,11 +170,12 @@ final RouteDepthTracker routeDepthTracker = RouteDepthTracker(appRouter);
 /// build a FRESH router from the SAME route table + redirect (the real
 /// splash-to-shell handoff, no shared singleton state between tests).
 @visibleForTesting
-GoRouter createAppRouter() => _buildAppRouter();
+GoRouter createAppRouter({bool? externalRecords}) =>
+    _buildAppRouter(externalRecords: externalRecords);
 
 final GoRouter appRouter = _buildAppRouter();
 
-GoRouter _buildAppRouter() => GoRouter(
+GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
   initialLocation: '/',
   navigatorKey: rootNavigatorKey,
   // NEW-A (restoration): gives the Navigator a stable restoration scope so
@@ -203,7 +204,7 @@ GoRouter _buildAppRouter() => GoRouter(
       );
     }
     // Old funding links must never mount a wallet composer in Phase 1.
-    if (LaunchEdition.externalRecords &&
+    if ((externalRecords ?? LaunchEdition.externalRecords) &&
         const {
           '/deposit',
           '/withdraw',
@@ -216,7 +217,7 @@ GoRouter _buildAppRouter() => GoRouter(
     // early-access screen, before any other check (the Susu invite link is a
     // public route and is covered too). The screen behind it is never built.
     final recordRoute =
-        LaunchEdition.externalRecords &&
+        (externalRecords ?? LaunchEdition.externalRecords) &&
         (path == '/send' || path == AzRoutes.paymentRequests);
     if (LaunchEdition.active && !recordRoute) {
       final waiting = launchFeatureForPath(path);
@@ -601,7 +602,7 @@ GoRouter _buildAppRouter() => GoRouter(
         key: state.pageKey,
         restorationId: state.name,
         child: MoneyRouteGuard(
-          child: !LaunchEdition.externalRecords
+          child: !(externalRecords ?? LaunchEdition.externalRecords)
               ? const PaymentRequestsScreen()
               : const ExternalPaymentsScreen(),
         ),
@@ -679,7 +680,7 @@ GoRouter _buildAppRouter() => GoRouter(
         key: state.pageKey,
         restorationId: state.name,
         child: MoneyRouteGuard(
-          child: LaunchEdition.externalRecords
+          child: (externalRecords ?? LaunchEdition.externalRecords)
               ? ExternalPaymentsScreen(
                   initialKind: switch (state.uri.queryParameters['mode']) {
                     'request' => 'REQUEST',

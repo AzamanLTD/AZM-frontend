@@ -324,16 +324,18 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
     final f = profile.friend;
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => MoneyRouteGuard(
-          child: LaunchEdition.externalRecords
-              ? ExternalPaymentsScreen(
+        builder: (_) => LaunchEdition.externalRecords
+            ? MoneyRouteGuard(
+                child: ExternalPaymentsScreen(
                   friendshipId: widget.friendshipId,
                   friendName: f.username.isNotEmpty
                       ? f.username
                       : widget.fallbackUsername,
                   initialKind: 'SEND',
-                )
-              : SendMoneyScreen.toFriend(
+                ),
+              )
+            : MoneyRouteGuard(
+                child: SendMoneyScreen.toFriend(
                   recipient: SendRecipient.friend(
                     username: f.username.isNotEmpty
                         ? f.username
@@ -341,7 +343,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
                     friendshipId: widget.friendshipId,
                   ),
                 ),
-        ),
+              ),
       ),
     );
   }

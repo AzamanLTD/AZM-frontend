@@ -100,7 +100,7 @@ late GoRouter router;
 Future<void> _pumpRealApp(WidgetTester tester) async {
   AuthGuard.isAuthenticated = false;
   AppConfig.enableDemoMode();
-  router = createAppRouter();
+  router = createAppRouter(externalRecords: false);
   SharedPreferences.setMockInitialValues({
     'has_seen_flippable_card_hint': true,
   });
