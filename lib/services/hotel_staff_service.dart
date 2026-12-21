@@ -24,11 +24,15 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_media_service.dart';
 
 class HotelStaffService {
-  HotelStaffService(this._api);
+  HotelStaffService(this._api, {String? workplaceId})
+    : _headers = workplaceHeaders(workplaceId);
+  final Map<String, String>? _headers;
   final ApiClient _api;
 
   static Object? _decode(String raw) => raw.isEmpty ? null : jsonDecode(raw);
@@ -45,7 +49,10 @@ class HotelStaffService {
       '${d.day.toString().padLeft(2, '0')}';
 
   Future<MyRooms> myRooms() async {
-    final res = await _api.get('/business-os/hotel/housekeeping/mine');
+    final res = await _api.get(
+      '/business-os/hotel/housekeeping/mine',
+      headers: _headers,
+    );
     return MyRooms.fromJson(_data(res.body));
   }
 
@@ -53,6 +60,7 @@ class HotelStaffService {
     final res = await _api.post(
       '/business-os/hotel/housekeeping/${Uri.encodeComponent(taskId)}/take',
       const <String, dynamic>{},
+      headers: _headers,
     );
     return HousekeepingTask.fromJson(_data(res.body));
   }
@@ -68,6 +76,7 @@ class HotelStaffService {
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
         'photoUrl': ?photoUrl,
       },
+      headers: _headers,
     );
     return HousekeepingTask.fromJson(_data(res.body));
   }
@@ -80,6 +89,7 @@ class HotelStaffService {
     final res = await _api.post(
       '/business-os/hotel/rooms/${Uri.encodeComponent(roomId)}/problem',
       {'note': note.trim(), 'photoUrl': ?photoUrl},
+      headers: _headers,
     );
     return HousekeepingTask.fromJson(_data(res.body));
   }
@@ -93,6 +103,7 @@ class HotelStaffService {
   Future<FrontDeskDay> frontDesk(DateTime day) async {
     final res = await _api.get(
       '/business-os/hotel/front-desk?date=${_day(day)}',
+      headers: _headers,
     );
     final d = _decode(res.body);
     final overview = d is Map ? d['overview'] : null;
@@ -106,6 +117,7 @@ class HotelStaffService {
     final res = await _api.post(
       '/reservations/${Uri.encodeComponent(reservationId)}/checkin-by-id',
       {'azamanId': azamanId.trim()},
+      headers: _headers,
     );
     final d = _decode(res.body);
     return d is Map && d['paymentHeld'] == true;
@@ -114,12 +126,16 @@ class HotelStaffService {
   Future<void> checkOut(String reservationId) async {
     await _api.patch(
       '/reservations/${Uri.encodeComponent(reservationId)}/checkout',
+      headers: _headers,
     );
   }
 
   /// Rooms free to move a guest into. Needs the right to see rooms.
   Future<List<StaffRoom>> freeRooms() async {
-    final res = await _api.get('/business-os/hotel/rooms?status=AVAILABLE');
+    final res = await _api.get(
+      '/business-os/hotel/rooms?status=AVAILABLE',
+      headers: _headers,
+    );
     final d = _decode(res.body);
     final rooms = d is Map ? d['rooms'] : null;
     return rooms is List
@@ -135,12 +151,16 @@ class HotelStaffService {
     await _api.post(
       '/business-os/hotel/front-desk/${Uri.encodeComponent(reservationId)}/move-room',
       {'newRoomId': newRoomId, 'reason': reason.trim()},
+      headers: _headers,
     );
   }
 }
 
 final hotelStaffServiceProvider = Provider<HotelStaffService>(
-  (ref) => HotelStaffService(ref.watch(apiClientProvider)),
+  (ref) => HotelStaffService(
+    ref.watch(apiClientProvider),
+    workplaceId: ref.watch(activeWorkplaceProvider),
+  ),
 );
 
 final myRoomsProvider = FutureProvider.autoDispose<MyRooms>(

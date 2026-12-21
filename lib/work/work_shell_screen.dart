@@ -13,6 +13,9 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/work/eat/service_scene.dart';
+import 'package:azaman/widgets/glass/az_glass_controls.dart';
+import 'package:azaman/widgets/glass/az_glass_tier.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:go_router/go_router.dart';
@@ -85,6 +88,7 @@ class WorkShellScreen extends ConsumerStatefulWidget {
 
 class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
   int _tab = 0;
+  bool _choseTab = false;
 
   /// Null until decided: the first frame that knows the role and the shift.
   bool? _business;
@@ -106,7 +110,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
       }
     });
 
-    final tone = WorkTone.of(w);
+    var tone = WorkTone.of(w);
 
     if (dashAsync.isLoading && w == null) {
       return Scaffold(
@@ -140,15 +144,35 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     _business ??= w.highestRole && !session.isOnShift;
     final business = (_business ?? false) && w.highestRole;
 
-    final access = ref.watch(staffAccessProvider).valueOrNull;
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    final eat =
+        w.vertical.toLowerCase() == 'eat' &&
+        access != null &&
+        (access.canWaitTables || access.canViewKitchen);
+    if (!_choseTab && session.phase == WorkPhase.onShift && eat && !business) {
+      _tab = 1;
+    }
+    final service = eat && _tab == 1;
+    final floor = eat && showingFloor(access, ref);
+    if (service) {
+      tone = WorkTone(
+        seed: floor ? const Color(0xff9d4326) : const Color(0xff16554c),
+        upper: floor ? const Color(0xff261814) : const Color(0xff152423),
+        upperSoft: Colors.white12,
+        onUpper: Colors.white,
+        onUpperMuted: Colors.white70,
+      );
+    }
     final tabs = [
       if (business)
         const WorkTabItem('Business', HugeIconsStroke.store01)
       else
         const WorkTabItem('Today', HugeIconsStroke.home01),
       WorkTabItem(
-        workTabLabel(w, access: access),
-        workTabIcon(w, access: access),
+        eat && !floor ? 'Kitchen' : workTabLabel(w, access: access),
+        eat && !floor
+            ? HugeIconsStroke.chefHat
+            : workTabIcon(w, access: access),
       ),
       const WorkTabItem('Team', HugeIconsStroke.userGroup),
       const WorkTabItem('Me', HugeIconsStroke.user),
@@ -168,11 +192,14 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
             onSwitchMode: w.highestRole
                 ? (b) => setState(() {
                     _business = b;
+                    _choseTab = true;
                     _tab = 0;
                   })
                 : null,
             onSwitchWorkplace: () => _chooseWorkplace(w),
-            hero: (!business && _tab == 0)
+            hero: service
+                ? ServiceScene(floor: floor)
+                : (!business && _tab == 0)
                 ? WorkTodayHero(workplace: w, tone: tone)
                 : null,
           ),
@@ -219,35 +246,42 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
           Container(
             color: colors.background,
             padding: EdgeInsets.fromLTRB(16, 6, 16, 12 + bottom),
-            child: Row(
-              children: [
-                Material(
-                  color: colors.surface,
-                  shape: const CircleBorder(),
-                  child: IconButton(
-                    key: const ValueKey('work-nav-back'),
-                    tooltip: 'Back to Azaman',
-                    constraints: const BoxConstraints.tightFor(
-                      width: 48,
-                      height: 48,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 316),
+                child: Row(
+                  children: [
+                    Tooltip(
+                      message: 'Back to Azaman',
+                      excludeFromSemantics: true,
+                      child: AzGlassIconButton(
+                        key: const ValueKey('work-nav-back'),
+                        tier: AzGlassTier.solid,
+                        semanticLabel: 'Back to Azaman',
+                        onTap: _leaveWork,
+                        size: 54,
+                        child: Icon(
+                          HugeIconsStroke.arrowLeft01,
+                          size: 26,
+                          color: colors.textPrimary,
+                        ),
+                      ),
                     ),
-                    icon: Icon(
-                      HugeIconsStroke.arrowLeft01,
-                      color: colors.textPrimary,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: WorkTabBand(
+                        items: tabs,
+                        index: _tab,
+                        tone: tone,
+                        onChanged: (i) => setState(() {
+                          _tab = i;
+                          _choseTab = true;
+                        }),
+                      ),
                     ),
-                    onPressed: _leaveWork,
-                  ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: WorkTabBand(
-                    items: tabs,
-                    index: _tab,
-                    tone: tone,
-                    onChanged: (i) => setState(() => _tab = i),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ],
@@ -271,6 +305,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     refreshWorkerData(ref);
     setState(() {
       _tab = 0;
+      _choseTab = false;
       _business = choice.action == WorkChoiceAction.myBusiness
           ? true
           : (choice.workplace.highestRole ? false : null);
@@ -285,6 +320,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     setState(() {
       _business = false;
       _tab = 0;
+      _choseTab = false;
     });
     n.clockIn(w);
     await openWorkClock(context);

@@ -12,7 +12,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
-import 'package:azaman/models/floor_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/work/work_tabs.dart';
@@ -381,6 +380,30 @@ void main() {
       expect(find.byKey(const ValueKey('kitchen-ticket-k412')), findsOneWidget);
     });
 
+    testWidgets(
+      'the ready shortcut opens the exact table for review without serving',
+      (tester) async {
+        await pump(tester, WorkFloorTab(tone: WorkTone.of(null)));
+        tester.view.physicalSize = const Size(360, 640);
+        await tester.pump();
+        final open = find.byKey(const ValueKey('floor-ready-review'));
+        expect(open.hitTestable(), findsOneWidget);
+        await tester.tap(open);
+        await _frames(tester);
+        expect(find.byKey(const ValueKey('table-sheet-sub')), findsOneWidget);
+        expect(
+          tester
+              .widget<WorkButton>(find.byKey(const ValueKey('table-serve')))
+              .onTap,
+          isNotNull,
+        );
+        await tester.tapAt(const Offset(5, 5));
+        await _frames(tester);
+        expect(find.byKey(const ValueKey('table-sheet-sub')), findsNothing);
+        expect(find.text('3 dishes ready to serve'), findsOneWidget);
+      },
+    );
+
     testWidgets('floor: a colour per table, Serve ready clears the pass', (
       tester,
     ) async {
@@ -445,6 +468,46 @@ void main() {
           await tester.pump(const Duration(milliseconds: 80));
         }
         expect(find.byKey(const ValueKey('hold-confirmed')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'a kitchen reader sees tickets without a false empty state or staff actions',
+      (tester) async {
+        await pump(
+          tester,
+          SizedBox(
+            height: 1500,
+            child: WorkToolsTab(
+              workplace: const Workplace(
+                id: 'eat',
+                businessName: "Chef Abby's",
+                vertical: 'Eat',
+                roleLabel: 'Cook',
+              ),
+              tone: WorkTone.of(null),
+              bottomInset: 0,
+            ),
+          ),
+          extra: [
+            staffAccessProvider.overrideWith(
+              (ref) async => StaffAccess(
+                business: BusinessProfile.fromJson({
+                  'id': 'b1',
+                  'businessName': "Chef Abby's",
+                  'category': 'FOOD_BEVERAGE',
+                }),
+                permissions: const {'restaurant.kitchen.view'},
+              ),
+            ),
+          ],
+        );
+        await _frames(tester);
+        expect(find.text('New 2'), findsOneWidget);
+        expect(find.byKey(const ValueKey('eat-view-floor')), findsNothing);
+        expect(find.byKey(const ValueKey('kitchen-start-k412')), findsNothing);
+        expect(find.textContaining('No tools'), findsNothing);
+        expect(find.text('MORE TOOLS'), findsNothing);
       },
     );
 

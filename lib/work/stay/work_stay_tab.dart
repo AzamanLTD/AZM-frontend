@@ -18,6 +18,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
 import 'package:azaman/services/business_service.dart';
@@ -38,7 +40,9 @@ class WorkStaySection extends ConsumerStatefulWidget {
     required this.access,
     required this.tone,
     this.clock,
+    required this.demo,
   });
+  final bool demo;
   final StaffAccess access;
   final WorkTone tone;
   final DateTime Function()? clock;
@@ -48,12 +52,23 @@ class WorkStaySection extends ConsumerStatefulWidget {
 }
 
 class _WorkStaySectionState extends ConsumerState<WorkStaySection> {
-  late StayView _view = stayViewsFor(widget.access).first;
+  StayView _view = StayView.requests;
 
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final views = stayViewsFor(widget.access);
+    if (views.isEmpty) return const SizedBox.shrink();
+    if (!widget.demo) {
+      if (widget.access.canRunFrontDesk) {
+        return _Arrivals(tone: widget.tone, clock: widget.clock);
+      }
+      return RoomAssignments(
+        rooms: ref.watch(myRoomsProvider),
+        tone: AzTwoTone.of(ref.watch(themeProvider)),
+      );
+    }
+    if (!views.contains(_view)) _view = views.first;
     final reqs = ref.watch(guestRequestsProvider).requests.valueOrNull;
 
     Widget seg(StayView v, String label) => Expanded(
@@ -62,7 +77,7 @@ class _WorkStaySectionState extends ConsumerState<WorkStaySection> {
         behavior: HitTestBehavior.opaque,
         onTap: () => setState(() => _view = v),
         child: Container(
-          height: 40,
+          height: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: _view == v ? widget.tone.seed : Colors.transparent,

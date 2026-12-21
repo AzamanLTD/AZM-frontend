@@ -7,6 +7,8 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/config.dart';
+import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -799,29 +801,29 @@ class WorkToolsTab extends ConsumerWidget {
         workplace.vertical.toLowerCase() == 'stay' &&
         access != null &&
         stayViewsFor(access).isNotEmpty;
+    final hasTask =
+        eatTools || shopTools || rideTools || stayTools || fuelTools;
+    final inlineRooms = stayTools && !AppConfig.demoMode && !access.canRunFrontDesk;
+    final hasExtras = access?.hasWorkShortcuts(hideRooms: inlineRooms) ?? false;
     return _Page(
       bottomInset: bottomInset,
+      onRefresh: inlineRooms
+          ? () async {
+              ref.invalidate(myRoomsProvider);
+              await ref.read(myRoomsProvider.future).then<void>((_) {},onError: (Object _) { /* The room list shows the failure. */ });
+            }
+          : null,
       children: [
         if (eatTools) ...[
           WorkEatSection(access: access, tone: tone),
-          const SizedBox(height: 8),
-          _Section('More tools', colors: colors),
         ] else if (fuelTools) ...[
           WorkFuelSection(access: access, tone: tone),
-          const SizedBox(height: 8),
-          _Section('More tools', colors: colors),
         ] else if (rideTools) ...[
           WorkRideSection(access: access, tone: tone),
-          const SizedBox(height: 8),
-          _Section('More tools', colors: colors),
         ] else if (stayTools) ...[
-          WorkStaySection(access: access, tone: tone),
-          const SizedBox(height: 8),
-          _Section('More tools', colors: colors),
+          WorkStaySection(demo: AppConfig.demoMode, access: access, tone: tone),
         ] else if (shopTools) ...[
           WorkShopSection(access: access, tone: tone),
-          const SizedBox(height: 8),
-          _Section('More tools', colors: colors),
         ] else
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 4),
@@ -834,7 +836,7 @@ class WorkToolsTab extends ConsumerWidget {
               ),
             ),
           ),
-        if (access == null || !access.hasWorkInApp)
+        if (!hasTask && !hasExtras)
           _Plain(
             colors: colors,
             child: Text(
@@ -846,8 +848,13 @@ class WorkToolsTab extends ConsumerWidget {
               ),
             ),
           )
-        else
-          WorkToolsSection(colors: colors),
+        else if (hasExtras) ...[
+          if (hasTask) _Section('More tools', colors: colors),
+          WorkToolsSection(
+            colors: colors,
+            hideRooms: inlineRooms,
+          ),
+        ],
       ],
     );
   }

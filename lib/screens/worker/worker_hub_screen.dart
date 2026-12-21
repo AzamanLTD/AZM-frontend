@@ -457,12 +457,17 @@ class _QuickActionsGrid extends StatelessWidget {
 /// rest are in the business portal.
 class WorkToolsSection extends ConsumerWidget {
   final dynamic colors;
-  const WorkToolsSection({super.key, required this.colors});
+  final bool hideRooms;
+  const WorkToolsSection({
+    super.key,
+    required this.colors,
+    this.hideRooms = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(staffAccessProvider).asData?.value;
-    if (access == null || !access.hasWorkInApp) return const SizedBox.shrink();
+    if (access == null || !access.hasWorkShortcuts(hideRooms: hideRooms)) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
@@ -502,7 +507,7 @@ class WorkToolsSection extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (access.canKeepRooms)
+            if (access.canKeepRooms && !hideRooms)
               _WorkTile(
                 tileKey: const ValueKey('work-my-rooms'),
                 colors: colors,

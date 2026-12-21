@@ -48,41 +48,7 @@ class MyRoomsScreen extends ConsumerWidget {
       ),
       lower: (context, tone) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-        child: rooms.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.all(AzSpace.xxl),
-            child: Center(child: CircularProgressIndicator()),
-          ),
-          error: (e, _) => StaffEmpty(
-            tone: tone,
-            text: staffSaid(e, 'Your rooms did not load. Pull to try again.'),
-          ),
-          data: (d) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              StaffHeading(title: 'Yours', tone: tone, count: d.mine.length),
-              if (d.mine.isEmpty)
-                StaffEmpty(tone: tone, text: 'Nothing given to you right now.'),
-              for (final t in d.mine) _TaskCard(task: t, tone: tone),
-              StaffHeading(
-                title: 'Nobody has these yet',
-                tone: tone,
-                count: d.open.length,
-              ),
-              if (d.open.isEmpty)
-                StaffEmpty(tone: tone, text: 'Every task has someone.'),
-              for (final t in d.open) _TaskCard(task: t, tone: tone),
-              if (d.doneToday.isNotEmpty) ...[
-                StaffHeading(
-                  title: 'Done today',
-                  tone: tone,
-                  count: d.doneToday.length,
-                ),
-                for (final t in d.doneToday) _TaskCard(task: t, tone: tone),
-              ],
-            ],
-          ),
-        ),
+        child: RoomAssignments(rooms: rooms, tone: tone),
       ),
     );
   }
@@ -95,6 +61,48 @@ class MyRoomsScreen extends ConsumerWidget {
     ];
     return parts.join(' · ');
   }
+}
+
+class RoomAssignments extends StatelessWidget {
+  const RoomAssignments({super.key, required this.rooms, required this.tone});
+  final AsyncValue<MyRooms> rooms;
+  final AzTwoTone tone;
+  @override
+  Widget build(BuildContext context) => rooms.when(
+    loading: () => const Padding(
+      padding: EdgeInsets.all(AzSpace.xxl),
+      child: Center(child: CircularProgressIndicator()),
+    ),
+    error: (e, _) => StaffEmpty(
+      tone: tone,
+      text: staffSaid(e, 'Your rooms did not load. Pull to try again.'),
+    ),
+    data: (d) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StaffHeading(title: 'Yours', tone: tone, count: d.mine.length),
+        if (d.mine.isEmpty)
+          StaffEmpty(tone: tone, text: 'Nothing given to you right now.'),
+        for (final t in d.mine) _TaskCard(task: t, tone: tone),
+        StaffHeading(
+          title: 'Nobody has these yet',
+          tone: tone,
+          count: d.open.length,
+        ),
+        if (d.open.isEmpty)
+          StaffEmpty(tone: tone, text: 'Every task has someone.'),
+        for (final t in d.open) _TaskCard(task: t, tone: tone),
+        if (d.doneToday.isNotEmpty) ...[
+          StaffHeading(
+            title: 'Done today',
+            tone: tone,
+            count: d.doneToday.length,
+          ),
+          for (final t in d.doneToday) _TaskCard(task: t, tone: tone),
+        ],
+      ],
+    ),
+  );
 }
 
 class _TaskCard extends ConsumerStatefulWidget {

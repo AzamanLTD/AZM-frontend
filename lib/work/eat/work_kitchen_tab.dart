@@ -10,6 +10,8 @@
 // =============================================================================
 
 import 'dart:async';
+import 'service_scene.dart';
+import 'package:azaman/visual/az_tier.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,6 +65,7 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final board = ref.watch(kitchenBoardProvider);
+    final duration = serviceDuration(azTierOf(context, ref));
     final notifier = ref.read(kitchenBoardProvider.notifier);
     final now = _now();
 
@@ -81,12 +84,13 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
           key: ValueKey('kitchen-seg-${label.toLowerCase()}'),
           onTap: () => setState(() => _seg = key),
           behavior: HitTestBehavior.opaque,
-          child: Container(
-            height: 44,
+          child: AnimatedContainer(
+            duration: duration,
+            height: 48,
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: on ? widget.tone.seed : Colors.transparent,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(24),
             ),
             child: Text(
               '$label $n',
@@ -126,7 +130,7 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
             child: Center(child: CircularProgressIndicator()),
           )
         else if (board.tickets.hasError && !board.tickets.hasValue)
-          WorkNote(
+          const WorkNote(
             kind: WorkNoteKind.warning,
             icon: HugeIconsStroke.wifiDisconnected01,
             text:
@@ -222,14 +226,14 @@ class _TicketCard extends ConsumerWidget {
           child: Material(
             color: onTap == null ? bg.withValues(alpha: 0.45) : bg,
             shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(24),
               side: primary
                   ? BorderSide.none
                   : BorderSide(color: colors.border),
             ),
             child: InkWell(
               key: key,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(24),
               onTap: onTap,
               child: Center(
                 child: busy && primary
@@ -330,7 +334,7 @@ class _TicketCard extends ConsumerWidget {
     return Container(
       decoration: BoxDecoration(
         color: colors.surface,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color: age == TicketAge.late
               ? ageColor.withValues(alpha: 0.5)
@@ -342,7 +346,7 @@ class _TicketCard extends ConsumerWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(width: 5, color: ageColor),
+            Container(width: 4, color: ageColor),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(14),
@@ -358,17 +362,17 @@ class _TicketCard extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: colors.textPrimary,
-                              fontSize: 16,
+                              fontSize: 21,
                               fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
                         if (t.isRush)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6),
+                          const Padding(
+                            padding: EdgeInsets.only(right: 6),
                             child: _Pill(
                               text: 'Rush',
-                              color: const Color(0xFFC0392B),
+                              color: Color(0xFFC0392B),
                             ),
                           ),
                         _Pill(
@@ -382,16 +386,18 @@ class _TicketCard extends ConsumerWidget {
                     const SizedBox(height: 10),
                     for (final i in t.items)
                       Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
+                        padding: const EdgeInsets.symmetric(vertical: 6),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            if (MediaQuery.textScalerOf(context).scale(14) < 19)
+                              DishMark(i.name),
                             SizedBox(
                               width: 28,
                               child: Text(
                                 '${i.quantity}×',
                                 style: TextStyle(
-                                  color: tone.seed,
+                                  color: colors.textPrimary,
                                   fontWeight: FontWeight.w800,
                                   fontSize: 14,
                                 ),

@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:azaman/models/employee_models.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/services/business_service.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/work/work_session.dart';
@@ -90,6 +92,7 @@ Future<_Server> _pump(
   required bool gm,
   bool shift = true,
   bool failAccessOnce = false,
+  bool floorAccess = false,
   WorkSchedule schedule = WorkSchedule.unknown,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
@@ -115,6 +118,16 @@ Future<_Server> _pump(
           if (failAccessOnce) {
             failAccessOnce = false;
             throw StateError('offline');
+          }
+          if (floorAccess) {
+            return StaffAccess(
+              business: BusinessProfile.fromJson({
+                'id': 'eat',
+                'businessName': 'Restaurant',
+                'category': 'FOOD_BEVERAGE',
+              }),
+              permissions: const {'restaurant.floor.serve'},
+            );
           }
           return null;
         }),
@@ -253,6 +266,47 @@ void main() {
     expect(find.byKey(const ValueKey('work-tab-Floor')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'a confirmed waiter goes to the floor even after visiting Today',
+    (tester) async {
+      final server = await _pump(tester, gm: false, floorAccess: true);
+      for (final label in ['Floor', 'Today']) {
+        await tester.tap(find.byKey(ValueKey('work-tab-$label')));
+        await _settle(tester);
+      }
+      await tester.tap(find.byKey(const ValueKey('work-start-shift')));
+      await _settle(tester);
+      server.answer.complete(
+        http.Response(
+          jsonEncode({
+            'success': true,
+            'serverTime': '2026-12-16T08:02:07.000',
+            'shift': {
+              'id': 'eat-today',
+              'status': 'CLOCKED_IN',
+              'clockedInAt': '2026-12-16T08:02:07.000',
+            },
+          }),
+          200,
+        ),
+      );
+      await _settle(tester);
+      expect(find.text('You are on shift'), findsOneWidget);
+      expect(
+        find.text('Confirmed by Chef Abby\'s at 08:02:07'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('work-clock-go-today')));
+      await _settle(tester);
+      expect(find.text('My tables'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('work-tab-Today')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('work-end-shift')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('clock-in waits on the server, then confirms with its time', (
     tester,

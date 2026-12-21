@@ -16,9 +16,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/floor_models.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/services/workplace_headers.dart';
 
 class FloorService {
-  FloorService(this._api);
+  FloorService(this._api, {String? workplaceId})
+    : _headers = workplaceHeaders(workplaceId);
+  final Map<String, String>? _headers;
   final ApiClient _api;
 
   static Map<String, dynamic> _body(String raw) {
@@ -30,7 +34,7 @@ class FloorService {
       v is Map ? Map<String, dynamic>.from(v) : const <String, dynamic>{};
 
   Future<FloorSnapshot> floor() async {
-    final res = await _api.get('/dine-in/floor');
+    final res = await _api.get('/dine-in/floor', headers: _headers);
     return FloorSnapshot.fromJson(_map(_body(res.body)['floor']));
   }
 
@@ -38,12 +42,12 @@ class FloorService {
     final q = locationId == null
         ? ''
         : '?locationId=${Uri.encodeQueryComponent(locationId)}';
-    final res = await _api.get('/dine-in/floor/menu$q');
+    final res = await _api.get('/dine-in/floor/menu$q', headers: _headers);
     return FloorMenu.fromJson(_map(_body(res.body)['menu']));
   }
 
   Future<FloorTable> table(String tabId) async {
-    final res = await _api.get('/dine-in/floor/tabs/$tabId');
+    final res = await _api.get('/dine-in/floor/tabs/$tabId', headers: _headers);
     return FloorTable.fromJson(_map(_body(res.body)['table']));
   }
 
@@ -51,7 +55,7 @@ class FloorService {
     String path, [
     Map<String, dynamic> body = const {},
   ]) async {
-    final res = await _api.post(path, body);
+    final res = await _api.post(path, body, headers: _headers);
     return FloorTable.fromJson(_map(_body(res.body)['table']));
   }
 
@@ -133,7 +137,10 @@ class FloorService {
 }
 
 final floorServiceProvider = Provider<FloorService>(
-  (ref) => FloorService(ref.read(apiClientProvider)),
+  (ref) => FloorService(
+    ref.watch(apiClientProvider),
+    workplaceId: ref.watch(activeWorkplaceProvider),
+  ),
 );
 
 /// What a refusal means to a waiter, in their words.

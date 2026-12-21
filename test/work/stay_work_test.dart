@@ -9,6 +9,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/config.dart';
+import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/handlers/work_stay_handlers.dart';
@@ -186,12 +188,30 @@ void main() {
       await _frames(tester, 6);
     }
 
+    testWidgets(
+      'live housekeeping opens assigned rooms without a guest request feed',
+      (tester) async {
+        await pump(
+          tester,
+          WorkStaySection(
+            demo: false,
+            access: _access({'hotel.housekeeping.manage'}),
+            tone: WorkTone.of(null),
+          ),
+        );
+        expect(find.byKey(const ValueKey('stay-view-requests')), findsNothing);
+        expect(find.textContaining('Extra towels'), findsNothing);
+        expect(find.byType(RoomAssignments), findsOneWidget);
+      },
+    );
+
     testWidgets('requests: ordered, with the right buttons for each kind', (
       tester,
     ) async {
       await pump(
         tester,
         WorkStaySection(
+          demo: true,
           access: _access({'hotel.front_desk.manage'}),
           tone: WorkTone.of(null),
         ),
@@ -216,13 +236,14 @@ void main() {
         await pump(
           tester,
           WorkStaySection(
+            demo: true,
             access: _access({'hotel.front_desk.manage'}),
             tone: WorkTone.of(null),
           ),
         );
         await tester.tap(find.byKey(const ValueKey('request-take-gr1')));
         await tester.pump();
-          await _real(tester);
+        await _real(tester);
         await _frames(tester, 4);
         expect(find.byKey(const ValueKey('request-done-gr1')), findsOneWidget);
         expect(
@@ -245,6 +266,7 @@ void main() {
         await pump(
           tester,
           WorkStaySection(
+            demo: true,
             access: _access({'hotel.front_desk.manage'}),
             tone: WorkTone.of(null),
           ),
@@ -275,6 +297,7 @@ void main() {
       await pump(
         tester,
         WorkStaySection(
+          demo: true,
           access: _access({'hotel.housekeeping.manage'}),
           tone: WorkTone.of(null),
         ),
@@ -289,6 +312,7 @@ void main() {
       await pump(
         tester,
         WorkStaySection(
+          demo: true,
           access: _access({'hotel.front_desk.manage'}),
           tone: WorkTone.of(null),
         ),
@@ -304,6 +328,8 @@ void main() {
     testWidgets(
       'the Stay Work tab is Requests and Arrivals above the existing tools',
       (tester) async {
+        AppConfig.enableDemoMode();
+        addTearDown(AppConfig.clearDemoModeOverrideForTest);
         await pump(
           tester,
           SizedBox(
