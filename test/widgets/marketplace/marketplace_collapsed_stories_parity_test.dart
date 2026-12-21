@@ -628,7 +628,7 @@ void main() {
       expect(expandedRings.length, 3);
       expect(
         expandedRings.first.size,
-        64,
+        30,
         reason: 'the expanded rail renders at the shared chat scale',
       );
       await _teardownHome(tester);

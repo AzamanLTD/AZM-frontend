@@ -87,17 +87,20 @@ const _withWire = [
 void main() {
   group('entrance in the marketplace shell', () {
     for (final (v, wire) in _withWire) {
-      testWidgets('${v.label} opens with its own hero and chips', (
+      testWidgets('${v.label} opens with its own hero and search controls', (
         tester,
       ) async {
         await _pumpHome(tester, category: wire);
         expect(find.byKey(ValueKey('entrance-hero-${v.name}')), findsOneWidget);
         expect(
           find.byKey(ValueKey('entrance-chips-${v.name}')),
-          findsOneWidget,
+          v == PortholeVertical.ride ? findsNothing : findsOneWidget,
         );
         for (final label in entranceChipLabels(v)) {
-          expect(find.text(label), findsOneWidget);
+          expect(
+            find.text(label),
+            v == PortholeVertical.ride ? findsNothing : findsOneWidget,
+          );
         }
         expect(find.text(v.label), findsWidgets);
         // The hero replaces the blank story-rail band and the porthole row.
@@ -125,6 +128,35 @@ void main() {
         tester,
       ) async {
         await _pumpHome(tester, category: wire);
+        if (v == PortholeVertical.ride) {
+          expect(find.text('From'), findsOneWidget);
+          expect(find.text('To'), findsOneWidget);
+          expect(
+            tester
+                .getSize(
+                  find.byKey(const ValueKey('marketplace-top-search-box')),
+                )
+                .height,
+            greaterThanOrEqualTo(48),
+          );
+          // Exercise the reusable sort control separately from route search.
+          var sort = 0;
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: StatefulBuilder(
+                  builder: (context, update) => VerticalEntranceChips(
+                    vertical: v,
+                    selected: sort,
+                    ink: Colors.black,
+                    isDark: false,
+                    onSelected: (index) => update(() => sort = index),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
         final second = find.byKey(ValueKey('entrance-chip-${v.name}-1'));
         expect(tester.getSize(second).height, greaterThanOrEqualTo(48));
         expect(tester.getSize(second).width, greaterThanOrEqualTo(48));

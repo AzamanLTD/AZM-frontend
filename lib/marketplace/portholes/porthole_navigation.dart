@@ -109,6 +109,7 @@ Future<void> showMarketplaceCategories(
             ),
             const SizedBox(height: 8),
             PortholeRow(
+              illustrated: true,
               ink: colors.textPrimary,
               mutedInk: colors.textSecondary,
               accent: colors.accent,

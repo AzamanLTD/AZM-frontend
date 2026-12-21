@@ -229,10 +229,16 @@ class StoryPreviewCard extends ConsumerWidget {
     super.key,
     required this.group,
     this.myAvatar,
+    this.merchant,
+    this.merchantCounts,
+    this.cover,
     this.progress = 1,
   });
   final StoryGroup? group;
   final String? myAvatar;
+  final String? merchant;
+  final String? cover;
+  final StoryRingCounts? merchantCounts;
   final double progress;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -242,10 +248,10 @@ class StoryPreviewCard extends ConsumerWidget {
         g?.stories.where((s) => !s.seen).firstOrNull ?? g?.stories.firstOrNull;
     // The feed may omit a poster. Never fetch a full video or full-size
     // image just because an author came into view.
-    final poster = item?.thumbnailUrl?.trim();
+    final poster = (cover ?? item?.thumbnailUrl)?.trim();
     final url = poster != null && poster.isNotEmpty
         ? poster
-        : g?.authorAvatarUrl;
+        : g?.authorAvatarUrl ?? (merchant == null ? null : myAvatar);
     final image = url != null && url.isNotEmpty;
     final reveal = Curves.easeOutCubic.transform(
       ((progress - .28) / .72).clamp(0.0, 1.0),
@@ -282,7 +288,7 @@ class StoryPreviewCard extends ConsumerWidget {
                       if (!image)
                         Center(
                           child: Icon(
-                            g == null
+                            g == null && merchant == null
                                 ? HugeIconsStroke.add01
                                 : HugeIconsStroke.image01,
                             color: colors.textPrimary,
@@ -305,13 +311,15 @@ class StoryPreviewCard extends ConsumerWidget {
                         child: MediaQuery.withClampedTextScaling(
                           maxScaleFactor: 1,
                           child: Text(
-                            g?.authorUsername ?? 'My story',
+                            merchant ?? g?.authorUsername ?? 'My story',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
                             style: AzText.caption.copyWith(
                               color: Colors.white,
-                              fontWeight: g?.hasUnseen == true
+                              fontWeight:
+                                  merchantCounts?.hasUnviewed == true ||
+                                      g?.hasUnseen == true
                                   ? FontWeight.w700
                                   : FontWeight.w400,
                             ),
@@ -329,9 +337,11 @@ class StoryPreviewCard extends ConsumerWidget {
             top: 3 * (1 - progress),
             child: StoryRing(
               avatarUrl: g == null ? myAvatar : g.authorAvatarUrl,
-              counts: g == null
-                  ? const StoryRingCounts.empty()
-                  : StoryRingCounts.fromGroup(g),
+              counts:
+                  merchantCounts ??
+                  (g == null
+                      ? const StoryRingCounts.empty()
+                      : StoryRingCounts.fromGroup(g)),
               isBoosted: g?.isBoosted ?? false,
               size: 24 + 6 * progress,
             ),

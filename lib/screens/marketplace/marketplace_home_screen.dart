@@ -23,6 +23,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/home/nearby_presence_card.dart';
+import 'package:azaman/providers/cart_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -854,8 +856,21 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                   !typing && _showEntranceHero()
                                       ? _entranceHero(panelColors)
                                       : const SizedBox.shrink(),
-                                  _topSearch(panelColors),
-                                  !typing && _showEntranceHero()
+                                  if (_entranceVertical ==
+                                      PortholeVertical.ride)
+                                    _rideRoute(panelColors)
+                                  else
+                                    _topSearch(panelColors),
+                                  if (widget.categoriesInNavigation &&
+                                      _entranceVertical == null &&
+                                      !typing &&
+                                      !_mixActive &&
+                                      _viewMode == _ViewMode.list)
+                                    _personalHub(panelColors),
+                                  !typing &&
+                                          _showEntranceHero() &&
+                                          _entranceVertical !=
+                                              PortholeVertical.ride
                                       ? _entranceChips(panelColors)
                                       : const SizedBox.shrink(),
                                   // The five portholes: the marketplace's front
@@ -1266,6 +1281,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       items: [
         for (var i = 0; i < following.length; i++)
           StoryMorphItem(
+            cover: following[i]['coverPhotoUrl']?.toString(),
             avatarUrl: following[i]['logoUrl']?.toString(),
             counts: StoryRingCounts.fromUnseenFlag(
               businessHasUnseenStory(following[i]),
@@ -1486,6 +1502,128 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
+  void _openTrips() {
+    context.pushNamed(AzRouteNames.transitTrips);
+  }
+
+  Widget _rideRoute(AzamanColors colors) => Padding(
+    key: const ValueKey('marketplace-top-search-box'),
+    padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+    child: Material(
+      color: colors.surface,
+      borderRadius: BorderRadius.circular(23),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(23),
+        onTap: _openTrips,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              for (final field in ['From', 'To']) ...[
+                if (field == 'To')
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Icon(
+                      HugeIconsStroke.arrowRight01,
+                      color: colors.accent,
+                    ),
+                  ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        field,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        field == 'From' ? 'Departure' : 'Destination',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              Icon(HugeIconsStroke.search01, color: colors.accent),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  Widget _personalHub(AzamanColors colors) {
+    final nearby = nearbyPresenceCard(ref, context);
+    final hasItems = ref.watch(cartProvider.select((cart) => !cart.isEmpty));
+    return Column(
+      children: [
+        if (nearby != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            child: Material(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(22),
+              child: ListTile(
+                leading: Icon(nearby.icon, color: colors.accent),
+                title: Text(
+                  nearby.title,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: Text(
+                  nearby.subtitle,
+                  style: TextStyle(color: colors.textSecondary),
+                ),
+                onTap: nearby.onTap,
+              ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Row(
+            children: [
+              for (final target in [
+                (
+                  hasItems ? 'View cart' : 'Cart',
+                  AzRoutes.cart,
+                  HugeIconsStroke.shoppingCart01,
+                ),
+                ('Orders', AzRoutes.ordersBookings, HugeIconsStroke.invoice01),
+                ('Saved', AzRoutes.savedBusinesses, HugeIconsStroke.bookmark01),
+              ])
+                Expanded(
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.textPrimary,
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                    ),
+                    onPressed: () => context.push(target.$2),
+                    icon: Icon(target.$3, size: 19, color: colors.accent),
+                    label: Text(
+                      target.$1,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _topSearch(AzamanColors colors) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
@@ -1674,7 +1812,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         onPlaces: () {
           if (_mixActive) _toggleMixMode();
         },
-        onItems: () => _showItems(),
+        onItems: _entranceVertical == PortholeVertical.ride
+            ? _openTrips
+            : _showItems,
         onMix: () => _showMix(),
         onNearYou: _toggleNearYou,
       ),
@@ -1850,6 +1990,26 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   /// (haversine, 0.1 km rounding) — the client NEVER re-sorts it, so the
   /// list and the map markers can never disagree. Failure and emptiness
   /// are distinct truthful states, exactly like the search list.
+  // Only the first viewport staggers. An item at index 100 must never
+  // wait five seconds to become visible after scrolling or pagination.
+  Widget _arrive(Widget tile, int index, AzTier tier) {
+    if (tier == AzTier.still ||
+        MediaQuery.disableAnimationsOf(context) ||
+        index >= 4) {
+      return tile;
+    }
+    if (tier == AzTier.lite) return tile.animate().fadeIn(duration: 120.ms);
+    return tile
+        .animate(delay: (index * 32).ms)
+        .fadeIn(duration: 210.ms)
+        .move(
+          begin: const Offset(0, 9),
+          end: Offset.zero,
+          duration: 260.ms,
+          curve: Curves.easeOutCubic,
+        );
+  }
+
   Widget _nearYouList(AzamanColors colors) {
     final state = ref.watch(nearbySearchProvider);
 
@@ -1911,6 +2071,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       );
     }
 
+    final tier = azTierOf(context, ref);
     return ListView.builder(
       key: const ValueKey('marketplace_nearby_results_list'),
       controller: _scrollCtrl,
@@ -1939,21 +2100,15 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           );
         }
         final loc = state.locations[i];
-        return NearbyBusinessRow(
-              location: loc,
-              onTap: () {
-                final bizId = loc.bizId ?? loc.businessProfileId;
-                if (bizId.isEmpty) return; // nothing to open — never guess
-                context.push(AzRoutes.businessProfile(bizId));
-              },
-            )
-            .animate()
-            .fadeIn(delay: (i * 50).ms, duration: 250.ms)
-            .move(
-              begin: const Offset(0, 8),
-              end: const Offset(0, 0),
-              duration: 220.ms,
-            );
+        final tile = NearbyBusinessRow(
+          location: loc,
+          onTap: () {
+            final bizId = loc.bizId ?? loc.businessProfileId;
+            if (bizId.isEmpty) return; // nothing to open — never guess
+            context.push(AzRoutes.businessProfile(bizId));
+          },
+        );
+        return _arrive(tile, i, tier);
       },
     );
   }
@@ -2032,6 +2187,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       );
     }
 
+    final tier = azTierOf(context, ref);
     return ListView.builder(
       key: const ValueKey('marketplace_results_list'),
       controller: _scrollCtrl,
@@ -2088,31 +2244,19 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           );
         }
         final row = rows[i];
-        return Padding(
-              key: ValueKey(
-                row.isBanner
-                    ? 'grid-row-${row.banner!.bizId}'
-                    : 'grid-row-${row.cards.first.bizId}',
-              ),
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: MarketplaceGridRowView(
-                row: row,
-                onStory: (bizId) => _openBusinessStories(context, bizId),
-              ),
-            )
-            .animate()
-            .fadeIn(
-              delay: (i * 50).ms,
-              duration: 300.ms,
-              curve: Curves.easeOutCubic,
-            )
-            .slideY(
-              begin: 0.08,
-              end: 0,
-              delay: (i * 50).ms,
-              duration: 300.ms,
-              curve: Curves.easeOutCubic,
-            );
+        final tile = Padding(
+          key: ValueKey(
+            row.isBanner
+                ? 'grid-row-${row.banner!.bizId}'
+                : 'grid-row-${row.cards.first.bizId}',
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: MarketplaceGridRowView(
+            row: row,
+            onStory: (bizId) => _openBusinessStories(context, bizId),
+          ),
+        );
+        return _arrive(tile, i, tier);
       },
     );
   }

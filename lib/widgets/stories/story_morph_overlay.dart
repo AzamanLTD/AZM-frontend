@@ -65,12 +65,11 @@ class StoryMorphLayout {
         2,
   );
 
-  /// Marketplace: the row pads 16, each item is a 68 wide column holding the
-  /// 64 ring, 14 apart, and the ring sits at the row's top.
+  /// The merchant portrait sits in the same cutout as the Chat portrait.
   static const StoryMorphLayout marketplace = StoryMorphLayout(
-    rowInset: 16 + (68 - StoryRailMetrics.ring) / 2,
-    rowPitch: 68 + (AzSpace.lg - 2),
-    ringTop: 0,
+    rowInset: 16 + (StoryRailMetrics.portrait - StoryRailMetrics.ring) / 2,
+    rowPitch: StoryRailMetrics.pitch,
+    ringTop: (StoryRailMetrics.portrait - StoryRailMetrics.ring) / 2,
   );
 
   final double rowInset;
@@ -97,9 +96,11 @@ class StoryMorphItem {
     this.fades = false,
     this.cullable = false,
     this.isMe = false,
+    this.cover,
   });
 
   final String? avatarUrl;
+  final String? cover;
   final StoryRingCounts counts;
   final String label;
 
@@ -347,15 +348,18 @@ class StoryMorphOverlay extends ConsumerWidget {
                 t,
               )!;
               final opacity = item.fades ? t * t : 1.0;
-              if (items == null) {
+              if (items == null || layout == StoryMorphLayout.marketplace) {
                 return Positioned(
                   left: centre.dx - 15,
                   top: centre.dy - 15,
                   child: Opacity(
                     opacity: opacity,
                     child: StoryPreviewCard(
-                      group: k == 0 ? null : groups[k - 1],
-                      myAvatar: myAvatar,
+                      group: items != null || k == 0 ? null : groups[k - 1],
+                      myAvatar: items == null ? myAvatar : item.avatarUrl,
+                      merchant: items == null ? null : item.label,
+                      merchantCounts: items == null ? null : item.counts,
+                      cover: item.cover,
                       progress: t,
                     ),
                   ),
