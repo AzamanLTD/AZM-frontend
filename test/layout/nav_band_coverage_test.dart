@@ -33,6 +33,8 @@ const Map<String, String> _pushedButNotAScreen = <String, String>{
 const Map<String, String> _pushedNeedingData = <String, String>{
   'EatServeYourself': 'needs a loaded business and its menu.',
   'EatMenuBook': 'needs a loaded business and its menu.',
+  'ProductQuestionScreen':
+      'needs a shop and its selected product. Covered by product_question_screen_test.',
   'ShopProductPage': 'needs a product record.',
   'StayRoomPage': 'needs a hotel and room record.',
   'UploadProofScreen': 'needs an active trade.',

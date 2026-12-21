@@ -26,6 +26,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/marketplace/share/marketplace_share.dart';
 import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
+import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/marketplace/shop/shop_aisles_screen.dart'
     show shopPriceLabel, shopUnavailableLabel;
@@ -336,6 +337,28 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                             ),
                           ],
                           const SizedBox(height: AzSpace.xl),
+                          if (share != null &&
+                              widget.business.id.isNotEmpty &&
+                              product.id.isNotEmpty) ...[
+                            OutlinedButton.icon(
+                              key: const Key('shop-product-question'),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 48),
+                                foregroundColor: colors.textPrimary,
+                              ),
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => ProductQuestionScreen(
+                                    business: widget.business,
+                                    product: product,
+                                  ),
+                                ),
+                              ),
+                              icon: const Icon(HugeIconsStroke.message01),
+                              label: const Text('Ask the shop'),
+                            ),
+                            const SizedBox(height: AzSpace.sm),
+                          ],
                           _InfoCard(
                             key: const Key('shop-product-delivery'),
                             icon: HugeIconsStroke.deliveryTruck01,
