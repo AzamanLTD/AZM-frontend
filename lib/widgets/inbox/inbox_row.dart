@@ -128,7 +128,8 @@ class InboxRow extends ConsumerWidget {
                               style: titleStyle,
                             ),
                           ),
-                          if (group != null)
+                          if (group != null &&
+                              !GroupIdentityAvatar.usesCluster(group))
                             Padding(
                               key: const ValueKey('inbox_row_member_count'),
                               padding: const EdgeInsets.only(left: 6),

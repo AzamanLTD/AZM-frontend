@@ -1,4 +1,5 @@
-/// Group identity avatar for the chat list: two overlapping squircles.
+/// Pictured groups use a three-portrait cluster with the active member count.
+/// Smaller or unpictured groups keep the paired squircle layout below.
 ///
 /// The FRONT squircle (bottom-left) is the group's own photo when it has
 /// one, otherwise its first active member; the BACK squircle (top-right) is
@@ -48,6 +49,7 @@ class GroupIdentityAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (usesCluster(group)) return _cluster();
     final tile = size * tileFactor;
     final faces = _faces();
     final front = faces.isNotEmpty
@@ -91,6 +93,88 @@ class GroupIdentityAvatar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  static bool usesCluster(GroupSummary group) =>
+      group.members.any(
+        (m) =>
+            m.removedAt == null &&
+            (m.profilePictureUrl?.trim().isNotEmpty ?? false),
+      ) &&
+      group.members.where((m) => m.removedAt == null).length >= 3;
+
+  Widget _cluster() {
+    final active = group.members.where((m) => m.removedAt == null).toList();
+    final faces = <_Face>[
+      if (group.avatarUrl?.trim().isNotEmpty ?? false)
+        _Face(name: group.name, url: group.avatarUrl),
+      for (final pictured in [true, false])
+        for (final m in active)
+          if ((m.profilePictureUrl?.trim().isNotEmpty ?? false) == pictured)
+            _Face(
+              name: m.username ?? group.name,
+              url: m.profilePictureUrl?.trim(),
+            ),
+    ];
+    Widget disc(double x, double y, Widget child) => Positioned(
+      left: size * x,
+      top: size * y,
+      width: size * .48,
+      height: size * .48,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: tone.lowerFill,
+        ),
+        child: Padding(padding: EdgeInsets.all(size * .024), child: child),
+      ),
+    );
+    Widget photo(int i) => ChatAvatar(
+      name: faces[i].name.isEmpty ? group.name : faces[i].name,
+      imageUrl: faces[i].url,
+      circular: true,
+      size: size * .432,
+      fallbackInk: tone.mutedInk,
+      fallbackFill: tone.muted,
+    );
+    return Semantics(
+      label: '${active.length} members',
+      excludeSemantics: true,
+      child: SizedBox.square(
+        dimension: size,
+        child: Stack(
+          children: [
+            disc(.26, 0, photo(0)),
+            disc(.025, .22, photo(1)),
+            disc(.495, .22, photo(2)),
+            disc(
+              .26,
+              .52,
+              DecoratedBox(
+                key: const ValueKey('group_cluster_count'),
+                decoration: BoxDecoration(
+                  color: tone.badgeFill,
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      active.length > 99 ? '99+' : active.length.toString(),
+                      style: TextStyle(
+                        color: tone.badgeInk,
+                        fontSize: size * .22,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
