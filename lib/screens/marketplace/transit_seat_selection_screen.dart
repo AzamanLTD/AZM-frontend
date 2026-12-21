@@ -600,12 +600,13 @@ class _TransitSeatSelectionScreenState
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
-    final trip = ref.watch(tripDetailProvider(widget.tripId)).valueOrNull;
+    final tripState = ref.watch(tripDetailProvider(widget.tripId));
+    final trip = tripState.valueOrNull;
     final availabilityAsync = ref.watch(
       seatAvailabilityProvider(widget.tripId),
     );
-    final seat3dCatalogue =
-        ref.watch(seat3dCatalogueProvider).valueOrNull ?? Seat3dCatalogue.empty;
+    final catalogue = ref.watch(seat3dCatalogueProvider);
+    final seat3dCatalogue = catalogue.valueOrNull ?? Seat3dCatalogue.empty;
     final selected = ref.watch(selectedSeatsProvider);
     final booking = ref.watch(bookingActionProvider);
     final previewOnly = ref.watch(_previewSeatsOnly);
@@ -639,6 +640,17 @@ class _TransitSeatSelectionScreenState
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => _errorState(colors, error),
         data: (availability) {
+          // Availability can beat both the packaged geometry and trip metadata.
+          // Only a resolved vehicle can choose between the two seat plans.
+          if ((catalogue.isLoading && !catalogue.hasValue) ||
+              (tripState.isLoading && !tripState.hasValue)) {
+            return const Center(
+              key: ValueKey('seat-plan-loading'),
+              child: CircularProgressIndicator(
+                semanticsLabel: 'Preparing seat map',
+              ),
+            );
+          }
           final layout = vehicleLayoutFromSeats(
             layoutId: trip?.vehicleId ?? widget.tripId,
             seats: availability.seats,

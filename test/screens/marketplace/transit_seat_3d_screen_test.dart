@@ -2,6 +2,7 @@
 // vehicle seen from above, the tap carries the same vehicle on to the 3D view
 // with the booking dock under it, "Change seat" goes back, and reduced motion
 // drops to Still. A vehicle with no body keeps the classic top view.
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,6 +61,7 @@ TransitTrip _trip() => TransitTrip(
 Future<ProviderContainer> _pump(
   WidgetTester tester, {
   bool reduceMotion = false,
+  Future<Seat3dCatalogue>? delayedCatalogue,
 }) async {
   tester.view
     ..physicalSize = const Size(400, 800) * 2
@@ -71,7 +73,7 @@ Future<ProviderContainer> _pump(
       launchEditionServerProvider.overrideWith((ref) => false),
       azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
       seat3dCatalogueProvider.overrideWith(
-        (ref) async => Seat3dCatalogue([_voxy()]),
+        (ref) => delayedCatalogue ?? Future.value(Seat3dCatalogue([_voxy()])),
       ),
       tripDetailProvider('demo-trip-7').overrideWith((ref) async => _trip()),
       ...const DemoSeatRepository().overrideFor('demo-trip-7'),
@@ -114,6 +116,22 @@ Future<void> _unmount(WidgetTester tester) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('a cold catalogue never flashes the classic plan', (
+    tester,
+  ) async {
+    final pending = Completer<Seat3dCatalogue>();
+    await _pump(tester, delayedCatalogue: pending.future);
+    expect(find.byKey(const ValueKey('seat-plan-loading')), findsOneWidget);
+    expect(find.byType(BusSeatSelector), findsNothing);
+    pending.complete(Seat3dCatalogue([_voxy()]));
+    for (var frame = 0; frame < 12; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.byType(BusSeatSelector), findsNothing);
+    }
+    expect(find.byKey(const ValueKey('seat-pick-2A')), findsOneWidget);
+    await _unmount(tester);
+  });
+
   testWidgets('opens on the plan of the real model, with no 3D toggle', (
     tester,
   ) async {
