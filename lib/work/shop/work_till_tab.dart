@@ -216,19 +216,29 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
               ),
             ),
             const SizedBox(width: 10),
-            SizedBox(
-              width: 52,
-              height: 52,
-              child: Material(
-                color: widget.tone.seed,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  key: const ValueKey('till-scan'),
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => _scan(tiles),
-                  child: const Icon(
-                    HugeIconsStroke.qrCode,
-                    color: Colors.white,
+            // Icon-only, so it carries its own spoken name and a tooltip.
+            Semantics(
+              button: true,
+              label: 'Scan a barcode',
+              excludeSemantics: true,
+              onTap: () => _scan(tiles),
+              child: Tooltip(
+                message: 'Scan a barcode',
+                child: SizedBox(
+                  width: 52,
+                  height: 52,
+                  child: Material(
+                    color: widget.tone.seed,
+                    borderRadius: BorderRadius.circular(16),
+                    child: InkWell(
+                      key: const ValueKey('till-scan'),
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => _scan(tiles),
+                      child: const Icon(
+                        HugeIconsStroke.qrCode,
+                        color: Colors.white,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -308,48 +318,63 @@ class _Tile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
     final p = product;
-    return Opacity(
-      opacity: p.sellable ? 1 : 0.5,
-      child: Material(
-        color: colors.surface,
-        shape: ContinuousRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-          side: BorderSide(color: colors.border),
-        ),
-        child: InkWell(
-          customBorder: ContinuousRectangleBorder(
+    // One spoken phrase per tile: the name, then the price or why it cannot
+    // be sold. A tap on an unsellable tile still explains itself, so it stays
+    // a button.
+    final status = p.soldOut
+        ? 'sold out'
+        : p.pesewas == null
+        ? 'no cedi price yet'
+        : ghsText(p.pesewas);
+    return Semantics(
+      button: true,
+      label: '${p.name}, $status',
+      hint: p.sellable ? 'Adds one to the basket' : null,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Opacity(
+        opacity: p.sellable ? 1 : 0.5,
+        child: Material(
+          color: colors.surface,
+          shape: ContinuousRectangleBorder(
             borderRadius: BorderRadius.circular(28),
+            side: BorderSide(color: colors.border),
           ),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(10),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  HugeIconsStroke.shoppingBag01,
-                  size: 22,
-                  color: colors.textSecondary,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  p.name,
-                  maxLines: 2,
-                  textAlign: TextAlign.center,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13,
-                    height: 1.15,
+          child: InkWell(
+            customBorder: ContinuousRectangleBorder(
+              borderRadius: BorderRadius.circular(28),
+            ),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    HugeIconsStroke.shoppingBag01,
+                    size: 22,
+                    color: colors.textSecondary,
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  p.soldOut ? 'Sold out' : ghsText(p.pesewas),
-                  style: TextStyle(color: colors.textSecondary, fontSize: 12),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  Text(
+                    p.name,
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      height: 1.15,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    p.soldOut ? 'Sold out' : ghsText(p.pesewas),
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -374,16 +399,28 @@ class _Basket extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
 
-    Widget step(IconData icon, String key, VoidCallback f) => SizedBox(
-      width: 40,
-      height: 40,
-      child: InkWell(
-        key: ValueKey(key),
-        borderRadius: BorderRadius.circular(12),
-        onTap: f,
-        child: Icon(icon, size: 18, color: colors.textPrimary),
-      ),
-    );
+    // Quantity steppers: 48 point targets (the Work-mode minimum) and a
+    // spoken name that says which product they change.
+    Widget step(IconData icon, String key, String label, VoidCallback f) =>
+        Semantics(
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          onTap: f,
+          child: Tooltip(
+            message: label,
+            child: SizedBox(
+              width: kMinInteractiveDimension,
+              height: kMinInteractiveDimension,
+              child: InkWell(
+                key: ValueKey(key),
+                borderRadius: BorderRadius.circular(12),
+                onTap: f,
+                child: Icon(icon, size: 18, color: colors.textPrimary),
+              ),
+            ),
+          ),
+        );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -448,11 +485,13 @@ class _Basket extends ConsumerWidget {
                     step(
                       HugeIconsStroke.minusSign,
                       'till-minus-${l.product.id}',
+                      'Remove one ${l.product.name}',
                       () => onChange(l.product, -1),
                     ),
                     step(
                       HugeIconsStroke.plusSign,
                       'till-plus-${l.product.id}',
+                      'Add one ${l.product.name}',
                       () => onChange(l.product, 1),
                     ),
                   ],
@@ -1142,6 +1181,9 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
                   if (!receipt && _stage != _Stage.waiting)
                     IconButton(
                       key: const ValueKey('tender-close'),
+                      tooltip: _stage == _Stage.choose
+                          ? 'Close, keep the basket'
+                          : 'Back to payment methods',
                       onPressed: () {
                         if (_stage == _Stage.choose) {
                           Navigator.of(context).pop(false);
