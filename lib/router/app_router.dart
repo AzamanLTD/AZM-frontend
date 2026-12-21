@@ -151,6 +151,7 @@ import 'package:azaman/screens/orders/order_tracking_screen.dart';
 import 'package:azaman/screens/vault/vault_yield_screen.dart';
 import 'package:azaman/screens/story_creation_screen.dart';
 import 'package:azaman/config.dart';
+import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/router/top_route_observer.dart';
 import 'package:azaman/widgets/send/pay_mode.dart';
 import 'package:azaman/screens/send_money_screen.dart';
@@ -196,10 +197,23 @@ GoRouter _buildAppRouter() => GoRouter(
       return azamanDeepLinkToLocation(state.uri);
     }
     final path = state.uri.path;
+    // Old funding links must never mount a wallet composer in Phase 1.
+    if (LaunchEdition.externalRecords &&
+        const {
+          '/deposit',
+          '/withdraw',
+          '/convert',
+          '/card-transfer',
+        }.contains(path)) {
+      return AzRoutes.paymentRequests;
+    }
     // Launch edition (plan C.3): a link to a feature that waits lands on the
     // early-access screen, before any other check (the Susu invite link is a
     // public route and is covered too). The screen behind it is never built.
-    if (LaunchEdition.active) {
+    final recordRoute =
+        LaunchEdition.externalRecords &&
+        (path == '/send' || path == AzRoutes.paymentRequests);
+    if (LaunchEdition.active && !recordRoute) {
       final waiting = launchFeatureForPath(path);
       if (waiting != null && LaunchEdition.isLocked(waiting)) {
         return AzRoutes.comingSoon(waiting.id);
@@ -502,10 +516,7 @@ GoRouter _buildAppRouter() => GoRouter(
       ),
     ),
     // Retired: an old `/leaderboard` link or push opens Home.
-    GoRoute(
-      path: '/leaderboard',
-      redirect: (context, state) => '/home',
-    ),
+    GoRoute(path: '/leaderboard', redirect: (context, state) => '/home'),
     GoRoute(
       path: '/azm-auction',
       name: AzRouteNames.azmAuction,
@@ -547,7 +558,7 @@ GoRouter _buildAppRouter() => GoRouter(
           // the Add form each carry their own lock, on this page and on their
           // own routes, so discovery works while locked and nothing personal
           // renders.
-          child: const BillsHomeScreen(),
+          child: BillsHomeScreen(),
         ),
       ),
       routes: [
@@ -637,7 +648,11 @@ GoRouter _buildAppRouter() => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: const MoneyRouteGuard(child: PaymentRequestsScreen()),
+        child: MoneyRouteGuard(
+          child: !LaunchEdition.externalRecords
+              ? const PaymentRequestsScreen()
+              : const ExternalPaymentsScreen(),
+        ),
       ),
     ),
     GoRoute(
@@ -712,25 +727,33 @@ GoRouter _buildAppRouter() => GoRouter(
         key: state.pageKey,
         restorationId: state.name,
         child: MoneyRouteGuard(
-          child: SendMoneyScreen(
-            initialMode: switch (state.uri.queryParameters['mode']) {
-              'request' => PayMode.request,
-              'split' => PayMode.split,
-              'payforme' => PayMode.payForMe,
-              _ => PayMode.send,
-            },
-            initialRecipient: state.uri.queryParameters['to'] == null
-                ? null
-                : ActivityRecipient(
-                    azamanId: state.uri.queryParameters['to']!,
-                    displayName: state.uri.queryParameters['name'] ?? '',
-                  ),
-            // §C continuation — the notification centre's Resume pushes the
-            // canonical route with the draft's editable inputs as extra.
-            restoredDraft: state.extra is Map<String, dynamic>
-                ? state.extra as Map<String, dynamic>
-                : null,
-          ),
+          child: LaunchEdition.externalRecords
+              ? ExternalPaymentsScreen(
+                  initialKind: switch (state.uri.queryParameters['mode']) {
+                    'request' => 'REQUEST',
+                    null || 'send' => 'SEND',
+                    _ => null,
+                  },
+                )
+              : SendMoneyScreen(
+                  initialMode: switch (state.uri.queryParameters['mode']) {
+                    'request' => PayMode.request,
+                    'split' => PayMode.split,
+                    'payforme' => PayMode.payForMe,
+                    _ => PayMode.send,
+                  },
+                  initialRecipient: state.uri.queryParameters['to'] == null
+                      ? null
+                      : ActivityRecipient(
+                          azamanId: state.uri.queryParameters['to']!,
+                          displayName: state.uri.queryParameters['name'] ?? '',
+                        ),
+                  // §C continuation — the notification centre's Resume pushes the
+                  // canonical route with the draft's editable inputs as extra.
+                  restoredDraft: state.extra is Map<String, dynamic>
+                      ? state.extra as Map<String, dynamic>
+                      : null,
+                ),
         ),
       ),
     ),
@@ -1056,7 +1079,7 @@ GoRouter _buildAppRouter() => GoRouter(
     GoRoute(
       path: AzRoutes.cart,
       name: AzRouteNames.cart,
-      builder: (_, __) => const CartScreen(),
+      builder: (_, __) => const CartScreen.external(),
     ),
     GoRoute(
       path: '/business/register',
@@ -1142,6 +1165,7 @@ GoRouter _buildAppRouter() => GoRouter(
       path: '/storefront/:businessProfileId',
       name: AzRouteNames.storefront,
       builder: (context, state) => StorefrontScreen(
+        external: true,
         businessProfileId: state.pathParameters['businessProfileId']!,
         businessName: state.uri.queryParameters['name'],
       ),
@@ -1199,9 +1223,9 @@ GoRouter _buildAppRouter() => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: MoneyRouteGuard(
+        child: const MoneyRouteGuard(
           message: 'Your spending is locked',
-          child: const SpendingInsightsScreen(),
+          child: SpendingInsightsScreen(),
         ),
       ),
     ),
@@ -1211,9 +1235,9 @@ GoRouter _buildAppRouter() => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: MoneyRouteGuard(
+        child: const MoneyRouteGuard(
           message: 'Round-up savings are locked',
-          child: const RoundUpSettingsScreen(),
+          child: RoundUpSettingsScreen(),
         ),
       ),
     ),

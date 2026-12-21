@@ -30,6 +30,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/config.dart';
+import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/send_money_screen.dart';
 import 'package:azaman/services/friend_service.dart';
@@ -234,7 +235,9 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
     final nickname = profile.myNicknameForFriend;
     final hasNickname = nickname != null && nickname.isNotEmpty;
     final kycVerified = f.kycStatus == 'VERIFIED';
-    final sendWaits = ref.watch(featureLockedProvider(LaunchFeature.send));
+    final sendWaits =
+        !LaunchEdition.externalRecords &&
+        ref.watch(featureLockedProvider(LaunchFeature.send));
     return AzProfileHeader(
       seed: f.id,
       name: hasNickname ? nickname : username,
@@ -322,14 +325,22 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => MoneyRouteGuard(
-          child: SendMoneyScreen.toFriend(
-            recipient: SendRecipient.friend(
-              username: f.username.isNotEmpty
-                  ? f.username
-                  : widget.fallbackUsername,
-              friendshipId: widget.friendshipId,
-            ),
-          ),
+          child: LaunchEdition.externalRecords
+              ? ExternalPaymentsScreen(
+                  friendshipId: widget.friendshipId,
+                  friendName: f.username.isNotEmpty
+                      ? f.username
+                      : widget.fallbackUsername,
+                  initialKind: 'SEND',
+                )
+              : SendMoneyScreen.toFriend(
+                  recipient: SendRecipient.friend(
+                    username: f.username.isNotEmpty
+                        ? f.username
+                        : widget.fallbackUsername,
+                    friendshipId: widget.friendshipId,
+                  ),
+                ),
         ),
       ),
     );
