@@ -60,14 +60,21 @@ class CrewPassenger {
 
   factory CrewPassenger.fromJson(Map<String, dynamic> j) {
     final p = j['passenger'] as Map<String, dynamic>?;
-    final name = [p?['displayName'], p?['legalName'], p?['username']]
-        .map((v) => v?.toString().trim() ?? '')
-        .firstWhere((v) => v.isNotEmpty && v != 'null', orElse: () => '');
+    final name =
+        [
+              p?['displayName'],
+              p?['legalName'],
+              p?['username'],
+              j['name'],
+              if (p == null) j['buyerName'],
+            ]
+            .map((v) => v?.toString().trim() ?? '')
+            .firstWhere((v) => v.isNotEmpty && v != 'null', orElse: () => '');
     return CrewPassenger(
       bookingId: '${j['id'] ?? j['bookingId'] ?? ''}',
       bookingRef: '${j['bookingRef'] ?? ''}',
       status: '${j['status'] ?? 'CONFIRMED'}',
-      name: name.isEmpty ? (j['name']?.toString()) : name,
+      name: name.isEmpty ? null : name,
       azamanId: (p?['azamanId'] ?? j['azamanId'])?.toString(),
       seats: [
         for (final s in (j['seats'] as List? ?? const []))

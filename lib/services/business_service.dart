@@ -734,6 +734,8 @@ class StaffAccess {
       canWaitTables ||
       canPairWithPortal ||
       canRunTrips ||
+      can('transit.counter.sell') ||
+      (canAssignVehicles && can('transit.fleet.view')) ||
       canRunFrontDesk ||
       canKeepRooms ||
       canSeeOrders;

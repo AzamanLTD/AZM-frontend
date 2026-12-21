@@ -1,0 +1,559 @@
+// lib/work/ride/ride_live_data.dart
+// =============================================================================
+// RIDE on a worker's phone, against the real server (Work mode).
+//
+// ride_data.dart holds the proposed contract that only the demo answers. This
+// file holds what the backend really serves (routes/businessOSRoutes.js):
+//
+//   GET  /business-os/transit/counter/trips?date=     transit.counter.sell
+//   GET  /business-os/transit/counter/trips/:id/seats transit.counter.sell
+//   POST /business-os/transit/counter/sales           transit.counter.sell
+//   GET  /business-os/transit/counter/sales/:id/ticket
+//   GET  /business-os/transit/manifests/:id           transit.manifests.view
+//   POST /business-os/transit/manifests/board-ticket  transit.manifests.manage
+//   GET  /business-os/transit/trips/:id/report        transit.trips.view|manage
+//   GET  /business-os/transit/fleet                   transit.fleet.view
+//
+// The day's trips and passengers come from providers/ride_crew_controller.dart,
+// which already keeps an offline copy and the queue of taps.
+//
+// Cash only. The wallet hold route exists, but Phase 1 moves no wallet money,
+// so it is never called from here. Cash is the operator's: Azaman records it.
+//
+// The sale route takes no idempotency key. The server refuses a seat that is
+// already sold, so a repeat cannot sell a seat twice, but a request that got
+// no answer may still have sold it. [RideCounterDesk] therefore keeps such a
+// sale as "not known" until the server's records are checked.
+// =============================================================================
+
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:azaman/marketplace/experiences/transit/ride_models.dart'
+    show rideDayKey;
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/ride_crew_service.dart'
+    show rideWorkplaceProvider;
+import 'package:azaman/services/workplace_headers.dart';
+import 'package:azaman/work/shop/shop_data.dart' show pesewasOf;
+
+/// The most seats the server sells in one go.
+const kRideMaxSeatsPerSale = 10;
+
+int? _int(Object? v) => v is num ? v.toInt() : null;
+
+String? _text(Object? v) {
+  final t = v?.toString().trim() ?? '';
+  return t.isEmpty ? null : t;
+}
+
+DateTime? _when(Object? v) => DateTime.tryParse('${v ?? ''}')?.toLocal();
+
+/// "360.00" from pesewas, as the server reads an expected total.
+String rideGhsWire(int pesewas) =>
+    '${pesewas ~/ 100}.${(pesewas % 100).toString().padLeft(2, '0')}';
+
+/// A phone number the server accepts: 0XXXXXXXXX, 233XXXXXXXXX or +…
+bool ridePhoneOk(String v) {
+  final t = v.trim().replaceAll(RegExp(r'[\s\-().]'), '');
+  return RegExp(r'^(0\d{9}|233\d{9}|\+\d{9,15})$').hasMatch(t);
+}
+
+/// Whether [e] leaves the outcome of a change unknown: no answer, or a
+/// failure inside the server after it may have saved.
+bool rideOutcomeUnknown(Object e) =>
+    e is! ApiException || e.statusCode >= 500 || e.statusCode == 408;
+
+/// What went wrong with a read, in words. Never says anything was changed.
+String rideLiveError(Object e, String what) {
+  if (e is ApiException) {
+    if (e.statusCode == 403) {
+      return 'You do not have the right to see $what. Ask your manager.';
+    }
+    if (e.statusCode >= 500) {
+      return 'The server could not load $what. Try again.';
+    }
+    final m = e.message.trim();
+    if (m.isNotEmpty) return m;
+  }
+  return 'No connection. $what did not load.';
+}
+
+/// A departure still on sale at the counter.
+class CounterTrip {
+  const CounterTrip({
+    required this.id,
+    required this.origin,
+    required this.destination,
+    required this.status,
+    required this.sellable,
+    this.departureAt,
+    this.fare,
+    this.available,
+    this.capacity,
+    this.plate,
+    this.vehicleType,
+  });
+
+  final String id, origin, destination, status;
+
+  /// False when the trip has no cedi fare: the counter cannot sell it.
+  final bool sellable;
+  final DateTime? departureAt;
+  final int? fare, available, capacity;
+  final String? plate, vehicleType;
+
+  factory CounterTrip.fromJson(Map<String, dynamic> j) {
+    final v = j['vehicle'] is Map ? j['vehicle'] as Map : const {};
+    return CounterTrip(
+      id: '${j['id']}',
+      origin: _text(j['origin']) ?? '—',
+      destination: _text(j['destination']) ?? '—',
+      status: '${j['status'] ?? ''}',
+      sellable: j['sellable'] == true,
+      departureAt: _when(j['departureAt']),
+      fare: pesewasOf(j['fareGhs']?.toString()),
+      available: _int(j['availableSeats']),
+      capacity: _int(j['capacity']),
+      plate: _text(v['licensePlate']),
+      vehicleType: _text(v['type']),
+    );
+  }
+}
+
+/// One cell of the vehicle's own seat map.
+class CounterSeat {
+  const CounterSeat({
+    required this.id,
+    required this.status,
+    this.row,
+    this.col,
+    this.fare,
+  });
+
+  final String id;
+
+  /// AVAILABLE, OCCUPIED, HELD, BLOCKED or SPACE.
+  final String status;
+  final int? row, col;
+  final int? fare;
+
+  bool get free => status == 'AVAILABLE';
+  bool get sold => status == 'OCCUPIED';
+  bool get held => status == 'HELD';
+  bool get space => status == 'SPACE';
+
+  factory CounterSeat.fromJson(Map<String, dynamic> j) => CounterSeat(
+    id: '${j['seatId'] ?? ''}',
+    // A status this app does not know is never offered for sale.
+    status: '${j['status'] ?? 'UNKNOWN'}'.toUpperCase(),
+    row: _int(j['row']),
+    col: _int(j['col']),
+    fare: pesewasOf(j['fareGhs']?.toString()),
+  );
+}
+
+class CounterSeatMap {
+  const CounterSeatMap(this.seats);
+  final List<CounterSeat> seats;
+
+  CounterSeat? seat(String id) => seats.where((s) => s.id == id).firstOrNull;
+
+  /// The total for [ids], or null when any seat has no cedi fare.
+  int? totalFor(Iterable<String> ids) {
+    var sum = 0;
+    for (final id in ids) {
+      final fare = seat(id)?.fare;
+      if (fare == null) return null;
+      sum += fare;
+    }
+    return sum;
+  }
+}
+
+/// The ticket the server issued. It exists only after a confirmed sale.
+class CounterTicket {
+  const CounterTicket({
+    required this.bookingId,
+    required this.bookingRef,
+    required this.seats,
+    required this.origin,
+    required this.destination,
+    this.code,
+    this.total,
+    this.departureAt,
+    this.buyerName,
+  });
+
+  final String bookingId, bookingRef, origin, destination;
+  final String? code, buyerName;
+  final List<String> seats;
+  final int? total;
+  final DateTime? departureAt;
+
+  factory CounterTicket.fromJson(Map<String, dynamic> j) {
+    final id = _text(j['bookingId']);
+    final ref = _text(j['bookingRef']);
+    if (id == null || ref == null) {
+      throw const FormatException('The ticket is missing its reference.');
+    }
+    return CounterTicket(
+      bookingId: id,
+      bookingRef: ref,
+      code: _text(j['code']),
+      origin: _text(j['origin']) ?? '—',
+      destination: _text(j['destination']) ?? '—',
+      buyerName: _text(j['buyerName']),
+      total: pesewasOf(j['totalGhs']?.toString()),
+      departureAt: _when(j['departureAt']),
+      seats: [
+        for (final s in (j['seats'] as List? ?? const []))
+          if (s is Map) '${s['seatId']}',
+      ],
+    );
+  }
+}
+
+/// Seats, boarding and counter cash for one trip, as the server counts them.
+class RideTripReport {
+  const RideTripReport({
+    this.capacity,
+    this.sold,
+    this.app,
+    this.counter,
+    this.boarded,
+    this.notBoarded,
+    this.counterCash,
+    this.amountUnknown,
+  });
+
+  final int? capacity, sold, app, counter, boarded, notBoarded;
+
+  /// Pesewas; null when any counter ticket has no recorded amount.
+  final int? counterCash;
+  final int? amountUnknown;
+
+  factory RideTripReport.fromJson(Map<String, dynamic> j) {
+    final s = j['seats'] is Map ? j['seats'] as Map : const {};
+    final m = j['money'] is Map ? j['money'] as Map : const {};
+    return RideTripReport(
+      capacity: _int(s['capacity']),
+      sold: _int(s['sold']),
+      app: _int(s['app']),
+      counter: _int(s['counter']),
+      boarded: _int(s['boarded']),
+      notBoarded: _int(s['notBoarded']),
+      counterCash: pesewasOf(m['counterCash']?.toString()),
+      amountUnknown: _int(m['amountUnknown']),
+    );
+  }
+}
+
+class FleetVehicle {
+  const FleetVehicle({
+    required this.id,
+    required this.name,
+    required this.active,
+    required this.needsMaintenance,
+    this.plate,
+    this.capacity,
+    this.driver,
+  });
+
+  final String id, name;
+  final bool? active, needsMaintenance;
+  final String? plate, driver;
+  final int? capacity;
+
+  factory FleetVehicle.fromJson(Map<String, dynamic> j) => FleetVehicle(
+    id: '${j['id']}',
+    name:
+        _text(
+          [_text(j['make']), _text(j['model'])].whereType<String>().join(' '),
+        ) ??
+        _text(j['type']) ??
+        'Vehicle',
+    active: j['isActive'] is bool ? j['isActive'] as bool : null,
+    needsMaintenance: j['needsMaintenance'] is bool
+        ? j['needsMaintenance'] as bool
+        : null,
+    plate: _text(j['licensePlate']),
+    capacity: _int(j['capacity']),
+    driver: _text(j['driverName']),
+  );
+}
+
+class RideLiveService {
+  RideLiveService(this._api, {String? workplaceId}) : _workplace = workplaceId;
+
+  final ApiClient _api;
+  final String? _workplace;
+
+  // The server acts for the workplace named here, so someone with two jobs
+  // never sells or reads for the other employer.
+  Map<String, String>? get _headers => workplaceHeaders(_workplace);
+
+  Map<String, dynamic> _ok(String body) {
+    final d = jsonDecode(body);
+    if (d is! Map<String, dynamic> || d['success'] != true) {
+      throw const FormatException('The server did not confirm this.');
+    }
+    return d;
+  }
+
+  Map<String, dynamic> _part(Map<String, dynamic> body, String key) {
+    final v = body[key];
+    if (v is! Map<String, dynamic>) throw FormatException('Missing $key.');
+    return v;
+  }
+
+  List<Map<String, dynamic>> _rows(Map<String, dynamic> body, String key) {
+    final v = body[key];
+    if (v is! List) throw FormatException('Missing $key.');
+    return v.whereType<Map<String, dynamic>>().toList();
+  }
+
+  Future<Map<String, dynamic>> _get(String path) async =>
+      _ok((await _api.get(path, headers: _headers)).body);
+
+  String _id(String id) => Uri.encodeComponent(id);
+
+  Future<List<CounterTrip>> counterTrips(DateTime day) async {
+    final b = await _get(
+      '/business-os/transit/counter/trips?date=${rideDayKey(day)}',
+    );
+    return _rows(b, 'trips').map(CounterTrip.fromJson).toList();
+  }
+
+  Future<CounterSeatMap> seats(String tripId) async {
+    final b = await _get(
+      '/business-os/transit/counter/trips/${_id(tripId)}/seats',
+    );
+    return CounterSeatMap(_rows(b, 'seats').map(CounterSeat.fromJson).toList());
+  }
+
+  /// Records a cash sale. [total] is what the buyer was told: the server
+  /// refuses the sale when the fare has changed since.
+  Future<CounterTicket> sellForCash({
+    required String tripId,
+    required List<String> seats,
+    required String buyerName,
+    required String buyerPhone,
+    required int total,
+  }) async {
+    final res = await _api.post('/business-os/transit/counter/sales', {
+      'tripId': tripId,
+      'seatIds': seats,
+      'buyerName': buyerName,
+      if (buyerPhone.isNotEmpty) 'buyerPhone': buyerPhone,
+      'expectedTotalGhs': rideGhsWire(total),
+    }, headers: _headers);
+    return CounterTicket.fromJson(_part(_ok(res.body), 'ticket'));
+  }
+
+  Future<CounterTicket> ticket(String bookingId) async {
+    final b = await _get(
+      '/business-os/transit/counter/sales/${_id(bookingId)}/ticket',
+    );
+    return CounterTicket.fromJson(_part(b, 'ticket'));
+  }
+
+  /// The confirmed counter booking with exactly these seats and this buyer,
+  /// from the trip's passenger list; null when there is none.
+  Future<String?> findCounterSale({
+    required String tripId,
+    required List<String> seats,
+    required String buyerName,
+  }) async {
+    final b = await _get('/business-os/transit/manifests/${_id(tripId)}');
+    final want = seats.toSet();
+    for (final p in _rows(_part(b, 'manifest'), 'passengers')) {
+      final have = {
+        for (final s in (p['seats'] as List? ?? const []))
+          if (s is Map) '${s['seatId']}',
+      };
+      if (p['channel'] == 'COUNTER' &&
+          p['status'] == 'CONFIRMED' &&
+          _text(p['buyerName']) == buyerName &&
+          setEquals(have, want)) {
+        return _text(p['id']);
+      }
+    }
+    return null;
+  }
+
+  /// Boards a paper ticket by its reference and code.
+  Future<List<String>> boardTicket(String bookingRef, String code) async {
+    final res = await _api.post('/business-os/transit/manifests/board-ticket', {
+      'bookingRef': bookingRef,
+      'code': code,
+    }, headers: _headers);
+    return [for (final s in _rows(_ok(res.body), 'seats')) '${s['seatId']}'];
+  }
+
+  Future<RideTripReport> report(String tripId) async {
+    final b = await _get('/business-os/transit/trips/${_id(tripId)}/report');
+    return RideTripReport.fromJson(_part(b, 'report'));
+  }
+
+  Future<List<FleetVehicle>> fleet() async {
+    final b = await _get('/business-os/transit/fleet');
+    return _rows(b, 'fleet').map(FleetVehicle.fromJson).toList();
+  }
+}
+
+/// A sale that was sent and got no clear answer.
+typedef UnsureSale = ({String tripId, List<String> seats, String buyerName});
+
+/// The counter's sale in progress. It outlives the Seats view, so changing
+/// tab never loses a ticket or a sale whose outcome is not known yet.
+class RideCounterDesk extends ChangeNotifier {
+  bool working = false;
+
+  /// Why the server refused, or what a check found. Nothing was sold.
+  String? problem;
+  CounterTicket? ticket;
+  UnsureSale? unsure;
+
+  /// What the last check of [unsure] found; null before one.
+  String? checkNote;
+
+  /// The seats of [unsure] show sold: the worker may close it.
+  bool unsureSold = false;
+  bool _gone = false;
+
+  @override
+  void dispose() {
+    _gone = true;
+    super.dispose();
+  }
+
+  void _tell() {
+    if (!_gone) notifyListeners();
+  }
+
+  Future<void> sell(
+    RideLiveService svc, {
+    required String tripId,
+    required List<String> seats,
+    required String buyerName,
+    required String buyerPhone,
+    required int total,
+  }) async {
+    if (working || unsure != null || ticket != null) return;
+    working = true;
+    problem = null;
+    _tell();
+    try {
+      ticket = await svc.sellForCash(
+        tripId: tripId,
+        seats: seats,
+        buyerName: buyerName,
+        buyerPhone: buyerPhone,
+        total: total,
+      );
+    } catch (e) {
+      if (rideOutcomeUnknown(e)) {
+        unsure = (
+          tripId: tripId,
+          seats: List.unmodifiable(seats),
+          buyerName: buyerName,
+        );
+        unsureSold = false;
+        checkNote = null;
+      } else {
+        problem = '${(e as ApiException).message} Nothing was sold.';
+      }
+    }
+    working = false;
+    _tell();
+  }
+
+  /// Asks the server what became of [unsure]. [canSeeManifest] is whether this
+  /// worker may read the passenger list, which can return the ticket itself.
+  Future<void> check(
+    RideLiveService svc, {
+    required bool canSeeManifest,
+  }) async {
+    final u = unsure;
+    if (u == null || working) return;
+    working = true;
+    _tell();
+    try {
+      if (canSeeManifest) {
+        final id = await svc.findCounterSale(
+          tripId: u.tripId,
+          seats: u.seats,
+          buyerName: u.buyerName,
+        );
+        if (id != null) ticket = await svc.ticket(id);
+      }
+      if (ticket != null) {
+        unsure = null;
+        checkNote = null;
+      } else {
+        final map = await svc.seats(u.tripId);
+        final sold = u.seats.any((id) => map.seat(id)?.sold ?? false);
+        if (u.seats.any((id) {
+          final seat = map.seat(id);
+          return seat == null || (!seat.free && !seat.sold);
+        })) {
+          unsureSold = false;
+          checkNote =
+              'The server could not confirm every seat. Check again before taking more cash.';
+        } else if (sold) {
+          unsureSold = true;
+          checkNote =
+              'A seat in this sale now shows sold, but this phone has no ticket for it. Ask a manager to check the passenger list for ${u.buyerName} before you take any more cash.';
+        } else {
+          unsure = null;
+          checkNote = null;
+          problem =
+              'The server shows no sale for seat ${u.seats.join(', ')}. You can sell again: a seat already sold is refused.';
+        }
+      }
+    } catch (_) {
+      checkNote = 'The check did not get through. Try again with a signal.';
+    }
+    working = false;
+    _tell();
+  }
+
+  /// Ready for the next buyer. An unknown sale stays until it is checked.
+  void next() {
+    if (working || (unsure != null && !unsureSold)) return;
+    ticket = null;
+    unsure = null;
+    unsureSold = false;
+    checkNote = null;
+    problem = null;
+    _tell();
+  }
+}
+
+final rideLiveServiceProvider = Provider<RideLiveService>(
+  (ref) => RideLiveService(
+    ref.watch(apiClientProvider),
+    workplaceId: ref.watch(rideWorkplaceProvider),
+  ),
+);
+
+final counterTripsProvider = FutureProvider.autoDispose<List<CounterTrip>>(
+  (ref) => ref.watch(rideLiveServiceProvider).counterTrips(DateTime.now()),
+);
+
+final counterSeatsProvider = FutureProvider.autoDispose
+    .family<CounterSeatMap, String>(
+      (ref, id) => ref.watch(rideLiveServiceProvider).seats(id),
+    );
+
+final rideReportProvider = FutureProvider.autoDispose
+    .family<RideTripReport, String>(
+      (ref, id) => ref.watch(rideLiveServiceProvider).report(id),
+    );
+
+final rideFleetProvider = FutureProvider.autoDispose<List<FleetVehicle>>(
+  (ref) => ref.watch(rideLiveServiceProvider).fleet(),
+);
