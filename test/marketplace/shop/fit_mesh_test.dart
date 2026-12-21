@@ -14,6 +14,24 @@ double length(Ring r) {
 void main() {
   for (final (i, name) in fitShapes.indexed) {
     test(
+      'The $name ruler starts on the illustrated dimensions without filling the profile',
+      () {
+        final profile = <String, int>{};
+        final mesh = fitMesh(profile, i);
+        for (final (point, level) in [
+          ('Bust or chest', 10),
+          ('Waist', 18),
+          ('Hips', 26),
+        ]) {
+          expect(
+            length(mesh['Trunk']![level]) * 10,
+            closeTo(fitExample(point, i), .01),
+          );
+        }
+        expect(profile, isEmpty);
+      },
+    );
+    test(
       '$name respects measured tape lines and keeps unset points private',
       () {
         final values = Map.unmodifiable(<String, int>{

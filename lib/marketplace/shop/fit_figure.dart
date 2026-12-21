@@ -1,3 +1,4 @@
+import 'fit_study.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -7,11 +8,13 @@ class FitFigure extends StatefulWidget {
   const FitFigure({
     super.key,
     required this.point,
+    this.readout,
     required this.values,
     required this.shape,
     required this.onShape,
   });
   final String point;
+  final String? readout;
   final Map<String, int> values;
   final int shape;
   final ValueChanged<int> onShape;
@@ -20,8 +23,8 @@ class FitFigure extends StatefulWidget {
 }
 
 class _FitFigureState extends State<FitFigure> {
-  double yaw = 0;
-  bool full = false;
+  double yaw = .43;
+  bool full = true, turning = false;
   late FitMesh mesh;
   @override
   void initState() {
@@ -76,13 +79,29 @@ class _FitFigureState extends State<FitFigure> {
           child: GestureDetector(
             key: const Key('fit-turn'),
             behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart: feet
+                ? null
+                : (_) => setState(() => turning = true),
+            onHorizontalDragEnd: feet
+                ? null
+                : (_) => setState(() => turning = false),
+            onHorizontalDragCancel: feet
+                ? null
+                : () => setState(() => turning = false),
             onHorizontalDragUpdate: feet
                 ? null
                 : (d) => setState(() => yaw += d.delta.dx * .018),
             child: RepaintBoundary(
               child: CustomPaint(
                 key: const Key('fit-figure'),
-                size: Size(double.infinity, feet ? 205 : 252),
+                size: Size(
+                  480,
+                  feet
+                      ? 205
+                      : full
+                      ? 392
+                      : 322,
+                ),
                 painter: _Sketch(
                   mesh,
                   widget.point,
@@ -90,6 +109,10 @@ class _FitFigureState extends State<FitFigure> {
                   full,
                   feet,
                   colors,
+                  widget.readout,
+                  turning
+                      ? 1.0
+                      : MediaQuery.devicePixelRatioOf(context).clamp(1.5, 2.0),
                 ),
               ),
             ),
@@ -108,8 +131,12 @@ class _FitFigureState extends State<FitFigure> {
                 child: const Text('Side'),
               ),
               TextButton(
-                onPressed: () => setState(() => full = !full),
-                child: Text(full ? 'Zoom in' : 'Full body'),
+                onPressed: () => setState(() => full = true),
+                child: const Text('Full body'),
+              ),
+              TextButton(
+                onPressed: () => setState(() => full = false),
+                child: const Text('Detail'),
               ),
             ],
           ),
@@ -131,12 +158,16 @@ class _Sketch extends CustomPainter {
     this.full,
     this.feet,
     this.colors,
+    this.readout,
+    this.density,
   );
   final FitMesh mesh;
   final String point;
   final double yaw;
   final bool full, feet;
   final ColorScheme colors;
+  final double density;
+  final String? readout;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -182,7 +213,11 @@ class _Sketch extends CustomPainter {
     final scale = math.min(size.height / span, size.width / (width * 2 + 10));
     Offset project(Vertex3 p) => Offset(
       size.width / 2 + (feet ? -p.$1 : p.$1 * c + p.$3 * s) * scale,
-      size.height / 2 + (feet ? footCenter - p.$3 : p.$2 - center) * scale,
+      size.height / 2 +
+          (feet
+                  ? footCenter - p.$3
+                  : p.$2 - center + .09 * (p.$3 * c - p.$1 * s)) *
+              scale,
     );
     double depth(Vertex3 p) => feet ? -p.$2 : p.$3 * c - p.$1 * s;
     final line = Paint()
@@ -190,29 +225,19 @@ class _Sketch extends CustomPainter {
       ..strokeCap = StrokeCap.round;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    for (double x = size.width / 2; x < size.width; x += scale * 10) {
-      for (final dx in {x, size.width - x}) {
+    if (full && !feet && size.width >= 260) {
+      final x = size.width * .075;
+      for (int i = 0; i <= 40; i++) {
+        final y = size.height * (.05 + .9 * i / 40);
         canvas.drawLine(
-          Offset(dx, 0),
-          Offset(dx, size.height),
+          Offset(x, y),
+          Offset(x + (i % 5 == 0 ? 10 : 4), y),
           line
-            ..color = ink.withValues(alpha: .055)
-            ..strokeWidth = .7,
+            ..color = ink.withValues(alpha: i % 5 == 0 ? .4 : .15)
+            ..strokeWidth = .75,
         );
       }
     }
-    final parts = mesh.entries.toList();
-    double order(MapEntry<String, List<Ring>> p) {
-      if (!feet && p.key.endsWith('foot')) return -40;
-      if (p.key == 'Neck') return -100;
-      if (p.key == 'Head') return 100;
-      if (p.key == 'Trunk') return 2;
-      if (p.key.endsWith('leg')) return -5 - p.value.first.first.$1 * s;
-      final r = p.value[p.value.length ~/ 2];
-      return depth(r.first) * .5 + depth(r[r.length ~/ 2]) * .5;
-    }
-
-    parts.sort((a, b) => order(a).compareTo(order(b)));
     void stroke(List<Offset> pts, Color color, double weight) {
       if (pts.length < 2) return;
       canvas.drawPath(
@@ -223,102 +248,19 @@ class _Sketch extends CustomPainter {
       );
     }
 
-    for (final part in parts) {
-      final rings = part.value;
-      final projected = [for (final ring in rings) ring.map(project).toList()];
-      final left = <Offset>[], right = <Offset>[];
-      for (final r in projected) {
-        left.add(r.reduce((a, b) => a.dx < b.dx ? a : b));
-        right.add(r.reduce((a, b) => a.dx > b.dx ? a : b));
-      }
-      final surface = [...left, ...right.reversed];
-      if (!feet && (part.key.endsWith('foot') || part.key.contains('toe'))) {
-        surface.clear();
-        // The foot mesh runs heel to toe. Use its upper and lower edges in elevation.
-        surface.addAll(
-          projected.map((r) => r.reduce((a, b) => a.dy < b.dy ? a : b)),
-        );
-        surface.addAll(
-          projected.reversed.map(
-            (r) => r.reduce((a, b) => a.dy > b.dy ? a : b),
-          ),
-        );
-      }
-      final path = Path()..addPolygon(surface, true);
-      final box = path.getBounds();
-      if (box.isEmpty || !box.overlaps(Offset.zero & size)) continue;
-      final shading = LinearGradient(
-        colors: [
-          for (final t in [.14, .025, .0, .08, .22]) Color.lerp(paper, ink, t)!,
-        ],
-      );
-      canvas.drawPath(path, Paint()..shader = shading.createShader(box));
-      canvas.drawPath(
-        path,
-        line
-          ..color = ink.withValues(alpha: .64)
-          ..strokeWidth = .95,
-      );
-      if (feet || part.key.endsWith('foot') || rings.first.length < 15) {
-        continue;
-      }
-      canvas.save();
-      canvas.clipPath(path);
-      final n = rings.first.length;
-      final front = (-yaw * n / (2 * math.pi)).round();
-      for (final k in [0, n ~/ 8, -(n ~/ 8)]) {
-        final index = (front + k) % n;
-        stroke(
-          [for (final r in projected) r[index]],
-          ink.withValues(alpha: k == 0 ? .29 : .13),
-          .65,
-        );
-      }
-      for (int i = 2; i < rings.length; i += 4) {
-        stroke(
-          [
-            for (int j = -n ~/ 4; j <= n ~/ 4; j++)
-              projected[i][(j + front) % n],
-          ],
-          ink.withValues(alpha: .18),
-          .65,
-        );
-      }
-      if (part.key == 'Trunk' && c > 0) {
-        // Connect surface landmarks along the clavicle, ribs and pelvis.
-        for (final side in [-1, 1]) {
-          for (final knots in const [
-            [(3, 0), (3, 2), (2, 4), (2, 6)],
-            [(6, 1), (9, 1), (12, 2), (13, 4), (12, 6), (9, 7)],
-            [(14, 5), (15, 4), (17, 3), (20, 3), (23, 4)],
-            [(21, 6), (23, 5), (26, 3), (29, 2), (31, 0)],
-          ]) {
-            final pts = <Offset>[];
-            for (final (row, col) in knots) {
-              if (math.cos(yaw + side * col * 2 * math.pi / n) > 0) {
-                pts.add(projected[row][(side * col) % n]);
-              }
-            }
-            if (pts.length < 2) continue;
-            final trace = Path()..moveTo(pts.first.dx, pts.first.dy);
-            for (int i = 1; i < pts.length; i++) {
-              final a = pts[i],
-                  b = i + 1 < pts.length ? (a + pts[i + 1]) / 2 : a;
-              trace.quadraticBezierTo(a.dx, a.dy, b.dx, b.dy);
-            }
-            canvas.drawPath(
-              trace,
-              line
-                ..color = ink.withValues(alpha: .35 * c)
-                ..strokeWidth = .9,
-            );
-          }
-        }
-      }
-      canvas.restore();
-    }
+    drawFitStudy(
+      canvas,
+      size,
+      mesh,
+      project,
+      depth,
+      scale,
+      point,
+      colors,
+      density,
+    );
     Offset middle(Ring r) => (project(r.first) + project(r[r.length ~/ 2])) / 2;
-    final accent = colors.primary;
+    const accent = Color(0xffdc620e);
     void tape(List<Offset> pts) {
       stroke(pts, paper, 5);
       stroke(pts, accent, 3);
@@ -349,20 +291,43 @@ class _Sketch extends CustomPainter {
     } else if (point == 'Inside leg') {
       final r = mesh['Left leg']!;
       tape([project((0, 90, 0)), project((0, r[24].first.$2, 0))]);
-    } else {
-      final r = switch (point) {
-        'Thigh' => mesh['Left leg']![6],
+    }
+    if (readout != null && full && !feet && size.width >= 258) {
+      final anchor = switch (point) {
         'Upper arm' => arm![10],
-        'Waist' => mesh['Trunk']![18],
+        'Arm length' => arm![14],
+        'Shoulder breadth' => arm![2],
+        'Thigh' => mesh['Left leg']![6],
+        'Inside leg' => mesh['Left leg']![14],
         'Hips' => mesh['Trunk']![26],
+        'Waist' => mesh['Trunk']![18],
         _ => mesh['Trunk']![10],
       };
-      final n = r.length, front = (-yaw * n / (2 * math.pi)).round();
-      tape([
-        for (int i = -n ~/ 4; i <= n ~/ 4; i++)
-          project(r[(front + i) % n]) +
-              Offset(0, 3 * math.cos(i * 2 * math.pi / n)),
-      ]);
+      final start = anchor.map(project).reduce((a, b) => a.dx > b.dx ? a : b);
+      final text = TextPainter(
+        text: TextSpan(
+          text: readout,
+          style: TextStyle(
+            color: colors.brightness == Brightness.dark
+                ? const Color(0xffffae70)
+                : const Color(0xffa94100),
+            fontFamily: 'serif',
+            fontSize: 15,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final end = Offset(size.width - text.width - 2, start.dy - 26);
+      if (end.dx > start.dx + 12) {
+        stroke(
+          [start, Offset(end.dx - 12, end.dy), end - const Offset(3, 0)],
+          accent,
+          1,
+        );
+        canvas.drawCircle(start, 2.4, Paint()..color = accent);
+        text.paint(canvas, end - Offset(0, text.height / 2));
+      }
+      text.dispose();
     }
     canvas.restore();
   }
@@ -373,5 +338,7 @@ class _Sketch extends CustomPainter {
       point != old.point ||
       yaw != old.yaw ||
       full != old.full ||
+      readout != old.readout ||
+      density != old.density ||
       colors != old.colors;
 }

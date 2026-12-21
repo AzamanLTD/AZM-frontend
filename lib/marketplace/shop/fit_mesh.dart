@@ -7,28 +7,45 @@ typedef Ring = List<Vertex3>;
 typedef FitMesh = Map<String, List<Ring>>;
 const fitShapes = ['Balanced', 'Broad', 'Curved', 'Full'];
 
+/// Example positions for the ruler and the figure, in millimetres. They
+/// never enter the saved profile or the merchant size comparison.
+int fitExample(String point, int shape) {
+  final (chest, waist, hips, shoulder) = const [
+    (940, 760, 1000, 380),
+    (1080, 870, 990, 460),
+    (990, 730, 1120, 380),
+    (1200, 1070, 1280, 430),
+  ][shape];
+  return switch (point) {
+    'Bust or chest' => chest,
+    'Waist' => waist,
+    'Hips' => hips,
+    'Shoulder breadth' => shoulder,
+    'Arm length' => 560,
+    'Upper arm' => 320,
+    'Inside leg' => 780,
+    'Thigh' => 560,
+    'Foot width' => 96,
+    'Left foot' || 'Right foot' => 250,
+    _ => throw ArgumentError.value(point, 'point'),
+  };
+}
+
 FitMesh fitMesh(Map<String, int> mm, int shape, {bool feet = false}) {
   final result = <String, List<Ring>>{};
-  double point(String label, double fallback, double low, double high) =>
-      ((mm[label] ?? fallback * 10) / 10).clamp(low, high);
-  // Only fill in the illustration. Never write a preset to the profile.
-  final (bustRef, waistRef, hipRef, shoulderRef) = const [
-    (94.0, 76.0, 100.0, 38.0),
-    (108.0, 87.0, 99.0, 46.0),
-    (99.0, 73.0, 112.0, 38.0),
-    (120.0, 107.0, 128.0, 43.0),
-  ][shape];
-  final chest = point('Bust or chest', bustRef, 45, 200),
-      waist = point('Waist', waistRef, 40, 200),
-      hips = point('Hips', hipRef, 48, 200),
-      inseam = point('Inside leg', 78, 54, 120),
-      arm = point('Arm length', 56, 30, 95),
-      shoulder = point('Shoulder breadth', shoulderRef, 24, 68),
-      thigh = point('Thigh', 56, 20, 105),
-      upperArm = point('Upper arm', 32, 14, 65),
-      left = point('Left foot', 25, 8, 40),
-      right = point('Right foot', 25, 8, 40),
-      width = point('Foot width', 9.6, 3, 18);
+  double point(String label, double low, double high) =>
+      ((mm[label] ?? fitExample(label, shape)) / 10).clamp(low, high);
+  final chest = point('Bust or chest', 45, 200),
+      waist = point('Waist', 40, 200),
+      hips = point('Hips', 48, 200),
+      inseam = point('Inside leg', 54, 120),
+      arm = point('Arm length', 30, 95),
+      shoulder = point('Shoulder breadth', 24, 68),
+      thigh = point('Thigh', 20, 105),
+      upperArm = point('Upper arm', 14, 65),
+      left = point('Left foot', 8, 40),
+      right = point('Right foot', 8, 40),
+      width = point('Foot width', 3, 18);
   final (depth, bust, mass) = const [
     (1.0, .6, 1.0),
     (1.05, .08, 1.12),
@@ -46,7 +63,7 @@ FitMesh fitMesh(Map<String, int> mm, int shape, {bool feet = false}) {
       S = shoulder / 2 - 1.2,
       L = 90.0 + inseam,
       leg = math.max(5.5, H * .46),
-      A = math.max(S + 6, math.max(W, H) + 7);
+      A = math.max(S + 4, math.max(W, H) + 5.8);
   final elbow =
       30 +
       math.sqrt(
@@ -206,8 +223,8 @@ FitMesh fitMesh(Map<String, int> mm, int shape, {bool feet = false}) {
   ]);
   part("Trunk", [
     [24, 0, -1, 5, 5],
-    [26.5, 0, -1, S * 0.53, 6.8],
-    [29, 0, -1, S * 0.91, 8.8],
+    [26.5, 0, -1, S * 0.48, 6.8],
+    [29.9, 0, -1, S * 0.92, 8.8],
     [33, 0, -1, S + 1.2, 10.4],
     [40, 0, 0, C * 0.96, C * 0.67 * depth],
     [46, 0, 0, C, C * 0.74 * depth],
@@ -219,7 +236,7 @@ FitMesh fitMesh(Map<String, int> mm, int shape, {bool feet = false}) {
     [74, 0, -0.35, W * 0.21 + H * 0.75, W * 0.18 + H * 0.54 * depth],
     [78, 0, -0.7, H * 0.97, H * 0.7 * depth],
     [82, 0, -1, H, H * 0.72 * depth],
-    [86, 0, -0.8, H * 0.88, H * 0.59 * depth],
+    [86, 0, -0.8, H * 0.94, H * 0.59 * depth],
     [89, 0, 0, H * 0.47, 6.8],
     [92, 0, 0, 2, 2],
   ], torso: true);
@@ -235,17 +252,17 @@ FitMesh fitMesh(Map<String, int> mm, int shape, {bool feet = false}) {
 
     final a = S + 1.3;
     limb("arm", [
-      [28.4, a - 1, -1, 1, 1],
-      [30, a - 0.1, -1, 4 * b, 4.5 * b],
-      [34, a + 0.45, -1, 5.5 * b, 6.1 * b],
-      [38, a + (A - a) * 0.23, -0.4, 5.35 * b, 6 * b],
+      [29.3, a - 2, -1, 1.7, 1.2],
+      [30, a - 0.1, -1, 2.55 * b, 3.3 * b],
+      [34.5, a + 0.1, -1, 5.25 * b, 6.1 * b],
+      [38, a + (A - a) * 0.23, -0.4, 5.12 * b, 6 * b],
       [43, a + (A - a) * 0.39, 0, 4.85 * b, 5 * b],
       [48, a + (A - a) * 0.59, 0, 4.75 * b, 5.2 * b],
       [58, A, -1, 3.6 * b, 4.1 * b],
       [61, A + 0.5, -1, 3.45 * b, 3.8 * b],
       [66, A + 1, 0, 4 * b, 4.4 * b],
       [73, A + 2, 1, 3.2 * b, 3.6 * b],
-      [82, A + 3, 2, 2.25 * b, 2.6 * b],
+      [82, A + 3, 2, 2.35 * b, 2.6 * b],
       [85, A + 3, 2, 2.2 * b, 2.6 * b],
     ]);
     limb("palm", [
@@ -259,23 +276,23 @@ FitMesh fitMesh(Map<String, int> mm, int shape, {bool feet = false}) {
       limb("finger $f", [
         [91, A + 2.7, z, 1, 0.96],
         [95, A + 2.3, z, 0.84, 0.82],
-        [end, A + 1.4, z - 0.5, 0.64, 0.65],
-        [end + 0.6, A + 1.3, z - 0.5, 0.12, 0.12],
+        [end, A + 1.7 + f * .19, z - 0.5, 0.64, 0.65],
+        [end + 0.6, A + 1.6 + f * .19, z - 0.5, 0.12, 0.12],
       ]);
     }
     limb("thumb", [
       [86, A + 2, 4, 1.3, 1.3],
-      [90, A + 1, 5.4, 1.1, 1.1],
-      [94, A + 0.2, 5.9, 0.7, 0.8],
-      [94.5, A + 0.2, 5.9, 0.1, 0.1],
+      [90, A + .55, 5.4, 1.1, 1.1],
+      [94, A - .5, 5.9, 0.7, 0.8],
+      [94.5, A - .5, 5.9, 0.1, 0.1],
     ]);
-    final K = 90 + inseam * 0.48, F = H * 0.48 + 1.5, T = H * 0.49;
+    final K = 90 + inseam * 0.48, F = H * 0.36 + 1.4, T = H * .49;
     limb("leg", [
       [76, T, -1, leg * 0.55, 7],
       [81, T, -1, leg * 0.99, 9.6],
-      [86, T + 0.15, 0, leg * 1.05, 10.5 * mass],
-      [93, T + 0.14, 0.35, leg * 1.065, 10.1 * mass],
-      [101, T + 0.19, 0.85, leg * 0.98, 9.7 * mass],
+      [86, T + .35, 0, leg * 1.11, 10.5 * mass],
+      [93, T + .32, 0.35, leg * 1.065, 10.1 * mass],
+      [101, T - 0.45, 0.85, leg * 0.98, 9.7 * mass],
       [K - 12, F - 0.9, 1.4, leg * 0.74, 7.5],
       [K - 4, F, 1, 5.2, 5.8],
       [K, F, 1.3, 4.9, 5.5],

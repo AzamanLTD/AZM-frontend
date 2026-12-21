@@ -10,6 +10,7 @@ import 'package:azaman/config.dart';
 import 'package:azaman/providers/auth_provider.dart';
 
 import 'fit_figure.dart';
+import 'fit_ruler.dart';
 import 'fit_mesh.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -307,7 +308,9 @@ class _FitState extends ConsumerState<_FitPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final ink = theme.colorScheme.onSurface;
-    final accent = theme.colorScheme.primary;
+    final accent = theme.brightness == Brightness.dark
+        ? const Color(0xffffa354)
+        : const Color(0xffad420a);
     final current = _mm[_point];
     final (lo, hi) = switch (_point) {
       'Foot width' => (30, 180),
@@ -328,7 +331,25 @@ class _FitState extends ConsumerState<_FitPage> {
               : _mm['Right foot']!)
         : null;
     return Scaffold(
-      appBar: AppBar(title: const Text('My sizes')),
+      appBar: AppBar(
+        centerTitle: true,
+        title: const Text(
+          'My sizes',
+          style: TextStyle(
+            fontFamily: 'serif',
+            fontStyle: FontStyle.italic,
+            fontSize: 24,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: changed || !_loaded || _busy || _invalid != null
+                ? null
+                : () => _save(),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: changed
             ? const Center(child: Text('Account changed. Reopen your sizes.'))
@@ -342,13 +363,6 @@ class _FitState extends ConsumerState<_FitPage> {
                     if (!_loaded && !_busy)
                       TextButton(onPressed: _load, child: const Text('Retry')),
                     if (_loaded) ...[
-                      Text(
-                        'What are you shopping for?',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
                       LayoutBuilder(
                         builder: (context, box) => Wrap(
                           spacing: 8,
@@ -356,29 +370,50 @@ class _FitState extends ConsumerState<_FitPage> {
                           children: [
                             for (final c in FitCategory.values)
                               SizedBox(
-                                width: (box.maxWidth - 8) / 2,
+                                width:
+                                    box.maxWidth >= 318 &&
+                                        MediaQuery.textScalerOf(
+                                              context,
+                                            ).scale(14) <=
+                                            15
+                                    ? (box.maxWidth - 24) / 4
+                                    : (box.maxWidth - 8) / 2,
                                 child: Semantics(
                                   selected: c == _category,
-                                  child: OutlinedButton(
-                                    style: OutlinedButton.styleFrom(
+                                  child: TextButton(
+                                    style: TextButton.styleFrom(
                                       minimumSize: const Size(48, 48),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
+                                      padding: EdgeInsets.zero,
+                                      shape: const RoundedRectangleBorder(),
+                                      foregroundColor: ink,
+                                      textStyle: const TextStyle(
+                                        fontFamily: 'serif',
                                       ),
-                                      side: BorderSide(
-                                        color: c == _category
-                                            ? accent
-                                            : theme.dividerColor,
-                                      ),
-                                      foregroundColor: c == _category
-                                          ? theme.colorScheme.onPrimary
-                                          : ink,
-                                      backgroundColor: c == _category
-                                          ? accent
-                                          : Colors.transparent,
                                     ),
                                     onPressed: () => _changePoint(c, 0),
-                                    child: Text(c.label),
+                                    child: Container(
+                                      alignment: Alignment.center,
+                                      constraints: const BoxConstraints(
+                                        minHeight: 48,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        border: Border(
+                                          bottom: BorderSide(
+                                            color: c == _category
+                                                ? accent
+                                                : theme.dividerColor,
+                                            width: c == _category ? 2 : .5,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        c.label,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontFamily: 'serif',
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -386,132 +421,128 @@ class _FitState extends ConsumerState<_FitPage> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: ink.withValues(alpha: .05),
-                          borderRadius: BorderRadius.circular(24),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            children: [
-                              Wrap(
-                                spacing: 8,
-                                children: [
-                                  for (final (i, name)
-                                      in _category.points.indexed)
-                                    ChoiceChip(
-                                      label: Text(name),
-                                      showCheckmark: false,
-                                      selected: i == _index,
-                                      onSelected: (_) =>
-                                          _changePoint(_category, i),
-                                    ),
-                                ],
-                              ),
-                              FitFigure(
-                                point: _point,
-                                values: Map.of(_mm),
-                                shape: _shape,
-                                onShape: (shape) =>
-                                    setState(() => _shape = shape),
-                              ),
-                              Text(
-                                _guides[_point]!,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  height: 1.35,
+                      FitFigure(
+                        point: _point,
+                        readout: current == null || _invalid != null
+                            ? null
+                            : '${_input.text} $_unit',
+                        values: Map.of(_mm),
+                        shape: _shape,
+                        onShape: (shape) => setState(() => _shape = shape),
+                      ),
+                      const Divider(height: 1),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        key: ValueKey(_category),
+                        child: Row(
+                          spacing: 8,
+                          children: [
+                            for (final (i, name) in _category.points.indexed)
+                              Semantics(
+                                selected: i == _index,
+                                child: TextButton(
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: i == _index ? accent : ink,
+                                    minimumSize: const Size(48, 48),
+                                  ),
+                                  child: Text(name),
+                                  onPressed: () => _changePoint(_category, i),
                                 ),
                               ),
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextField(
-                                      key: const Key('measure-value'),
-                                      controller: _input,
-                                      onChanged: _typed,
-                                      keyboardType:
-                                          const TextInputType.numberWithOptions(
-                                            decimal: true,
-                                          ),
-                                      decoration: InputDecoration(
-                                        labelText: _point,
-                                        hintText: '\u2014',
-                                        suffixText: _unit,
-                                        errorText: _invalid,
-                                        errorMaxLines: 2,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  for (final unit in ['cm', 'in'])
-                                    TextButton(
-                                      style: TextButton.styleFrom(
-                                        minimumSize: const Size(48, 48),
-                                        backgroundColor: unit == _unit
-                                            ? accent.withValues(alpha: .16)
-                                            : null,
-                                      ),
-                                      onPressed: () => setState(() {
-                                        if (_invalid == null) {
-                                          _inches = unit == 'in';
-                                          _sync();
-                                        }
-                                      }),
-                                      child: Text(
-                                        unit == 'in' ? 'Inches' : 'cm',
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              Row(
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Decrease',
-                                    onPressed: current == null || current <= 1
-                                        ? null
-                                        : () => _set(current - 1),
-                                    icon: const Icon(HugeIconsStroke.minusSign),
-                                  ),
-                                  Expanded(
-                                    child: Slider(
-                                      min: low.toDouble(),
-                                      max: high.toDouble(),
-                                      value: (current ?? low).toDouble(),
-                                      semanticFormatterCallback: (v) =>
-                                          current == null
-                                          ? 'Not set'
-                                          : '${(v / _scale).toStringAsFixed(2)} $_unit',
-                                      onChanged: (v) => _set(v.round()),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Increase',
-                                    onPressed:
-                                        current == null || current >= 9999
-                                        ? null
-                                        : () => _set(current + 1),
-                                    icon: const Icon(HugeIconsStroke.plusSign),
-                                  ),
-                                ],
-                              ),
-                              TextButton(
-                                onPressed: () => _set(null),
-                                child: Text(
-                                  current == null
-                                      ? 'Slide or type a value in $_unit'
-                                      : 'Clear this measurement',
-                                ),
-                              ),
-                              if (_category == FitCategory.shoes &&
-                                  longest != null)
-                                Text(
-                                  'Longer foot: ${(longest / _scale).toStringAsFixed(2)} $_unit',
-                                ),
-                            ],
-                          ),
+                          ],
                         ),
                       ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const Key('measure-value'),
+                              controller: _input,
+                              onChanged: _typed,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              decoration: InputDecoration(
+                                labelText: _point,
+                                hintText: '\u2014',
+                                suffixText: _unit,
+                                errorText: _invalid,
+                                errorMaxLines: 2,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          for (final unit in ['cm', 'in'])
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                                backgroundColor: unit == _unit
+                                    ? accent.withValues(alpha: .16)
+                                    : null,
+                              ),
+                              onPressed: () => setState(() {
+                                if (_invalid == null) {
+                                  _inches = unit == 'in';
+                                  _sync();
+                                }
+                              }),
+                              child: Text(unit == 'in' ? 'Inches' : 'cm'),
+                            ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          IconButton(
+                            tooltip: 'Decrease',
+                            onPressed: current == null || current <= 1
+                                ? null
+                                : () => _set(current - 1),
+                            icon: const Icon(HugeIconsStroke.minusSign),
+                          ),
+                          Expanded(
+                            child: FitRuler(
+                              key: ValueKey(_point),
+                              mm: current,
+                              origin: fitExample(_point, _shape),
+                              inches: _inches,
+                              low: low,
+                              high: high,
+                              ink: accent,
+                              onChanged: _set,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Increase',
+                            onPressed: current == null || current >= 9999
+                                ? null
+                                : () => _set(current + 1),
+                            icon: const Icon(HugeIconsStroke.plusSign),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        _guides[_point]!,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontFamily: "serif",
+                          fontStyle: FontStyle.italic,
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextButton(
+                        onPressed: () => _set(null),
+                        child: Text(
+                          current == null
+                              ? 'Slide or type a value in $_unit'
+                              : 'Clear this measurement',
+                        ),
+                      ),
+                      if (_category == FitCategory.shoes && longest != null)
+                        Text(
+                          'Longer foot: ${(longest / _scale).toStringAsFixed(2)} $_unit',
+                        ),
                       if (_category != FitCategory.shoes) ...[
                         const SizedBox(height: 14),
                         const Text('Preferred fit'),
