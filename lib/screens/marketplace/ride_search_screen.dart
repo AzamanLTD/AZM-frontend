@@ -19,6 +19,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/marketplace/ride_recent_searches.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 
@@ -46,6 +47,11 @@ class RideSearchScreen extends ConsumerStatefulWidget {
 class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
   late RideQuery _query;
 
+  /// The one operator the "every operator" board is narrowed to, or null for
+  /// any operator (the default). Only ever set on the every-operator board;
+  /// an operator's own page is already a single operator.
+  String? _operatorFilter;
+
   @override
   void initState() {
     super.initState();
@@ -56,6 +62,36 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
       day: DateTime(now.year, now.month, now.day),
       businessProfileId: widget.businessProfileId,
     );
+  }
+
+  /// The query the board actually asks for: [_query], narrowed to the chosen
+  /// operator when one is picked on the every-operator board. The from / to /
+  /// day selection is carried through unchanged.
+  RideQuery get _effectiveQuery {
+    final op = _operatorFilter;
+    if (op == null || widget.businessProfileId != null) return _query;
+    return RideQuery(
+      from: _query.from,
+      to: _query.to,
+      day: _query.day,
+      businessProfileId: op,
+    );
+  }
+
+  void _setOperator(String? id) {
+    if (_operatorFilter == id) return;
+    setState(() => _operatorFilter = id);
+  }
+
+  void _applyRecent(RideRecentSearch recent) {
+    setState(() {
+      _query = RideQuery(
+        from: recent.from,
+        to: recent.to,
+        day: _query.day,
+        businessProfileId: _query.businessProfileId,
+      );
+    });
   }
 
   Future<void> _pick({required bool from}) async {
@@ -77,8 +113,15 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
     });
   }
 
-  void _open(RideDeparture d) =>
-      context.push('/marketplace/transit/${d.id}/seats');
+  void _open(RideDeparture d) {
+    // Opening a departure is the intentional search worth remembering (not the
+    // towns tapped while browsing). The record is a no-op when nobody is
+    // signed in or when neither end is set.
+    ref
+        .read(rideRecentSearchesProvider.notifier)
+        .record(RideRecentSearch(from: _query.from, to: _query.to));
+    context.push('/marketplace/transit/${d.id}/seats');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -86,7 +129,24 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
     final upper = homePanelColors(theme);
     final lower = homeLowerColors(theme);
     final lowerFill = homeLowerFill(theme.colors.isDark, theme.cardVariant);
-    final days = ref.watch(rideDaysProvider(_query)).valueOrNull;
+    final effective = _effectiveQuery;
+    final days = ref.watch(rideDaysProvider(effective)).valueOrNull;
+
+    // Recent roads are offered only on the every-operator board, and only once
+    // somebody is signed in (the provider keeps them per account).
+    final recents = widget.businessProfileId == null
+        ? ref.watch(rideRecentSearchesProvider)
+        : const <RideRecentSearch>[];
+
+    // The operator choices are the operators already on today's board, read
+    // from the unnarrowed day so the picker keeps every operator even while
+    // one is selected. No extra request when nothing is narrowed: it is the
+    // same provider the list already watches.
+    final operators = widget.businessProfileId == null
+        ? rideOperatorsOf(
+            ref.watch(rideDeparturesProvider(_query)).valueOrNull ?? const [],
+          )
+        : const <RideOperator>[];
     final strip =
         days ??
         [
@@ -180,6 +240,26 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
                               setState(() => _query = _query.swapped()),
                         ),
                       ),
+                      if (recents.isNotEmpty)
+                        _RideRecentRow(
+                          recents: recents,
+                          colors: upper,
+                          onPick: _applyRecent,
+                          onClear: () async {
+                            final cleared = await ref
+                                .read(rideRecentSearchesProvider.notifier)
+                                .clear();
+                            if (!cleared && context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Could not clear your routes. Try again.',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                        ),
                       RideDateStrip(
                         days: strip,
                         selected: _query.day,
@@ -187,6 +267,13 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
                         onSelect: (d) =>
                             setState(() => _query = _query.copyWith(day: d)),
                       ),
+                      if (operators.length > 1 || _operatorFilter != null)
+                        _RideOperatorRow(
+                          operators: operators,
+                          selected: _operatorFilter,
+                          colors: upper,
+                          onSelect: _setOperator,
+                        ),
                       const SizedBox(height: 16),
                     ],
                   ),
@@ -212,7 +299,7 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
                     ),
                   ),
                   RideDepartureList(
-                    query: _query,
+                    query: effective,
                     colors: lower,
                     onOpen: _open,
                     showOperator: widget.businessProfileId == null,
@@ -225,6 +312,233 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ── RECENT ROADS (upper panel) ───────────────────────────────────────────────
+
+/// "Accra → Kumasi" for a remembered road; "Any" stands in for an open end.
+String _recentLabel(RideRecentSearch r) {
+  final from = (r.from == null || r.from!.isEmpty) ? 'Any' : r.from!;
+  final to = (r.to == null || r.to!.isEmpty) ? 'Any' : r.to!;
+  return '$from → $to';
+}
+
+/// A one-tap strip of the roads this account last searched, with a clear
+/// action. Each chip restores that from / to selection.
+class _RideRecentRow extends StatelessWidget {
+  final List<RideRecentSearch> recents;
+  final AzamanColors colors;
+  final ValueChanged<RideRecentSearch> onPick;
+  final VoidCallback onClear;
+
+  const _RideRecentRow({
+    required this.recents,
+    required this.colors,
+    required this.onPick,
+    required this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hc = MediaQuery.highContrastOf(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 12, 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Recent',
+                    style: TextStyle(
+                      color: hc ? colors.textPrimary : colors.textTertiary,
+                      fontSize: AzText.sizeLabel,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ),
+                InkWell(
+                  key: const Key('ride-recents-clear'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: onClear,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    child: Semantics(
+                      button: true,
+                      label: 'Clear recent searches',
+                      excludeSemantics: true,
+                      child: Text(
+                        'Clear',
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: AzText.sizeLabel,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 48,
+            child: ListView.separated(
+              key: const Key('ride-recents'),
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: recents.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, i) => _RideChip(
+                chipKey: Key('ride-recent-$i'),
+                label: _recentLabel(recents[i]),
+                colors: colors,
+                icon: HugeIconsStroke.time04,
+                onTap: () => onPick(recents[i]),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── OPERATOR FILTER (upper panel) ────────────────────────────────────────────
+
+/// A chip strip that narrows the every-operator board to one coach company;
+/// "All" (the default) keeps every operator.
+class _RideOperatorRow extends StatelessWidget {
+  final List<RideOperator> operators;
+  final String? selected;
+  final AzamanColors colors;
+  final ValueChanged<String?> onSelect;
+
+  const _RideOperatorRow({
+    required this.operators,
+    required this.selected,
+    required this.colors,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: SizedBox(
+        height: 48,
+        child: ListView.separated(
+          key: const Key('ride-operator-filter'),
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          itemCount: operators.length + 1,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, i) {
+            if (i == 0) {
+              return _RideChip(
+                chipKey: const Key('ride-operator-all'),
+                label: 'All operators',
+                colors: colors,
+                selected: selected == null,
+                onTap: () => onSelect(null),
+              );
+            }
+            final op = operators[i - 1];
+            return _RideChip(
+              chipKey: Key('ride-operator-${op.id}'),
+              label: op.name,
+              colors: colors,
+              selected: selected == op.id,
+              onTap: () => onSelect(op.id),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+// ── A CHIP ───────────────────────────────────────────────────────────────────
+
+/// A squircle pill used by the recent-roads and operator strips: filled in the
+/// panel ink when selected, outlined otherwise. High contrast firms the edge.
+class _RideChip extends StatelessWidget {
+  final String label;
+  final AzamanColors colors;
+  final VoidCallback onTap;
+  final bool selected;
+  final IconData? icon;
+  final Key? chipKey;
+
+  const _RideChip({
+    required this.label,
+    required this.colors,
+    required this.onTap,
+    this.selected = false,
+    this.icon,
+    this.chipKey,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hc = MediaQuery.highContrastOf(context);
+    final fg = selected ? colors.background : colors.textPrimary;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      child: Material(
+        key: chipKey,
+        color: selected ? colors.textPrimary : colors.surface,
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(
+            color: selected
+                ? colors.textPrimary
+                : (hc ? colors.textPrimary : colors.divider),
+            width: hc ? 1.2 : 0.8,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 15, color: fg),
+                  const SizedBox(width: 6),
+                ],
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: fg,
+                      fontSize: AzText.sizeBodyS,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
