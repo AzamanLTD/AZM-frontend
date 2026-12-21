@@ -491,8 +491,47 @@ class RideLiveService {
     }
   }
 
-  Future<Uint8List> receipt(String id, int revision) async {
-    final data = await _get(_receiptPath(id, revision));
+  Future<void> correctReceipt(
+    String id,
+    int revision,
+    Uint8List bytes, {
+    required int expectedVersion,
+    required String reason,
+  }) async {
+    final path = '${_receiptPath(id, revision)}/correction';
+    final subtype = receiptSubtype(bytes);
+    if (expectedVersion < 1 ||
+        reason.trim().isEmpty ||
+        reason.trim().length > 300 ||
+        subtype == null) {
+      throw const FormatException();
+    }
+    final request =
+        ReceiptRequest(Uri.parse('${ApiClient.baseUrl}$path'), bytes, subtype)
+          ..headers.addAll(_headers!)
+          ..headers['ngrok-skip-browser-warning'] = 'true'
+          ..fields.addAll({
+            'expectedVersion': '$expectedVersion',
+            'reason': reason.trim(),
+          });
+    final body = _ok((await _api.multipart(path, request)).body);
+    if (body['revision'] != revision ||
+        body['version'] != expectedVersion + 1 ||
+        body['hasReceipt'] != true) {
+      throw const FormatException();
+    }
+  }
+
+  Future<({Uint8List bytes, int? version})> receipt(
+    String id,
+    int revision, {
+    int? version,
+  }) async {
+    final path = _receiptPath(id, revision);
+    final data = await _get(version == null ? path : '$path?version=$version');
+    if (version != null && data['version'] != version) {
+      throw const FormatException();
+    }
     if (data['revision'] != revision || data['image'] is! String) {
       throw const FormatException();
     }
@@ -501,7 +540,7 @@ class RideLiveService {
     if (subtype == null || data['mime'] != 'image/$subtype') {
       throw const FormatException();
     }
-    return bytes;
+    return (bytes: bytes, version: data['version'] as int?);
   }
 
   Future<List<FleetVehicle>> fleet() async {

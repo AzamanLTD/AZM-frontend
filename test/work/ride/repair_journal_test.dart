@@ -29,6 +29,24 @@ class _Api extends ApiClient {
     String endpoint,
     http.MultipartRequest request,
   ) async {
+    if (endpoint.endsWith('/correction')) {
+      expect(endpoint, endsWith('/r/journal/1/receipt/correction'));
+      expect(request.fields, {
+        'reason': 'Wrong vehicle',
+        'expectedVersion': '2',
+      });
+      expect(request.headers['x-azaman-business'], 'b');
+      uploads++;
+      return http.Response(
+        jsonEncode({
+          'success': true,
+          'revision': 1,
+          'version': confirm ? 3 : 2,
+          'hasReceipt': true,
+        }),
+        200,
+      );
+    }
     expect(endpoint, endsWith('/r/journal/1/receipt'));
     headersSeen.add(request.headers['x-azaman-business']);
     uploads++;
@@ -59,6 +77,7 @@ class _Api extends ApiClient {
             'actor': 'Ama',
             'revision': 1,
             'hasReceipt': uploads > 0,
+            'receiptVersion': uploads > 0 ? 1 : null,
             'at': '2026-12-21T09:00:00Z',
             'amountGhs': '130.00',
             'workshop': 'Garage',
@@ -82,6 +101,7 @@ class _Api extends ApiClient {
         jsonEncode({
           'success': true,
           'revision': 1,
+          'version': 2,
           'image': picture,
           'mime': 'image/png',
         }),
@@ -128,6 +148,73 @@ class _Api extends ApiClient {
 }
 
 void main() {
+  test('receipt corrections must confirm the next image version', () async {
+    final api = _Api()..confirm = false;
+    await expectLater(
+      RideLiveService(api, workplaceId: 'b').correctReceipt(
+        'r',
+        1,
+        base64Decode(picture),
+        expectedVersion: 2,
+        reason: 'Wrong vehicle',
+      ),
+      throwsFormatException,
+    );
+  });
+  testWidgets(
+    'owner reviews the fetched image before correcting it with a reason',
+    (t) async {
+      final api = _Api()
+        ..owner = true
+        ..uploads = 1;
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: RepairJournal(
+              RideLiveService(api, workplaceId: 'b'),
+              const FleetVehicle(
+                id: 'v',
+                name: 'Coach',
+                active: true,
+                needsMaintenance: true,
+              ),
+              scroll,
+              picker: _Picker(),
+            ),
+          ),
+        ),
+      );
+      Future<void> press(String label) async {
+        await t.pumpAndSettle();
+        await Scrollable.ensureVisible(
+          t.element(find.text(label).last),
+          alignment: .5,
+        );
+        await t.pumpAndSettle();
+        await t.tap(find.text(label).last);
+        await t.pumpAndSettle();
+      }
+
+      await press('Review');
+      expect(find.text('Correct receipt'), findsNothing);
+      await press('View receipt');
+      await press('Correct receipt');
+      await press('Choose a photo');
+      expect(
+        t
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Save correction'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await t.enterText(find.byType(TextField), 'Wrong vehicle');
+      await press('Save correction');
+      expect(api.uploads, 2);
+    },
+  );
   test('refuses wrong receipt revision and missing workplace', () async {
     final api = _Api()..confirm = false;
     await expectLater(
@@ -188,6 +275,7 @@ void main() {
         await t.pumpAndSettle();
         expect(find.text('Close'), findsOneWidget);
         expect(find.text('Attach receipt'), findsNothing);
+        expect(find.text('Correct receipt'), findsNothing);
         await t.tap(find.text('Close'));
         await t.pumpAndSettle();
       }

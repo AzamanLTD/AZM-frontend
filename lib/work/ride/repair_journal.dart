@@ -67,12 +67,15 @@ class _Journal extends State<RepairJournal> {
     }
   }
 
-  Future<void> receipt(Map event) async {
+  Future<void> receipt(Map event, {int? priorVersion, int? replacing}) async {
     if (busy) return;
     final record = selected!;
     final revision = event['revision'] as int;
     final id = record['id'] as String;
-    final viewing = event['hasReceipt'] == true;
+    final viewing = event['hasReceipt'] == true && replacing == null;
+    int? displayedVersion;
+    int? replaceAfterClose;
+    String reason = '';
     final title = event['action'] == 'QUOTE'
         ? 'Workshop quote'
         : 'Repair receipt';
@@ -81,7 +84,13 @@ class _Journal extends State<RepairJournal> {
     MemoryImage? photo;
     try {
       if (viewing) {
-        photo = MemoryImage(await widget.service.receipt(id, revision));
+        final saved = await widget.service.receipt(
+          id,
+          revision,
+          version: priorVersion,
+        );
+        displayedVersion = saved.version;
+        photo = MemoryImage(saved.bytes);
       } else {
         final source = await showDialog<ImageSource>(
           context: context,
@@ -118,53 +127,99 @@ class _Journal extends State<RepairJournal> {
       }
       if (!mounted) return;
       final image = photo;
+      final canCorrect =
+          viewing &&
+          priorVersion == null &&
+          journal?['owner'] == true &&
+          (displayedVersion ?? 0) > 0;
       final attach = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(title),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('${record['description']}  /  GHS ${event['amountGhs']}'),
-                if (!viewing)
-                  const Text(
-                    'Fleet staff with maintenance access can view this image. Once attached, it cannot be replaced.',
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, update) => AlertDialog(
+            title: Text(
+              priorVersion != null
+                  ? 'Previous image $priorVersion'
+                  : replacing != null
+                  ? 'Correct receipt'
+                  : title,
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${record['description']}  /  GHS ${event['amountGhs']}',
                   ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.maxFinite,
-                  height: MediaQuery.sizeOf(ctx).height * .34,
-                  child: InteractiveViewer(
-                    maxScale: 5,
-                    child: Image(
-                      image: image,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, error, stack) => const Center(
-                        child: Text('Could not display this image.'),
+                  if (!viewing)
+                    const Text(
+                      'Fleet staff with maintenance access can view this image. The owner can correct it. Earlier images stay in the service history.',
+                    ),
+                  if (replacing != null)
+                    TextField(
+                      maxLength: 300,
+                      decoration: const InputDecoration(
+                        labelText: 'Reason for correction',
+                      ),
+                      onChanged: (v) => update(() => reason = v.trim()),
+                    ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.maxFinite,
+                    height: MediaQuery.sizeOf(ctx).height * .34,
+                    child: InteractiveViewer(
+                      maxScale: 5,
+                      child: Image(
+                        image: image,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, error, stack) => const Center(
+                          child: Text('Could not display this image.'),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(viewing ? 'Close' : 'Cancel'),
-            ),
-            if (!viewing)
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Attach receipt'),
+                ],
               ),
-          ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(viewing ? 'Close' : 'Cancel'),
+              ),
+              if (canCorrect)
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Correct receipt'),
+                ),
+              if (!viewing)
+                FilledButton(
+                  onPressed: replacing != null && reason.isEmpty
+                      ? null
+                      : () => Navigator.pop(ctx, true),
+                  child: Text(
+                    replacing == null ? 'Attach receipt' : 'Save correction',
+                  ),
+                ),
+            ],
+          ),
         ),
       );
-      if (!mounted || viewing || attach != true) return;
-      sending = true;
-      await widget.service.attachReceipt(id, revision, image.bytes);
+      if (!mounted || attach != true) return;
+      if (canCorrect) {
+        replaceAfterClose = displayedVersion;
+      } else if (!viewing) {
+        sending = true;
+        if (replacing != null) {
+          await widget.service.correctReceipt(
+            id,
+            revision,
+            image.bytes,
+            expectedVersion: replacing,
+            reason: reason,
+          );
+        } else {
+          await widget.service.attachReceipt(id, revision, image.bytes);
+        }
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -185,6 +240,9 @@ class _Journal extends State<RepairJournal> {
         setState(() => busy = false);
         if (sending) await load(record);
       }
+    }
+    if (mounted && replaceAfterClose != null) {
+      await receipt(event, replacing: replaceAfterClose);
     }
   }
 
@@ -420,6 +478,9 @@ class _Journal extends State<RepairJournal> {
                     e['at'].toString().split('T').first,
                     e['workshop'],
                     e['note'],
+                    for (final correction
+                        in e['receiptCorrections'] as List? ?? const [])
+                      'Corrected by ${correction['actor']} on ${correction['at'].toString().split('T').first}: ${correction['reason']}',
                   ].whereType<String>().join(' · '),
                 ),
               ),
@@ -435,6 +496,21 @@ class _Journal extends State<RepairJournal> {
                     e['hasReceipt'] == true ? 'View receipt' : 'Add receipt',
                   ),
                 ),
+              if (j['owner'] == true && e['revision'] is int)
+                for (final correction
+                    in e['receiptCorrections'] as List? ?? const [])
+                  if (correction['version'] is int && correction['version'] > 1)
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () => receipt(
+                              e as Map,
+                              priorVersion: (correction['version'] as int) - 1,
+                            ),
+                      child: Text(
+                        'View previous image ${correction['version'] - 1}',
+                      ),
+                    ),
             ],
           ],
         ],
