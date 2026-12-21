@@ -254,8 +254,8 @@ class _TripView extends ConsumerWidget {
     final colors = ref.watch(themeProvider).colors;
     final sold = trip.sold;
     final total = trip.total;
-    final frac = (sold == null || total == null || total == 0)
-        ? 0.0
+    final frac = (sold == null || total == null || total <= 0)
+        ? null
         : (sold / total).clamp(0.0, 1.0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -342,15 +342,16 @@ class _TripView extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: frac,
-                  minHeight: 8,
-                  color: tone.seed,
-                  backgroundColor: colors.border,
+              if (frac != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: frac,
+                    minHeight: 8,
+                    color: tone.seed,
+                    backgroundColor: colors.border,
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -668,7 +669,7 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
             _legend(
               colors,
               'Sold',
-              (colors.textSecondary as Color).withValues(alpha: 0.18),
+              colors.textSecondary.withValues(alpha: 0.18),
             ),
           ],
         ),
