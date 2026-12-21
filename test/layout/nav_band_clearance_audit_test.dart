@@ -47,9 +47,9 @@ bool _cannotBeAudited(DemoScreen s) => false;
 /// reported as KNOWN, not hidden, and the entry must be removed when the
 /// screen is fixed (the test fails if a listed screen turns out clean).
 const Map<String, String> _knownKeyboardIssues = {
-  'group-create': 'Create Group sits 29 px under the keyboard on 320x568.',
-  'market-home': 'Mix / Near you chips sit under the keyboard on 320x568.',
-  'susu-contract': 'Accept Contract is under the keyboard on small phones.',
+  'market-home': 'The Mix / Near you chips are a fixed header row; with a 230 px '
+      'keyboard on a 320x568 phone they straddle its top edge. The listings '
+      'below still scroll.',
   'vault-create':
       'The rules card is a fixed overlay; the field behind it '
       'cannot take focus, so the keyboard cannot open there in practice.',

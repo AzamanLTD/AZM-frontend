@@ -75,7 +75,10 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
           ),
         ),
       ),
-      body: Padding(
+      // Scrolls, so on a small phone with the keyboard open the button can
+      // still be reached.
+      body: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
