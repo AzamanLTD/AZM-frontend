@@ -14,6 +14,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
@@ -191,7 +192,13 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
                           children: [
                             IconButton(
                               tooltip: 'Back',
-                              onPressed: () => Navigator.maybePop(context),
+                              onPressed: () {
+                                if (Navigator.canPop(context)) {
+                                  Navigator.maybePop(context);
+                                } else {
+                                  context.go(AzRoutes.shell);
+                                }
+                              },
                               icon: Icon(
                                 HugeIconsStroke.arrowLeft01,
                                 color: upper.textPrimary,
