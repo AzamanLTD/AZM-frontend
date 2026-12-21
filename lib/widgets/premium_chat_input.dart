@@ -6,6 +6,7 @@
 // =============================================================================
 
 import 'dart:async';
+import 'package:azaman/widgets/captured_media.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -115,33 +116,69 @@ class _State extends ConsumerState<PremiumChatInput> {
     widget.onTypingChanged(false);
   }
 
-  Future<void> _pickImage(ImageSource source) async {
-    final file = await ImagePicker().pickImage(
-      source: source,
-      imageQuality: 80,
-    );
-    if (file == null) return;
-    setState(() {
-      _isUploading = true;
-      _uploadProgress = 0;
-    });
+  bool _choosing = false;
+  Future<void> _pickImage(ImageSource source, {bool video = false}) async {
+    if (_choosing || _isUploading) return;
+    _choosing = true;
     try {
-      final r = await ChatMediaService.instance.uploadImage(File(file.path));
+      final picker = ImagePicker();
+      final file = source == ImageSource.gallery
+          ? await picker.pickMedia(maxWidth: 2160, imageQuality: 88)
+          : video
+          ? await picker.pickVideo(
+              source: source,
+              maxDuration: const Duration(minutes: 2),
+            )
+          : await picker.pickImage(
+              source: source,
+              maxWidth: 2160,
+              imageQuality: 88,
+            );
+      if (file == null || !mounted) return;
+      final type = captureType(file);
+      if (type == null) throw const FormatException();
+      final clip = type.type == 'video';
+      if (await file.length() > (clip ? 50 : 10) * 1024 * 1024) {
+        throw const FormatException();
+      }
+      if (!mounted) return;
+      final send = await confirmChatCapture(context, file, clip);
+      if (send != true || !mounted) return;
+      setState(() {
+        _isUploading = true;
+        _uploadProgress = 0;
+      });
+      final r = await ChatMediaService.instance.uploadCapture(
+        await file.readAsBytes(),
+        name: file.name,
+        type: type,
+      );
+      if (!mounted) return;
+      if (r.url.isEmpty) throw StateError('Upload was not confirmed');
       widget.onSendMedia(
         mediaUrl: r.url,
-        mediaType: 'image',
-        messageType: 'IMAGE',
+        mediaType: type.type,
+        messageType: clip ? 'VIDEO' : 'IMAGE',
         mimeType: r.mimeType,
         size: r.size,
       );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Upload failed. Try again.')),
+          SnackBar(
+            content: Text(
+              e is FormatException
+                  ? 'Choose a photo up to 10 MiB or a video up to 50 MiB.'
+                  : _isUploading
+                  ? 'Upload failed. Try again.'
+                  : 'Cannot open media. Check camera access or choose from your gallery.',
+            ),
+          ),
         );
       }
     } finally {
-      if (mounted) setState(() => _isUploading = false);
+      _choosing = false;
+      if (mounted && _isUploading) setState(() => _isUploading = false);
     }
   }
 
@@ -237,12 +274,18 @@ class _State extends ConsumerState<PremiumChatInput> {
                         glass: true,
                         items: [
                           LiquidDropdownItem(
-                            icon: Icons.camera_alt_outlined,
+                            icon: HugeIconsStroke.camera01,
                             label: 'Camera',
                             onTap: () => _pickImage(ImageSource.camera),
                           ),
                           LiquidDropdownItem(
-                            icon: Icons.image_outlined,
+                            icon: HugeIconsStroke.video01,
+                            label: 'Record video',
+                            onTap: () =>
+                                _pickImage(ImageSource.camera, video: true),
+                          ),
+                          LiquidDropdownItem(
+                            icon: HugeIconsStroke.image01,
                             label: 'Gallery',
                             onTap: () => _pickImage(ImageSource.gallery),
                           ),

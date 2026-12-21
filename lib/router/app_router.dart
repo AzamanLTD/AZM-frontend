@@ -33,6 +33,7 @@
 // =============================================================================
 
 import 'dart:io';
+import 'package:image_picker/image_picker.dart' show XFile;
 
 import 'package:azaman/router/pending_deep_link.dart';
 import 'package:azaman/screens/presence/nearby_preferences_screen.dart';
@@ -1263,15 +1264,16 @@ GoRouter _buildAppRouter() => GoRouter(
       path: '/story-camera',
       name: AzRouteNames.storyCamera,
       builder: (context, state) => StoryCameraScreen(
-        onCaptured: (mediaFile, isVideo, filter) {
-          context.pushNamed(
-            'story-editor',
-            extra: {
-              'mediaFile': mediaFile,
-              'isVideo': isVideo,
-              'filter': filter,
-            },
-          );
+        onCaptured: (mediaFile, isVideo, filter) async {
+          return await context.pushNamed<bool>(
+                'story-editor',
+                extra: {
+                  'mediaFile': mediaFile,
+                  'isVideo': isVideo,
+                  'filter': filter,
+                },
+              ) ??
+              false;
         },
       ),
     ),
@@ -1280,12 +1282,19 @@ GoRouter _buildAppRouter() => GoRouter(
       name: AzRouteNames.storyEditor,
       builder: (context, state) {
         final extra = state.extra as Map<String, dynamic>? ?? {};
+        final media = extra['mediaFile'];
+        if (media is! XFile && media is! File) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: const Center(child: Text('Choose a photo or video first.')),
+          );
+        }
         return StoryEditorScreen(
-          mediaFile: extra['mediaFile'] as File,
+          mediaFile: media is XFile ? media : XFile((media as File).path),
           isVideo: extra['isVideo'] as bool? ?? false,
           initialFilter: extra['filter'] as StoryFilter? ?? StoryFilter.none,
-          onPublish: (mediaFile, isVideo) {
-            context.pop();
+          onPublish: () {
+            context.pop(true);
           },
         );
       },
