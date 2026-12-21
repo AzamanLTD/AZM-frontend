@@ -49,6 +49,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/screens/chat/media_viewer_screen.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/chat_product_preview.dart';
 
 /// All metadata needed to render a media bubble. Wraps the wire format so
 /// callers don't have to remember which message field maps to which UI bit.
@@ -771,6 +772,17 @@ class _LinkBubble extends StatelessWidget {
       HapticFeedback.lightImpact();
       final listing = marketplaceLocation(uri);
       if (listing != null) {
+        // A single-product link opens a small preview over the chat first: a
+        // live lookup confirms the store and item, the photos swipe, and only
+        // an explicit "Open in store" pushes into the storefront (at the exact
+        // product). Dismissing the preview leaves the conversation untouched.
+        // Store, room and ride links keep opening the store directly.
+        final product = chatProductRef(listing);
+        if (product != null) {
+          final opened = await showChatProductPreview(context, product);
+          if (opened && context.mounted) context.push(product.listing);
+          return;
+        }
         context.push(listing);
         return;
       }
