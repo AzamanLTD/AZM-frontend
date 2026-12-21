@@ -1,0 +1,229 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:azaman/external_payments/external_payments_api.dart';
+import 'package:azaman/external_payments/external_payments_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'external_payments_api_test.dart' show paymentRecord, response;
+
+Future<void> tap(WidgetTester tester, String label) async {
+  final target = find.text(label);
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+  await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Future<void> launch(WidgetTester tester, MockClient client, {String? kind}) =>
+    tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: ExternalPaymentsScreen(
+            friendshipId: 'friend-1',
+            friendName: 'Ama',
+            initialKind: kind,
+            api: ExternalPaymentsApi(client: ApiClient(client: client)),
+          ),
+        ),
+      ),
+    );
+
+void main() {
+  setUp(
+    () =>
+        FlutterSecureStorage.setMockInitialValues({'auth_token': 'test-token'}),
+  );
+
+  testWidgets('removing a destination waits for explicit confirmation', (
+    tester,
+  ) async {
+    var removed = false;
+    await launch(
+      tester,
+      MockClient((request) async {
+        if (request.url.path.endsWith('/method')) {
+          if (request.method == 'DELETE') removed = true;
+          return response({
+            'success': true,
+            'method': removed
+                ? null
+                : {
+                    'channel': 'MOMO',
+                    'provider': 'Provider',
+                    'accountName': 'Ama',
+                    'accountNumber': '0000000001',
+                  },
+          });
+        }
+        return response({'success': true, 'records': []});
+      }),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, 'Receiving details');
+    await tap(tester, 'Remove receiving details');
+    expect(removed, isFalse);
+    await tap(tester, 'Stop sharing');
+    expect(removed, isTrue);
+    expect(find.text('Remove receiving details'), findsNothing);
+  });
+
+  testWidgets(
+    'receiving details form keeps a clean, keyboard-friendly layout',
+    (tester) async {
+      await launch(
+        tester,
+        MockClient((request) async {
+          if (request.url.path.endsWith('/method')) {
+            return response({'success': true, 'method': null});
+          }
+          return response({'success': true, 'records': []});
+        }),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, 'Receiving details');
+
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 640);
+      addTearDown(tester.view.reset);
+      await tester.pumpAndSettle();
+      final instruction = find.textContaining('Any accepted friend');
+      final before = tester.getTopLeft(instruction);
+      await tester.drag(find.byType(TextField).last, const Offset(0, -240));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(instruction), before);
+
+      // The channel chooser reads as a single clean dropdown selector.
+      expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+
+      // Every single-line input advances with the keyboard's Next key, so the
+      // following field scrolls into view instead of hiding under the keyboard.
+      final singleLine = tester
+          .widgetList<TextField>(find.byType(TextField))
+          .where((field) => field.maxLines == 1);
+      expect(singleLine, isNotEmpty);
+      for (final field in singleLine) {
+        expect(field.textInputAction, TextInputAction.next);
+      }
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(TextField).last);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomLeft(find.byType(TextField).last).dy,
+        lessThanOrEqualTo(340),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'retries a refused send with the same request ID and waits for proof',
+    (tester) async {
+      final attempts = <PaymentJson>[];
+      final record = paymentRecord();
+      final client = MockClient((request) async {
+        if (request.method == 'POST') {
+          attempts.add(jsonDecode(request.body) as PaymentJson);
+          if (attempts.length == 1) {
+            return response({'success': false, 'code': 'METHOD_REQUIRED'}, 409);
+          }
+          return response({'success': true, 'record': record});
+        }
+        if (request.url.path.endsWith('/record-1')) {
+          return response({'success': true, 'record': record});
+        }
+        return response({'success': true, 'records': [], 'nextCursor': null});
+      });
+      await launch(tester, client, kind: 'SEND');
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField).at(0), '12');
+      await tester.enterText(find.byType(TextFormField).at(1), 'Lunch');
+      await tap(tester, 'Create payment record');
+      expect(
+        find.textContaining('recipient needs to add receiving details'),
+        findsOneWidget,
+      );
+      expect(find.text('Waiting for receipt'), findsNothing);
+      await tap(tester, 'Create payment record');
+      expect(attempts, hasLength(2));
+      expect(attempts[0], attempts[1]);
+      expect(attempts.first, containsPair('amount', '12.00'));
+      expect(attempts.first['clientRequestId'], matches(r'^[a-f0-9-]{36}$'));
+      expect(find.text('Waiting for receipt'), findsOneWidget);
+      expect(find.text('Upload receipt'), findsOneWidget);
+      expect(find.text('Confirmed by recipient'), findsNothing);
+    },
+  );
+
+  testWidgets('shows confirmation only after the recipient review returns', (
+    tester,
+  ) async {
+    final pending = {
+      ...paymentRecord(
+        role: 'RECIPIENT',
+        status: 'AWAITING_RECIPIENT',
+        version: 2,
+      ),
+      'proof': {
+        'amount': '12.00',
+        'sender': 'Kojo',
+        'reference': 'TX-example',
+        'paidAt': '2026-12-20T12:00:00Z',
+      },
+    };
+    final confirmed = {
+      ...pending,
+      'version': 3,
+      'status': 'RECIPIENT_CONFIRMED',
+      'received': '12.00',
+    };
+    final answer = Completer<http.Response>();
+    final reviews = <Object?>[];
+    final client = MockClient((request) async {
+      if (request.method == 'POST') {
+        reviews.add(jsonDecode(request.body));
+        return answer.future;
+      }
+      final record = answer.isCompleted ? confirmed : pending;
+      return request.url.path.endsWith('/record-1')
+          ? response({'success': true, 'record': record})
+          : response({
+              'success': true,
+              'records': [record],
+              'nextCursor': null,
+            });
+    });
+
+    await launch(tester, client);
+    await tester.pumpAndSettle();
+    await tap(tester, 'Lunch');
+    expect(find.text('View private receipt'), findsOneWidget);
+    expect(find.text('Upload receipt'), findsNothing);
+    await tap(tester, 'Confirm amount received');
+    await tester.enterText(find.byType(TextFormField), '11.00');
+    await tap(tester, 'Confirm payment received');
+    expect(
+      find.text('The amounts differ. Go back and report an issue.'),
+      findsOneWidget,
+    );
+    expect(reviews, isEmpty);
+    await tester.enterText(find.byType(TextFormField), '12.00');
+    await tap(tester, 'Confirm payment received');
+    expect(reviews, [
+      {'version': 2, 'type': 'CONFIRM', 'received': '12.00'},
+    ]);
+    expect(find.text('Submitting…'), findsOneWidget);
+    expect(find.text('Confirmed by recipient'), findsNothing);
+    answer.complete(response({'success': true, 'record': confirmed}));
+    await tester.pumpAndSettle();
+    expect(find.text('Confirmed by recipient'), findsOneWidget);
+    expect(find.text('Confirm amount received'), findsNothing);
+  });
+}
