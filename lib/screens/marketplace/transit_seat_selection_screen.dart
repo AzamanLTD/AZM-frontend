@@ -14,6 +14,8 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/marketplace/share/marketplace_share.dart';
+import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway.dart';
@@ -51,8 +53,29 @@ final _previewSeatsOnly = Provider<bool>(
   (ref) => kReleaseMode || ref.watch(launchEditionProvider),
 );
 
+/// A trip can have a cheaper base tier with no seats on this vehicle.
+/// Only quote a starting price that another passenger can actually select.
+String? availableSeatFareGhs(SeatAvailability live) {
+  if (!live.isCedi) return null;
+  int? lowest;
+  for (final seat in live.seats) {
+    if (seat.isSpace || seat.status != SeatStatus.available || seat.heldByYou) {
+      continue;
+    }
+    final amount = ghsToPesewas(
+      seat.fareGhs ??
+          live.tierFaresGhs[seat.tier.name.toUpperCase()] ??
+          live.fareGhs,
+    );
+    if (amount == null || amount <= 0) return null;
+    if (lowest == null || amount < lowest) lowest = amount;
+  }
+  return lowest == null ? null : pesewasToGhs(lowest);
+}
+
 class TransitSeatSelectionScreen extends ConsumerStatefulWidget {
   final String tripId;
+  final bool sharedPreview;
 
   /// Seat-hold gateway. Defaults to the server's hold
   /// ([ServerTransitHoldGateway]: the seats are kept for this passenger and
@@ -74,6 +97,7 @@ class TransitSeatSelectionScreen extends ConsumerStatefulWidget {
   const TransitSeatSelectionScreen({
     super.key,
     required this.tripId,
+    this.sharedPreview = false,
     this.holdGateway,
     this.holdClock,
     this.secondFactorPrompt,
@@ -132,6 +156,7 @@ class _TransitSeatSelectionScreenState
         ref.read(selectedSeatsProvider.notifier).state = <String>{};
       }
     });
+    if (widget.sharedPreview) return;
     ref.listenManual<BookingActionState>(bookingActionProvider, (_, state) {
       if (!mounted || (state.error == null && state.result == null)) return;
       final colors = ref.read(themeProvider.select((t) => t.colors));
@@ -360,7 +385,7 @@ class _TransitSeatSelectionScreenState
     if (availability.isCedi) {
       return AzMoney.ghsExact(seat?.fareGhs ?? availability.fareGhs) ?? '—';
     }
-    if (ref.read(_previewSeatsOnly)) return '\u2014';
+    if ((widget.sharedPreview || ref.read(_previewSeatsOnly))) return '\u2014';
     final fare = seat?.fare ?? availability.fareUsdc;
     return fare > 0 ? transitFareLabel(fare) : '—';
   }
@@ -382,7 +407,8 @@ class _TransitSeatSelectionScreenState
         final previous = _activeHold;
         setState(() => _activeHold = null);
         _activeHoldGeneration = null;
-        if (next.isNotEmpty && !ref.read(_previewSeatsOnly)) {
+        if (next.isNotEmpty &&
+            !(widget.sharedPreview || ref.read(_previewSeatsOnly))) {
           // The server replaces this passenger's earlier hold on the trip.
           _placeHold(next, generation);
         } else {
@@ -559,7 +585,7 @@ class _TransitSeatSelectionScreenState
   /// asked once ([withSecondFactor] follows the server if the account needs
   /// the other one); the result or the failure lands in the booking state.
   Future<void> _pay(TransitPaymentQuote quote) async {
-    if (ref.read(_previewSeatsOnly)) return;
+    if ((widget.sharedPreview || ref.read(_previewSeatsOnly))) return;
     final selected = ref.read(selectedSeatsProvider);
     if (selected.isEmpty) return;
     final names = selected
@@ -611,7 +637,24 @@ class _TransitSeatSelectionScreenState
     final seat3dCatalogue = catalogue.valueOrNull ?? Seat3dCatalogue.empty;
     final selected = ref.watch(selectedSeatsProvider);
     final booking = ref.watch(bookingActionProvider);
-    final previewOnly = ref.watch(_previewSeatsOnly);
+    final previewOnly = widget.sharedPreview || ref.watch(_previewSeatsOnly);
+    final live = availabilityAsync.asData?.value;
+    final share =
+        trip == null ||
+            trip.id != widget.tripId ||
+            trip.status != TripStatus.scheduled ||
+            live == null ||
+            live.tripId != widget.tripId
+        ? null
+        : MarketplaceShare.departure(
+            id: trip.id,
+            origin: trip.origin,
+            destination: trip.destination,
+            operatorName: trip.operatorName,
+            departureAt: trip.departureAt,
+            status: live.tripStatus,
+            fareGhs: availableSeatFareGhs(live),
+          );
     final quote = selected.isEmpty || previewOnly
         ? null
         : ref.watch(
@@ -629,12 +672,37 @@ class _TransitSeatSelectionScreenState
     return Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
+        // A link opened outside the app may be the first route in the stack.
+        leading: widget.sharedPreview && !Navigator.of(context).canPop()
+            ? IconButton(
+                tooltip: 'Browse departures',
+                icon: const Icon(HugeIconsStroke.arrowLeft01),
+                onPressed: () => context.go(
+                  Uri(
+                    path: '/marketplace/transit',
+                    queryParameters: trip == null || trip.id != widget.tripId
+                        ? null
+                        : {'from': trip.origin, 'to': trip.destination},
+                  ).toString(),
+                ),
+              )
+            : null,
         // The strip under the bar carries the route; the bar says what
         // this screen is for.
         title: Text(
           'Choose your seat',
           style: TextStyle(color: colors.textPrimary),
         ),
+        actions: [
+          // Only a public preview can be shared. Keep an active checkout private.
+          if (previewOnly && share != null)
+            IconButton(
+              tooltip: 'Share departure',
+              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              onPressed: () => showMarketplaceShareSheet(context, share),
+              icon: const Icon(HugeIconsStroke.share01),
+            ),
+        ],
         backgroundColor: colors.surface,
         iconTheme: IconThemeData(color: colors.textPrimary),
       ),
@@ -650,6 +718,35 @@ class _TransitSeatSelectionScreenState
               key: ValueKey('seat-plan-loading'),
               child: CircularProgressIndicator(
                 semanticsLabel: 'Preparing seat map',
+              ),
+            );
+          }
+          if (widget.sharedPreview && share == null) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      tripState.hasError
+                          ? 'Could not check this departure.'
+                          : 'This departure is no longer available.',
+                      textAlign: TextAlign.center,
+                    ),
+                    if (tripState.hasError)
+                      TextButton(
+                        onPressed: () =>
+                            ref.invalidate(tripDetailProvider(widget.tripId)),
+                        child: const Text('Try again'),
+                      ),
+                    FilledButton(
+                      onPressed: () =>
+                          context.pushReplacement('/marketplace/transit'),
+                      child: const Text('Find another departure'),
+                    ),
+                  ],
+                ),
               ),
             );
           }

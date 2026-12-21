@@ -134,6 +134,7 @@ import 'package:azaman/screens/marketplace/business_checkin_screen.dart';
 import 'package:azaman/screens/marketplace/ride_crew_screen.dart';
 import 'package:azaman/screens/marketplace/ride_search_screen.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
+import 'package:azaman/marketplace/share/shared_departure.dart';
 import 'package:azaman/screens/marketplace/orders_bookings_hub_screen.dart';
 import 'package:azaman/screens/marketplace/transit_boarding_qr_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -976,6 +977,11 @@ GoRouter _buildAppRouter() => GoRouter(
       builder: (context, state) => TransitBoardingQrScreen(
         bookingId: state.pathParameters['bookingId']!,
       ),
+    ),
+    GoRoute(
+      path: '/ride/:tripId',
+      builder: (_, state) =>
+          SharedDeparture(tripId: state.pathParameters['tripId']!),
     ),
     GoRoute(
       path: '/marketplace/transit/:tripId/seats',

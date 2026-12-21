@@ -18,7 +18,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/marketplace/store_price.dart' show cediPesewas;
 import 'package:azaman/models/business_models.dart';
-import 'package:azaman/router/pending_deep_link.dart' show kAzamanLinkBase;
+import 'package:azaman/router/pending_deep_link.dart'
+    show kAzamanLinkBase, validDepartureId;
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_media_service.dart' show LinkPreview;
 import 'package:azaman/utils/az_money.dart';
@@ -52,6 +53,50 @@ class MarketplaceShare {
 
   /// A bundled illustration may appear in the local picker only.
   final String? localArtwork;
+
+  bool get isDeparture => Uri.parse(link).pathSegments.first == 'ride';
+
+  /// Public timetable fields only. Never include passengers, a seat, or a boarding code.
+  static MarketplaceShare? departure({
+    required String id,
+    required String origin,
+    required String destination,
+    required String? operatorName,
+    required DateTime departureAt,
+    required String status,
+    required String? fareGhs,
+    DateTime? now,
+  }) {
+    final from = _line(origin);
+    final to = _line(destination);
+    if (!validDepartureId(id) ||
+        from == null ||
+        to == null ||
+        !const {
+          'SCHEDULED',
+          'ACTIVE',
+          'BOARDING',
+          'DELAYED',
+        }.contains(status) ||
+        !departureAt.isAfter(now ?? DateTime.now())) {
+      return null;
+    }
+    final time = departureAt.toUtc();
+    final stamp = time
+        .toIso8601String()
+        .substring(0, 16)
+        .replaceFirst('T', ' ');
+    final price = _price(fareGhs);
+    return MarketplaceShare._(
+      title: '$from \u2192 $to',
+      storeName: _line(operatorName) ?? 'Ride',
+      detail: [
+        '$stamp GMT',
+        if (price != null) 'From $price when shared',
+      ].join(' \u00b7 '),
+      link: '$kAzamanLinkBase/ride/$id',
+    );
+  }
 
   static MarketplaceShare? store(BusinessProfile business) {
     final name = _line(business.businessName);
@@ -132,8 +177,11 @@ class MarketplaceShare {
   }
 
   /// The second line of the chat card.
-  String get summary =>
-      isStore ? 'Store on Azaman' : [?detail, 'Sold by $storeName'].join(' · ');
+  String get summary => isDeparture
+      ? '$storeName \u00b7 $detail'
+      : isStore
+      ? 'Store on Azaman'
+      : [?detail, 'Sold by $storeName'].join(' · ');
 
   /// The same share as plain text, for other apps.
   String get text => [title, summary, link].join('\n');

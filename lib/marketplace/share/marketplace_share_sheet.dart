@@ -343,7 +343,12 @@ class _SharePreview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fallback = Center(
-      child: Icon(HugeIconsStroke.shoppingBag01, color: colors.textTertiary),
+      child: Icon(
+        share.isDeparture
+            ? HugeIconsStroke.bus01
+            : HugeIconsStroke.shoppingBag01,
+        color: colors.textTertiary,
+      ),
     );
     return Container(
       key: const Key('market-share-preview'),
@@ -391,7 +396,11 @@ class _SharePreview extends StatelessWidget {
                 if (!share.isStore) ...[
                   const SizedBox(height: AzSpace.xxs),
                   Text(
-                    Uri.parse(share.link).queryParameters.containsKey('product')
+                    share.isDeparture
+                        ? 'Opens the latest seat map. No seat is reserved.'
+                        : Uri.parse(
+                            share.link,
+                          ).queryParameters.containsKey('product')
                         ? 'Opens the current product listing.'
                         : Uri.parse(
                             share.link,

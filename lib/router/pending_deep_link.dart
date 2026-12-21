@@ -27,6 +27,7 @@ class PendingDeepLink {
   /// The paths a shared link can open.
   static const deepLinkablePrefixes = <String>[
     '/business/',
+    '/ride/',
     '/storefront/',
     '/susu/invite/',
     '/invite/',
@@ -65,7 +66,10 @@ class PendingDeepLink {
   }
 }
 
-/// Only public business pages from our verified link domain open inside chat.
+bool validDepartureId(String id) =>
+    RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id);
+
+/// Only public Marketplace pages from our verified domain open inside chat.
 /// Reconstruct the location from public identifiers, dropping unrelated data.
 String? marketplaceLocation(Uri uri) {
   if (uri.scheme != 'https' ||
@@ -75,6 +79,11 @@ String? marketplaceLocation(Uri uri) {
     return null;
   }
   final parts = uri.pathSegments;
+  if (parts.length == 2 &&
+      parts.first == 'ride' &&
+      validDepartureId(parts.last)) {
+    return '/ride/${parts.last}';
+  }
   if (parts.length != 2 ||
       parts.first != 'business' ||
       !RegExp(r'^BIZ-[a-zA-Z0-9_-]+$').hasMatch(parts.last)) {
