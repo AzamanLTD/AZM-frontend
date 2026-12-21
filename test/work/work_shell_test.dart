@@ -177,7 +177,23 @@ void main() {
         find.byKey(const ValueKey('work-business-start-shift')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('work-tab-band')), findsNothing);
+      expect(find.byKey(const ValueKey('work-tab-band')), findsOneWidget);
+      final back = find.byKey(const ValueKey('work-nav-back'));
+      final position = tester.getCenter(back);
+      for (final label in ['Floor', 'Team', 'Me', 'Business']) {
+        final tab = find.byKey(ValueKey('work-tab-$label'));
+        expect(tester.getSize(tab).shortestSide, greaterThanOrEqualTo(48));
+        await tester.tap(tab);
+        await _settle(tester);
+        expect(tester.getCenter(back), position);
+        expect(
+          find.byKey(const ValueKey('work-business-start-shift')),
+          label == 'Business' ? findsOneWidget : findsNothing,
+        );
+        if (label == 'Me') {
+          expect(find.byKey(const ValueKey('work-me-accrued')), findsOneWidget);
+        }
+      }
 
       await tester.tap(find.byKey(const ValueKey('work-mode-shift')));
       await _settle(tester);
@@ -190,6 +206,33 @@ void main() {
         find.byKey(const ValueKey('work-business-start-shift')),
         findsOneWidget,
       );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Work keeps the manager controls clear of the safe area on a small phone',
+    (tester) async {
+      await _pump(tester, gm: true);
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.padding = const FakeViewPadding(bottom: 24);
+      await _settle(tester);
+      final dock = find.byKey(const ValueKey('work-tab-band'));
+      final back = find.byKey(const ValueKey('work-nav-back'));
+      expect(tester.getBottomLeft(dock).dy, lessThanOrEqualTo(616));
+      expect(tester.getRect(back).right, lessThan(tester.getRect(dock).left));
+      for (final label in ['Business', 'Floor', 'Team', 'Me']) {
+        final tab = find.byKey(ValueKey('work-tab-$label'));
+        expect(tab.hitTestable(), findsOneWidget);
+        expect(tester.getSize(tab).shortestSide, greaterThanOrEqualTo(48));
+      }
+      await tester.tap(find.byKey(const ValueKey('work-tab-Me')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('work-mode-shift')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('work-tab-Today')), findsOneWidget);
+      expect(find.byKey(const ValueKey('work-me-accrued')), findsNothing);
+      expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
   );
@@ -313,6 +356,7 @@ void main() {
     expect(find.textContaining('GH₵'), findsWidgets);
     expect(find.textContaining(r'$'), findsNothing);
     expect(find.textContaining('USDC'), findsNothing);
+    expect(find.text('Withdraw'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }

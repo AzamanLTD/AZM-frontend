@@ -1089,49 +1089,6 @@ class WorkMeTab extends ConsumerWidget {
                   '${salary.monthlySalary == null ? '' : ' · of ${AzMoney.ghs(salary.monthlySalary!, decimals: 0)} a month'}',
                   style: TextStyle(color: colors.textSecondary, fontSize: 13),
                 ),
-              const SizedBox(height: 12),
-              Divider(height: 1, color: colors.divider),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Early access available',
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                        Text(
-                          dash == null
-                              ? 'GH₵ —'
-                              : AzMoney.ghs(dash.ewaAvailable),
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (dash != null && dash.ewaAvailable > 0)
-                    TextButton(
-                      key: const ValueKey('work-me-ewa'),
-                      onPressed: () => context.push('/worker/ewa'),
-                      child: Text(
-                        'Withdraw',
-                        style: TextStyle(
-                          color: tone.seed,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
             ],
           ),
         ),
@@ -1333,7 +1290,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
           tone: tone,
           icon: HugeIconsStroke.wallet01,
           title: 'My pay',
-          body: 'Payroll and early access',
+          body: 'Pay slips and deductions',
           onTap: () => context.push('/worker/payroll'),
         ),
         _Section('Tools', colors: colors),

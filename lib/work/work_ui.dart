@@ -389,7 +389,7 @@ class _StampPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round;
       const dashes = 44;
       const gap = 0.35;
-      final step = 2 * math.pi / dashes;
+      const step = 2 * math.pi / dashes;
       for (var i = 0; i < dashes; i++) {
         final a = turn * 2 * math.pi + i * step;
         canvas.drawArc(rect, a, step * (1 - gap), false, p);
@@ -429,9 +429,16 @@ class WorkTabBand extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
+    final tier = azTierOf(context, ref);
+    final duration = switch (tier) {
+      AzTier.full => const Duration(milliseconds: 160),
+      AzTier.lite => const Duration(milliseconds: 90),
+      AzTier.still => Duration.zero,
+    };
+    final labelHeight = MediaQuery.textScalerOf(context).scale(11);
     return Container(
       key: const ValueKey('work-tab-band'),
-      height: 68,
+      height: 68 + math.max(0.0, labelHeight - 13) * 1.5,
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
         color: colors.surface,
@@ -459,11 +466,9 @@ class WorkTabBand extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(20),
                   onTap: () => onChanged(i),
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
+                    duration: duration,
                     decoration: BoxDecoration(
-                      color: i == index
-                          ? tone.seed.withValues(alpha: 0.14)
-                          : Colors.transparent,
+                      color: i == index ? tone.upper : Colors.transparent,
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Column(
@@ -471,20 +476,29 @@ class WorkTabBand extends ConsumerWidget {
                       children: [
                         Icon(
                           items[i].icon,
-                          size: 22,
-                          color: i == index ? tone.seed : colors.textTertiary,
+                          size: 24,
+                          color: i == index
+                              ? tone.onUpper
+                              : colors.textSecondary,
                         ),
                         const SizedBox(height: 3),
-                        Text(
-                          items[i].label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: i == index
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: i == index ? tone.seed : colors.textTertiary,
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              items[i].label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: i == index
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: i == index
+                                    ? tone.onUpper
+                                    : colors.textSecondary,
+                              ),
+                            ),
                           ),
                         ),
                       ],

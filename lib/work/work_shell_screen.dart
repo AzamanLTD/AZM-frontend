@@ -142,7 +142,10 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
 
     final access = ref.watch(staffAccessProvider).valueOrNull;
     final tabs = [
-      const WorkTabItem('Today', HugeIconsStroke.home01),
+      if (business)
+        const WorkTabItem('Business', HugeIconsStroke.store01)
+      else
+        const WorkTabItem('Today', HugeIconsStroke.home01),
       WorkTabItem(
         workTabLabel(w, access: access),
         workTabIcon(w, access: access),
@@ -155,75 +158,67 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
 
     return Scaffold(
       backgroundColor: tone.upper,
-      body: Stack(
+      body: Column(
         children: [
-          Column(
-            children: [
-              _Header(
-                workplace: w,
-                tone: tone,
-                session: session,
-                business: business,
-                onSwitchMode: w.highestRole
-                    ? (b) => setState(() => _business = b)
-                    : null,
-                onSwitchWorkplace: () => _chooseWorkplace(w),
-                hero: (!business && _tab == 0)
-                    ? WorkTodayHero(workplace: w, tone: tone)
-                    : null,
-              ),
-              Expanded(
-                child: Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: colors.background,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(30),
-                    ),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: business
-                      ? WorkMyBusinessTab(
-                          workplace: w,
-                          tone: tone,
-                          bottomInset: 80 + bottom,
-                          onStartShift: () => _startShift(w),
-                        )
-                      : IndexedStack(
-                          index: _tab,
-                          children: [
-                            WorkTodayTab(
-                              workplace: w,
-                              tone: tone,
-                              bottomInset: 100 + bottom,
-                              onStartShift: () => _startShift(w),
-                              onEndShift: _endShift,
-                            ),
-                            WorkToolsTab(
-                              workplace: w,
-                              tone: tone,
-                              bottomInset: 100 + bottom,
-                            ),
-                            WorkTeamTab(
-                              workplace: w,
-                              tone: tone,
-                              bottomInset: 100 + bottom,
-                            ),
-                            WorkMeTab(
-                              workplace: w,
-                              tone: tone,
-                              bottomInset: 100 + bottom,
-                            ),
-                          ],
-                        ),
+          _Header(
+            workplace: w,
+            tone: tone,
+            session: session,
+            business: business,
+            onSwitchMode: w.highestRole
+                ? (b) => setState(() {
+                    _business = b;
+                    _tab = 0;
+                  })
+                : null,
+            onSwitchWorkplace: () => _chooseWorkplace(w),
+            hero: (!business && _tab == 0)
+                ? WorkTodayHero(workplace: w, tone: tone)
+                : null,
+          ),
+          Expanded(
+            child: Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: colors.background,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(30),
                 ),
               ),
-            ],
+              clipBehavior: Clip.antiAlias,
+              child: IndexedStack(
+                index: _tab,
+                children: [
+                  if (business)
+                    WorkMyBusinessTab(
+                      workplace: w,
+                      tone: tone,
+                      bottomInset: 20,
+                      onStartShift: () => session.isOnShift
+                          ? setState(() {
+                              _business = false;
+                              _tab = 0;
+                            })
+                          : _startShift(w),
+                    )
+                  else
+                    WorkTodayTab(
+                      workplace: w,
+                      tone: tone,
+                      bottomInset: 20,
+                      onStartShift: () => _startShift(w),
+                      onEndShift: _endShift,
+                    ),
+                  WorkToolsTab(workplace: w, tone: tone, bottomInset: 20),
+                  WorkTeamTab(workplace: w, tone: tone, bottomInset: 20),
+                  WorkMeTab(workplace: w, tone: tone, bottomInset: 20),
+                ],
+              ),
+            ),
           ),
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 12 + bottom,
+          Container(
+            color: colors.background,
+            padding: EdgeInsets.fromLTRB(16, 6, 16, 12 + bottom),
             child: Row(
               children: [
                 Material(
@@ -243,16 +238,15 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                     onPressed: _leaveWork,
                   ),
                 ),
-                if (!business) const SizedBox(width: 8),
-                if (!business)
-                  Expanded(
-                    child: WorkTabBand(
-                      items: tabs,
-                      index: _tab,
-                      tone: tone,
-                      onChanged: (i) => setState(() => _tab = i),
-                    ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: WorkTabBand(
+                    items: tabs,
+                    index: _tab,
+                    tone: tone,
+                    onChanged: (i) => setState(() => _tab = i),
                   ),
+                ),
               ],
             ),
           ),
@@ -288,7 +282,10 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
 
   Future<void> _startShift(Workplace w) async {
     final n = ref.read(workSessionProvider.notifier);
-    setState(() => _business = false);
+    setState(() {
+      _business = false;
+      _tab = 0;
+    });
     n.clockIn(w);
     await openWorkClock(context);
     // Back from the clock page: a refusal or a cancel leaves us off shift.
