@@ -31,7 +31,7 @@
 // contrast in one of the two themes.
 // =============================================================================
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 
 /// Which balance-card face is applied. This is the app's brand identity.
 ///
@@ -165,7 +165,7 @@ class AzamanCardPalette {
 
 const Map<BalanceCardVariant, AzamanCardPalette> kCardPalettes = {
   BalanceCardVariant.sun: AzamanCardPalette(
-    bright: Color(0xFFEF6F26),
+    bright: Color(0xFFE46521),
     mid: Color(0xFFB73E13),
     deep: Color(0xFF812006),
     inkPrimary: Color(0xFFFFF4E0),
@@ -182,7 +182,7 @@ const Map<BalanceCardVariant, AzamanCardPalette> kCardPalettes = {
     inkDivider: Color(0x33DCE9FF),
   ),
   BalanceCardVariant.cyan: AzamanCardPalette(
-    bright: Color(0xFF00A3D9),
+    bright: Color(0xFF009DD3),
     mid: Color(0xFF0B579C),
     deep: Color(0xFF0B3D91),
     inkPrimary: Color(0xFFFFFFFF),
@@ -426,7 +426,7 @@ BrandAccent brandAccentFor(BalanceCardVariant variant, bool isDark) {
               secondary: Color(0xFFF6F4EF),
             )
           : const BrandAccent(
-              accent: Color(0xFF884737),
+              accent: Color(0xFF803F31),
               onAccent: Color(0xFFFFFFFF),
               secondary: Color(0xFF502D29),
             );
@@ -557,4 +557,18 @@ const Map<MarketplaceVertical, BalanceCardVariant> kVerticalCardVariant = {
 BrandAccent verticalAccentFor(MarketplaceVertical vertical, bool isDark) {
   final variant = kVerticalCardVariant[vertical] ?? BalanceCardVariant.dark;
   return brandAccentFor(variant, isDark);
+}
+
+class PrintTheme extends ThemeExtension<PrintTheme> {
+  const PrintTheme(this.variant);
+  final BalanceCardVariant? variant;
+  AzamanCardPalette? get palette =>
+      variant?.storageValue.startsWith('print-') == true
+      ? kCardPalettes[variant]
+      : null;
+  @override
+  PrintTheme copyWith({BalanceCardVariant? variant}) =>
+      PrintTheme(variant ?? this.variant);
+  @override
+  PrintTheme lerp(PrintTheme? other, double t) => t < .5 ? this : other ?? this;
 }

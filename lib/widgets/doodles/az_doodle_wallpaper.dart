@@ -24,6 +24,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/print_field.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/sensory_provider.dart';
@@ -252,6 +253,7 @@ class AzDoodleWallpaper extends StatelessWidget {
       ),
       child: const SizedBox.expand(),
     );
+    paint = PrintField(child: paint);
     if (fadeBottom > 0) {
       paint = ShaderMask(
         blendMode: BlendMode.dstIn,
