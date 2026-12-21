@@ -15,6 +15,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -47,7 +48,7 @@ final workShellWorkplaceProvider = Provider<Workplace?>((ref) {
   final emp = ref.watch(workerDashboardProvider).valueOrNull?.employee;
   if (emp == null) return null;
   return Workplace(
-    id: '',
+    id: emp.businessProfileId,
     businessName: emp.businessName ?? 'Workplace',
     vertical: _verticalOfCategory(emp.businessCategory),
     roleLabel: emp.title ?? _roleName(emp.role),
@@ -121,7 +122,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         appBar: AppBar(
           backgroundColor: colors.background,
           elevation: 0,
-          leading: const BackButton(),
+          leading: BackButton(onPressed: _leaveWork),
         ),
         body: Center(
           child: Padding(
@@ -163,7 +164,6 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                 tone: tone,
                 session: session,
                 business: business,
-                onBack: () => Navigator.of(context).maybePop(),
                 onSwitchMode: w.highestRole
                     ? (b) => setState(() => _business = b)
                     : null,
@@ -186,7 +186,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                       ? WorkMyBusinessTab(
                           workplace: w,
                           tone: tone,
-                          bottomInset: 24 + bottom,
+                          bottomInset: 80 + bottom,
                           onStartShift: () => _startShift(w),
                         )
                       : IndexedStack(
@@ -220,18 +220,42 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
               ),
             ],
           ),
-          if (!business)
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 12 + bottom,
-              child: WorkTabBand(
-                items: tabs,
-                index: _tab,
-                tone: tone,
-                onChanged: (i) => setState(() => _tab = i),
-              ),
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 12 + bottom,
+            child: Row(
+              children: [
+                Material(
+                  color: colors.surface,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    key: const ValueKey('work-nav-back'),
+                    tooltip: 'Back to Azaman',
+                    constraints: const BoxConstraints.tightFor(
+                      width: 48,
+                      height: 48,
+                    ),
+                    icon: Icon(
+                      HugeIconsStroke.arrowLeft01,
+                      color: colors.textPrimary,
+                    ),
+                    onPressed: _leaveWork,
+                  ),
+                ),
+                if (!business) const SizedBox(width: 8),
+                if (!business)
+                  Expanded(
+                    child: WorkTabBand(
+                      items: tabs,
+                      index: _tab,
+                      tone: tone,
+                      onChanged: (i) => setState(() => _tab = i),
+                    ),
+                  ),
+              ],
             ),
+          ),
         ],
       ),
     );
@@ -274,6 +298,15 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     }
   }
 
+  void _leaveWork() {
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.maybePop();
+    } else {
+      context.go('/');
+    }
+  }
+
   Future<void> _endShift() async {
     final res = await showEndShiftSheet(context);
     if (res == null || !mounted) return;
@@ -283,7 +316,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     if (!mounted) return;
     if (ref.read(workSessionProvider).phase == WorkPhase.off) {
       // Summary read and closed: leave Work mode.
-      Navigator.of(context).maybePop();
+      _leaveWork();
     }
   }
 }
@@ -296,7 +329,6 @@ class _Header extends StatelessWidget {
     required this.tone,
     required this.session,
     required this.business,
-    required this.onBack,
     required this.onSwitchMode,
     required this.onSwitchWorkplace,
     this.hero,
@@ -307,7 +339,6 @@ class _Header extends StatelessWidget {
   final WorkTone tone;
   final WorkSession session;
   final bool business;
-  final VoidCallback onBack;
   final ValueChanged<bool>? onSwitchMode;
   final VoidCallback onSwitchWorkplace;
 
@@ -325,17 +356,6 @@ class _Header extends StatelessWidget {
           children: [
             Row(
               children: [
-                IconButton(
-                  key: const ValueKey('work-back'),
-                  tooltip: 'Back',
-                  iconSize: 22,
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
-                  ),
-                  onPressed: onBack,
-                  icon: Icon(HugeIconsStroke.arrowLeft01, color: tone.onUpper),
-                ),
                 Expanded(
                   child: InkWell(
                     key: const ValueKey('work-header-workplace'),

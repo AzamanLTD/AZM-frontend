@@ -213,7 +213,7 @@ class BusinessEmployee {
     return BusinessEmployee(
       id: j['id'] ?? '',
       businessProfileId: j['businessProfileId'] ?? '',
-      userId: j['userId'] ?? '',
+      userId: j['userId']?.toString() ?? '',
       role: employeeRoleFromString(j['role']),
       status: employeeStatusFromString(j['status']),
       title: j['title'],
