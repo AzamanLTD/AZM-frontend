@@ -240,7 +240,7 @@ void main() {
     );
   });
 
-  testWidgets('trust rows say what protects the buyer, verified only if so', (
+  testWidgets('payment instructions require external payment and review', (
     t,
   ) async {
     await pump(t, _p('a'));
@@ -249,7 +249,10 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Paid safely in cedis'), findsOneWidget);
+    expect(find.text('Pay the shop directly'), findsOneWidget);
+    expect(find.textContaining('Pay outside Azaman'), findsOneWidget);
+    expect(find.textContaining('upload proof'), findsOneWidget);
+    expect(find.textContaining('payment is held'), findsNothing);
     expect(find.byKey(const Key('shop-product-verified')), findsOneWidget);
     // No invented promises: nothing about free delivery.
     expect(find.textContaining('Free delivery'), findsNothing);

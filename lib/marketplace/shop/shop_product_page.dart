@@ -24,6 +24,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/share/marketplace_share.dart';
+import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/marketplace/shop/shop_aisles_screen.dart'
     show shopPriceLabel, shopUnavailableLabel;
@@ -233,6 +235,7 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
     ];
 
     final clearance = MediaQuery.paddingOf(context).bottom;
+    final share = MarketplaceShare.product(widget.business, product);
     return Scaffold(
       key: const Key('shop-product-page'),
       backgroundColor: colors.background,
@@ -345,12 +348,10 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                           const SizedBox(height: AzSpace.sm),
                           _InfoCard(
                             key: const Key('shop-product-protected'),
-                            icon: HugeIconsStroke.shield01,
-                            title: 'Paid safely in cedis',
+                            icon: HugeIconsStroke.store01,
+                            title: 'Pay the shop directly',
                             body:
-                                'The shop is paid when you confirm it arrived. '
-                                'If something is wrong, report it and the '
-                                'payment is held.',
+                                'Wait for the shop to accept and confirm your total. Pay outside Azaman using the approved details, then upload proof for the shop to review.',
                             colors: colors,
                           ),
                           if (widget.business.isVerified) ...[
@@ -433,7 +434,7 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                 padding: EdgeInsets.only(
                   top: MediaQuery.paddingOf(context).top,
                   left: 72,
-                  right: AzSpace.lg,
+                  right: share == null ? AzSpace.lg : 72,
                 ),
                 alignment: Alignment.centerLeft,
                 decoration: BoxDecoration(
@@ -459,6 +460,18 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
               onTap: () => Navigator.of(context).maybePop(),
             ),
           ),
+          if (share != null)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + AzSpace.sm,
+              right: AzSpace.md,
+              child: _RoundButton(
+                key: const Key('shop-product-share'),
+                icon: HugeIconsStroke.share01,
+                label: 'Share product',
+                colors: colors,
+                onTap: () => showMarketplaceShareSheet(context, share),
+              ),
+            ),
           Positioned(
             left: 0,
             right: 0,
@@ -1012,8 +1025,14 @@ class _BuyBar extends StatelessWidget {
         ],
         Expanded(
           child: SizedBox(
-            height: 52,
             child: FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(48, 52),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 10,
+                ),
+              ),
               key: const Key('shop-product-add'),
               onPressed: onAdd == null
                   ? null
@@ -1023,8 +1042,7 @@ class _BuyBar extends StatelessWidget {
                     },
               child: Text(
                 label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: AzText.button,
               ),
             ),
