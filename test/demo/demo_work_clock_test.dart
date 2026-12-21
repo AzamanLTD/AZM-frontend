@@ -80,6 +80,16 @@ void main() {
     );
   });
 
+  test(
+    'Shop managers can fulfil orders without guest check-in rights',
+    () async {
+      final biz = await _get('/business/me?workplace=shop');
+      final rights = (biz['access'] as Map)['permissions'] as List;
+      expect(rights, contains('orders.manage'));
+      expect(rights, isNot(contains('reservations.manage')));
+    },
+  );
+
   test('my shifts lists today before, during and after the clock-in', () async {
     Future<Map> today() async {
       final r =

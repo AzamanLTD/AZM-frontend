@@ -27,6 +27,8 @@ import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
 import 'package:azaman/work/fuel/work_fuel_tab.dart';
 import 'package:azaman/work/ride/work_ride_tab.dart';
+import 'package:azaman/work/ride/ride_live_section.dart'
+    show rideStationProvider;
 import 'package:azaman/work/stay/work_stay_tab.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -1341,7 +1343,7 @@ class WorkMeTab extends ConsumerWidget {
 
 // ── My Business (highest role) ───────────────────────────────────────────────
 
-enum WorkStation { floor, kitchen, desk, rooms }
+enum WorkStation { floor, kitchen, desk, rooms, tools }
 
 class WorkMyBusinessTab extends ConsumerWidget {
   const WorkMyBusinessTab({
@@ -1364,10 +1366,17 @@ class WorkMyBusinessTab extends ConsumerWidget {
     final colors = ref.watch(themeProvider).colors;
     final dash = ref.watch(workerDashboardProvider).valueOrNull;
     final session = ref.watch(workSessionProvider);
+    final schedule = ref.watch(workScheduleProvider);
+    final shift = schedule.valueOrNull?.startableAt(
+      workplace.id,
+      DateTime.now(),
+    );
     final team = dash?.teamOnDuty ?? const <TeamMember>[];
     final eat = workplace.vertical.toLowerCase() == 'eat';
     final access = ref.watch(staffAccessProvider).asData?.value;
     final stay = workplace.vertical.toLowerCase() == 'stay';
+    final shop = workplace.vertical.toLowerCase() == 'shop';
+    final ride = workplace.vertical.toLowerCase() == 'ride';
     final day = stay && access?.canRunFrontDesk == true
         ? ref
               .watch(frontDeskDayProvider(DateUtils.dateOnly(DateTime.now())))
@@ -1386,7 +1395,75 @@ class WorkMyBusinessTab extends ConsumerWidget {
       bottomInset: bottomInset,
       onRefresh: () => _refresh(ref),
       children: [
-        if (stay) ...[
+        if (shop && access != null) ...[
+          for (final view in shopViewsFor(access))
+            _RowTile(
+              colors: colors,
+              tone: tone,
+              tileKey: ValueKey('manage-shop-${view.name}'),
+              icon: switch (view) {
+                ShopView.till => HugeIconsStroke.store01,
+                ShopView.stock => HugeIconsStroke.package,
+                ShopView.pickups => HugeIconsStroke.shoppingBag01,
+              },
+              title: switch (view) {
+                ShopView.till => 'Till',
+                ShopView.stock => 'Stock',
+                ShopView.pickups => 'Pickups',
+              },
+              body: switch (view) {
+                ShopView.till => 'Record a counter sale',
+                ShopView.stock =>
+                  access.canCountStock
+                      ? 'Check stock and update counts'
+                      : 'Review low stock',
+                ShopView.pickups =>
+                  access.canWorkOrders
+                      ? 'Pack and hand over orders'
+                      : 'View pickup orders',
+              },
+              onTap: () {
+                ref
+                        .read(shopStationProvider(access.business.id).notifier)
+                        .state =
+                    view;
+                openStation(WorkStation.tools);
+              },
+            ),
+        ] else if (ride && access != null) ...[
+          for (final view in rideViewsFor(access))
+            _RowTile(
+              colors: colors,
+              tone: tone,
+              tileKey: ValueKey('manage-ride-${view.name}'),
+              icon: switch (view) {
+                RideView.trip => HugeIconsStroke.bus01,
+                RideView.seats => HugeIconsStroke.ticket01,
+                RideView.counter => HugeIconsStroke.store01,
+                RideView.vehicle => HugeIconsStroke.bus01,
+              },
+              title: switch (view) {
+                RideView.trip => 'Boarding',
+                RideView.seats => 'Seats',
+                RideView.counter => 'Trip summary',
+                RideView.vehicle => 'Fleet',
+              },
+              body: switch (view) {
+                RideView.trip => 'Open the passenger list',
+                RideView.seats => 'Choose a departure and seat',
+                RideView.counter => 'Check passenger and counter totals',
+                RideView.vehicle => 'View vehicles',
+              },
+              onTap: () {
+                ref
+                    .read(rideStationProvider(access.business.id).notifier)
+                    .state = rideStationFor(
+                  view,
+                );
+                openStation(WorkStation.tools);
+              },
+            ),
+        ] else if (stay) ...[
           if (access?.canRunFrontDesk == true)
             _RowTile(
               colors: colors,
@@ -1478,11 +1555,18 @@ class WorkMyBusinessTab extends ConsumerWidget {
           title: session.isOnShift ? 'You are on shift' : 'Start a shift',
           body: session.isOnShift
               ? 'Open Today and the tools'
-              : 'Clock in for your scheduled shift.',
+              : shift != null
+              ? '${workClock(shift.startTime)} to ${workClock(shift.endTime)}'
+              : schedule.isLoading
+              ? 'Reading your schedule...'
+              : schedule.valueOrNull?.known == true
+              ? 'No shift scheduled for the rest of today'
+              : 'Schedule unavailable',
           tileKey: const ValueKey('work-business-start-shift'),
           onTap: onStartShift,
         ),
-        if (!eat && !stay) _Section('Run the business', colors: colors),
+        if (!eat && !stay && !shop && !ride)
+          _Section('Run the business', colors: colors),
         _RowTile(
           colors: colors,
           tone: tone,
@@ -1493,7 +1577,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
               : '${team.length} on duty now',
           onTap: () => context.push('/worker/team'),
         ),
-        if (!eat && !stay) ...[
+        if (!eat && !stay && !shop && !ride) ...[
           _RowTile(
             colors: colors,
             tone: tone,

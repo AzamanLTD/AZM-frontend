@@ -15,6 +15,8 @@
 import 'package:flutter/material.dart';
 import 'package:azaman/work/eat/service_scene.dart';
 import 'package:azaman/work/stay/work_stay_tab.dart';
+import 'package:azaman/work/ride/work_ride_tab.dart';
+import 'package:azaman/work/shop/work_shop_tab.dart';
 import 'package:azaman/widgets/glass/az_glass_controls.dart';
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -152,10 +154,18 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         (access.canWaitTables || access.canViewKitchen);
     final hotel = w.vertical.toLowerCase() == 'stay';
     final stay = hotel && access != null && liveStayViewsFor(access).isNotEmpty;
+    final shop =
+        w.vertical.toLowerCase() == 'shop' &&
+        access != null &&
+        shopViewsFor(access).isNotEmpty;
+    final ride =
+        w.vertical.toLowerCase() == 'ride' &&
+        access != null &&
+        rideViewsFor(access).isNotEmpty;
     final rooms = stay && stayStation(access, ref) == StayView.rooms;
     if (!_choseTab &&
         session.phase == WorkPhase.onShift &&
-        (eat || stay) &&
+        (eat || stay || shop || ride) &&
         !business) {
       _tab = 1;
     }
@@ -223,7 +233,36 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                   })
                 : null,
             onSwitchWorkplace: () => _chooseWorkplace(w),
-            hero: stay && _tab == 1
+            hero:
+                (shop || ride) &&
+                    (_tab == 1 || _tab == 2 || (_tab == 0 && business))
+                ? WorkHeaderArt(
+                    title: _tab == 2
+                        ? 'My team'
+                        : ride
+                        ? 'Departures'
+                        : 'Shop floor',
+                    caption: _tab == 2
+                        ? (dashboard == null
+                              ? '\\u2014'
+                              : '${dashboard.teamOnDuty.length} on duty')
+                        : w.businessName,
+                    compact: true,
+                    asset: ride
+                        ? 'assets/visual/vehicles/ride_station.webp'
+                        : 'assets/render/shop/store.webp',
+                    motifs: ride
+                        ? const [
+                            HugeIconsStroke.bus01,
+                            HugeIconsStroke.ticket01,
+                          ]
+                        : const [
+                            HugeIconsStroke.store01,
+                            HugeIconsStroke.shoppingBag01,
+                            HugeIconsStroke.package,
+                          ],
+                  )
+                : stay && _tab == 1
                 ? StayServiceHeader(access: access)
                 : service
                 ? ServiceScene(floor: floor)
@@ -237,7 +276,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                     asset: hotel ? 'facade' : 'dining_room',
                     compact: true,
                   )
-                : (restaurant || hotel) && _tab == 3
+                : (restaurant || hotel || shop || ride) && _tab == 3
                 ? WorkHeaderArt(
                     title: dashboard?.employee?.username == null
                         ? 'My work'
@@ -285,7 +324,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                               .state = station == WorkStation.rooms
                               ? StayView.rooms
                               : StayView.arrivals;
-                        } else {
+                        } else if (station != WorkStation.tools) {
                           ref
                                   .read(
                                     floorChoice(access.business.id).notifier,

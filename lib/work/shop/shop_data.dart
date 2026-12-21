@@ -348,14 +348,26 @@ class TillService {
     }, headers: _headers);
     final b = _map(res.body);
     final order = b['order'] is Map ? b['order'] as Map : const {};
-    final ref = '${order['orderRef'] ?? ''}';
+    final ref = order['orderRef'];
+    final total = pesewasOf(b['computedGrand']?.toString());
+    final change = pesewasOf(b['change']?.toString());
+    if (b['success'] != true ||
+        b['currency'] != 'GHS' ||
+        order['status'] != 'COMPLETED' ||
+        ref is! String ||
+        ref.trim().isEmpty ||
+        total == null ||
+        change == null ||
+        (b['duplicate'] != true && total + change != given)) {
+      throw const FormatException('The till did not confirm the sale.');
+    }
     return TillReceipt(
-      orderRef: ref.isEmpty ? '—' : ref,
-      pesewas: pesewasOf(b['computedGrand']?.toString()),
+      orderRef: ref,
+      pesewas: total,
       method: 'CASH',
       lines: lines,
-      cashGiven: given,
-      change: pesewasOf(b['change']?.toString()),
+      cashGiven: total + change,
+      change: change,
     );
   }
 

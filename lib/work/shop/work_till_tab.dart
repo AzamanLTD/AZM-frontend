@@ -23,6 +23,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/services/api_client.dart' show ApiException;
 import 'package:azaman/work/work_ui.dart';
 
 final workShelfProvider = FutureProvider.autoDispose
@@ -567,7 +568,18 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _problem = tillErrorText(e));
+      if (mounted) {
+        final refused =
+            e is ApiException &&
+            e.statusCode >= 400 &&
+            e.statusCode < 500 &&
+            e.statusCode != 408;
+        setState(
+          () => _problem = refused
+              ? tillErrorText(e)
+              : 'Sale not confirmed. Check the sales record before taking cash again. Retry this basket to recover the receipt.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

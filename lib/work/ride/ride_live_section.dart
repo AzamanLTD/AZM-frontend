@@ -33,6 +33,9 @@ import 'package:azaman/work/ride/ride_live_data.dart';
 import 'package:azaman/work/shop/shop_data.dart' show ghsText;
 import 'package:azaman/work/work_ui.dart';
 
+final rideStationProvider = StateProvider.autoDispose
+    .family<RideLiveView?, String>((ref, id) => null);
+
 enum RideLiveView { trip, seats, summary, vehicle }
 
 bool _canSell(StaffAccess a) => a.can('transit.counter.sell');
@@ -89,7 +92,9 @@ class RideLiveSection extends ConsumerStatefulWidget {
 }
 
 class _RideLiveSectionState extends ConsumerState<RideLiveSection> {
-  RideLiveView? _picked;
+  void _select(RideLiveView v) =>
+      ref.read(rideStationProvider(widget.access.business.id).notifier).state =
+          v;
   String? _tripId;
   RideCounterDesk _desk = RideCounterDesk();
 
@@ -131,7 +136,8 @@ class _RideLiveSectionState extends ConsumerState<RideLiveSection> {
     final colors = ref.watch(themeProvider).colors;
     final views = rideLiveViewsFor(widget.access);
     if (views.isEmpty) return const SizedBox.shrink();
-    final view = views.contains(_picked) ? _picked! : views.first;
+    final picked = ref.watch(rideStationProvider(widget.access.business.id));
+    final view = views.contains(picked) ? picked! : views.first;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,7 +165,7 @@ class _RideLiveSectionState extends ConsumerState<RideLiveSection> {
             tripId: _tripId,
             onTrip: _pickTrip,
             onSell: views.contains(RideLiveView.seats)
-                ? () => setState(() => _picked = RideLiveView.seats)
+                ? () => _select(RideLiveView.seats)
                 : null,
           ),
           RideLiveView.seats => _SeatsView(
@@ -195,7 +201,7 @@ class _RideLiveSectionState extends ConsumerState<RideLiveSection> {
       child: GestureDetector(
         key: ValueKey('live-view-${v.name}'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _picked = v),
+        onTap: () => _select(v),
         child: Container(
           height: 48,
           alignment: Alignment.center,

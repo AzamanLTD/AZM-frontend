@@ -48,6 +48,10 @@ Future<void> refreshShopWork(BuildContext context, StaffAccess access) async {
   }
 }
 
+final shopStationProvider = StateProvider.autoDispose.family<ShopView?, String>(
+  (ref, id) => null,
+);
+
 enum ShopView { till, stock, pickups }
 
 List<ShopView> shopViewsFor(StaffAccess a) => [
@@ -66,19 +70,6 @@ class WorkShopSection extends ConsumerStatefulWidget {
 }
 
 class _WorkShopSectionState extends ConsumerState<WorkShopSection> {
-  late ShopView _view = shopViewsFor(widget.access).first;
-
-  @override
-  void didUpdateWidget(WorkShopSection old) {
-    super.didUpdateWidget(old);
-    final views = shopViewsFor(widget.access);
-    final moved = old.access.business.id != widget.access.business.id;
-    // The new store, or changed rights, may not include the open view.
-    if (views.isNotEmpty && (moved || !views.contains(_view))) {
-      _view = views.first;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
@@ -86,23 +77,25 @@ class _WorkShopSectionState extends ConsumerState<WorkShopSection> {
     final views = shopViewsFor(a);
     if (views.isEmpty) return const SizedBox.shrink();
     final store = a.business.id;
+    final selected = ref.watch(shopStationProvider(store));
+    final view = views.contains(selected) ? selected! : views.first;
 
     Widget seg(ShopView v, String label) => Expanded(
       child: GestureDetector(
         key: ValueKey('shop-view-${v.name}'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _view = v),
+        onTap: () => ref.read(shopStationProvider(store).notifier).state = v,
         child: Container(
-          height: 40,
+          height: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: _view == v ? widget.tone.seed : Colors.transparent,
+            color: view == v ? widget.tone.seed : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
             label,
             style: TextStyle(
-              color: _view == v ? Colors.white : colors.textSecondary,
+              color: view == v ? Colors.white : colors.textSecondary,
               fontWeight: FontWeight.w800,
               fontSize: 14,
             ),
@@ -133,7 +126,7 @@ class _WorkShopSectionState extends ConsumerState<WorkShopSection> {
               ],
             ),
           ),
-        switch (_view) {
+        switch (view) {
           ShopView.till => WorkTillTab(
             key: ValueKey('till-$store'),
             workplaceId: store,

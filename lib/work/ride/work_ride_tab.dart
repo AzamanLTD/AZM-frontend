@@ -29,6 +29,13 @@ import 'package:azaman/work/work_ui.dart';
 
 enum RideView { trip, seats, counter, vehicle }
 
+RideLiveView rideStationFor(RideView v) => switch (v) {
+  RideView.trip => RideLiveView.trip,
+  RideView.seats => RideLiveView.seats,
+  RideView.counter => RideLiveView.summary,
+  RideView.vehicle => RideLiveView.vehicle,
+};
+
 /// The views this worker's rights open. On the real server each one asks for
 /// the right its own route checks (see [rideLiveViewsFor]).
 List<RideView> rideViewsFor(StaffAccess a, {bool? demo}) {
@@ -87,30 +94,38 @@ class _DemoRideSection extends ConsumerStatefulWidget {
 }
 
 class _DemoRideSectionState extends ConsumerState<_DemoRideSection> {
-  late RideView _view = rideViewsFor(widget.access, demo: true).first;
+  void _select(RideView v) =>
+      ref.read(rideStationProvider(widget.access.business.id).notifier).state =
+          rideStationFor(v);
 
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final views = rideViewsFor(widget.access, demo: true);
+    if (views.isEmpty) return const SizedBox.shrink();
+    final selected = ref.watch(rideStationProvider(widget.access.business.id));
+    final view = views.firstWhere(
+      (v) => rideStationFor(v) == selected,
+      orElse: () => views.first,
+    );
     final trip = ref.watch(rideTripProvider);
 
     Widget seg(RideView v, String label) => Expanded(
       child: GestureDetector(
         key: ValueKey('ride-view-${v.name}'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _view = v),
+        onTap: () => _select(v),
         child: Container(
-          height: 40,
+          height: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: _view == v ? widget.tone.seed : Colors.transparent,
+            color: view == v ? widget.tone.seed : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
             label,
             style: TextStyle(
-              color: _view == v ? Colors.white : colors.textSecondary,
+              color: view == v ? Colors.white : colors.textSecondary,
               fontWeight: FontWeight.w800,
               fontSize: 13.5,
             ),
@@ -161,12 +176,12 @@ class _DemoRideSectionState extends ConsumerState<_DemoRideSection> {
               ),
             ],
           ),
-          data: (t) => switch (_view) {
+          data: (t) => switch (view) {
             RideView.trip => _TripView(
               trip: t,
               tone: widget.tone,
               canVehicle: widget.access.canAssignVehicles,
-              onGo: (v) => setState(() => _view = v),
+              onGo: (v) => _select(v),
             ),
             RideView.seats => _SeatsView(
               trip: t,

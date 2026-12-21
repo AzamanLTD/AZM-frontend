@@ -43,6 +43,8 @@ Map<String, dynamic> _order(String store) => {
 /// Answers for the store the request names, as the server does.
 class _Stores extends ApiClient {
   bool cashAvailable = true;
+  bool incomplete = false;
+  bool replay = false;
   final calls = <_Call>[];
 
   Iterable<_Call> get staff =>
@@ -66,7 +68,13 @@ class _Stores extends ApiClient {
           'methods': ['CASH'],
         },
         'orders': [_order(named)],
-        'order': _order(named),
+        'order': endpoint == '/business-os/pos/order'
+            ? {..._order(named), 'status': 'COMPLETED'}
+            : _order(named),
+        if (endpoint == '/business-os/pos/order' && !incomplete) ...{
+          'currency': 'GHS',
+          'duplicate': replay,
+        },
         'products': [
           {
             'id': 'p-${shelfOf?.group(1)}',
@@ -173,6 +181,25 @@ void main() {
   });
 
   group('calls', () {
+    test(
+      'an incomplete cash response cannot produce a receipt and a replay uses the recorded tender',
+      () async {
+        final api = _Stores()..incomplete = true;
+        final service = TillService(api, workplaceId: 'west');
+        Future<TillReceipt> submit(int given) => service.cash(
+          lines: const [TillLine(water, 1)],
+          given: given,
+          key: 'same',
+        );
+        await expectLater(submit(2000), throwsFormatException);
+        api.incomplete = false;
+        await expectLater(submit(3000), throwsFormatException);
+        api.replay = true;
+        final receipt = await submit(3000);
+        expect(receipt.cashGiven, 2000);
+        expect(receipt.change, 0);
+      },
+    );
     test('every staff call names its store', () async {
       final api = _Stores();
       final scope = ProviderContainer(

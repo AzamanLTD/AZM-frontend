@@ -5,6 +5,8 @@ import 'dart:async';
 import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'dart:convert';
+import 'package:azaman/work/shop/work_shop_tab.dart';
+import 'package:azaman/work/ride/ride_live_section.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -95,6 +97,7 @@ Future<_Server> _pump(
   bool shift = true,
   bool failAccessOnce = false,
   bool floorAccess = false,
+  String? station,
   Set<String>? hotelRights,
   WorkSchedule schedule = WorkSchedule.unknown,
 }) async {
@@ -115,7 +118,15 @@ Future<_Server> _pump(
         ),
         myWorkplacesProvider.overrideWith(
           (ref) async => [
-            if (hotelRights != null)
+            if (station != null)
+              Workplace(
+                id: station,
+                businessName: 'Test',
+                vertical: station,
+                roleLabel: 'General manager',
+                highestRole: true,
+              )
+            else if (hotelRights != null)
               Workplace(
                 id: 'stay',
                 businessName: 'The Courtyard',
@@ -141,6 +152,19 @@ Future<_Server> _pump(
           if (failAccessOnce) {
             failAccessOnce = false;
             throw StateError('offline');
+          }
+          if (station != null) {
+            return StaffAccess(
+              business: BusinessProfile.fromJson({
+                'id': station,
+                'bizId': 'BIZ-TEST',
+                'businessName': 'Test',
+                'category': station == 'Shop' ? 'RETAIL' : 'LOGISTICS',
+              }),
+              permissions: station == 'Shop'
+                  ? {'retail.view', 'orders.view'}
+                  : {'transit.counter.sell', 'transit.trips.view'},
+            );
           }
           if (hotelRights != null) {
             return StaffAccess(
@@ -198,6 +222,48 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  for (final station in ['Shop', 'Ride']) {
+    testWidgets('$station manager opens the chosen permitted tool directly', (
+      tester,
+    ) async {
+      final shop = station == 'Shop';
+      await _pump(
+        tester,
+        gm: true,
+        station: station,
+        schedule: shop ? const WorkSchedule(known: true) : WorkSchedule.unknown,
+      );
+      expect(
+        find.text(
+          shop
+              ? 'No shift scheduled for the rest of today'
+              : 'Schedule unavailable',
+        ),
+        findsOneWidget,
+      );
+      final target = find.byKey(
+        ValueKey(shop ? 'manage-shop-pickups' : 'manage-ride-counter'),
+      );
+      expect(target.hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(ValueKey(shop ? 'manage-shop-till' : 'manage-ride-trip')),
+        findsNothing,
+      );
+      final back = find.byKey(const ValueKey('work-nav-back'));
+      final origin = tester.getCenter(back);
+      await tester.tap(target);
+      await _settle(tester);
+      expect(tester.getCenter(back), origin);
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(WorkShellScreen)),
+      );
+      if (shop) {
+        expect(scope.read(shopStationProvider(station)), ShopView.pickups);
+      } else {
+        expect(scope.read(rideStationProvider(station)), RideLiveView.summary);
+      }
+    });
+  }
   testWidgets(
     'Stay manager opens either station from Business with the same detached Back',
     (tester) async {

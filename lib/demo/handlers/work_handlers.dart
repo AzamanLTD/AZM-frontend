@@ -102,10 +102,10 @@ const _commonRights = [
   'analytics.view',
 ];
 
+const _storeOrderRights = ['orders.view', 'orders.manage', 'orders.refund'];
+
 const _orderRights = [
-  'orders.view',
-  'orders.manage',
-  'orders.refund',
+  ..._storeOrderRights,
   'reservations.view',
   'reservations.manage',
   'reservations.override_price',
@@ -267,7 +267,7 @@ const _jobs = <_Job>[
     category: 'RETAIL',
     title: 'General manager',
     department: 'Store',
-    rights: [..._commonRights, ..._orderRights, ..._retailRights],
+    rights: [..._commonRights, ..._storeOrderRights, ..._retailRights],
     team: [
       ('Yaw Darko', 'STAFF', 'Till'),
       ('Ama Sarpong', 'STAFF', 'Stock'),
