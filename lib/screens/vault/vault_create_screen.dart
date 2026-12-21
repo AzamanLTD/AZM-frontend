@@ -8,8 +8,6 @@
 //      auto-rule (amount + frequency).
 // =============================================================================
 
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
@@ -249,7 +247,7 @@ class _VaultCreateScreenState extends ConsumerState<VaultCreateScreen> {
                                   fontSize: 11,
                                 ),
                               ),
-                              activeColor: colors.accent,
+                              activeThumbColor: colors.accent,
                             ),
                             if (_autoRule) ...[
                               const SizedBox(height: 6),

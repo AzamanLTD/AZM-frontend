@@ -277,6 +277,7 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
         payment,
         ask: widget.secondFactorPrompt,
       );
+      if (!mounted) return;
       if (r == StorePayResult.paid) {
         messenger.showSnackBar(
           const SnackBar(
@@ -292,7 +293,9 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
                 ? null
                 : SnackBarAction(
                     label: 'Add money',
-                    onPressed: () => context.push('/deposit'),
+                    onPressed: () {
+                      if (mounted) context.push('/deposit');
+                    },
                   ),
           ),
         );
