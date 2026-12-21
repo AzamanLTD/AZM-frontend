@@ -55,6 +55,8 @@ class RideDeparture {
   final String? operatorName;
   final String? operatorLogoUrl;
   final String? operatorAccentHex;
+  final String? operatorLiveryName;
+  final String? vehiclePhoto;
 
   Color? get operatorAccent {
     final hex = operatorAccentHex;
@@ -97,6 +99,8 @@ class RideDeparture {
     this.operatorName,
     this.operatorLogoUrl,
     this.operatorAccentHex,
+    this.operatorLiveryName,
+    this.vehiclePhoto,
     this.arrivalAt,
     this.durationMins,
     this.delayReason,
@@ -135,6 +139,8 @@ class RideDeparture {
       operatorName: op?['name']?.toString(),
       operatorLogoUrl: op?['logoUrl']?.toString(),
       operatorAccentHex: op?['accentColor']?.toString(),
+      operatorLiveryName: op?['liveryName']?.toString().trim(),
+      vehiclePhoto: vehicle?['imageUrl']?.toString().trim(),
       routeName: '${json['routeName'] ?? ''}',
       origin: '${json['origin'] ?? ''}',
       destination: '${json['destination'] ?? ''}',

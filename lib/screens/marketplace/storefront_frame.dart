@@ -456,6 +456,7 @@ class _Header extends ConsumerWidget {
     // business's own photos win as soon as it has one).
     final fallback = AzVerticalArt(
       livery: business.storefrontAccent,
+      operatorName: business.vehicleLettering,
       vertical: portholeVerticalForWire(business.category),
       seed: artSeedOf(business.bizId) % 6,
     );

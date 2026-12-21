@@ -21,7 +21,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
-import 'package:azaman/visual/az_vehicle_image.dart';
+import 'dart:math' as math;
 
 import 'package:azaman/visual/az_avatar_art.dart' show azPersonArt;
 import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart'
@@ -142,9 +142,11 @@ Widget _mirror(int seed, Widget child) =>
 /// A vertical's scene on its ground: fills any box, never letterboxed.
 class AzVerticalArt extends StatelessWidget {
   final Color? livery;
+  final String? operatorName;
   const AzVerticalArt({
     super.key,
     this.livery,
+    this.operatorName,
     required this.vertical,
     this.seed = 0,
   });
@@ -164,7 +166,9 @@ class AzVerticalArt extends StatelessWidget {
   Widget build(BuildContext context) {
     final asset = _asset;
     return _Ground(
-      color: livery ?? vertical.color,
+      color: vertical == PortholeVertical.ride
+          ? vertical.color
+          : livery ?? vertical.color,
       seed: seed,
       child: LayoutBuilder(
         builder: (context, box) {
@@ -196,13 +200,15 @@ class AzVerticalArt extends StatelessWidget {
                 width: wide ? w : side,
                 height: side * (wide ? 1.0 : 0.86),
                 child: ExcludeSemantics(
-                  child: _mirror(
-                    seed,
-                    vehicleLivery(
-                      vertical == PortholeVertical.ride ? livery : null,
-                      art,
-                    ),
-                  ),
+                  child: vertical == PortholeVertical.ride
+                      ? CustomPaint(
+                          foregroundPainter: _StationPaint(
+                            livery,
+                            operatorName,
+                          ),
+                          child: art,
+                        )
+                      : _mirror(seed, art),
                 ),
               ),
             ),
@@ -326,4 +332,106 @@ class AzGoodsArt extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Coordinates follow the 800 by 450 Blender station render. Each polygon
+/// covers a painted panel, leaving the glass, road, shadows and wheels intact.
+class _StationPaint extends CustomPainter {
+  const _StationPaint(this.color, this.name);
+  final Color? color;
+  final String? name;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final label = name?.trim() ?? '';
+    if (color == null && label.isEmpty) return;
+    final scale = math.min(size.width / 800, size.height / 450);
+    canvas.save();
+    canvas.translate(
+      (size.width - 800 * scale) / 2,
+      (size.height - 450 * scale) / 2,
+    );
+    canvas.scale(scale);
+    final paint = Paint()
+      ..color = (color ?? const Color(0xff174878)).withValues(alpha: .74);
+    if (color != null) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(207, 140)
+          ..lineTo(273, 102)
+          ..lineTo(534, 152)
+          ..lineTo(467, 190)
+          ..close(),
+        paint..color = color!.withValues(alpha: .32),
+      );
+      canvas.drawPath(
+        Path()
+          ..moveTo(207, 141)
+          ..lineTo(468, 191)
+          ..lineTo(478, 214)
+          ..lineTo(454, 209)
+          ..lineTo(454, 249)
+          ..lineTo(491, 257)
+          ..lineTo(492, 235)
+          ..lineTo(519, 276)
+          ..lineTo(206, 214)
+          ..lineTo(206, 141)
+          ..fillType = PathFillType.evenOdd
+          ..moveTo(240, 159)
+          ..lineTo(435, 198)
+          ..lineTo(435, 236)
+          ..lineTo(240, 197)
+          ..close(),
+        paint..color = color!.withValues(alpha: .68),
+      );
+      canvas.drawPath(
+        Path()
+          ..moveTo(516, 264)
+          ..lineTo(589, 234)
+          ..lineTo(598, 248)
+          ..lineTo(527, 281)
+          ..close(),
+        paint..color = color!.withValues(alpha: .47),
+      );
+    }
+    final stripe = color ?? const Color(0xff184c81);
+    canvas.translate(205, 215);
+    canvas.skew(0, .198);
+    canvas.drawRect(const Rect.fromLTWH(0, 0, 304, 12), paint..color = stripe);
+    if (label.isNotEmpty) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(86, -5, 149, 31),
+          const Radius.circular(4),
+        ),
+        paint,
+      );
+      final text = TextPainter(
+        text: TextSpan(
+          text: label,
+          style: TextStyle(
+            fontFamily: 'Roboto',
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: stripe.computeLuminance() > .179
+                ? Colors.black
+                : Colors.white,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+        ellipsis: '\u2026',
+      )..layout(maxWidth: 139);
+      text.paint(
+        canvas,
+        Offset(160.5 - text.width / 2, 10.5 - text.height / 2),
+      );
+      text.dispose();
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_StationPaint oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.name != name;
 }

@@ -381,6 +381,7 @@ class _Cover extends StatelessWidget {
       key: ValueKey('business-grid-cover-gradient-${business.bizId}'),
       child: AzVerticalArt(
         livery: business.storefrontAccent,
+        operatorName: business.vehicleLettering,
         vertical: portholeVerticalForWire(business.category),
         seed: artSeedOf(business.bizId) % 6,
       ),
@@ -759,9 +760,7 @@ class BusinessGridCard extends ConsumerWidget {
   /// The picture's shape: 16:9 for places, 4:3 for stays (a room sells by
   /// its photo).
   static double coverAspect(BusinessProfile b) =>
-      b.category == 'HOSPITALITY' || b.category == 'REAL_ESTATE'
-      ? 4 / 3
-      : 16 / 9;
+      b.category == 'HOSPITALITY' ? 5 / 4 : 3 / 2;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

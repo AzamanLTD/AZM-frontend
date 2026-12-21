@@ -671,6 +671,14 @@ class BusinessProfile {
     return Color(0xff000000 | int.parse(hex.substring(1), radix: 16));
   }
 
+  String get vehicleLettering {
+    final livery = businessMeta?['rideLivery'];
+    final name = livery is Map ? livery['name'] : null;
+    return name is String && name.trim().isNotEmpty
+        ? name.trim()
+        : businessName;
+  }
+
   Color? get storefrontAccent =>
       _brandColor(brandAccentColor) ?? _brandColor(adAccentColor);
   Color? get storefrontNeutral => _brandColor(brandNeutralColor);
