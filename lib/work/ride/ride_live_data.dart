@@ -415,6 +415,25 @@ class RideLiveService {
     return RideTripReport.fromJson(_part(b, 'report'));
   }
 
+  Future<void> reportMaintenance(String vehicleId, String reason) async {
+    if (_workplace == null || reason.trim().isEmpty) {
+      throw const FormatException();
+    }
+    final reply = await _api.post('/business-os/transit/fleet/maintenance', {
+      'vehicleId': vehicleId,
+      'description': reason.trim(),
+      'type': 'UNSCHEDULED',
+      'scheduledDate': DateTime.now().toUtc().toIso8601String(),
+    }, headers: _headers);
+    final record = _part(_ok(reply.body), 'record');
+    if (record['id'] == null ||
+        record['vehicleId'] != vehicleId ||
+        record['businessProfileId'] != _workplace ||
+        record['status'] != 'SCHEDULED') {
+      throw const FormatException('Maintenance was not confirmed.');
+    }
+  }
+
   Future<List<FleetVehicle>> fleet() async {
     final b = await _get('/business-os/transit/fleet');
     return _rows(b, 'fleet').map(FleetVehicle.fromJson).toList();

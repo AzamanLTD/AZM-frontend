@@ -1,3 +1,10 @@
+import 'order_comparison.dart';
+import 'owner_routes.dart';
+import 'package:azaman/work/ride/ride_live_section.dart' show RideFleetView;
+import 'package:azaman/work/ride/ride_live_data.dart';
+import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/work/shop/work_stock_history.dart';
+import 'package:azaman/work/work_ui.dart';
 // =============================================================================
 // BUSINESS DASHBOARD SCREEN — Flutter V3 Marketplace Sprint (2026-06-21)
 //
@@ -255,15 +262,17 @@ class _BusinessDashboardScreenState
                     if (eat) _recentOrders(colors, profile),
                     if (_stats != null) ...[
                       const SizedBox(height: 12),
-                      _orderReport(colors, _stats!),
+                      _orderReport(colors, _stats!, profile.id),
                       const SizedBox(height: 16),
                     ],
                     if (!eat) _recentOrders(colors, profile),
                     const SizedBox(height: 20),
-                    KeyedSubtree(
-                      key: _productsKey,
-                      child: _productsManagement(colors),
-                    ),
+                    if (!(stay || ride || profile.category == 'FUEL') ||
+                        _products.isNotEmpty)
+                      KeyedSubtree(
+                        key: _productsKey,
+                        child: _productsManagement(colors),
+                      ),
                     const SizedBox(height: 24),
                   ],
                 ),
@@ -485,8 +494,9 @@ class _BusinessDashboardScreenState
     );
   }
 
+  bool _compare = false;
   bool _reportOpen = false;
-  Widget _orderReport(AzamanColors colors, BusinessStats s) {
+  Widget _orderReport(AzamanColors colors, BusinessStats s, String businessId) {
     final rate = _rate;
     final revenue = _revenueFigure(s, rate);
     final orderCount = (s.ghsOrders + s.usdcOrders > 0
@@ -593,6 +603,14 @@ class _BusinessDashboardScreenState
                             Divider(color: colors.divider, height: 1),
                             amount('Revenue', revenue),
                             amount('Per order', average),
+                            if (_compare)
+                              OrderComparison(businessId)
+                            else
+                              TextButton(
+                                onPressed: () =>
+                                    setState(() => _compare = true),
+                                child: const Text('Compare dates'),
+                              ),
                           ],
                         ),
                       ),
@@ -613,19 +631,48 @@ class _BusinessDashboardScreenState
       'HOTEL',
       'LOGISTICS',
       'TRANSIT',
+      'FUEL',
     }.contains(profile.category);
     final actions = [
+      if (profile.category == 'LOGISTICS' || profile.category == 'TRANSIT')
+        (
+          'Routes',
+          HugeIconsStroke.location05,
+          () => showOwnerRoutes(context, profile.id),
+        ),
+      if (profile.category == 'LOGISTICS' || profile.category == 'TRANSIT')
+        (
+          'Fleet',
+          HugeIconsStroke.wrench01,
+          () => AzamanSheet.showPanel<void>(
+            context,
+            builder: (_, scroll) => ProviderScope(
+              overrides: [
+                rideLiveServiceProvider.overrideWith(
+                  (ref) => RideLiveService(
+                    ref.watch(apiClientProvider),
+                    workplaceId: profile.id,
+                  ),
+                ),
+                rideFleetProvider.overrideWith(
+                  (ref) => ref.watch(rideLiveServiceProvider).fleet(),
+                ),
+              ],
+              child: ListView(
+                controller: scroll,
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Text(
+                    'Fleet \u00b7 ${profile.businessName}',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const RideFleetView(mayMaintain: true),
+                ],
+              ),
+            ),
+          ),
+        ),
       if (!serviceDesk)
-        ('Add Product', HugeIconsStroke.add01, () => _openProductEditor()),
-      (
-        'View Reviews',
-        HugeIconsStroke.star,
-        // NEW-A: canonical business profile route.
-        () => context.push(AzRoutes.businessProfile(profile.bizId)),
-      ),
-      if (!profile.isKybVerified)
-        ('Submit KYB', HugeIconsStroke.shield01, _openKybSheet),
-      if (!serviceDesk && profile.category != 'RETAIL')
         (
           'My Products',
           HugeIconsStroke.store01,
@@ -640,6 +687,40 @@ class _BusinessDashboardScreenState
             }
           },
         ),
+      if (!serviceDesk)
+        ('Add Product', HugeIconsStroke.add01, () => _openProductEditor()),
+      (
+        'View Reviews',
+        HugeIconsStroke.star,
+        // NEW-A: canonical business profile route.
+        () => context.push(AzRoutes.businessProfile(profile.bizId)),
+      ),
+      if (profile.category == 'RETAIL')
+        (
+          'Stock history',
+          HugeIconsStroke.package,
+          () => AzamanSheet.showPanel<void>(
+            context,
+            builder: (_, scroll) => ListView(
+              controller: scroll,
+              padding: const EdgeInsets.all(16),
+              children: [
+                Text(
+                  'Stock history',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                Text(profile.businessName),
+                const SizedBox(height: 16),
+                WorkStockHistory(
+                  tone: WorkTone.of(null),
+                  workplaceId: profile.id,
+                ),
+              ],
+            ),
+          ),
+        ),
+      if (!profile.isKybVerified)
+        ('Submit KYB', HugeIconsStroke.shield01, _openKybSheet),
       if (profile.category != 'RETAIL' && profile.category != 'FUEL')
         (
           'Check-In',
@@ -660,7 +741,9 @@ class _BusinessDashboardScreenState
           children: [
             for (final a in actions)
               SizedBox(
-                width: width,
+                width: actions.length.isOdd && a == actions.last
+                    ? box.maxWidth
+                    : width,
                 child: Material(
                   color: colors.accentSurface,
                   borderRadius: BorderRadius.circular(16),

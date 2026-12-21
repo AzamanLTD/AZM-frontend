@@ -382,7 +382,8 @@ void main() {
       await tester.pump();
       expect(find.text('Add Product'), findsNothing);
       expect(find.text('My Products'), findsNothing);
-      expect(find.text('MY PRODUCTS'), findsOneWidget);
+      expect(find.text('MY PRODUCTS'), findsNothing);
+      expect(find.text('+ Add'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('dashboard-trips')));
       for (var i = 0; i < 15; i++) {
         await tester.pump(const Duration(milliseconds: 60));
@@ -405,6 +406,8 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Store orders'), findsOneWidget);
+    expect(find.text('Stock history').hitTestable(), findsOneWidget);
+    expect(find.text('My Products').hitTestable(), findsOneWidget);
     expect(find.text('Add Product').hitTestable(), findsOneWidget);
     expect(find.text('View Reviews').hitTestable(), findsOneWidget);
     expect(find.text('No orders yet.'), findsNothing);

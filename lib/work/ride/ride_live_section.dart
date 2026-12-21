@@ -182,7 +182,9 @@ class _RideLiveSectionState extends ConsumerState<RideLiveSection> {
             tripId: _tripId,
             onTrip: _pickTrip,
           ),
-          RideLiveView.vehicle => const _FleetView(),
+          RideLiveView.vehicle => RideFleetView(
+            mayMaintain: widget.access.can('transit.maintenance.manage'),
+          ),
         },
       ],
     );
@@ -1541,8 +1543,70 @@ class _SummaryView extends ConsumerWidget {
 
 // ── Vehicle ─────────────────────────────────────────────────────────────────
 
-class _FleetView extends ConsumerWidget {
-  const _FleetView();
+class RideFleetView extends ConsumerWidget {
+  const RideFleetView({super.key, required this.mayMaintain});
+  final bool mayMaintain;
+  Future<void> _report(
+    BuildContext context,
+    WidgetRef ref,
+    FleetVehicle vehicle,
+  ) async {
+    final service = ref.read(rideLiveServiceProvider);
+    String note = '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (context, change) => AlertDialog(
+          title: Text('Maintenance for ${vehicle.plate ?? vehicle.name}'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'This adds a repair to the fleet schedule for today. The vehicle stays in its current service state.',
+                ),
+                TextField(
+                  maxLength: 500,
+                  maxLines: 3,
+                  onChanged: (v) => change(() => note = v.trim()),
+                  decoration: const InputDecoration(
+                    labelText: 'What needs attention?',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: note.isEmpty ? null : () => Navigator.pop(c, true),
+              child: const Text('Log repair'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted ||
+        ok != true ||
+        service != ref.read(rideLiveServiceProvider)) {
+      return;
+    }
+    String result;
+    try {
+      await service.reportMaintenance(vehicle.id, note);
+      result = 'Repair logged. Check Fleet in the portal for follow-up.';
+    } catch (_) {
+      result = 'Repair unconfirmed. Check Fleet before retrying.';
+    }
+    if (!context.mounted || service != ref.read(rideLiveServiceProvider)) {
+      return;
+    }
+    ref.invalidate(rideFleetProvider);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1566,7 +1630,14 @@ class _FleetView extends ConsumerWidget {
               const SizedBox(height: 12),
               if (fleet.isEmpty)
                 _info('live-fleet-none', 'No vehicles are registered yet.'),
-              for (final v in fleet) _vehicle(v, colors),
+              for (final v in fleet) ...[
+                _vehicle(v, colors),
+                if (mayMaintain && v.needsMaintenance == false)
+                  TextButton(
+                    onPressed: () => _report(context, ref, v),
+                    child: Text('Log repair \u00b7 ${v.plate ?? v.name}'),
+                  ),
+              ],
             ],
           ),
         );
