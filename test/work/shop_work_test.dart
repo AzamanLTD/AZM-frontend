@@ -421,6 +421,56 @@ void main() {
     });
 
     testWidgets(
+      'till: icon-only controls have spoken names and steppers are 48 points',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        await pump(
+          tester,
+          WorkTillTab(demo: true, tone: WorkTone.of(null), bizId: _biz),
+        );
+        // The scan button is only an icon, so it must say what it does.
+        expect(find.bySemanticsLabel('Scan a barcode'), findsOneWidget);
+        // A tile reads as one phrase: the name, then the price or the reason.
+        expect(
+          find.bySemanticsLabel('Bottled water 75cl, GH\u20B5\u00A05.00'),
+          findsOneWidget,
+        );
+        expect(find.bySemanticsLabel('Bread, sold out'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('till-tile-sp1')));
+        await tester.pump();
+        expect(
+          find.bySemanticsLabel('Add one Bottled water 75cl'),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel('Remove one Bottled water 75cl'),
+          findsOneWidget,
+        );
+        for (final key in const ['till-minus-sp1', 'till-plus-sp1']) {
+          final size = tester.getSize(find.byKey(ValueKey(key)));
+          expect(size.width, greaterThanOrEqualTo(kMinInteractiveDimension));
+          expect(size.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+        }
+        await tester.tap(find.byKey(const ValueKey('till-plus-sp1')));
+        await tester.pump();
+        expect(find.text('Bottled water 75cl ×2'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('till-minus-sp1')));
+        await tester.pump();
+        expect(find.text('Bottled water 75cl ×1'), findsOneWidget);
+
+        // The tender sheet's close and back arrows say where they go.
+        await tester.tap(find.byKey(const ValueKey('till-charge')));
+        await _frames(tester);
+        expect(find.byTooltip('Close, keep the basket'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('tender-cash')));
+        await _frames(tester);
+        expect(find.byTooltip('Back to payment methods'), findsOneWidget);
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
       'till: a MoMo prompt waits (not paid) and turns to Paid only when the server says',
       (tester) async {
         demoApproveAfter = const Duration(milliseconds: 600);
