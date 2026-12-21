@@ -37,6 +37,9 @@ import 'package:azaman/widgets/settings_drawer.dart';
 import 'package:azaman/widgets/settings/az_reveal_drawer.dart';
 import 'package:azaman/widgets/liquid/liquid_launcher.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/models/employee_models.dart' show EmployeeStatus;
+import 'package:azaman/work/work_shell_screen.dart' show openWorkMode;
 import 'package:azaman/widgets/shell_swipe_detector.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/widgets/contextual_nav_band.dart';
@@ -196,7 +199,7 @@ Future<void> _bootstrap() async {
     chainedOnError: FlutterError.onError,
   );
 
-  if (!kIsWeb)
+  if (!kIsWeb) {
     Isolate.current.addErrorListener(
       RawReceivePort((dynamic data) {
         final list = data as List;
@@ -211,6 +214,7 @@ Future<void> _bootstrap() async {
         }
       }).sendPort,
     );
+  }
 
   // A build failure is the ONE screen with nothing else on it — and the screen
   // a user sees when they are already frustrated. It is designed like the rest
@@ -691,7 +695,10 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // compressed state from the outgoing page would linger until the new page
     // scrolls.
     if (navScrollCompression.value != 0) navScrollCompression.value = 0;
-    final direction = i > _selectedIndex ? 1 : -1;
+    final direction =
+        shellTabOrder.indexOf(i) > shellTabOrder.indexOf(_selectedIndex)
+        ? 1
+        : -1;
 
     // The tapped page owns the screen from the very next frame. The page
     // being left goes offstage in the SAME frame — it is never faded out
@@ -738,9 +745,9 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   // are the SAME navigation.
   void _onShellSwipe(int direction) {
     if (_plus.isOpen) return; // the launcher owns the screen
-    final target = _selectedIndex + direction;
-    if (target < 0 || target >= _pages.length) return; // no wrap
-    _onNavItemSelected(target);
+    final target = shellTabOrder.indexOf(_selectedIndex) + direction;
+    if (target < 0 || target >= shellTabOrder.length) return; // no wrap
+    _onNavItemSelected(shellTabOrder[target]);
   }
 
   /// One shell page in the stack. Every mounted page gets the SAME
@@ -929,6 +936,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     ref.watch(depositSettlementMonitorProvider);
     final plusActions = buildHomePlusActions(
       context,
+      externalRecords: !AppConfig.demoMode,
       isWaiting: (f) => ref.watch(featureLockedProvider(f)),
     );
     return NavBandInsetExempt(
@@ -942,6 +950,16 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
           backgroundColor: colors.surface,
           extendBody: true,
           bottomNavigationBar: PremiumBottomNav(
+            centeredHome: true,
+            onWork:
+                ref.watch(myEmployeeProvider).asData?.value?.status ==
+                    EmployeeStatus.active
+                ? () {
+                    ref.read(marketplaceNavFocusProvider.notifier).state =
+                        false;
+                    openWorkMode(context);
+                  }
+                : null,
             // NEW-HOME §8/§10 (audit): the + action trigger sits STRUCTURALLY
             // BESIDE the nav pill — [navigation] [+] — themed by the AZM
             // accent identity, sharing the pill's band and safe-area handling.
