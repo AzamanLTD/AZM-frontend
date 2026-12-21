@@ -21,8 +21,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:azaman/screens/vendor_dashboard.dart'
-    show exactUsdcAmountText, vendorInternalTransferBody;
 import 'package:azaman/screens/withdrawal_screen.dart'
     show
         isWalletTabMethod,
@@ -148,10 +146,7 @@ void main() {
 
       await api.postFinancial(
         '/wallet/internal-transfer',
-        vendorInternalTransferBody(
-          'TO_POOL',
-          exactUsdcAmountText('0.12345678')!,
-        ),
+        {'direction': 'TO_POOL', 'amount': '0.12345678'},
         operationType: 'vendor.wallet.internal-transfer',
       );
 
@@ -687,13 +682,6 @@ void main() {
       expect(AmountInput.wireAmount('0.05'), '0.05');
       expect(AmountInput.wireAmount('0.'), isNull);
       expect(AmountInput.wireAmount(''), isNull);
-      expect(exactUsdcAmountText(' 10.5 '), '10.5');
-      expect(exactUsdcAmountText('.5'), '0.5');
-      expect(exactUsdcAmountText('3.'), '3');
-      expect(exactUsdcAmountText('0.123456789'), isNull, reason: '> 8 dp');
-      expect(exactUsdcAmountText('1e3'), isNull);
-      expect(exactUsdcAmountText('0.00'), isNull);
-      expect(exactUsdcAmountText('-1'), isNull);
     });
   });
 

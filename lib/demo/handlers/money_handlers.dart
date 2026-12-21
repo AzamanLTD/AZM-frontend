@@ -12,13 +12,12 @@ import 'dart:convert';
 import 'package:azaman/data/demo_interceptor.dart';
 import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/demo/demo_server.dart';
+import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/demo_wallet.dart';
 
 double _amount(Object? v) =>
     v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 
-/// The published demo PIN. A demo value only, never a real credential.
-const String kDemoUnlockPin = '1234';
 
 DemoReply _refusal(DemoWallet w, String action) => DemoReply.error(
   403,
@@ -61,10 +60,10 @@ DemoReply? moneyHandler(DemoCall call) {
   // lock can be opened and every money screen reviewed. The PIN is a
   // published demo value, never a real credential.
   if (path == '/security/app-unlock/capabilities' && call.method == 'GET') {
-    return const DemoReply.ok({
+    return DemoReply.ok({
       'success': true,
       'data': {
-        'pinConfigured': true,
+        'pinConfigured': DemoState.instance.unlockPin != null,
         'authenticatorConfigured': false,
         'phoneVerified': false,
         'smsUnlockAvailable': false,
@@ -72,7 +71,8 @@ DemoReply? moneyHandler(DemoCall call) {
     });
   }
   if (path == '/security/app-unlock/pin/verify' && call.method == 'POST') {
-    if ('${call.body['pin']}' == kDemoUnlockPin) {
+    final pin = DemoState.instance.unlockPin;
+    if (pin != null && '${call.body['pin']}' == pin) {
       return const DemoReply.ok({'success': true, 'data': {'verified': true}});
     }
     return DemoReply.error(
@@ -81,6 +81,29 @@ DemoReply? moneyHandler(DemoCall call) {
       code: 'PIN_REJECTED',
       extra: {'attemptsLeft': 4},
     );
+  }
+
+  // The first PIN. Like the real route it refuses to overwrite one that
+  // exists without the current PIN (this demo only ever creates).
+  if (path == '/security/pin/set' && call.method == 'POST') {
+    final state = DemoState.instance;
+    final next = '${call.body['pin']}';
+    if (!RegExp(r'^\d{4}$').hasMatch(next)) {
+      return DemoReply.error(
+        400,
+        'PIN must be exactly 4 digits.',
+        code: 'PIN_FORMAT_INVALID',
+      );
+    }
+    if (state.unlockPin != null) {
+      return DemoReply.error(
+        409,
+        'PIN change was refused.',
+        code: 'PIN_CURRENT_REQUIRED',
+      );
+    }
+    state.unlockPin = next;
+    return const DemoReply.ok({'success': true, 'message': 'PIN updated.'});
   }
 
   if (call.method == 'GET') {

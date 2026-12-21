@@ -657,7 +657,7 @@ class _HomeActivitySurfaceState extends ConsumerState<HomeActivitySurface>
               ),
               const SizedBox(height: AzSpace.sm),
               Text(
-                "Click the plus button and 'Add Money' to make your first deposit to get started.",
+                'Use + to send or request a payment and keep the receipt.',
                 key: const ValueKey('home-activity-empty-body'),
                 textAlign: TextAlign.center,
                 style: AzText.body.copyWith(color: colors.textSecondary),

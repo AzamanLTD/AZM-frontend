@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -82,14 +83,17 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
+        // Exercise the full-edition wallet contract explicitly.
+        launchEditionServerProvider.overrideWith((ref) => false),
         // These tests are about booking, holds and money: the classic top view
         // (no vehicle body) keeps them on the seat grid.
         seat3dCatalogueProvider.overrideWith(
           (ref) async => Seat3dCatalogue.empty,
         ),
         tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-        seatAvailabilityProvider('trip-1')
-            .overrideWith((ref) async => _availability()),
+        seatAvailabilityProvider(
+          'trip-1',
+        ).overrideWith((ref) async => _availability()),
       ],
     );
     addTearDown(container.dispose);
@@ -115,14 +119,17 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
+        // Exercise the full-edition wallet contract explicitly.
+        launchEditionServerProvider.overrideWith((ref) => false),
         // These tests are about booking, holds and money: the classic top view
         // (no vehicle body) keeps them on the seat grid.
         seat3dCatalogueProvider.overrideWith(
           (ref) async => Seat3dCatalogue.empty,
         ),
         tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-        seatAvailabilityProvider('trip-1')
-            .overrideWith((ref) async => _availability()),
+        seatAvailabilityProvider(
+          'trip-1',
+        ).overrideWith((ref) async => _availability()),
       ],
     );
     addTearDown(container.dispose);
@@ -139,6 +146,8 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
+        // Exercise the full-edition wallet contract explicitly.
+        launchEditionServerProvider.overrideWith((ref) => false),
         // These tests are about booking, holds and money: the classic top view
         // (no vehicle body) keeps them on the seat grid.
         seat3dCatalogueProvider.overrideWith(

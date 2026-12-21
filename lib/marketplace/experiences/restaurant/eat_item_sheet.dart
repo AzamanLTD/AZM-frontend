@@ -15,6 +15,7 @@
 // says so only after the server has).
 // =============================================================================
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -74,7 +75,7 @@ class EatItemQuote {
     );
   }
 
-  bool get known => unitGhs != null || unitUsdc != null;
+  bool get known => unitGhs != null || (!kReleaseMode && unitUsdc != null);
 
   /// The line total as printed: cedi when the server priced the dish in
   /// cedi, else the USDC figure the customer opted into, else "—".
@@ -82,7 +83,9 @@ class EatItemQuote {
     final ghs = cediTimes(unitGhs, quantity);
     if (ghs != null) return AzMoney.ghsExact(ghs) ?? '—';
     final usdc = unitUsdc;
-    if (usdc != null) return '${AzMoney.amount(usdc * quantity)} USDC';
+    if (!kReleaseMode && usdc != null) {
+      return '${AzMoney.amount(usdc * quantity)} USDC';
+    }
     return '—';
   }
 }
@@ -112,7 +115,7 @@ String? eatDeltaLabel({
   if (cedi && ghsDeltaPesewas != null) {
     return ghsDeltaPesewas == 0 ? null : cediDeltaLabel(ghsDeltaPesewas);
   }
-  if (usdcDelta == 0) return null;
+  if (kReleaseMode || usdcDelta == 0) return null;
   return '+${usdcDelta.toStringAsFixed(2)}';
 }
 

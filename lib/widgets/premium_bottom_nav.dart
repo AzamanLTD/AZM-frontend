@@ -286,6 +286,8 @@ const _kNavItems = [
   ),
 ];
 
+const shellTabOrder = <int>[1, 0, 2];
+
 class PremiumBottomNav extends ConsumerWidget {
   final int selectedIndex;
   final ValueChanged<int> onItemSelected;
@@ -306,11 +308,15 @@ class PremiumBottomNav extends ConsumerWidget {
   /// vertical center and safe-area handling, so the layout stays stable
   /// across device sizes.
   final Widget? trailing;
+  final bool centeredHome;
+  final VoidCallback? onWork;
   const PremiumBottomNav({
     super.key,
     required this.selectedIndex,
     required this.onItemSelected,
     this.trailing,
+    this.centeredHome = false,
+    this.onWork,
     this.onTabLongPress,
     this.onActiveTabRetap,
   });
@@ -380,76 +386,156 @@ class PremiumBottomNav extends ConsumerWidget {
         // bottom control system: [pill —gap— plus —outer inset— screen
         // edge]. `lg` mirrors the pill's own rest lateral inset (16), so
         // the composition is symmetric at rest.
-        final normalBand = Padding(
-          padding: const EdgeInsets.only(
-            right: NavScrollCompression.outerRightInset,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: inset),
-                  // PHASE 3 glass: the pill is an AzGlassNav. The sizing
-                  // container keeps the compression height; the glass owns
-                  // the surface, the sliding active capsule and the
-                  // compression opacity (applied to the content and the
-                  // tint, never as a layer over the blur).
-                  child: AnimatedContainer(
-                    duration: AzMotion.duration(context, MotionTokens.fast),
-                    height: h,
-                    child: AzGlassNav(
-                      itemCount: _kNavItems.length,
-                      selectedIndex: selectedIndex,
-                      // Never below `compressedOpacity` (0.92).
-                      opacity:
-                          1.0 -
-                          ((1.0 - NavScrollCompression.compressedOpacity) * t),
-                      // The selected tab reads by the accent colour of its
-                      // icon AND by the glass capsule AzGlassNav slides
-                      // under it. Still no glow.
-                      child: Row(
-                        children: List.generate(
-                          _kNavItems.length,
-                          (i) => _NavButton(
-                            item: _kNavItems[i],
-                            isSelected: selectedIndex == i,
-                            index: i,
-                            colors: colors,
-                            reduceMotion: reduceMotion,
-                            onTap: () => _handleTap(i),
-                            onLongPress: onTabLongPress == null
-                                ? null
-                                : () => _handleLongPress(i),
+        // Keep the route indices stable while moving Home to the middle.
+        const order = shellTabOrder;
+        final normalBand = centeredHome
+            ? LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = (constraints.maxWidth - 136 - 16 * t).clamp(
+                    144.0,
+                    192.0 - 16 * t,
+                  );
+                  final height = h.clamp(48.0, 60.0);
+                  return SizedBox(
+                    height: 54,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        SizedBox.square(
+                          dimension: 54,
+                          child: onWork == null
+                              ? null
+                              : AzGlassIconButton(
+                                  key: const ValueKey('nav-work'),
+                                  size: 54,
+                                  semanticLabel: 'Work',
+                                  onTap: onWork!,
+                                  child: Icon(
+                                    HugeIconsStroke.briefcase01,
+                                    size: 26,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: width,
+                          height: height,
+                          child: AzGlassNav(
+                            itemCount: 3,
+                            opacity:
+                                1 -
+                                (1 - NavScrollCompression.compressedOpacity) *
+                                    t,
+                            selectedIndex: order.indexOf(selectedIndex),
+                            child: Row(
+                              children: [
+                                for (final i in order)
+                                  _NavButton(
+                                    item: _kNavItems[i],
+                                    isSelected: selectedIndex == i,
+                                    index: i,
+                                    colors: colors,
+                                    reduceMotion: reduceMotion,
+                                    onTap: () => _handleTap(i),
+                                    onLongPress: onTabLongPress == null
+                                        ? null
+                                        : () => _handleLongPress(i),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox.square(
+                          dimension: 54,
+                          child: trailing == null
+                              ? null
+                              : _PlusExit(
+                                  visible: !marketplaceFocused,
+                                  reduceMotion: reduceMotion,
+                                  child: trailing!,
+                                ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              )
+            : Padding(
+                padding: const EdgeInsets.only(
+                  right: NavScrollCompression.outerRightInset,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: inset),
+                        // PHASE 3 glass: the pill is an AzGlassNav. The sizing
+                        // container keeps the compression height; the glass owns
+                        // the surface, the sliding active capsule and the
+                        // compression opacity (applied to the content and the
+                        // tint, never as a layer over the blur).
+                        child: AnimatedContainer(
+                          duration: AzMotion.duration(
+                            context,
+                            MotionTokens.fast,
+                          ),
+                          height: h,
+                          child: AzGlassNav(
+                            itemCount: _kNavItems.length,
+                            selectedIndex: selectedIndex,
+                            // Never below `compressedOpacity` (0.92).
+                            opacity:
+                                1.0 -
+                                ((1.0 -
+                                        NavScrollCompression
+                                            .compressedOpacity) *
+                                    t),
+                            // The selected tab reads by the accent colour of its
+                            // icon AND by the glass capsule AzGlassNav slides
+                            // under it. Still no glow.
+                            child: Row(
+                              children: List.generate(
+                                _kNavItems.length,
+                                (i) => _NavButton(
+                                  item: _kNavItems[i],
+                                  isSelected: selectedIndex == i,
+                                  index: i,
+                                  colors: colors,
+                                  reduceMotion: reduceMotion,
+                                  onTap: () => _handleTap(i),
+                                  onLongPress: onTabLongPress == null
+                                      ? null
+                                      : () => _handleLongPress(i),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
+                    if (trailing != null) ...[
+                      const SizedBox(width: AzSpace.sm),
+                      // Entering Marketplace mode pushes the + horizontally out
+                      // of the composition to the right (a subtle easeInBack
+                      // push), and it glides back in with an easeOutBack when
+                      // the full nav returns.
+                      _PlusExit(
+                        visible: !marketplaceFocused,
+                        reduceMotion: reduceMotion,
+                        child: trailing!,
+                      ),
+                    ],
+                  ],
                 ),
-              ),
-              if (trailing != null) ...[
-                const SizedBox(width: AzSpace.sm),
-                // Entering Marketplace mode pushes the + horizontally out
-                // of the composition to the right (a subtle easeInBack
-                // push), and it glides back in with an easeOutBack when
-                // the full nav returns.
-                _PlusExit(
-                  visible: !marketplaceFocused,
-                  reduceMotion: reduceMotion,
-                  child: trailing!,
-                ),
-              ],
-            ],
-          ),
-        );
+              );
 
         final marketplaceBand = _MarketplaceModeBand(
-          height: h,
+          height: h.clamp(48.0, 60.0),
           colors: colors,
-          // The pill IS the selected Marketplace tab: a tap is the usual
-          // active-tab retap (scroll to top / lift), a long-press the
-          // vertical launcher.
+          // The shell opens the category picker on a second tap.
           onMarketplaceTap: () => _handleTap(2),
           onMarketplaceLongPress: onTabLongPress == null
               ? null
@@ -556,7 +642,7 @@ class _NavButton extends StatelessWidget {
       child: Icon(
         isSelected ? item.activeIcon : item.icon,
         color: color,
-        size: 22,
+        size: 26,
         key: ValueKey(isSelected),
       ),
     );
@@ -925,6 +1011,8 @@ class _MarketplaceModeBand extends StatelessWidget {
           button: true,
           selected: true,
           label: 'Marketplace',
+          hint: 'Explore categories',
+          onTap: onMarketplaceTap,
           excludeSemantics: true,
           child: GestureDetector(
             key: const ValueKey('marketplace-nav-pill'),
@@ -964,6 +1052,12 @@ class _MarketplaceModeBand extends StatelessWidget {
                           color: colors.textPrimary,
                           fontWeight: FontWeight.w700,
                         ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        HugeIconsStroke.arrowUp01,
+                        color: colors.textPrimary,
+                        size: 16,
                       ),
                     ],
                   ),

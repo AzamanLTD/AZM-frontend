@@ -23,7 +23,7 @@
 // Two-tone like the rest of the app (AzTwoToneFrame): the question sits on the
 // upper tone with the marketplace doodles, the choices on the lower tone. While
 // the launch edition is on, the goals offered are the ones the app opens with
-// (Eat, Shop, Stay, Ride and running a business); P2P trading, Remittances and
+// (Eat, Shop, Stay, Ride and running a business); Remittances and
 // Susu wait with the licence, so they are not offered. With the edition off the
 // original four goals are back, exactly as they were.
 //
@@ -84,13 +84,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     ),
   ];
 
-  /// The full edition's goals, as they were before the launch edition.
+  /// The full edition's goals, as they were before the launch edition (minus
+  /// the retired P2P trading goal: the buy-and-sell board is gone).
   static const List<_UseCase> _fullUseCases = <_UseCase>[
-    _UseCase(
-      icon: HugeIconsStroke.exchange01,
-      label: 'P2P trading',
-      desc: 'Buy and sell USDC',
-    ),
     _UseCase(
       icon: HugeIconsStroke.piggyBank,
       label: 'Susu savings',

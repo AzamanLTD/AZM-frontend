@@ -88,10 +88,6 @@ Future<void> _pumpDispatchHost(
         name: AzRouteNames.deposit,
         builder: (c, s) => _Sentinel(s.uri.toString()),
       ),
-      GoRoute(
-        path: '/trade/:tradeId',
-        builder: (c, s) => _Sentinel(s.uri.toString()),
-      ),
     ],
   );
   await tester.pumpWidget(
@@ -154,8 +150,8 @@ void main() {
       );
     });
 
-    testWidgets('View Trade with a reference lands on /trade/:id via the '
-        'registry', (tester) async {
+    testWidgets('an old trade record with a reference lands on '
+        '/account/activity (no trade route exists)', (tester) async {
       await _pumpDispatchHost(
         tester,
         _record('TRADE', metadata: {'tradeId': 'tx-9'}, providerRef: null),
@@ -165,11 +161,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text(AzRoutes.trade('tx-9')),
+        find.text(AzRoutes.accountActivity),
         findsOneWidget,
-        reason:
-            'the trade route is built by AzRoutes, not '
-            'interpolation',
+        reason: 'the trade screens are gone, so a trade opens its details',
       );
     });
 

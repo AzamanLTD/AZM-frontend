@@ -216,7 +216,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               Icon(Icons.swap_horiz, size: 64, color: colors.accent),
               const SizedBox(height: 16),
               Text(
-                'Join Azaman P2P',
+                'Join Azaman',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 28,

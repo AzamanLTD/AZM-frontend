@@ -33,7 +33,6 @@ import 'package:azaman/theme/motion_tokens.dart';
 /// bubble's identity, or the wrong sphere would appear to open.
 abstract final class BubbleMorphTag {
   static const save = 'az-bubble-save';
-  static const p2p = 'az-bubble-p2p';
   static const susu = 'az-bubble-susu';
   static const bills = 'az-bubble-bills';
 }

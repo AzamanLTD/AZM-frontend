@@ -7,12 +7,15 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/marketplace/share/marketplace_share.dart';
+import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/marketplace/experiences/transit/demo_transit_hold_gateway.dart';
@@ -32,7 +35,9 @@ import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
-import 'package:azaman/visual/az_vehicle_image.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_vehicle.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_models.dart'
+    show RideDeparture;
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/marketplace/booking_success_sheet.dart';
@@ -42,8 +47,35 @@ import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_flow.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 
+// The existing booking route debits a wallet. Keep it out of every release
+// and launch preview until Ride has its own external proof and ticket contract.
+final _previewSeatsOnly = Provider<bool>(
+  (ref) => kReleaseMode || ref.watch(launchEditionProvider),
+);
+
+/// A trip can have a cheaper base tier with no seats on this vehicle.
+/// Only quote a starting price that another passenger can actually select.
+String? availableSeatFareGhs(SeatAvailability live) {
+  if (!live.isCedi) return null;
+  int? lowest;
+  for (final seat in live.seats) {
+    if (seat.isSpace || seat.status != SeatStatus.available || seat.heldByYou) {
+      continue;
+    }
+    final amount = ghsToPesewas(
+      seat.fareGhs ??
+          live.tierFaresGhs[seat.tier.name.toUpperCase()] ??
+          live.fareGhs,
+    );
+    if (amount == null || amount <= 0) return null;
+    if (lowest == null || amount < lowest) lowest = amount;
+  }
+  return lowest == null ? null : pesewasToGhs(lowest);
+}
+
 class TransitSeatSelectionScreen extends ConsumerStatefulWidget {
   final String tripId;
+  final bool sharedPreview;
 
   /// Seat-hold gateway. Defaults to the server's hold
   /// ([ServerTransitHoldGateway]: the seats are kept for this passenger and
@@ -65,6 +97,7 @@ class TransitSeatSelectionScreen extends ConsumerStatefulWidget {
   const TransitSeatSelectionScreen({
     super.key,
     required this.tripId,
+    this.sharedPreview = false,
     this.holdGateway,
     this.holdClock,
     this.secondFactorPrompt,
@@ -123,6 +156,7 @@ class _TransitSeatSelectionScreenState
         ref.read(selectedSeatsProvider.notifier).state = <String>{};
       }
     });
+    if (widget.sharedPreview) return;
     ref.listenManual<BookingActionState>(bookingActionProvider, (_, state) {
       if (!mounted || (state.error == null && state.result == null)) return;
       final colors = ref.read(themeProvider.select((t) => t.colors));
@@ -351,6 +385,7 @@ class _TransitSeatSelectionScreenState
     if (availability.isCedi) {
       return AzMoney.ghsExact(seat?.fareGhs ?? availability.fareGhs) ?? '—';
     }
+    if ((widget.sharedPreview || ref.read(_previewSeatsOnly))) return '\u2014';
     final fare = seat?.fare ?? availability.fareUsdc;
     return fare > 0 ? transitFareLabel(fare) : '—';
   }
@@ -372,7 +407,8 @@ class _TransitSeatSelectionScreenState
         final previous = _activeHold;
         setState(() => _activeHold = null);
         _activeHoldGeneration = null;
-        if (next.isNotEmpty) {
+        if (next.isNotEmpty &&
+            !(widget.sharedPreview || ref.read(_previewSeatsOnly))) {
           // The server replaces this passenger's earlier hold on the trip.
           _placeHold(next, generation);
         } else {
@@ -549,6 +585,7 @@ class _TransitSeatSelectionScreenState
   /// asked once ([withSecondFactor] follows the server if the account needs
   /// the other one); the result or the failure lands in the booking state.
   Future<void> _pay(TransitPaymentQuote quote) async {
+    if ((widget.sharedPreview || ref.read(_previewSeatsOnly))) return;
     final selected = ref.read(selectedSeatsProvider);
     if (selected.isEmpty) return;
     final names = selected
@@ -591,15 +628,34 @@ class _TransitSeatSelectionScreenState
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
-    final trip = ref.watch(tripDetailProvider(widget.tripId)).valueOrNull;
+    final tripState = ref.watch(tripDetailProvider(widget.tripId));
+    final trip = tripState.valueOrNull;
     final availabilityAsync = ref.watch(
       seatAvailabilityProvider(widget.tripId),
     );
-    final seat3dCatalogue =
-        ref.watch(seat3dCatalogueProvider).valueOrNull ?? Seat3dCatalogue.empty;
+    final catalogue = ref.watch(seat3dCatalogueProvider);
+    final seat3dCatalogue = catalogue.valueOrNull ?? Seat3dCatalogue.empty;
     final selected = ref.watch(selectedSeatsProvider);
     final booking = ref.watch(bookingActionProvider);
-    final quote = selected.isEmpty
+    final previewOnly = widget.sharedPreview || ref.watch(_previewSeatsOnly);
+    final live = availabilityAsync.asData?.value;
+    final share =
+        trip == null ||
+            trip.id != widget.tripId ||
+            trip.status != TripStatus.scheduled ||
+            live == null ||
+            live.tripId != widget.tripId
+        ? null
+        : MarketplaceShare.departure(
+            id: trip.id,
+            origin: trip.origin,
+            destination: trip.destination,
+            operatorName: trip.operatorName,
+            departureAt: trip.departureAt,
+            status: live.tripStatus,
+            fareGhs: availableSeatFareGhs(live),
+          );
+    final quote = selected.isEmpty || previewOnly
         ? null
         : ref.watch(
             transitPaymentQuoteProvider(
@@ -616,12 +672,37 @@ class _TransitSeatSelectionScreenState
     return Scaffold(
       backgroundColor: colors.background,
       appBar: AppBar(
+        // A link opened outside the app may be the first route in the stack.
+        leading: widget.sharedPreview && !Navigator.of(context).canPop()
+            ? IconButton(
+                tooltip: 'Browse departures',
+                icon: const Icon(HugeIconsStroke.arrowLeft01),
+                onPressed: () => context.go(
+                  Uri(
+                    path: '/marketplace/transit',
+                    queryParameters: trip == null || trip.id != widget.tripId
+                        ? null
+                        : {'from': trip.origin, 'to': trip.destination},
+                  ).toString(),
+                ),
+              )
+            : null,
         // The strip under the bar carries the route; the bar says what
         // this screen is for.
         title: Text(
           'Choose your seat',
           style: TextStyle(color: colors.textPrimary),
         ),
+        actions: [
+          // Only a public preview can be shared. Keep an active checkout private.
+          if (previewOnly && share != null)
+            IconButton(
+              tooltip: 'Share departure',
+              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              onPressed: () => showMarketplaceShareSheet(context, share),
+              icon: const Icon(HugeIconsStroke.share01),
+            ),
+        ],
         backgroundColor: colors.surface,
         iconTheme: IconThemeData(color: colors.textPrimary),
       ),
@@ -629,6 +710,46 @@ class _TransitSeatSelectionScreenState
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) => _errorState(colors, error),
         data: (availability) {
+          // Availability can beat both the packaged geometry and trip metadata.
+          // Only a resolved vehicle can choose between the two seat plans.
+          if ((catalogue.isLoading && !catalogue.hasValue) ||
+              (tripState.isLoading && !tripState.hasValue)) {
+            return const Center(
+              key: ValueKey('seat-plan-loading'),
+              child: CircularProgressIndicator(
+                semanticsLabel: 'Preparing seat map',
+              ),
+            );
+          }
+          if (widget.sharedPreview && share == null) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      tripState.hasError
+                          ? 'Could not check this departure.'
+                          : 'This departure is no longer available.',
+                      textAlign: TextAlign.center,
+                    ),
+                    if (tripState.hasError)
+                      TextButton(
+                        onPressed: () =>
+                            ref.invalidate(tripDetailProvider(widget.tripId)),
+                        child: const Text('Try again'),
+                      ),
+                    FilledButton(
+                      onPressed: () =>
+                          context.pushReplacement('/marketplace/transit'),
+                      child: const Text('Find another departure'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
           final layout = vehicleLayoutFromSeats(
             layoutId: trip?.vehicleId ?? widget.tripId,
             seats: availability.seats,
@@ -659,13 +780,24 @@ class _TransitSeatSelectionScreenState
                   ),
                 ),
               _JourneyStrip(
+                previewOnly: previewOnly,
+                previewFare: previewOnly && selected.isNotEmpty
+                    ? _totalFareGhs(availability, selected)
+                    : null,
                 trip: trip,
                 availability: availability,
                 colors: colors,
               ),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                  padding: EdgeInsets.fromLTRB(
+                    8,
+                    8,
+                    8,
+                    previewOnly && selected.isEmpty
+                        ? MediaQuery.paddingOf(context).bottom
+                        : 0,
+                  ),
                   child: RideSeatFlow(
                     body: seatBody,
                     layout: layout,
@@ -716,28 +848,44 @@ class _TransitSeatSelectionScreenState
                 ),
               ),
               if (selected.isNotEmpty && (!hasBody || _flowConfirmed))
-                _BookingDock(
-                  selected: selected,
-                  fare: _totalFare(availability, selected),
-                  fareGhs: _totalFareGhs(availability, selected),
-                  quote: quote,
-                  colors: colors,
-                  busy: booking.isLoading,
-                  onNames: () => _editPassengerNames(selected, colors),
-                  onPay: _pay,
-                  onAddMoney: _addMoney,
-                  onRetryQuote: () => ref.invalidate(
-                    transitPaymentQuoteProvider(
-                      transitQuoteKey(widget.tripId, selected),
+                if (previewOnly)
+                  SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                      child: Text(
+                        'Seat preview only. This seat is not reserved. Contact the operator to arrange your trip. Do not send payment from this screen.',
+                        key: const ValueKey('ride-seat-preview'),
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
+                  )
+                else
+                  _BookingDock(
+                    selected: selected,
+                    fare: _totalFare(availability, selected),
+                    fareGhs: _totalFareGhs(availability, selected),
+                    quote: quote,
+                    colors: colors,
+                    busy: booking.isLoading,
+                    onNames: () => _editPassengerNames(selected, colors),
+                    onPay: _pay,
+                    onAddMoney: _addMoney,
+                    onRetryQuote: () => ref.invalidate(
+                      transitPaymentQuoteProvider(
+                        transitQuoteKey(widget.tripId, selected),
+                      ),
+                    ),
+                    holdExpiresAt: _activeHold?.expiresAt,
+                    holdWindow: _activeHold?.window ?? transitHoldWindow,
+                    holdClock: widget.holdClock,
+                    onHoldExpired: holdGenerationAtBuild == null
+                        ? null
+                        : () => _onHoldExpired(holdGenerationAtBuild),
                   ),
-                  holdExpiresAt: _activeHold?.expiresAt,
-                  holdWindow: _activeHold?.window ?? transitHoldWindow,
-                  holdClock: widget.holdClock,
-                  onHoldExpired: holdGenerationAtBuild == null
-                      ? null
-                      : () => _onHoldExpired(holdGenerationAtBuild),
-                ),
             ],
           );
         },
@@ -780,11 +928,15 @@ class _TransitSeatSelectionScreenState
 }
 
 class _JourneyStrip extends StatelessWidget {
+  final bool previewOnly;
+  final String? previewFare;
   final TransitTrip? trip;
   final SeatAvailability availability;
   final AzamanColors colors;
 
   const _JourneyStrip({
+    required this.previewOnly,
+    required this.previewFare,
     required this.trip,
     required this.availability,
     required this.colors,
@@ -814,11 +966,18 @@ class _JourneyStrip extends StatelessWidget {
               padding: EdgeInsets.all(trip == null ? 11 : 6),
               child: trip == null
                   ? Icon(Icons.directions_bus_rounded, color: colors.accent)
-                  : AzVehicleImage.real(
+                  : RideVehicle(
+                      staticThumbnail: true,
+                      type: trip!.vehicleType,
                       make: trip!.vehicleMake,
                       model: trip!.vehicleModel,
-                      width: 46,
-                      height: 34,
+                      photo: trip!.vehicleImageUrl,
+                      name: trip!.operatorName,
+                      shortName: trip!.operatorLiveryName,
+                      accent: RideDeparture.parseOperatorAccent(
+                        trip!.operatorAccentHex,
+                      ),
+                      ink: colors.textPrimary,
                     ),
             ),
           ),
@@ -827,6 +986,17 @@ class _JourneyStrip extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (trip?.operatorName?.isNotEmpty == true)
+                  Text(
+                    trip!.operatorName!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 Text(
                   route,
                   maxLines: 1,
@@ -840,7 +1010,7 @@ class _JourneyStrip extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   detail,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: colors.textTertiary, fontSize: 11),
                 ),
@@ -848,8 +1018,10 @@ class _JourneyStrip extends StatelessWidget {
             ),
           ),
           Text(
-            availability.isCedi
-                ? (AzMoney.ghsExact(availability.fareGhs) ?? '')
+            previewOnly
+                ? (AzMoney.ghsExact(previewFare) ?? '\u2014')
+                : availability.isCedi
+                ? (AzMoney.ghsExact(availability.fareGhs) ?? '\u2014')
                 : transitFareLabel(availability.fareUsdc),
             style: TextStyle(
               color: colors.accent,

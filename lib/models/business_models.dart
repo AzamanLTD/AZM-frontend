@@ -624,7 +624,8 @@ class BusinessProfile {
   final String? description;
   final String? website;
   final String? logoUrl;
-  final String? coverImageUrl; // Banner shown at top of StorefrontScreen AND marketplace accordion drop-down
+  final String?
+  coverImageUrl; // Banner shown at top of StorefrontScreen AND marketplace accordion drop-down
   final String? contactEmail;
   final String? phoneNumber;
   final String? address;
@@ -662,6 +663,34 @@ class BusinessProfile {
   // Hex string like "#FFAA00"; null falls back to the category-default tint
   // used in business_result_card.dart.
   final String? adAccentColor;
+  final String? brandNeutralColor;
+  final String? brandAccentColor;
+
+  static Color? _brandColor(String? hex) {
+    if (hex == null || !RegExp(r'^#[a-fA-F0-9]{6}$').hasMatch(hex)) return null;
+    return Color(0xff000000 | int.parse(hex.substring(1), radix: 16));
+  }
+
+  String get vehicleLettering {
+    final livery = businessMeta?['rideLivery'];
+    final name = livery is Map ? livery['name'] : null;
+    return name is String && name.trim().isNotEmpty
+        ? name.trim()
+        : businessName;
+  }
+
+  Color? get storefrontAccent =>
+      _brandColor(brandAccentColor) ?? _brandColor(adAccentColor);
+  Color? get storefrontNeutral => _brandColor(brandNeutralColor);
+
+  Color? readableAccentOn(Color surface) {
+    final accent = storefrontAccent;
+    if (accent == null) return null;
+    final a = accent.computeLuminance() + .05;
+    final b = surface.computeLuminance() + .05;
+    return (a > b ? a / b : b / a) >= 4.5 ? accent : null;
+  }
+
   // BUSINESS STORY STATE (AZM-backend PR #371) — null when the payload
   // carries no storyState block (legacy / unmerged-backend). The card
   // layer renders a ring ONLY on hasActiveStory.
@@ -687,14 +716,16 @@ class BusinessProfile {
   final BusinessCardFacts? cardFacts;
 
   List<String> get showcaseUrls {
-    if (businessMeta == null || !businessMeta!.containsKey('showcaseUrls'))
+    if (businessMeta == null || !businessMeta!.containsKey('showcaseUrls')) {
       return [];
+    }
     return List<String>.from(businessMeta!['showcaseUrls']);
   }
 
   PenaltyPolicyModel? get penaltyPolicy {
-    if (businessMeta == null || !businessMeta!.containsKey('penaltyPolicy'))
+    if (businessMeta == null || !businessMeta!.containsKey('penaltyPolicy')) {
       return null;
+    }
     return PenaltyPolicyModel.fromJson(businessMeta!['penaltyPolicy']);
   }
 
@@ -740,6 +771,8 @@ class BusinessProfile {
     this.offeredCategories = const [],
     this.businessMeta,
     this.adAccentColor,
+    this.brandNeutralColor,
+    this.brandAccentColor,
     this.storyState,
     this.featured,
     this.selfServiceDineIn = false,
@@ -796,6 +829,8 @@ class BusinessProfile {
         offeredCategories: offeredCategories,
         businessMeta: businessMeta,
         adAccentColor: adAccentColor,
+        brandNeutralColor: brandNeutralColor,
+        brandAccentColor: brandAccentColor,
         storyState: storyState,
         featured: featured,
         selfServiceDineIn: selfServiceDineIn,
@@ -858,7 +893,8 @@ class BusinessProfile {
       description: json['description']?.toString(),
       website: json['website']?.toString(),
       logoUrl: json['logoUrl']?.toString(),
-      coverImageUrl: json['coverImageUrl']?.toString(),
+      coverImageUrl: (json['coverImageUrl'] ?? json['coverPhotoUrl'])
+          ?.toString(),
       contactEmail: json['contactEmail']?.toString(),
       phoneNumber: json['phoneNumber']?.toString(),
       address: json['address']?.toString(),
@@ -882,6 +918,8 @@ class BusinessProfile {
       offeredCategories: _toStringList(json['offeredCategories']),
       businessMeta: json['businessMeta'] as Map<String, dynamic>?,
       adAccentColor: json['adAccentColor'] as String?,
+      brandNeutralColor: json['brandNeutralColor']?.toString(),
+      brandAccentColor: json['brandAccentColor']?.toString(),
       featured: json['featured'] is bool ? json['featured'] as bool : null,
       selfServiceDineIn: json['selfServiceDineIn'] == true,
       acceptsReservations: json['acceptsReservations'] == true,

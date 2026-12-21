@@ -211,7 +211,7 @@ class _ReferralScreenState extends ConsumerState<ReferralScreen> {
                           onPressed: hasCode
                               ? () {
                                   final shareText = hasCode
-                                      ? "Join Azaman — Ghana's fastest P2P crypto app!\n"
+                                      ? "Join me on Azaman!\n"
                                             "Use my code: $referralCode\n"
                                             "$kAzamanLinkBase/invite/$referralCode"
                                       : "Join Azaman!";

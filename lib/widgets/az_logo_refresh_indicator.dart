@@ -21,7 +21,6 @@
 
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderBox;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 
@@ -44,6 +43,7 @@ class _AzLogoRefreshIndicatorState extends ConsumerState<AzLogoRefreshIndicator>
     with TickerProviderStateMixin {
   double _pullOffset = 0;
   double _peakPull = 0;
+  double _contentTop = 0;
   static const double _triggerDistance = 72;
   static const double _maxDrag = 130;
   static const double _markSize = 52;
@@ -81,6 +81,18 @@ class _AzLogoRefreshIndicatorState extends ConsumerState<AzLogoRefreshIndicator>
     if (notification.metrics.axis != Axis.vertical) return false;
 
     if (notification is ScrollStartNotification) {
+      // An ancestor route transform may still be awaiting layout during
+      // build. Read the position only after layout, when a pull starts.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final box = context.findRenderObject();
+        if (box is! RenderBox || !box.attached || !box.hasSize) return;
+        final top = box.localToGlobal(Offset.zero).dy;
+        if (top.isFinite && top != _contentTop) {
+          _contentTop = top;
+          if (_pullOffset > 0) setState(() {});
+        }
+      });
       _peakPull = 0;
       if (notification.metrics.pixels <= 0) {
         _pullOffset = 0;
@@ -171,13 +183,9 @@ class _AzLogoRefreshIndicatorState extends ConsumerState<AzLogoRefreshIndicator>
           // The zone sits at the top of the content. When that is the top of
           // the screen, the status bar and notch are kept clear, so the mark
           // never hugs them: it rests below, where the eye lands.
-          final box = context.findRenderObject();
-          final top = box is RenderBox && box.attached && box.hasSize
-              ? box.localToGlobal(Offset.zero).dy
-              : 0.0;
           final inset = math.max(
             0.0,
-            MediaQuery.viewPaddingOf(context).top - top,
+            MediaQuery.viewPaddingOf(context).top - _contentTop,
           );
           final grown = (indicatorHeight / _triggerDistance).clamp(0.0, 1.0);
 

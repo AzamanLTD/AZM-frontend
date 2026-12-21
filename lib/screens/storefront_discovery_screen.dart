@@ -337,6 +337,7 @@ class _StorefrontDiscoveryScreenState
                         pushWithVerticalTransition(
                           context,
                           StorefrontScreen(
+                            external: true,
                             businessProfileId: bizId,
                             businessName: bizName,
                           ),

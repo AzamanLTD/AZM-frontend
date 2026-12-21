@@ -6,6 +6,7 @@
 // Writing '/api/business-os/...' doubles to '/api/api/...' → 404.
 // =============================================================================
 
+import 'package:azaman/services/workplace_headers.dart';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/api_client.dart';
@@ -126,7 +127,11 @@ final currentWorkplaceProvider = Provider<Workplace?>((ref) {
   final all = ref.watch(myWorkplacesProvider).valueOrNull ?? const [];
   if (all.isEmpty) return null;
   final id = ref.watch(activeWorkplaceProvider);
-  return all.firstWhere((w) => w.id == id, orElse: () => all.first);
+  if (id == null) return all.first;
+  for (final workplace in all) {
+    if (workplace.id == id) return workplace;
+  }
+  return null;
 });
 
 /// Adds the picked workplace to a worker path; nothing is added when none is
@@ -158,6 +163,7 @@ final workerDashboardProvider = FutureProvider<WorkerDashboard?>((ref) async {
   try {
     final res = await client.get(
       _at(ref, '/business-os/employees/my-dashboard'),
+      headers: workplaceHeaders(ref.watch(activeWorkplaceProvider)),
     );
     if (res.statusCode != 200) return null;
     final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -173,13 +179,23 @@ final workerDashboardProvider = FutureProvider<WorkerDashboard?>((ref) async {
 final myEmployeeProvider = FutureProvider<BusinessEmployee?>((ref) async {
   final client = ref.read(apiClientProvider);
   try {
-    final res = await client.get(_at(ref, '/business-os/employees/me'));
+    final res = await client.get(
+      _at(ref, '/business-os/employees/me'),
+      headers: workplaceHeaders(ref.watch(activeWorkplaceProvider)),
+    );
     if (res.statusCode != 200) return null;
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (body['success'] != true) return null;
     final emp = body['employee'];
-    if (emp == null) return null;
-    return BusinessEmployee.fromJson(emp as Map<String, dynamic>);
+    // The generic employee model defaults an unknown status to active.
+    // A navigation entitlement requires an explicit server answer.
+    if (emp is! Map<String, dynamic> ||
+        emp['status'] != 'ACTIVE' ||
+        (emp['businessProfileId']?.toString().trim() ?? '').isEmpty ||
+        (emp['id']?.toString().trim() ?? '').isEmpty) {
+      return null;
+    }
+    return BusinessEmployee.fromJson(emp);
   } catch (_) {
     return null;
   }
@@ -188,7 +204,10 @@ final myEmployeeProvider = FutureProvider<BusinessEmployee?>((ref) async {
 final myShiftsProvider = FutureProvider<List<Shift>>((ref) async {
   final client = ref.read(apiClientProvider);
   try {
-    final res = await client.get(_at(ref, '/business-os/employees/my-shifts'));
+    final res = await client.get(
+      _at(ref, '/business-os/employees/my-shifts'),
+      headers: workplaceHeaders(ref.watch(activeWorkplaceProvider)),
+    );
     if (res.statusCode != 200) return [];
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final list = body['shifts'] as List<dynamic>? ?? [];
@@ -201,7 +220,10 @@ final myShiftsProvider = FutureProvider<List<Shift>>((ref) async {
 final myPayrollProvider = FutureProvider<List<PayrollRecord>>((ref) async {
   final client = ref.read(apiClientProvider);
   try {
-    final res = await client.get(_at(ref, '/business-os/employees/my-payroll'));
+    final res = await client.get(
+      _at(ref, '/business-os/employees/my-payroll'),
+      headers: workplaceHeaders(ref.watch(activeWorkplaceProvider)),
+    );
     if (res.statusCode != 200) return [];
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final list = body['records'] as List<dynamic>? ?? [];
@@ -218,6 +240,7 @@ final myEwaProvider = FutureProvider<Map<String, dynamic>>((ref) async {
   try {
     final res = await client.get(
       _at(ref, '/business-os/employees/my-earnings'),
+      headers: workplaceHeaders(ref.watch(activeWorkplaceProvider)),
     );
     if (res.statusCode != 200) return {};
     final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -238,6 +261,7 @@ final myFeedbackProvider = FutureProvider<List<EmployeeFeedback>>((ref) async {
   try {
     final res = await client.get(
       _at(ref, '/business-os/employees/my-feedback'),
+      headers: workplaceHeaders(ref.watch(activeWorkplaceProvider)),
     );
     if (res.statusCode != 200) return [];
     final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -253,7 +277,10 @@ final myFeedbackProvider = FutureProvider<List<EmployeeFeedback>>((ref) async {
 final myTimeOffProvider = FutureProvider<List<TimeOffRequest>>((ref) async {
   final client = ref.read(apiClientProvider);
   try {
-    final res = await client.get(_at(ref, '/business-os/time-off/my-requests'));
+    final res = await client.get(
+      _at(ref, '/business-os/time-off/my-requests'),
+      headers: workplaceHeaders(ref.watch(activeWorkplaceProvider)),
+    );
     if (res.statusCode != 200) return [];
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final list = body['requests'] as List<dynamic>? ?? [];

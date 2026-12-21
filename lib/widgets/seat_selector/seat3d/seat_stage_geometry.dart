@@ -122,7 +122,26 @@ class SeatStagePlan {
       size.width / body.frameWidth,
       size.height / body.frameHeight,
     );
-    final ppm3d = body.frameWidth / body.worldAcrossWidth * fit * seatStage3dZoom;
+    var ppm3d = body.frameWidth / body.worldAcrossWidth * fit * seatStage3dZoom;
+    // Bound the full turn once, so a tall roof cannot clip or cause the
+    // camera to zoom in and out as the passenger rotates the vehicle.
+    if (body.shell.isNotEmpty) {
+      final el = body.elevationDeg * math.pi / 180;
+      final sinEl = math.sin(el), cosEl = math.cos(el);
+      for (final face in body.shell) {
+        for (final (x, y, z) in face.vertices) {
+          final radius = math.sqrt(x * x + y * y);
+          final up = radius * sinEl + (z - body.centreHeight).abs() * cosEl;
+          ppm3d = math.min(
+            ppm3d,
+            math.min(
+              availW / (2 * radius),
+              math.max(40.0, size.height - 20) / (2 * up),
+            ),
+          );
+        }
+      }
+    }
     return SeatStagePlan._(
       body: body,
       size: size,

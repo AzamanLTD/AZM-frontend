@@ -460,7 +460,7 @@ class _BusinessDashboardScreenState
         Icons.qr_code_scanner,
         () => context.push('/marketplace/business/checkin'),
       ),
-      if (profile.category == 'TRANSIT')
+      if (profile.category == 'TRANSIT' || profile.category == 'LOGISTICS')
         (
           'Today\'s trips',
           Icons.directions_bus_outlined,

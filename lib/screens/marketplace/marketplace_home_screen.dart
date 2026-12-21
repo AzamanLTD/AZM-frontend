@@ -13,7 +13,7 @@
 //     _controlRow()        — Places | Items · Mix · Near you
 //     Expanded(_listMode() / _mapMode() / _mixMode())
 //
-// Category selection lives only in the porthole row at the top; there is no
+// The shell opens categories from the Marketplace pill. Standalone pages have no
 // bottom category strip, dial or grid (owner, 16 Dec 2026).
 // All list items are BusinessResultCard (Workstream D): the body opens
 // the business profile directly; the avatar opens the action panel. There
@@ -23,6 +23,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/home/nearby_presence_card.dart';
+import 'package:azaman/providers/cart_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
@@ -37,6 +39,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/nearby_scan_triggers.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/marketplace/shop/recent_shop_visits.dart';
 import 'package:azaman/providers/marketplace_nav_focus.dart';
 import 'package:azaman/providers/marketplace_search_binding.dart';
 import 'package:azaman/services/marketplace_booking_service.dart'
@@ -83,7 +86,6 @@ import 'package:azaman/services/nearby_location_resolver.dart';
 
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
-import 'package:lottie/lottie.dart' hide Marker;
 import 'package:shimmer/shimmer.dart';
 import 'package:azaman/widgets/rive/az_rive_loaders.dart';
 import 'package:azaman/widgets/scale_tap.dart';
@@ -100,6 +102,7 @@ class MarketplaceHomeScreen extends ConsumerStatefulWidget {
   const MarketplaceHomeScreen({
     super.key,
     this.initialCategory,
+    this.categoriesInNavigation = false,
     this.locationResolver = const PlatformNearbyLocationResolver(),
   });
 
@@ -110,6 +113,9 @@ class MarketplaceHomeScreen extends ConsumerStatefulWidget {
   ///
   /// Added for the TASK-010b vertical launcher and future deep links.
   final String? initialCategory;
+
+  /// Standalone discovery routes have no shell nav and retain inline access.
+  final bool categoriesInNavigation;
 
   /// One-shot location resolution (services check + permission dance +
   /// current position). Injectable so the resolve STATE MACHINE is
@@ -741,6 +747,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // [HomePanelScope] for the result cards), so ink stays readable on the
     // coloured ground.
     final theme = ref.watch(themeProvider);
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     final panelColors = homePanelColors(theme);
     final panelFill = panelColors.background;
     final lowerFill = homeLowerFill(panelColors.isDark, theme.cardVariant);
@@ -777,162 +784,108 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         key: const ValueKey('marketplace-two-tone'),
         backgroundColor: lowerFill,
         // FAB removed — store management moved to the storefront button (item 9)
-        body: Stack(
-          children: [
-            AzPullToRefresh(
-              onRefresh: () async {
-                // WORKSTREAM H: with Mix and the co-activated proximity
-                // feed both live, one deliberate pull refreshes BOTH —
-                // never a silent stale half.
-                if (_mixActive && _nearYouActive) {
-                  await Future.wait([
-                    ref.read(marketplaceMixProvider.notifier).retry(),
-                    _fireNearby(),
-                  ]);
-                } else if (_mixActive) {
-                  await ref.read(marketplaceMixProvider.notifier).retry();
-                } else if (_viewMode == _ViewMode.list) {
-                  await (_nearYouActive ? _fireNearby() : _refresh());
-                } else {
-                  await _fireNearby();
-                }
-              },
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // ── UPPER PANEL: the mode's tone, under the status bar too.
-                  ColoredBox(
-                    key: const ValueKey('marketplace-upper-panel'),
-                    color: panelFill,
-                    child: Stack(
-                      children: [
-                        // Owner (8 Dec 2026): the marketplace doodle pack
-                        // (the five verticals) on this upper tone, never on
-                        // the coloured tone where the listings are.
-                        Positioned.fill(
-                          child: AzDoodleWallpaper(
-                            page: DoodlePage.marketplace,
-                            ink: panelColors.textPrimary,
-                            // Thinned out to nothing by the search bar's
-                            // lower edge: the stories and listings below
-                            // start clean.
-                            fadeBottom: 64,
-                          ),
-                        ),
-                        Padding(
-                          padding: EdgeInsets.only(
-                            top: MediaQuery.paddingOf(context).top,
-                          ),
-                          child: HomePanelScope(
-                            colors: panelColors,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _header(panelColors),
-                                // The open story row: the row directly under
-                                // the collapsed stories (the title's place).
-                                // It opens here and pushes the search field
-                                // and everything under it down. A fixed slot,
-                                // so the search field keeps its element (and
-                                // focus). Stories stay above the selectors
-                                // and feed while Mix is active: Mix is an
-                                // in-place mode of THIS page.
-                                _storyRail(),
-                                // An entrance reached through a porthole
-                                // opens with that vertical's own hero in
-                                // place of the blank upper tone.
-                                // Fixed slots, so the search field keeps
-                                // its element (and focus) when the hero
-                                // folds away during a search.
-                                _showEntranceHero()
-                                    ? _entranceHero(panelColors)
-                                    : const SizedBox.shrink(),
-                                _topSearch(panelColors),
-                                _showEntranceHero()
-                                    ? _entranceChips(panelColors)
-                                    : const SizedBox.shrink(),
-                                // The five portholes: the marketplace's front
-                                // door. Hidden once the screen is itself a
-                                // vertical's entrance, while a search is
-                                // committed, and in Mix and the map (those
-                                // already own the whole screen).
-                                if (widget.initialCategory == null &&
-                                    !searchActive &&
-                                    !_mixActive &&
-                                    _viewMode == _ViewMode.list)
-                                  _portholes(panelColors),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // CORRECTION I: tapping anywhere on Marketplace content (while
-                  // the user is on this root screen) restores the focused
-                  // Marketplace nav — the "…" exit is a presentation change of
-                  // the SAME tab, and content interaction brings it back. The
-                  // Listener is observational: it never consumes or blocks the
-                  // child's own taps and gestures.
-                  Expanded(
-                    child: Listener(
-                      behavior: HitTestBehavior.translucent,
-                      onPointerDown: (_) {
-                        if (!ref.read(marketplaceNavFocusProvider)) {
-                          ref.read(marketplaceNavFocusProvider.notifier).state =
-                              true;
-                        }
-                      },
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+        body: _DiscoveryColumn(
+          content: Stack(
+            children: [
+              AzPullToRefresh(
+                onRefresh: () async {
+                  // WORKSTREAM H: with Mix and the co-activated proximity
+                  // feed both live, one deliberate pull refreshes BOTH —
+                  // never a silent stale half.
+                  if (_mixActive && _nearYouActive) {
+                    await Future.wait([
+                      ref.read(marketplaceMixProvider.notifier).retry(),
+                      _fireNearby(),
+                    ]);
+                  } else if (_mixActive) {
+                    await ref.read(marketplaceMixProvider.notifier).retry();
+                  } else if (_viewMode == _ViewMode.list) {
+                    await (_nearYouActive ? _fireNearby() : _refresh());
+                  } else {
+                    await _fireNearby();
+                  }
+                },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // ── UPPER PANEL: the mode's tone, under the status bar too.
+                    ColoredBox(
+                      key: const ValueKey('marketplace-upper-panel'),
+                      color: panelFill,
+                      child: Stack(
                         children: [
-                          // The two tones meet softly, like Home's blend: no
-                          // hard edge, no corner radius.
-                          Container(
-                            key: const ValueKey('marketplace-tone-blend'),
-                            height: 10,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [panelFill, lowerFill],
-                              ),
+                          // Owner (8 Dec 2026): the marketplace doodle pack
+                          // (the five verticals) on this upper tone, never on
+                          // the coloured tone where the listings are.
+                          Positioned.fill(
+                            child: AzDoodleWallpaper(
+                              page: DoodlePage.marketplace,
+                              ink: panelColors.textPrimary,
+                              // Thinned out to nothing by the search bar's
+                              // lower edge: the stories and listings below
+                              // start clean.
+                              fadeBottom: 64,
                             ),
                           ),
-                          // ── LOWER AREA: the card colour's tone.
-                          Expanded(
+                          Padding(
+                            padding: EdgeInsets.only(
+                              top: MediaQuery.paddingOf(context).top,
+                            ),
                             child: HomePanelScope(
-                              key: const ValueKey('marketplace-lower-area'),
-                              colors: colors,
+                              colors: panelColors,
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  // The portholes above are the category
-                                  // selector; this row holds Places | Items,
-                                  // Mix and Near you. No star/featured
-                                  // surface.
-                                  // ── I1: the follow-onboarding spotlight card.
-                                  //    Renders itself ONLY in the proven-
-                                  //    eligible state; every other state is an
-                                  //    honest SizedBox that takes no space.
-                                  //    Non-modal by construction.
-                                  FollowOnboardingSpotlight(
-                                    userId: ref.watch(authProvider).user?.id,
-                                    onStart: () =>
-                                        FollowOnboardingSheet.open(context),
-                                  ),
-                                  _controlRow(colors),
-                                  Expanded(
-                                    // Listings dissolve under the control row
-                                    // instead of being cut by a hard edge.
-                                    child: TopEdgeFade(
-                                      child: _mixActive
-                                          ? _mixMode(colors)
-                                          : (_viewMode == _ViewMode.list
-                                                ? _listMode(colors)
-                                                : _mapMode(colors)),
-                                    ),
-                                  ),
+                                  _header(panelColors),
+                                  // The open story row: the row directly under
+                                  // the collapsed stories (the title's place).
+                                  // It opens here and pushes the search field
+                                  // and everything under it down. A fixed slot,
+                                  // so the search field keeps its element (and
+                                  // focus). Stories stay above the selectors
+                                  // and feed while Mix is active: Mix is an
+                                  // in-place mode of THIS page.
+                                  typing
+                                      ? const SizedBox.shrink()
+                                      : _storyRail(),
+                                  // An entrance reached through a porthole
+                                  // opens with that vertical's own hero in
+                                  // place of the blank upper tone.
+                                  // Fixed slots, so the search field keeps
+                                  // its element (and focus) when the hero
+                                  // folds away during a search.
+                                  !typing && _showEntranceHero()
+                                      ? _entranceHero(panelColors)
+                                      : const SizedBox.shrink(),
+                                  if (_entranceVertical ==
+                                      PortholeVertical.ride)
+                                    _rideRoute(panelColors)
+                                  else
+                                    _topSearch(panelColors),
+                                  if (widget.categoriesInNavigation &&
+                                      _entranceVertical == null &&
+                                      !typing &&
+                                      !_mixActive &&
+                                      _viewMode == _ViewMode.list)
+                                    _personalHub(panelColors),
+                                  !typing &&
+                                          _showEntranceHero() &&
+                                          _entranceVertical !=
+                                              PortholeVertical.ride
+                                      ? _entranceChips(panelColors)
+                                      : const SizedBox.shrink(),
+                                  // The five portholes: the marketplace's front
+                                  // door. Hidden once the screen is itself a
+                                  // vertical's entrance, while a search is
+                                  // committed, and in Mix and the map (those
+                                  // already own the whole screen).
+                                  if (!typing &&
+                                      !widget.categoriesInNavigation &&
+                                      widget.initialCategory == null &&
+                                      !searchActive &&
+                                      !_mixActive &&
+                                      _viewMode == _ViewMode.list)
+                                    _portholes(panelColors),
                                 ],
                               ),
                             ),
@@ -940,15 +893,90 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                         ],
                       ),
                     ),
-                  ),
-                ],
+                    // CORRECTION I: tapping anywhere on Marketplace content (while
+                    // the user is on this root screen) restores the focused
+                    // Marketplace nav — the "…" exit is a presentation change of
+                    // the SAME tab, and content interaction brings it back. The
+                    // Listener is observational: it never consumes or blocks the
+                    // child's own taps and gestures.
+                    Expanded(
+                      child: Listener(
+                        behavior: HitTestBehavior.translucent,
+                        onPointerDown: (_) {
+                          if (!ref.read(marketplaceNavFocusProvider)) {
+                            ref
+                                    .read(marketplaceNavFocusProvider.notifier)
+                                    .state =
+                                true;
+                          }
+                        },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // The two tones meet softly, like Home's blend: no
+                            // hard edge, no corner radius.
+                            Container(
+                              key: const ValueKey('marketplace-tone-blend'),
+                              height: 10,
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [panelFill, lowerFill],
+                                ),
+                              ),
+                            ),
+                            // ── LOWER AREA: the card colour's tone.
+                            Expanded(
+                              child: HomePanelScope(
+                                key: const ValueKey('marketplace-lower-area'),
+                                colors: colors,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    // The portholes above are the category
+                                    // selector; this row holds Places | Items,
+                                    // Mix and Near you. No star/featured
+                                    // surface.
+                                    // ── I1: the follow-onboarding spotlight card.
+                                    //    Renders itself ONLY in the proven-
+                                    //    eligible state; every other state is an
+                                    //    honest SizedBox that takes no space.
+                                    //    Non-modal by construction.
+                                    FollowOnboardingSpotlight(
+                                      userId: ref.watch(authProvider).user?.id,
+                                      onStart: () =>
+                                          FollowOnboardingSheet.open(context),
+                                    ),
+                                    _controlRow(colors),
+                                    Expanded(
+                                      // Listings dissolve under the control row
+                                      // instead of being cut by a hard edge.
+                                      child: TopEdgeFade(
+                                        child: _mixActive
+                                            ? _mixMode(colors)
+                                            : (_viewMode == _ViewMode.list
+                                                  ? _listMode(colors)
+                                                  : _mapMode(colors)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            // The collapsed stories and the open row are one set of avatars:
-            // between the two they fly (the same morph Chat uses).
-            if (_entranceVertical == null)
-              Positioned.fill(child: _storyMorph(storyExpandRatio)),
-          ],
+              // The collapsed stories and the open row are one set of avatars:
+              // between the two they fly (the same morph Chat uses).
+              if (_entranceVertical == null)
+                Positioned.fill(child: _storyMorph(storyExpandRatio)),
+            ],
+          ),
         ),
       ),
     );
@@ -1254,6 +1282,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       items: [
         for (var i = 0; i < following.length; i++)
           StoryMorphItem(
+            cover: following[i]['coverPhotoUrl']?.toString(),
             avatarUrl: following[i]['logoUrl']?.toString(),
             counts: StoryRingCounts.fromUnseenFlag(
               businessHasUnseenStory(following[i]),
@@ -1290,7 +1319,12 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // like the chat strip, so the row contributes NO leading padding in
     // that state; the title carries the same 20 itself.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 10, 16, 0),
+      padding: EdgeInsets.fromLTRB(
+        0,
+        10,
+        MediaQuery.sizeOf(context).width < 350 ? 6 : 16,
+        0,
+      ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -1354,31 +1388,24 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               ),
             ),
           ),
-          const SizedBox(width: 6),
-
           // Store management — shows your stores + add button
           _iconAction(
-            icon: Icons.storefront_rounded,
+            icon: HugeIconsStroke.store01,
             semanticLabel: 'Your stores',
             onTap: () =>
                 _showStoreManagementSheet(ref.read(themeProvider).colors),
             colors: colors,
           ),
-          const SizedBox(width: 6),
-
           // My Orders
           _iconAction(
-            icon: Icons.receipt_long_rounded,
+            icon: HugeIconsStroke.invoice01,
             semanticLabel: 'Orders and bookings',
             // Orders & bookings: orders, trips, reservations, bills.
             onTap: () => context.push(AzRoutes.ordersBookings),
             colors: colors,
           ),
-          const SizedBox(width: 6),
-
           // View mode toggle (list / map)
           Container(
-            padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               color: _mutedFill(colors),
               borderRadius: BorderRadius.circular(999),
@@ -1423,6 +1450,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   Widget _entranceHero(AzamanColors colors) => VerticalEntranceHero(
     vertical: _entranceVertical!,
+    onExplore: switch (_entranceVertical) {
+      PortholeVertical.ride => () => context.pushNamed(
+        AzRouteNames.transitTrips,
+      ),
+      PortholeVertical.stay => _showItems,
+      _ => null,
+    },
     isDark: colors.isDark,
     tier: azTierOf(context, ref),
     ink: colors.textPrimary,
@@ -1469,6 +1503,129 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
+  void _openTrips() {
+    context.pushNamed(AzRouteNames.transitTrips);
+  }
+
+  Widget _rideRoute(AzamanColors colors) => Padding(
+    key: const ValueKey('marketplace-top-search-box'),
+    padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+    child: Material(
+      color: colors.surface,
+      borderRadius: BorderRadius.circular(23),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(23),
+        onTap: _openTrips,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              for (final field in ['From', 'To']) ...[
+                if (field == 'To')
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Icon(
+                      HugeIconsStroke.arrowRight01,
+                      color: colors.accent,
+                    ),
+                  ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        field,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                      Text(
+                        field == 'From' ? 'Departure' : 'Destination',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              Icon(HugeIconsStroke.search01, color: colors.accent),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+  Widget _personalHub(AzamanColors colors) {
+    final nearby = nearbyPresenceCard(ref, context);
+    final hasItems = ref.watch(cartProvider.select((cart) => !cart.isEmpty));
+    return Column(
+      children: [
+        if (nearby != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            child: Material(
+              color: colors.surface,
+              borderRadius: BorderRadius.circular(22),
+              child: ListTile(
+                leading: Icon(nearby.icon, color: colors.accent),
+                title: Text(
+                  nearby.title,
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                subtitle: Text(
+                  nearby.subtitle,
+                  style: TextStyle(color: colors.textSecondary),
+                ),
+                onTap: nearby.onTap,
+              ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Row(
+            children: [
+              for (final target in [
+                (
+                  hasItems ? 'View cart' : 'Cart',
+                  AzRoutes.cart,
+                  HugeIconsStroke.shoppingCart01,
+                ),
+                ('Orders', AzRoutes.ordersBookings, HugeIconsStroke.invoice01),
+                ('Saved', AzRoutes.savedBusinesses, HugeIconsStroke.bookmark01),
+              ])
+                Expanded(
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: colors.textPrimary,
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                    ),
+                    onPressed: () => context.push(target.$2),
+                    icon: Icon(target.$3, size: 19, color: colors.accent),
+                    label: Text(
+                      target.$1,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const RecentShopVisits(),
+      ],
+    );
+  }
+
   Widget _topSearch(AzamanColors colors) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
@@ -1509,7 +1666,14 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 cursorColor: colors.accent,
                 cursorWidth: 1.6,
                 decoration: InputDecoration(
-                  hintText: 'Search shops, food and stays',
+                  hintText: switch (_entranceVertical) {
+                    PortholeVertical.eat => 'Search restaurants and dishes',
+                    PortholeVertical.shop => 'Search stores and products',
+                    PortholeVertical.stay => 'Search hotels and stays',
+                    PortholeVertical.ride => 'Search operators',
+                    PortholeVertical.fuel => 'Search fuel stations',
+                    null => 'Search shops, food and stays',
+                  },
                   hintStyle: TextStyle(
                     color: colors.textTertiary,
                     fontSize: 15.5,
@@ -1572,20 +1736,31 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   Widget _viewSeg(IconData icon, _ViewMode mode, AzamanColors colors) {
     final active = _viewMode == mode;
-    return ScaleTap(
-      onTap: () => _setViewMode(mode),
-      child: Container(
-        width: 34,
-        height: 34,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: active ? colors.textPrimary : Colors.transparent,
-          shape: BoxShape.circle,
-        ),
-        child: Icon(
-          icon,
-          size: 16,
-          color: active ? colors.background : colors.textSecondary,
+    return Semantics(
+      button: true,
+      selected: active,
+      label: mode == _ViewMode.list ? "List view" : "Map view",
+      child: ScaleTap(
+        onTap: () => _setViewMode(mode),
+        child: ColoredBox(
+          color: Colors.transparent,
+          child: Padding(
+            padding: const EdgeInsets.all(7),
+            child: Container(
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: active ? colors.textPrimary : Colors.transparent,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                icon,
+                size: 16,
+                color: active ? colors.background : colors.textSecondary,
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -1602,15 +1777,21 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       label: semanticLabel,
       child: ScaleTap(
         onTap: onTap,
-        child: Container(
-          width: 38,
-          height: 38,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: _mutedFill(colors),
-            shape: BoxShape.circle,
+        child: ColoredBox(
+          color: Colors.transparent,
+          child: Padding(
+            padding: const EdgeInsets.all(5),
+            child: Container(
+              width: 38,
+              height: 38,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: _mutedFill(colors),
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 20, color: colors.textPrimary),
+            ),
           ),
-          child: Icon(icon, size: 18, color: colors.textPrimary),
         ),
       ),
     );
@@ -1633,7 +1814,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         onPlaces: () {
           if (_mixActive) _toggleMixMode();
         },
-        onItems: () => _showItems(),
+        onItems: _entranceVertical == PortholeVertical.ride
+            ? _openTrips
+            : _showItems,
         onMix: () => _showMix(),
         onNearYou: _toggleNearYou,
       ),
@@ -1809,6 +1992,26 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   /// (haversine, 0.1 km rounding) — the client NEVER re-sorts it, so the
   /// list and the map markers can never disagree. Failure and emptiness
   /// are distinct truthful states, exactly like the search list.
+  // Only the first viewport staggers. An item at index 100 must never
+  // wait five seconds to become visible after scrolling or pagination.
+  Widget _arrive(Widget tile, int index, AzTier tier) {
+    if (tier == AzTier.still ||
+        MediaQuery.disableAnimationsOf(context) ||
+        index >= 4) {
+      return tile;
+    }
+    if (tier == AzTier.lite) return tile.animate().fadeIn(duration: 120.ms);
+    return tile
+        .animate(delay: (index * 32).ms)
+        .fadeIn(duration: 210.ms)
+        .move(
+          begin: const Offset(0, 9),
+          end: Offset.zero,
+          duration: 260.ms,
+          curve: Curves.easeOutCubic,
+        );
+  }
+
   Widget _nearYouList(AzamanColors colors) {
     final state = ref.watch(nearbySearchProvider);
 
@@ -1870,6 +2073,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       );
     }
 
+    final tier = azTierOf(context, ref);
     return ListView.builder(
       key: const ValueKey('marketplace_nearby_results_list'),
       controller: _scrollCtrl,
@@ -1898,21 +2102,15 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           );
         }
         final loc = state.locations[i];
-        return NearbyBusinessRow(
-              location: loc,
-              onTap: () {
-                final bizId = loc.bizId ?? loc.businessProfileId;
-                if (bizId.isEmpty) return; // nothing to open — never guess
-                context.push(AzRoutes.businessProfile(bizId));
-              },
-            )
-            .animate()
-            .fadeIn(delay: (i * 50).ms, duration: 250.ms)
-            .move(
-              begin: const Offset(0, 8),
-              end: const Offset(0, 0),
-              duration: 220.ms,
-            );
+        final tile = NearbyBusinessRow(
+          location: loc,
+          onTap: () {
+            final bizId = loc.bizId ?? loc.businessProfileId;
+            if (bizId.isEmpty) return; // nothing to open — never guess
+            context.push(AzRoutes.businessProfile(bizId));
+          },
+        );
+        return _arrive(tile, i, tier);
       },
     );
   }
@@ -1961,18 +2159,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  child: LottieBuilder.asset(
-                    'assets/animations/success.json',
-                    width: 120,
-                    height: 120,
-                    repeat: false,
-                  ),
-                ).animate().scale(
-                  begin: const Offset(0.8, 0.8),
-                  end: const Offset(1, 1),
-                  duration: 400.ms,
-                  curve: Curves.easeOutBack,
+                Icon(
+                  HugeIconsStroke.search01,
+                  size: 48,
+                  color: colors.textSecondary,
                 ),
                 const SizedBox(height: 12),
                 Text(
@@ -1999,6 +2189,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       );
     }
 
+    final tier = azTierOf(context, ref);
     return ListView.builder(
       key: const ValueKey('marketplace_results_list'),
       controller: _scrollCtrl,
@@ -2055,28 +2246,19 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           );
         }
         final row = rows[i];
-        return Padding(
-              key: ValueKey(
-                row.isBanner
-                    ? 'grid-row-${row.banner!.bizId}'
-                    : 'grid-row-${row.cards.first.bizId}',
-              ),
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: MarketplaceGridRowView(row: row),
-            )
-            .animate()
-            .fadeIn(
-              delay: (i * 50).ms,
-              duration: 300.ms,
-              curve: Curves.easeOutCubic,
-            )
-            .slideY(
-              begin: 0.08,
-              end: 0,
-              delay: (i * 50).ms,
-              duration: 300.ms,
-              curve: Curves.easeOutCubic,
-            );
+        final tile = Padding(
+          key: ValueKey(
+            row.isBanner
+                ? 'grid-row-${row.banner!.bizId}'
+                : 'grid-row-${row.cards.first.bizId}',
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: MarketplaceGridRowView(
+            row: row,
+            onStory: (bizId) => _openBusinessStories(context, bizId),
+          ),
+        );
+        return _arrive(tile, i, tier);
       },
     );
   }
@@ -2288,3 +2470,18 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
 /// Immutable view-model for one portal world: the category identity plus a
 /// truthful count and preview derived from the loaded search state.
+
+/// Keep the search, story overlay and results in the same coordinate space.
+class _DiscoveryColumn extends StatelessWidget {
+  const _DiscoveryColumn({required this.content});
+  final Widget content;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 720),
+      child: content,
+    ),
+  );
+}

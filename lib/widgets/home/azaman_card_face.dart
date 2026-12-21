@@ -96,6 +96,7 @@ class AzamanCardPainter extends CustomPainter {
     required this.palette,
     required this.radius,
     this.isBack = false,
+    this.showChip = true,
   });
 
   final AzamanCardPalette palette;
@@ -105,6 +106,7 @@ class AzamanCardPainter extends CustomPainter {
   /// contour work muted, so the back reads as the reverse of THIS card rather
   /// than a second, unrelated surface.
   final bool isBack;
+  final bool showChip;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -120,14 +122,87 @@ class AzamanCardPainter extends CustomPainter {
 
     _paintBase(canvas, rect, w, h);
     _paintContours(canvas, w, h);
+    if (!isBack) _printField(canvas, w, h);
     // THE CHIP IS A FRONT-FACE ELEMENT ONLY. On the reverse it read as a
     // punched-out hole: the breakdown scrolls over it and there is nothing
     // for a chip to sit in. The back is the same card body, one tone deeper,
     // with no chip and no cut-out.
-    if (!isBack) _paintChip(canvas, w, h);
+    if (!isBack && showChip) _paintChip(canvas, w, h);
     _paintEdgeLight(canvas, rect, rrect);
 
     canvas.restore();
+  }
+
+  // A static band of print dots follows the quiet right edge of the card.
+  // Vary diameter across the wave while leaving the balance column clear.
+  void _printField(Canvas canvas, double w, double h) {
+    final family = kCardPalettes.entries
+        .firstWhere(
+          (e) => identical(e.value, palette),
+          orElse: () => MapEntry(BalanceCardVariant.blue, palette),
+        )
+        .key;
+    if (family.index >= BalanceCardVariant.sun.index) {
+      final p = Paint();
+      for (var i = 0; i < 35; i++) {
+        for (var j = 0; j < 27; j++) {
+          final x = w - i * 5.5;
+          final y = h * j / 26;
+          final wave = math.sin(j * .24 + i * .22 + family.index);
+          final size = (1 - i / 35) * (1.8 + wave * 1.15);
+          p.color = (switch (family) {
+            BalanceCardVariant.riso when wave < 0 => const Color(0xffffb800),
+            BalanceCardVariant.tide when wave < 0 => const Color(0xffffd23f),
+            BalanceCardVariant.cyan when wave > 0 => const Color(0xffeef6ff),
+            BalanceCardVariant.compass when wave < 0 => const Color(0xffc1a294),
+            BalanceCardVariant.ember when wave > 0 => const Color(0xffff9b3d),
+            _ => palette.inkAccent,
+          }).withValues(alpha: .65);
+          if (family == BalanceCardVariant.compass) {
+            p.strokeWidth = 1.4;
+            canvas.drawLine(
+              Offset(x, y),
+              Offset(x + size * 1.7, y + wave * size * 2),
+              p,
+            );
+          } else if (family == BalanceCardVariant.ember) {
+            canvas.drawPath(
+              Path()
+                ..moveTo(x, y - size * 1.6)
+                ..lineTo(x + size, y)
+                ..lineTo(x, y + size * 1.6)
+                ..lineTo(x - size, y)
+                ..close(),
+              p,
+            );
+          } else {
+            canvas.drawCircle(Offset(x, y + wave * 3), size, p);
+          }
+        }
+      }
+      return;
+    }
+    final ink = identical(palette, kCardPalettes[BalanceCardVariant.blue])
+        ? const Color(0xff47c6ff)
+        : identical(palette, kCardPalettes[BalanceCardVariant.green])
+        ? const Color(0xffefe2cc)
+        : identical(palette, kCardPalettes[BalanceCardVariant.red])
+        ? const Color(0xffffd23f)
+        : identical(palette, kCardPalettes[BalanceCardVariant.plum])
+        ? const Color(0xffff4f7b)
+        : const Color(0xff00a3d9);
+    final paint = Paint()..color = ink.withValues(alpha: .42);
+    for (var row = 0; row < 19; row++) {
+      final t = row / 18;
+      final y = h * (.42 + .6 * t);
+      final crest = .86 + .08 * math.sin(t * 5.5);
+      for (var col = 0; col < 16; col++) {
+        final x = w - col * 6.0;
+        final factor = 1 - ((x / w - crest).abs() * 6).clamp(0.0, 1.0);
+        final radius = factor * 2 * math.sin(t * math.pi);
+        if (radius > .25) canvas.drawCircle(Offset(x, y), radius, paint);
+      }
+    }
   }
 
   /// 1. THE BODY. A three-stop diagonal gradient (bright top-right to deep
@@ -341,7 +416,10 @@ class AzamanCardPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant AzamanCardPainter old) =>
-      old.palette != palette || old.radius != radius || old.isBack != isBack;
+      old.palette != palette ||
+      old.radius != radius ||
+      old.isBack != isBack ||
+      old.showChip != showChip;
 }
 
 /// The card surface: clipped painted face with the logo block pinned exactly
@@ -354,6 +432,7 @@ class AzamanCardSurface extends StatelessWidget {
     required this.radius,
     required this.child,
     this.isBack = false,
+    this.showChip = true,
     this.childInsetOverride,
   });
 
@@ -361,6 +440,7 @@ class AzamanCardSurface extends StatelessWidget {
   final double radius;
   final Widget child;
   final bool isBack;
+  final bool showChip;
 
   /// The back face supplies its own padding (its layout is a scroll view);
   /// the front face is inset through [AzamanCardMetrics].
@@ -408,6 +488,7 @@ class AzamanCardSurface extends StatelessWidget {
                   palette: palette,
                   radius: radius,
                   isBack: isBack,
+                  showChip: showChip,
                 ),
               ),
               // THE BRAND BLOCK. The genuine bundled Azaman mark (the same

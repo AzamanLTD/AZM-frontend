@@ -878,6 +878,22 @@ class DemoMarketplaceSeed {
     return {'business': match.first};
   }
 
+  /// Discovery fixtures identify menus by public code. The HTTP menu
+  /// response uses the internal seller ID for each product, as on the server.
+  static Map<String, dynamic> publicMenu(String bizId) {
+    final menu = getMenu(bizId);
+    if (bizId != restaurantBizId && bizId != restaurant2BizId) return menu;
+    final business = getBusinessByBizId(bizId)['business'] as Map;
+    for (final section in menu['sections'] as List) {
+      for (final item in section['products'] as List) {
+        if (item['businessProfileId'] == bizId) {
+          item['businessProfileId'] = business['id'];
+        }
+      }
+    }
+    return menu;
+  }
+
   static Map<String, dynamic> getMenu(String bizId) {
     if (bizId == restaurantBizId) {
       return {
@@ -1708,18 +1724,24 @@ class DemoMarketplaceSeed {
   // ── Products / rooms ─────────────────────────────────────────────────
 
   static Map<String, dynamic> getProducts(String bizId) {
-    if (bizId == hotelBizId || bizId == 'hotel-001')
+    if (bizId == hotelBizId || bizId == 'hotel-001') {
       return {'products': _hotelRooms('hotel-001')};
-    if (bizId == hotel2BizId || bizId == 'hotel-002')
+    }
+    if (bizId == hotel2BizId || bizId == 'hotel-002') {
       return {'products': _hotelRooms('hotel-002')};
-    if (bizId == transitBizId || bizId == 'transit-001')
+    }
+    if (bizId == transitBizId || bizId == 'transit-001') {
       return {'products': _transitProducts('transit-001')};
-    if (bizId == transit2BizId || bizId == 'transit-002')
+    }
+    if (bizId == transit2BizId || bizId == 'transit-002') {
       return {'products': _transitProducts('transit-002')};
-    if (bizId == retailBizId || bizId == 'retail-001')
+    }
+    if (bizId == retailBizId || bizId == 'retail-001') {
       return {'products': _retailShelf('retail-001')};
-    if (bizId == retail2BizId || bizId == 'retail-002')
+    }
+    if (bizId == retail2BizId || bizId == 'retail-002') {
       return {'products': _retailProducts('retail-002')};
+    }
     if (bizId == restaurantBizId) {
       return {
         'products': [
@@ -1979,6 +2001,7 @@ class DemoMarketplaceSeed {
       'id': 'transit-001',
       'bizId': transitBizId,
       'businessName': 'Advenr',
+      'brandAccentColor': '#00A3D9',
       'category': 'LOGISTICS',
       'description':
           'Premium intercity travel. Modern fleet, professional drivers, on-time departures, comfortable seats.',
@@ -2014,6 +2037,7 @@ class DemoMarketplaceSeed {
       'id': 'transit-002',
       'bizId': transit2BizId,
       'businessName': 'Volta Lines',
+      'brandAccentColor': '#EF6F26',
       'category': 'LOGISTICS',
       'description':
           'Scenic and overnight routes through the Volta corridor. Comfortable reclining seats, live trip tracking.',

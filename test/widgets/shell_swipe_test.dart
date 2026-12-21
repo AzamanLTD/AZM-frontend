@@ -215,65 +215,28 @@ void main() {
   // ONE transition per testWidgets (the live shell schedules timers
   // that must drain; a second transition before teardown leaks them —
   // harness lesson from the quiet-depth captures suite).
-  testWidgets('a deliberate left swipe moves Home → Chat', (tester) async {
-    await _pumpShell(tester);
-    expect(_selectedIndex(tester), 0);
-    expect(appShellBus.activeTab, 0);
-
-    await _swipe(tester, -240);
-    expect(_selectedIndex(tester), 1, reason: 'Home → Chat');
-    expect(appShellBus.activeTab, 1);
-  });
-
-  testWidgets('from Chat, a left swipe moves Chat → Marketplace', (
-    tester,
-  ) async {
-    await _pumpShell(tester);
-    _select(tester, 1);
-    await tester.pump(const Duration(milliseconds: 40));
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(_selectedIndex(tester), 1);
-
-    await _swipe(tester, -240);
-    expect(_selectedIndex(tester), 2, reason: 'Chat → Marketplace');
-    expect(appShellBus.activeTab, 2);
-  });
-
-  testWidgets('from Marketplace, a right swipe moves Marketplace → Chat', (
-    tester,
-  ) async {
-    await _pumpShell(tester);
-    _select(tester, 2);
-    await tester.pump(const Duration(milliseconds: 40));
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(_selectedIndex(tester), 2);
-
-    await _swipe(tester, 240);
-    expect(_selectedIndex(tester), 1, reason: 'Marketplace → Chat');
-  });
-
-  testWidgets('from Chat, a right swipe moves Chat → Home', (tester) async {
-    await _pumpShell(tester);
-    _select(tester, 1);
-    await tester.pump(const Duration(milliseconds: 40));
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(_selectedIndex(tester), 1);
-
-    await _swipe(tester, 240);
-    expect(_selectedIndex(tester), 0, reason: 'Chat → Home');
-  });
-
-  testWidgets('NO WRAP: a rightward swipe on Home does nothing', (
-    tester,
-  ) async {
-    await _pumpShell(tester);
-
-    await _swipe(tester, 240);
-    expect(_selectedIndex(tester), 0, reason: 'no wrap before Home');
-  });
+  for (final (start, drag, expected, label) in [
+    (0, 240.0, 1, 'Home to Chat'),
+    (0, -240.0, 2, 'Home to Marketplace'),
+    (1, -240.0, 0, 'Chat to Home'),
+    (2, 240.0, 0, 'Marketplace to Home'),
+    (1, 240.0, 1, 'no wrap before Chat'),
+  ]) {
+    testWidgets('shell swipe follows the visible tabs: $label', (tester) async {
+      await _pumpShell(tester);
+      if (start != 0) {
+        _select(tester, start);
+        await tester.pump(const Duration(milliseconds: 40));
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(_selectedIndex(tester), start);
+      expect(appShellBus.activeTab, start);
+      await _swipe(tester, drag);
+      expect(_selectedIndex(tester), expected);
+      expect(appShellBus.activeTab, expected);
+    });
+  }
 
   testWidgets('NO WRAP: a leftward swipe on Marketplace does nothing', (
     tester,
@@ -356,7 +319,7 @@ void main() {
 
     expect(
       _selectedIndex(tester),
-      1,
+      2,
       reason: 'a deliberate flick in the same direction commits',
     );
   });
@@ -404,10 +367,10 @@ void main() {
     final before = _homeScrollOffset(tester);
     expect(before, greaterThan(0), reason: 'the home list is scrolled');
 
-    await _swipe(tester, -240); // → Chat
+    await _swipe(tester, 240); // Chat
     expect(find.byType(AzamanHomePage, skipOffstage: false), findsOneWidget);
 
-    await _swipe(tester, 240); // → Home
+    await _swipe(tester, -240); // Home
     expect(
       _homeScrollOffset(tester),
       before,
@@ -464,7 +427,7 @@ void main() {
     await _swipe(tester, -240);
     expect(
       _selectedIndex(tester),
-      1,
+      2,
       reason: 'with the launcher closed the swipe contract resumes',
     );
   });

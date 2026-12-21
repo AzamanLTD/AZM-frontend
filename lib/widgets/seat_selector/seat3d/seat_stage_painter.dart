@@ -219,6 +219,9 @@ class SeatStagePainter extends CustomPainter {
     for (final s in order) {
       _seat(canvas, cam, plan, s, e);
     }
+    if (img != null && frameAlpha > 0.01 && body.shell.isNotEmpty) {
+      _shell(canvas, cam, frameAlpha);
+    }
     for (final s in order) {
       if (lookOf(s, selected) == Seat3dLook.selected) {
         _pin(canvas, cam, s, e);
@@ -227,6 +230,29 @@ class SeatStagePainter extends CustomPainter {
   }
 
   // ── under-layer ───────────────────────────────────────────────────────────
+
+  // The exported faces share the turntable camera and the seat morph. Draw
+  // only the near side so the far windows cannot cross the passenger labels.
+  void _shell(Canvas canvas, SeatStageCamera cam, double alpha) {
+    final paint = Paint()..strokeJoin = StrokeJoin.round;
+    for (final f in body.shell) {
+      final (x, y, z) = f.normal;
+      if (!cam.faceVisible(x, y, z)) continue;
+      final points = [for (final (a, b, c) in f.vertices) cam.project(a, b, c)];
+      if (points.length < 3) continue;
+      final path = Path()..addPolygon(points, true);
+      final roof = z > .96;
+      paint.style = PaintingStyle.fill;
+      paint.color = f.glass
+          ? Color.fromRGBO(24, 91, 108, .19 * alpha)
+          : Color.fromRGBO(218, 235, 239, (roof ? 0.085 : .26) * alpha);
+      canvas.drawPath(path, paint);
+      paint.style = PaintingStyle.stroke;
+      paint.strokeWidth = f.glass ? 0.9 : 1.2;
+      paint.color = Color.fromRGBO(43, 77, 91, (f.glass ? 0.58 : .42) * alpha);
+      canvas.drawPath(path, paint);
+    }
+  }
 
   /// A polygon with its corners rounded by [r] pixels.
   Path _rounded(List<Offset> pts, double r) {
@@ -879,7 +905,7 @@ class SeatStagePainter extends CustomPainter {
     final a = _smooth(0.78, 1.0, e);
     if (a < 0.02) return;
     final label = selected.length == 1
-        ? 'Your seat ${s.slot.seatLabel ?? s.id}'
+        ? 'Seat ${s.slot.seatLabel ?? s.id}'
         : '${s.slot.seatLabel ?? s.id}';
     final tp = _text(
       label,
@@ -973,6 +999,7 @@ class SeatStagePainter extends CustomPainter {
         text: TextSpan(
           text: text,
           style: TextStyle(
+            fontFamily: 'Inter',
             color: color,
             fontSize: size,
             fontWeight: weight,

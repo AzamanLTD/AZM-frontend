@@ -113,7 +113,10 @@ final resolvedAzamanColorsProvider = Provider<AzamanColors>((ref) {
   final theme = ref.watch(themeProvider);
   final vertical = ref.watch(verticalAccentProvider);
   final base = ThemeProvider.getColors(theme.currentTheme);
-  final base2 = base.withBrand(brandAccentFor(theme.cardVariant, base.isDark));
+  final base2 = base.withBrand(
+    brandAccentFor(theme.cardVariant, base.isDark),
+    variant: theme.cardVariant,
+  );
   // A vertical's session borrow wins while it is active; the applied card's
   // identity returns the moment the vertical closes.
   return vertical == null ? base2 : base2.withAccent(vertical);

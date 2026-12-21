@@ -32,6 +32,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -131,7 +132,7 @@ class WalletCardDeck extends StatefulWidget {
   const WalletCardDeck({
     super.key,
     required this.balanceCard,
-    required this.visaCard,
+    this.visaCard,
     required this.cardHeight,
     this.onStateChanged,
     this.interactionLocked = false,
@@ -140,7 +141,7 @@ class WalletCardDeck extends StatefulWidget {
   });
 
   final Widget balanceCard;
-  final Widget visaCard;
+  final Widget? visaCard;
   final double cardHeight;
 
   /// Fired with the deck's NEW state on every committed state change
@@ -197,7 +198,8 @@ class WalletCardDeckState extends State<WalletCardDeck>
 
   // Derived slots.
   double get _visaSlot => _topPad;
-  double get _balanceSlot => _topPad + visaPeek;
+  bool get _single => widget.visaCard == null;
+  double get _balanceSlot => _topPad + (_single ? 0 : visaPeek);
   double get _windowHeight => _balanceSlot + widget.cardHeight + _baseLip;
 
   late final AnimationController _ctrl = AnimationController(
@@ -330,6 +332,7 @@ class WalletCardDeckState extends State<WalletCardDeck>
   /// clears the PIN gate and sensitive details exactly as it does for
   /// the swipe.
   void select(WalletDeckState target) {
+    if (_single && target == WalletDeckState.visaOut) return;
     if (widget.interactionLocked) {
       // Locked: no pose change, no expansion, no queued action — the host
       // answers with feedback instead.
@@ -412,8 +415,9 @@ class WalletCardDeckState extends State<WalletCardDeck>
   }
 
   void _onDragUpdate(DragUpdateDetails d) {
-    if (_state == WalletDeckState.tucked)
-      return; // unreachable: tucked has null callbacks
+    if (_state == WalletDeckState.tucked) {
+      return;
+    }
     final dy = -d.delta.dy; // up (negative dy) returns the card
     if (dy <= 0) return; // a downward drag while out: ignore (no flip risk)
     _dragProgress = WalletDeckPhysics.progressFor(
@@ -490,7 +494,7 @@ class WalletCardDeckState extends State<WalletCardDeck>
           child: _CardShell(
             shadow: pose.visaShadow,
             radius: 22,
-            child: widget.visaCard,
+            child: widget.visaCard!,
           ),
         ),
       ),
@@ -581,7 +585,9 @@ class WalletCardDeckState extends State<WalletCardDeck>
                     // selected card. In tucked and balanceOut the physical
                     // hierarchy is unchanged: balance is the foreground
                     // card, with the Visa header exposed behind it.
-                    children: _state == WalletDeckState.visaOut
+                    children: _single
+                        ? [_balanceCardSlot(pose, h)]
+                        : _state == WalletDeckState.visaOut
                         ? [_balanceCardSlot(pose, h), _visaCardSlot(pose, h)]
                         : [_visaCardSlot(pose, h), _balanceCardSlot(pose, h)],
                   ),
@@ -625,30 +631,58 @@ class WalletCardDeckState extends State<WalletCardDeck>
                         fit: StackFit.passthrough,
                         children: [
                           Positioned.fill(
-                            child: _TuckedBalanceHitTarget(
-                              onTap: () => select(WalletDeckState.balanceOut),
-                            ),
+                            child: _single
+                                ? Semantics(
+                                    button: true,
+                                    label: 'Lift payment records',
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () =>
+                                          select(WalletDeckState.balanceOut),
+                                      child: const Align(
+                                        alignment: Alignment.centerRight,
+                                        child: Padding(
+                                          padding: EdgeInsets.only(right: 16),
+                                          child: ExcludeSemantics(
+                                            child: Text(
+                                              'Records',
+                                              style: TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : _TuckedBalanceHitTarget(
+                                    onTap: () =>
+                                        select(WalletDeckState.balanceOut),
+                                  ),
                           ),
-                          Positioned(
-                            key: const ValueKey(
-                              'deck-large-text-hit-region-tucked',
+                          if (!_single)
+                            Positioned(
+                              key: const ValueKey(
+                                'deck-large-text-hit-region-tucked',
+                              ),
+                              top: 0,
+                              right: 2,
+                              width: LargeTextDeckButton.hitExtent,
+                              height: LargeTextDeckButton.hitExtent,
+                              child: LargeTextDeckButton(
+                                // The AMBIENT text scale — this deck sits
+                                // above the card's 1.25x clamp.
+                                ambientScaler: MediaQuery.textScalerOf(context),
+                              ),
                             ),
-                            top: 0,
-                            right: 2,
-                            width: LargeTextDeckButton.hitExtent,
-                            height: LargeTextDeckButton.hitExtent,
-                            child: LargeTextDeckButton(
-                              // The AMBIENT text scale — this deck sits
-                              // above the card's 1.25x clamp.
-                              ambientScaler: MediaQuery.textScalerOf(context),
-                            ),
-                          ),
                         ],
                       ),
                     ),
                   // ── The Visa strip selector: the Visa card's exposed
                   //    header band while tucked.
-                  if (tucked)
+                  if (tucked && !_single)
                     Positioned(
                       key: const ValueKey('wallet-visa-strip'),
                       top: _visaSlot,
@@ -674,7 +708,9 @@ class WalletCardDeckState extends State<WalletCardDeck>
                       behavior: HitTestBehavior.opaque,
                       // A physical surface: taps on the pocket do nothing —
                       // concealed card content can never be pressed through.
-                      onTap: () {},
+                      onTap: _single
+                          ? () => select(WalletDeckState.balanceOut)
+                          : () {},
                       onLongPress: widget.onPouchLongPress == null
                           ? null
                           : (widget.interactionLocked
@@ -691,6 +727,20 @@ class WalletCardDeckState extends State<WalletCardDeck>
                       ),
                     ),
                   ),
+                  if (_single && tucked)
+                    Positioned(
+                      bottom: 12,
+                      right: 12,
+                      child: IconButton(
+                        tooltip: 'Wallet themes',
+                        onPressed: widget.onPouchLongPress,
+                        icon: const Icon(
+                          HugeIconsStroke.paintBoard,
+                          color: Colors.white,
+                          size: 22,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -707,11 +757,12 @@ class WalletCardDeckState extends State<WalletCardDeck>
         // ── SELECTOR ROW — always available, accessible switching between
         //    both cards from every state (and the guaranteed hit target
         //    for the rear card while tucked).
-        _CardSelectorRow(
-          state: _state,
-          onSelectBalance: () => select(WalletDeckState.balanceOut),
-          onSelectVisa: () => select(WalletDeckState.visaOut),
-        ),
+        if (!_single)
+          _CardSelectorRow(
+            state: _state,
+            onSelectBalance: () => select(WalletDeckState.balanceOut),
+            onSelectVisa: () => select(WalletDeckState.visaOut),
+          ),
       ],
     );
   }

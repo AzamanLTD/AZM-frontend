@@ -1,9 +1,11 @@
 import 'package:azaman/models/marketplace_booking_models.dart'
     show BusinessStory;
+import 'package:azaman/router/pending_deep_link.dart' show marketplaceLocation;
 
 class StoryItem {
   final String id;
   final String mediaUrl;
+  final String? thumbnailUrl;
   final String mediaType; // IMAGE | VIDEO
   final String? caption;
   final String? linkedBizId;
@@ -24,6 +26,7 @@ class StoryItem {
   const StoryItem({
     required this.id,
     required this.mediaUrl,
+    this.thumbnailUrl,
     required this.mediaType,
     this.caption,
     this.linkedBizId,
@@ -37,6 +40,7 @@ class StoryItem {
   factory StoryItem.fromJson(Map<String, dynamic> j) => StoryItem(
     id: j['id'].toString(),
     mediaUrl: j['mediaUrl'].toString(),
+    thumbnailUrl: j['thumbnailUrl']?.toString(),
     mediaType: j['mediaType']?.toString() ?? 'IMAGE',
     caption: j['caption']?.toString(),
     linkedBizId: j['linkedBizId']?.toString(),
@@ -47,6 +51,53 @@ class StoryItem {
         DateTime.tryParse(j['createdAt']?.toString() ?? '') ?? DateTime.now(),
     durationSecondsProvided: (j['durationSeconds'] as num?)?.toInt(),
   );
+}
+
+/// Reads a shared-product link out of a story caption.
+///
+/// A product shared to a personal story carries its reference as a canonical
+/// azaman.me product link in the caption (no Story column, no impersonation —
+/// the story is never attributed to the shop). The viewer surfaces an "open
+/// product" action from this, and shows the caption with the link removed.
+/// Only our own verified-domain product links qualify ([marketplaceLocation]),
+/// so the viewer never opens an arbitrary URL from a caption.
+extension StoryProductLink on StoryItem {
+  /// The matched product link token, if the caption carries one.
+  String? get _productLinkToken {
+    final text = caption;
+    if (text == null || text.isEmpty) return null;
+    for (final token in text.split(RegExp(r'\s+')).reversed) {
+      if (token.isEmpty) continue;
+      final uri = Uri.tryParse(token);
+      if (uri == null) continue;
+      final loc = marketplaceLocation(uri);
+      if (loc != null &&
+          Uri.parse(loc).queryParameters.containsKey('product')) {
+        return token;
+      }
+    }
+    return null;
+  }
+
+  /// The internal route that opens the shared product (e.g.
+  /// `/business/BIZ-x?product=y`), or null when the caption carries no
+  /// recognised product link.
+  String? get productRoute {
+    final token = _productLinkToken;
+    return token == null ? null : marketplaceLocation(Uri.parse(token));
+  }
+
+  /// The caption with any recognised product link removed, so the viewer shows
+  /// the author's words (if any) rather than a raw URL. Null when nothing is
+  /// left once the link is taken out.
+  String? get captionText {
+    final text = caption;
+    final token = _productLinkToken;
+    if (text == null) return null;
+    if (token == null) return text.isEmpty ? null : text;
+    final cleaned = text.replaceFirst(token, '').trim();
+    return cleaned.isEmpty ? null : cleaned;
+  }
 }
 
 class StoryGroup {

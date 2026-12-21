@@ -2,7 +2,7 @@
 // AZAMAN — AZM SPEND PROVIDER (Phase E2-FE)
 //
 // Riverpod state layer for AZM loyalty-point spend features.
-// Consumed by the WithdrawalScreen (fee discount) and VendorDashboard (ad boost).
+// Consumed by the WithdrawalScreen (fee discount).
 //
 // State is refreshed:
 //   - On screen mount (via .primeIfNeeded())

@@ -27,6 +27,7 @@ import 'package:azaman/widgets/stories/viewer/story_chrome_region.dart';
 import 'package:azaman/widgets/stories/viewer/story_interaction_bar.dart';
 import 'package:azaman/widgets/stories/viewer/story_media_controller.dart';
 import 'package:azaman/widgets/stories/viewer/story_playback_controller.dart';
+import 'package:azaman/widgets/stories/viewer/story_product_tray.dart';
 import 'package:azaman/widgets/stories/viewer/story_progress_bar.dart';
 
 /// Gesture outcomes the shell forwards to the ACTIVE page. Implemented by
@@ -436,12 +437,16 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (item.caption?.isNotEmpty ?? false)
+                    // A shared product's link lives in the caption; the
+                    // viewer shows the author's words (if any) and renders
+                    // the link as the "open product" tray below, never raw
+                    // URL text (StoryProductLink on StoryItem).
+                    if (item.captionText?.isNotEmpty ?? false)
                       // Keyed by the story: the reveal state never leaks
                       // from one story into the next.
                       _StoryCaptionBlock(
                         key: ValueKey('story-caption-${item.id}'),
-                        caption: item.caption!,
+                        caption: item.captionText!,
                         // Reading the full caption holds the story (the
                         // same OR-ed pause grammar as the sheet) so it
                         // never auto-advances mid-read; collapsing resumes.
@@ -461,6 +466,20 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                         ),
                         child: StoryBusinessTray(
                           bizId: item.linkedBizId!,
+                          onPause: () => _playback.hold(PauseReason.sheet),
+                          onResume: () => _playback.release(PauseReason.sheet),
+                        ),
+                      ),
+                    // A product shared to a PERSONAL story (never attributed
+                    // to the shop, so linkedBizId stays null): the only
+                    // product affordance is "open product", never a payment.
+                    if (item.linkedBizId == null && item.productRoute != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AzSpace.lg,
+                        ),
+                        child: StoryProductTray(
+                          route: item.productRoute!,
                           onPause: () => _playback.hold(PauseReason.sheet),
                           onResume: () => _playback.release(PauseReason.sheet),
                         ),

@@ -171,6 +171,33 @@ class ChatMediaService {
 
   // ── Internal ─────────────────────────────────────────────────────────────
 
+  Future<ChatMediaUploadResult> uploadCapture(
+    List<int> bytes, {
+    required String name,
+    required MediaType type,
+  }) async {
+    final video = type.type == 'video';
+    if ((!video && type.type != 'image') ||
+        bytes.isEmpty ||
+        bytes.length > (video ? 50 : 10) * 1024 * 1024) {
+      throw const FormatException();
+    }
+    final endpoint = video ? '/chat/upload/video' : '/chat/upload/image';
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('${ApiClient.baseUrl}$endpoint'),
+    );
+    request.files.add(
+      http.MultipartFile.fromBytes(
+        'file',
+        bytes,
+        filename: name,
+        contentType: type,
+      ),
+    );
+    return _sendUpload(endpoint, request);
+  }
+
   Future<ChatMediaUploadResult> _uploadFile({
     required String endpoint,
     required File file,
@@ -186,6 +213,13 @@ class ChatMediaService {
         contentType: _guessMediaType(file.path),
       ),
     );
+    return _sendUpload(endpoint, request);
+  }
+
+  Future<ChatMediaUploadResult> _sendUpload(
+    String endpoint,
+    http.MultipartRequest request,
+  ) async {
     final response = await apiClient.multipart(endpoint, request);
     if (response.statusCode != 200) {
       throw ChatMediaUploadException(

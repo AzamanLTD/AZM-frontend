@@ -14,11 +14,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/models/notification_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
-import 'package:azaman/providers/marketplace_provider.dart';
 import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/providers/reduce_effects_provider.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
-import 'package:azaman/widgets/ad_detail_flip_card.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/home/balance_card_selector.dart';
 import 'package:azaman/widgets/notification_overlay.dart';
@@ -180,42 +178,6 @@ void main() {
             )
             .where((b) => b.color.a > 0.4);
         expect(dims, isNotEmpty, reason: 'the home behind is dimmed');
-      });
-
-      testWidgets('P2P flip card scrim', (tester) async {
-        // Wider than a phone: the test font is wider than Inter and the
-        // card's limit row would overflow at 390 for reasons unrelated to
-        // the glass.
-        await _mount(tester, mode, size: const Size(600, 900));
-        showInPlaceFlipCard(
-          context: _page!,
-          ad: const AdListing(
-            id: 'ad1',
-            vendorUsername: 'kwame',
-            vendorId: 'v1',
-            pricePerUSD: 15.2,
-            minLimit: 10,
-            maxLimit: 500,
-            availableUsdc: 900,
-            paymentMethod: 'MOMO',
-            queueFull: false,
-            queueDepth: 0,
-            completedTrades: 42,
-            completionRate: 0.98,
-            aiScore: 0.8,
-            isOnline: true,
-          ),
-          originRect: const Rect.fromLTWH(16, 300, 358, 120),
-          onConfirmTrade:
-              ({required amountFiat, required buyerDetails}) async {},
-        );
-        // Early in the open, while the front face shows: the scrim is
-        // already blurring and the card has not flipped yet.
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 120));
-        expect(find.byType(BackdropFilter), _blurFor(mode));
-        // Let the overlay's own timers run out before teardown.
-        await tester.pump(const Duration(seconds: 5));
       });
     });
   }

@@ -14,6 +14,7 @@
 // prices in its list, side by side.
 // =============================================================================
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/utils/az_money.dart';
 
@@ -32,7 +33,7 @@ class StorePrice {
 
   factory StorePrice.of(BusinessProduct product) => StorePrice.fromParts(
     priceGhs: product.priceGhs,
-    priceUsdc: product.priceUsdc,
+    priceUsdc: kReleaseMode ? null : product.priceUsdc,
   );
 
   factory StorePrice.fromParts({String? priceGhs, double? priceUsdc}) {

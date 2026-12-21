@@ -16,7 +16,6 @@
 //     like reduced motion skips the inbox rail's expressive reveal
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart'
     show MarketplaceHomeScreen;
 import 'package:azaman/widgets/marketplace/marketplace_status_rail.dart';
@@ -100,7 +99,7 @@ void main() {
     });
 
     test('reduced motion lands directly — binary, no fractional slide', () {
-      final threshold =
+      const threshold =
           StoryRailSnapPhysics.openFraction * StoryRailCollapse.travelPx;
       // Just below the shared snap threshold: fully open.
       expect(
@@ -147,7 +146,11 @@ void main() {
     for (final ring in rings) {
       // Same scale language: the marketplace ring IS the shared chat rail
       // ring size, not a parallel literal.
-      expect(ring.size, StoryRailMetrics.ring);
+      expect(ring.size, StoryRailMetrics.portrait);
+      expect(
+        tester.getSize(find.byType(StoryPreviewCard).first),
+        const Size.square(StoryRailMetrics.card),
+      );
     }
     // Rail content height derives from the shared metrics too.
     final railList = find.descendant(

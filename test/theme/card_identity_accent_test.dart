@@ -33,16 +33,26 @@ double _contrast(Color a, Color b) {
 
 void main() {
   group('identity table', () {
-    test('1. exactly five card identities, in frozen order', () {
-      expect(BalanceCardVariant.values, hasLength(5));
-      expect(BalanceCardVariant.values, [
-        BalanceCardVariant.blue,
-        BalanceCardVariant.green,
-        BalanceCardVariant.dark,
-        BalanceCardVariant.red,
-        BalanceCardVariant.plum,
-      ]);
-    });
+    test(
+      '1. five original identities followed by seven print themes in frozen order',
+      () {
+        expect(BalanceCardVariant.values, hasLength(12));
+        expect(BalanceCardVariant.values, [
+          BalanceCardVariant.blue,
+          BalanceCardVariant.green,
+          BalanceCardVariant.dark,
+          BalanceCardVariant.red,
+          BalanceCardVariant.plum,
+          BalanceCardVariant.sun,
+          BalanceCardVariant.cyan,
+          BalanceCardVariant.tide,
+          BalanceCardVariant.riso,
+          BalanceCardVariant.compass,
+          BalanceCardVariant.ember,
+          BalanceCardVariant.night,
+        ]);
+      },
+    );
 
     test('2. storage strings and labels are stable', () {
       expect(BalanceCardVariant.blue.storageValue, 'azablue');

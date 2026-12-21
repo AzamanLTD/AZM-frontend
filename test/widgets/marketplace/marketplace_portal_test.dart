@@ -7,6 +7,7 @@ import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_row.dart';
+import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
 import 'package:azaman/marketplace/portholes/vertical_entrance_hero.dart';
 
 /// A label that is not the porthole row's or an entrance hero's own copy of
@@ -41,9 +42,15 @@ Finder _controlText(String label) => find.byElementPredicate((e) {
 ///      (TASK-010b entry contract, unchanged).
 
 class _RecordingSearchNotifier extends BusinessSearchNotifier {
-  _RecordingSearchNotifier() : super(BusinessService());
+  _RecordingSearchNotifier([List<String?>? requests])
+    : searchedCategories = requests ?? [],
+      super(BusinessService());
 
-  final List<String?> searchedCategories = [];
+  final List<String?> searchedCategories;
+  final ownRequests = <String?>[];
+  @override
+  BusinessSearchNotifier newSession() =>
+      _RecordingSearchNotifier(searchedCategories);
 
   @override
   Future<void> search(
@@ -53,6 +60,7 @@ class _RecordingSearchNotifier extends BusinessSearchNotifier {
     String? subcategory,
   }) async {
     searchedCategories.add(category);
+    ownRequests.add(category);
     // Recorded, not fired — no network in this guard.
   }
 }
@@ -76,6 +84,78 @@ Future<_RecordingSearchNotifier> _pumpHome(
 }
 
 void main() {
+  testWidgets('shell discovery opens all five categories from the navigation', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(tester.view.reset);
+    final notifier = _RecordingSearchNotifier();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [businessSearchProvider.overrideWith((ref) => notifier)],
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, ref, _) => Scaffold(
+              body: const MarketplaceHomeScreen(categoriesInNavigation: true),
+              bottomNavigationBar: TextButton(
+                onPressed: () => showMarketplaceCategories(context, ref),
+                child: const Text('Open categories'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(PortholeRow), findsNothing);
+    await tester.tap(find.text('Open categories'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final row = find.byType(PortholeRow);
+    expect(row, findsOneWidget);
+    for (final label in ['Eat', 'Shop', 'Stay', 'Ride', 'Fuel']) {
+      expect(
+        find.descendant(of: row, matching: find.text(label)),
+        findsOneWidget,
+      );
+    }
+    await tester.tap(find.descendant(of: row, matching: find.text('Ride')));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.text('Find trips'), findsOneWidget);
+    expect(notifier.searchedCategories.last, 'LOGISTICS');
+    await tester.binding.handlePopRoute();
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(find.text('Open categories'), findsOneWidget);
+    expect(find.byType(PortholeRow), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+  for (final width in [360.0, 390.0, 1280.0]) {
+    testWidgets('discovery at $width keeps controls aligned with results', (
+      tester,
+    ) async {
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 800);
+      await _pumpHome(tester);
+      final panel = tester.getRect(
+        find.byKey(const ValueKey('marketplace-upper-panel')),
+      );
+      final feed = tester.getRect(
+        find.byKey(const ValueKey('marketplace-lower-area')),
+      );
+      expect(panel.width, width > 720 ? 720 : width);
+      expect(panel.center.dx, width / 2);
+      expect(feed.left, panel.left);
+      expect(feed.right, panel.right);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
   testWidgets('the bare tab opens the ONE result screen', (tester) async {
     await _pumpHome(tester);
 
@@ -150,6 +230,17 @@ void main() {
 
     expect(notifier.searchedCategories.length, greaterThan(baseline));
     expect(notifier.searchedCategories.last, 'FOOD_BEVERAGE');
+    expect(notifier.ownRequests, everyElement(isNull));
+    final field = find.byKey(const ValueKey('marketplace-top-search')).last;
+    for (final query in ['rice', '']) {
+      final count = notifier.searchedCategories.length;
+      await tester.enterText(field, query);
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump();
+      expect(notifier.searchedCategories.length, greaterThan(count));
+      expect(notifier.searchedCategories.last, 'FOOD_BEVERAGE');
+      expect(notifier.ownRequests, hasLength(baseline));
+    }
     // The opened screen announces its vertical and offers Places | Items.
     expect(find.byType(VerticalEntranceHero), findsOneWidget);
     expect(

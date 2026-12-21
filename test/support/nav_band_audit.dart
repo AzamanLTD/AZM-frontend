@@ -225,7 +225,10 @@ class BandAuditApp {
   final GoRouter router;
 
   /// Boots the demo app (real splash waterfall) and lands on the shell.
-  static Future<BandAuditApp> boot(WidgetTester tester) async {
+  static Future<BandAuditApp> boot(
+    WidgetTester tester, {
+    List<Override> extraOverrides = const [],
+  }) async {
     resetLaunchPlayGuard();
     LaunchEdition.active = false;
     AuthGuard.isAuthenticated = false;
@@ -254,6 +257,7 @@ class BandAuditApp {
           (ref) => _AfterFrameSearchNotifier(ref),
         ),
         unlockedMoneyAccess(),
+        ...extraOverrides,
       ],
     );
     app._container = container;
@@ -403,7 +407,11 @@ Future<BandAuditOutcome> auditTopPage(
   // The soft keyboard only opens where there is a text field to type in. A
   // page with a custom keypad (amount screens) never sees it, so measuring it
   // "with the keyboard open" would be measuring something nobody can do.
-  if (keyboard > 0 && find.byType(EditableText).evaluate().isEmpty) {
+  if (keyboard > 0 &&
+      !find
+          .byWidgetPredicate((w) => w is EditableText && !w.readOnly)
+          .evaluate()
+          .isNotEmpty) {
     return const BandAuditOutcome(
       violations: [],
       skipped: 'no text field here, so the keyboard cannot open',

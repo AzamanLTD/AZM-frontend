@@ -52,7 +52,6 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 
 /// Human titles for the contextual bar, keyed by GoRouter route name.
@@ -64,9 +63,7 @@ abstract final class AzRouteTitles {
   static const Map<String, String> _titles = {
     AzRouteNames.home: 'Home',
     AzRouteNames.notifications: 'Notifications',
-    AzRouteNames.trade: 'Trade',
     AzRouteNames.dispute: 'Dispute',
-    AzRouteNames.queue: 'Waiting Room',
     AzRouteNames.settings: 'Settings',
     AzRouteNames.profileEdit: 'Edit Profile',
     AzRouteNames.accountActivity: 'Account Activity',
@@ -76,7 +73,6 @@ abstract final class AzRouteTitles {
     AzRouteNames.messages: 'Messages',
     AzRouteNames.referral: 'Referral',
     AzRouteNames.azmAuction: 'Auction',
-    AzRouteNames.marketplace: 'Marketplace',
     AzRouteNames.savings: 'Savings',
     AzRouteNames.deposit: 'Add Cash',
     AzRouteNames.susuHub: 'Susu',
@@ -296,49 +292,57 @@ class _ContextualNavBandState extends ConsumerState<ContextualNavBand> {
     );
   }
 
-  /// The collapsed contextual bar: back chevron + route title + "…".
+  /// A centred title with an independent back target.
   Widget _buildBar(BuildContext context, RouteDepthTracker tracker) {
     final colors = _colors;
     final title = AzRouteTitles.titleOf(
       tracker.routeNames.isEmpty ? null : tracker.routeNames.last,
     );
-    // Phase 3 glass: the same AzGlassSurface material as the shell's nav
-    // pill, so the bottom chrome reads as one system at every depth.
     return Padding(
       key: const Key('contextual-nav-bar'),
-      padding: const EdgeInsets.symmetric(
-        horizontal: NavScrollCompression.expandedInset,
-      ),
-      child: AzGlassSurface(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: SizedBox(
         height: NavScrollCompression.expandedHeight,
-        // Ink from the back chevron paints ON the glass, not under it.
-        child: Material(
-          type: MaterialType.transparency,
-          child: Row(
-            children: [
-              _BandIconAction(
-                key: const Key('contextual-nav-back'),
-                icon: HugeIconsStroke.arrowLeft01,
-                semanticLabel: 'Go back',
-                onTap: _onBack,
-                iconColor: colors.textPrimary,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Material(
+                shape: const CircleBorder(),
+                color: colors.card,
+                clipBehavior: Clip.antiAlias,
+                child: _BandIconAction(
+                  key: const Key('contextual-nav-back'),
+                  icon: HugeIconsStroke.arrowLeft01,
+                  semanticLabel: 'Go back',
+                  onTap: _onBack,
+                  iconColor: colors.textPrimary,
+                ),
               ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(
-                    left: AzSpace.sm,
-                    right: NavScrollCompression.expandedInset,
-                  ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 64),
+              child: Material(
+                color: colors.card,
+                shape: const StadiumBorder(),
+                child: Container(
+                  key: const Key('contextual-nav-title'),
+                  height: 52,
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  alignment: Alignment.center,
+                  width: 184,
                   child: Text(
                     title,
+                    textAlign: TextAlign.center,
                     style: AzText.title.copyWith(color: colors.textPrimary),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

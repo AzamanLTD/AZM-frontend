@@ -66,7 +66,10 @@ WorkerDashboard _dash({required bool gm}) => WorkerDashboard.fromJson({
     'status': 'ACTIVE',
     'title': gm ? 'General manager' : 'Waiter',
     'createdAt': '2026-01-01T00:00:00.000',
-    'businessProfile': {'businessName': "Chef Abby's", 'category': 'FOOD_BEVERAGE'},
+    'businessProfile': {
+      'businessName': "Chef Abby's",
+      'category': 'FOOD_BEVERAGE',
+    },
     'user': {'username': 'kofi'},
   },
   'salaryInfo': {
@@ -118,7 +121,9 @@ Future<_Server> _pump(
           (ref) async => const WorkOpenItems(
             known: true,
             items: ['Table 7: bill GH₵ 186.00 not paid'],
-            handOver: [WorkHandOver(id: 'h0', name: 'Fiifi Ansah', until: '22:00')],
+            handOver: [
+              WorkHandOver(id: 'h0', name: 'Fiifi Ansah', until: '22:00'),
+            ],
           ),
         ),
       ],
@@ -138,29 +143,43 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('a General manager lands on My Business, On Shift is one tap away', (
-    tester,
-  ) async {
-    await _pump(tester, gm: true);
-    expect(find.byKey(const ValueKey('work-business-start-shift')), findsOneWidget);
-    expect(find.byKey(const ValueKey('work-tab-band')), findsNothing);
+  testWidgets(
+    'a General manager lands on My Business, On Shift is one tap away',
+    (tester) async {
+      await _pump(tester, gm: true);
+      expect(
+        find.byKey(const ValueKey('work-business-start-shift')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('work-tab-band')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('work-mode-shift')));
-    await _settle(tester);
-    expect(find.byKey(const ValueKey('work-tab-band')), findsOneWidget);
-    expect(find.text('You are off shift'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('work-mode-shift')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('work-tab-band')), findsOneWidget);
+      expect(find.text('You are off shift'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('work-mode-business')));
-    await _settle(tester);
-    expect(find.byKey(const ValueKey('work-business-start-shift')), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-  });
+      await tester.tap(find.byKey(const ValueKey('work-mode-business')));
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('work-business-start-shift')),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('staff land on Today with no My Business switch', (tester) async {
     await _pump(tester, gm: false);
     expect(find.byKey(const ValueKey('work-mode-business')), findsNothing);
     expect(find.text('You are off shift'), findsOneWidget);
     expect(find.byKey(const ValueKey('work-tab-band')), findsOneWidget);
+    expect(find.byTooltip('Back to Azaman'), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-back')), findsNothing);
+    expect(find.byKey(const ValueKey('work-header-workplace')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const ValueKey('work-nav-back'))).shortestSide,
+      greaterThanOrEqualTo(48),
+    );
     // The Work tab carries the role's name.
     expect(find.byKey(const ValueKey('work-tab-Floor')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -174,7 +193,10 @@ void main() {
     await _settle(tester);
 
     // Sent, not confirmed: not on shift, hours not counted.
-    expect(server.posts.single, '/business-os/employees/shifts/eat-today/clock-in');
+    expect(
+      server.posts.single,
+      '/business-os/employees/shifts/eat-today/clock-in',
+    );
     expect(find.text('Clocking in...'), findsOneWidget);
     expect(find.textContaining('not clocked in'), findsOneWidget);
     expect(find.byKey(const ValueKey('work-clock-cancel')), findsOneWidget);

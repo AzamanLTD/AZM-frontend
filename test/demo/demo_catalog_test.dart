@@ -106,4 +106,39 @@ void main() {
       expect(s.files, isNotEmpty, reason: s.id);
     }
   });
+
+  // The USDC buy-and-sell board and its trade screens were removed (owner
+  // decision, 17 Dec 2026). Nothing may offer a way in to them again.
+  test('the removed buy-and-sell board has no demo way in', () {
+    const gone = {
+      'p2p',
+      'p2p-market',
+      'trade',
+      'queue',
+      'trades-tab',
+      'trade-summary',
+    };
+    for (final s in demoCatalog) {
+      expect(gone.contains(s.id), isFalse, reason: 'back: ${s.id}');
+      final location = s.location ?? '';
+      expect(
+        location == '/marketplace' ||
+            location.startsWith('/trade/') ||
+            location.startsWith('/queue'),
+        isFalse,
+        reason: '${s.id} opens a removed route: $location',
+      );
+      for (final f in s.files) {
+        expect(
+          f.startsWith('p2p_') ||
+              f == 'active_trade_screen.dart' ||
+              f == 'waiting_room_screen.dart' ||
+              f == 'trades_tab_screen.dart' ||
+              f == 'trade_summary_screen.dart',
+          isFalse,
+          reason: '${s.id} lists a removed file: $f',
+        );
+      }
+    }
+  });
 }

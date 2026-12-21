@@ -44,6 +44,11 @@ class SocketService {
   final Set<void Function(Map<String, dynamic>)> _tradeUpdateListeners =
       <void Function(Map<String, dynamic>)>{};
   void Function()? _onMarketUpdate;
+  // A support event is a hint to reload the customer's own thread. Never
+  // forward message bodies across shop screens.
+  final _supportUpdates = StreamController<void>.broadcast();
+  Stream<void> get supportUpdates => _supportUpdates.stream;
+
   final Set<void Function(Map<String, dynamic>)> _newNotificationListeners =
       <void Function(Map<String, dynamic>)>{};
   final Set<void Function(Map<String, dynamic>)>
@@ -395,8 +400,9 @@ class SocketService {
   }
 
   Future<void> _connect() async {
-    if (AppConfig.demoMode || _socket != null || _connecting || _authBlocked)
+    if (AppConfig.demoMode || _socket != null || _connecting || _authBlocked) {
       return;
+    }
     _connecting = true;
 
     try {
@@ -502,6 +508,7 @@ class SocketService {
       (data) =>
           _dispatchMapListeners(_tradeUpdateListeners, data, 'trade_update'),
     );
+    socket.on('biz_new_message', (_) => _supportUpdates.add(null));
     socket.on('market_update', (_) => _safeVoidCallback(_onMarketUpdate));
     socket.on(
       'new_notification',
@@ -661,7 +668,9 @@ class SocketService {
       socket.emit('join_user_room', {'userId': _currentUserId});
       socket.emit('join_balance_room', _currentUserId);
     }
-    for (final id in _joinedTradeRooms) socket.emit('join_trade', id);
+    for (final id in _joinedTradeRooms) {
+      socket.emit('join_trade', id);
+    }
     for (final id in _joinedFriendRooms) {
       socket.emit('join_friend_chat', {
         'friendshipId': id,
@@ -671,8 +680,9 @@ class SocketService {
     for (final id in _joinedGroupRooms) {
       socket.emit('join_group', {'groupId': id, 'userId': _currentUserId});
     }
-    for (final id in _joinedOrderRooms)
+    for (final id in _joinedOrderRooms) {
       socket.emit('join_order', {'orderId': id});
+    }
     // Rooms do not survive a reconnect: rejoin every open table bill.
     for (final id in _joinedDineInTabRooms) {
       _emitTabRoom(socket, 'join_dinein_tab', id);
@@ -810,8 +820,9 @@ class SocketService {
   void emit(String event, dynamic data) {
     final socket = _socket;
     if (socket == null || !socket.connected) {
-      if (AppConfig.enableNetworkLogs)
+      if (AppConfig.enableNetworkLogs) {
         debugPrint('[SocketService] emit skipped: $event');
+      }
       return;
     }
     socket.emit(event, data);

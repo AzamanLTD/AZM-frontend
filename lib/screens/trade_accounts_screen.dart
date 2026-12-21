@@ -8,7 +8,6 @@
 //
 // Reachable from:
 //   - settings_screen.dart → "Trade Accounts" tile (Payment section)
-//   - vendor_dashboard.dart → "Manage Accounts" link
 // =============================================================================
 
 import 'dart:convert';
