@@ -421,7 +421,11 @@ void main() {
       String? errorText,
     }) async => const SecondFactor.authenticator('123456');
 
-    Future<void> pumpAndPick(WidgetTester tester, _Hotel svc) async {
+    Future<void> pumpAndPick(
+      WidgetTester tester,
+      _Hotel svc, {
+      bool launch = false,
+    }) async {
       await tester.binding.setSurfaceSize(const Size(430, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final router = GoRouter(
@@ -446,7 +450,7 @@ void main() {
         ProviderScope(
           overrides: [
             hotelMarketplaceServiceProvider.overrideWithValue(svc),
-            launchEditionServerProvider.overrideWith((ref) => false),
+            launchEditionServerProvider.overrideWith((ref) => launch),
           ],
           child: MaterialApp.router(routerConfig: router),
         ),
@@ -470,6 +474,22 @@ void main() {
       await tester.tap(find.text('Select this room'));
       await _frames(tester);
     }
+
+    testWidgets('launch sends an unpaid request even for a wallet quote', (
+      tester,
+    ) async {
+      final svc = _Hotel(payInApp: true, cedis: true);
+      await pumpAndPick(tester, svc, launch: true);
+      expect(find.textContaining('Held until'), findsNothing);
+      expect(find.textContaining('Pay GH'), findsNothing);
+      await tester.tap(find.text('Request stay'));
+      await _frames(tester);
+      expect(
+        svc.reserved.single.keys,
+        unorderedEquals(['roomId', 'partySize']),
+      );
+      expect(find.byKey(const ValueKey('stay-paid-note')), findsNothing);
+    });
 
     testWidgets('price + fee, the second factor, then the QR is ready', (
       tester,
