@@ -864,3 +864,41 @@ class ActivityMessage extends StatelessWidget {
     );
   }
 }
+
+/// A person or business as a squircle face of initials on a calm tint. The
+/// tint is chosen from the name, so the same name always looks the same.
+class NameFace extends StatelessWidget {
+  const NameFace({super.key, required this.name, this.size = 44, this.muted});
+
+  final String name;
+  final double size;
+
+  /// When set, the face is drawn in this ink on a faint wash instead of a
+  /// colour (a request that is over, for example).
+  final Color? muted;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint =
+        muted ??
+        _faceTints[name.runes.fold<int>(0, (a, b) => a + b) % _faceTints.length];
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: ShapeDecoration(
+        color: tint.withValues(alpha: 0.16),
+        shape: activitySquircle(size),
+      ),
+      child: Text(
+        _initials(name),
+        style: TextStyle(
+          color: tint,
+          fontSize: size * 0.34,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.2,
+        ),
+      ),
+    );
+  }
+}

@@ -10,12 +10,17 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
-import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/activity/activity_widgets.dart';
+import 'package:azaman/screens/orders/order_progress.dart';
+import 'package:azaman/screens/orders/order_tracking_widgets.dart';
+import 'package:azaman/widgets/az_state_illustration.dart';
+import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/screens/marketplace/leave_review_sheet.dart';
@@ -23,14 +28,16 @@ import 'package:azaman/models/business_models.dart';
 
 // ── Providers ───────────────────────────────────────────────────────────────
 
-final orderTrackingProvider = FutureProvider.family<OrderTracking, String>((
+/// Null means the server answered and the store has not started tracking this
+/// order yet. That is a state, not a failure.
+final orderTrackingProvider = FutureProvider.family<OrderTracking?, String>((
   ref,
   orderId,
 ) async {
   final res = await apiClient.get('/orders/$orderId/tracking');
   if (res.statusCode != 200) throw Exception('Failed to load tracking');
   final body = jsonDecode(res.body) as Map<String, dynamic>;
-  if (body['tracking'] == null) throw Exception('Tracking not available');
+  if (body['tracking'] == null) return null;
   return OrderTracking.fromJson(body['tracking'] as Map<String, dynamic>);
 });
 
@@ -304,7 +311,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
     // Fetch the business profile for the review sheet
     final tracking = ref.read(orderTrackingProvider(widget.orderId));
     tracking.whenData((track) async {
-      final bizId = track.businessProfileId;
+      final bizId = track?.businessProfileId;
       if (bizId == null || bizId.isEmpty) return;
 
       // Try to get the business profile — if we can't, skip silently
@@ -325,181 +332,121 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ref.watch(themeProvider).colors;
     final tracking = ref.watch(orderTrackingProvider(widget.orderId));
     final timeline = ref.watch(orderTimelineProvider(widget.orderId));
+    final events = timeline.valueOrNull ?? const <TimelineEvent>[];
+    final track = tracking.valueOrNull;
+    if (track != null) _updateMapMarkers(track);
+    final stage = currentStage([
+      for (final e in events) e.status,
+    ], arrived: track?.actualArrival != null);
+    final updates = [
+      for (final e in events)
+        TrackUpdate(status: e.status, note: e.note, at: e.timestamp),
+    ];
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.card,
-        title: Text(
-          'Track Order${widget.orderRef.isNotEmpty ? ' ${widget.orderRef}' : ''}',
-          style: TextStyle(
-            color: colors.textPrimary,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        iconTheme: IconThemeData(color: colors.textPrimary),
-        elevation: 0,
+    return AzTwoToneFrame(
+      title: widget.orderRef.isNotEmpty
+          ? 'Order ${widget.orderRef}'
+          : 'Track order',
+      doodles: DoodlePage.marketplace,
+      onRefresh: () async {
+        ref.invalidate(orderTrackingProvider(widget.orderId));
+        ref.invalidate(orderTimelineProvider(widget.orderId));
+        await ref.read(orderTrackingProvider(widget.orderId).future);
+      },
+      upper: (context, tone) => TrackHero(
+        key: const ValueKey('track-hero'),
+        eta: track?.estimatedArrival,
+        stage: stage,
+        loading: tracking.isLoading && track == null,
+        tone: tone,
       ),
-      body: tracking.when(
-        loading: () =>
-            Center(child: CircularProgressIndicator(color: colors.accent)),
-        error: (err, _) => Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.location_off, size: 64, color: colors.textSecondary),
-              const SizedBox(height: 16),
-              Text(
-                err.toString(),
-                style: TextStyle(color: colors.textSecondary),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: () =>
-                    ref.refresh(orderTrackingProvider(widget.orderId)),
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
+      lower: (context, tone) => tracking.when(
+        loading: () => ActivitySkeleton(tone: tone),
+        error: (err, _) => ActivityMessage(
+          scene: AzStateScene.error,
+          title: 'We could not load this order',
+          body: 'Check your connection and try again.',
+          tone: tone,
+          actionLabel: 'Try again',
+          onAction: () => ref.invalidate(orderTrackingProvider(widget.orderId)),
         ),
-        data: (track) {
-          _updateMapMarkers(track);
-
-          return ListView(
+        data: (t) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (track.courierLatitude != null &&
-                  track.courierLongitude != null) ...[
-                SizedBox(
-                  height: 300,
-                  child: GoogleMap(
-                    initialCameraPosition:
-                        _initialCamera ??
-                        CameraPosition(
-                          target: _courierPos ?? const LatLng(5.6037, -0.1870),
-                          zoom: 14,
-                        ),
-                    markers: _markers,
-                    polylines: _polylines,
-                    myLocationButtonEnabled: false,
-                    zoomControlsEnabled: false,
-                    onMapCreated: (controller) {
-                      _mapController = controller;
-                      _fitBounds();
-                    },
+              TrackRouteCard(
+                tone: tone,
+                stage: stage,
+                map:
+                    t != null &&
+                        !kIsWeb &&
+                        t.courierLatitude != null &&
+                        t.courierLongitude != null
+                    ? GoogleMap(
+                        initialCameraPosition:
+                            _initialCamera ??
+                            CameraPosition(
+                              target:
+                                  _courierPos ?? const LatLng(5.6037, -0.1870),
+                              zoom: 14,
+                            ),
+                        markers: _markers,
+                        polylines: _polylines,
+                        myLocationButtonEnabled: false,
+                        zoomControlsEnabled: false,
+                        onMapCreated: (controller) {
+                          _mapController = controller;
+                          _fitBounds();
+                        },
+                      )
+                    : null,
+              ),
+              if (t == null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 14, 8, 0),
+                  child: Text(
+                    'Tracking starts when the store begins your order. Pull '
+                    'down to check again.',
+                    style: TextStyle(
+                      color: tone.lowerSecondaryInk,
+                      fontSize: 14,
+                      height: 1.4,
+                    ),
                   ),
                 ),
-              ] else ...[
-                Container(
-                  height: 200,
-                  color: colors.card,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.delivery_dining,
-                        size: 64,
-                        color: colors.textSecondary,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Waiting for courier location...',
-                        style: TextStyle(color: colors.textSecondary),
-                      ),
-                    ],
-                  ),
+              if (t != null &&
+                  (t.driverName != null || t.vehiclePlate != null)) ...[
+                const SizedBox(height: 16),
+                TrackCourierCard(
+                  name: t.driverName,
+                  plate: t.vehiclePlate,
+                  phone: t.driverPhone,
+                  tone: tone,
                 ),
               ],
-
-              const SizedBox(height: 16),
-
-              if (track.estimatedArrival != null)
-                _EtaCard(
-                  eta: track.estimatedArrival!,
-                  colors: colors,
-                ).animate().fadeIn(duration: 300.ms),
-
-              if (track.driverName != null || track.vehiclePlate != null) ...[
-                const SizedBox(height: 12),
-                _DriverInfoCard(track: track, colors: colors),
-              ],
-
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.only(left: 6, bottom: 10),
                 child: Text(
-                  'Order Timeline',
+                  'Progress',
                   style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 18,
+                    color: tone.lower.textPrimary,
+                    fontSize: 17,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              timeline.when(
-                data: (events) => events.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          'No tracking events yet',
-                          style: TextStyle(color: colors.textSecondary),
-                        ),
-                      )
-                    : Column(
-                        children: events.asMap().entries.map((entry) {
-                          final i = entry.key;
-                          final e = entry.value;
-                          final isLast = i == events.length - 1;
-                          return _TimelineTile(
-                            event: e,
-                            isLast: isLast,
-                            colors: colors,
-                          );
-                        }).toList(),
-                      ),
-                loading: () => const Center(child: CircularProgressIndicator()),
-                error: (_, __) => const SizedBox(),
-              ),
-
-              const SizedBox(height: 32),
-
-              if (track.deliveryAddress != null) ...[
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: colors.card,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: colors.divider),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.location_on, color: colors.accent, size: 20),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            track.deliveryAddress!,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              TrackStepsCard(updates: updates, tone: tone),
+              if (t?.deliveryAddress != null) ...[
+                const SizedBox(height: 16),
+                TrackAddressCard(address: t!.deliveryAddress!, tone: tone),
               ],
-
-              const SizedBox(height: 24),
             ],
-          );
-        },
+          ),
+        ),
       ),
     );
   }
@@ -588,285 +535,3 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
   }
 }
 
-// ── Widgets ──────────────────────────────────────────────────────────────────
-
-class _EtaCard extends StatefulWidget {
-  final DateTime eta;
-  final AzamanColors colors;
-  const _EtaCard({required this.eta, required this.colors});
-
-  @override
-  State<_EtaCard> createState() => _EtaCardState();
-}
-
-class _EtaCardState extends State<_EtaCard> {
-  late Duration _remaining;
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _remaining = widget.eta.difference(DateTime.now());
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      setState(() {
-        _remaining = widget.eta.difference(DateTime.now());
-      });
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isArrived = _remaining.isNegative;
-    final mins = _remaining.inMinutes.abs();
-    final hours = mins ~/ 60;
-    final remainingMins = mins % 60;
-    final countdownText = isArrived
-        ? 'Delivered'
-        : hours > 0
-        ? '${hours}h ${remainingMins}m'
-        : '$remainingMins min';
-
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            widget.colors.accent,
-            widget.colors.accent.withValues(alpha: 0.7),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            isArrived ? Icons.check_circle : Icons.access_time,
-            color: Colors.white,
-            size: 36,
-          ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isArrived ? 'Arrived' : 'Arriving in',
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 300),
-                  transitionBuilder: (child, anim) =>
-                      FadeTransition(opacity: anim, child: child),
-                  child: Text(
-                    countdownText,
-                    key: ValueKey(countdownText),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                Text(
-                  '${widget.eta.toLocal().hour.toString().padLeft(2, '0')}:${widget.eta.toLocal().minute.toString().padLeft(2, '0')}',
-                  style: const TextStyle(color: Colors.white60, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.1);
-  }
-}
-
-class _DriverInfoCard extends StatelessWidget {
-  final OrderTracking track;
-  final AzamanColors colors;
-  const _DriverInfoCard({required this.track, required this.colors});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.divider),
-      ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: colors.accent.withValues(alpha: 0.15),
-            child: Icon(Icons.person, color: colors.accent),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (track.driverName != null)
-                  Text(
-                    track.driverName!,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                if (track.vehiclePlate != null)
-                  Text(
-                    'Plate: ${track.vehiclePlate}',
-                    style: TextStyle(color: colors.textSecondary, fontSize: 13),
-                  ),
-                if (track.courierSpeedKmh != null)
-                  Text(
-                    '${track.courierSpeedKmh!.toStringAsFixed(0)} km/h',
-                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
-                  ),
-              ],
-            ),
-          ),
-          if (track.driverPhone != null)
-            IconButton(
-              icon: Icon(Icons.phone, color: colors.accent),
-              onPressed: () {
-                // In production: launch dialer
-              },
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TimelineTile extends StatelessWidget {
-  final TimelineEvent event;
-  final bool isLast;
-  final AzamanColors colors;
-
-  const _TimelineTile({
-    required this.event,
-    required this.isLast,
-    required this.colors,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final icon = _statusIcon(event.status);
-    final color = _statusColor(event.status, colors);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 40,
-              child: Column(
-                children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.15),
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(icon, color: color, size: 18),
-                  ),
-                  if (!isLast)
-                    Expanded(child: Container(width: 2, color: colors.divider)),
-                ],
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      event.status.replaceAll('_', ' '),
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (event.note.isNotEmpty)
-                      Text(
-                        event.note,
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 13,
-                        ),
-                      ),
-                    Text(
-                      _formatTime(event.timestamp),
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  IconData _statusIcon(String status) {
-    switch (status.toUpperCase()) {
-      case 'ACCEPTED':
-      case 'CONFIRMED':
-        return Icons.receipt;
-      case 'PREPARING':
-        return Icons.restaurant;
-      case 'DISPATCHED':
-      case 'PICKED_UP':
-        return Icons.local_shipping;
-      case 'EN_ROUTE':
-      case 'ON_THE_WAY':
-        return Icons.delivery_dining;
-      case 'NEARBY':
-        return Icons.location_searching;
-      case 'DELIVERED':
-        return Icons.check_circle;
-      default:
-        return Icons.circle;
-    }
-  }
-
-  Color _statusColor(String status, AzamanColors colors) {
-    switch (status.toUpperCase()) {
-      case 'DELIVERED':
-        return colors.success;
-      case 'EN_ROUTE':
-      case 'ON_THE_WAY':
-        return colors.accent;
-      case 'PREPARING':
-        return Colors.orange;
-      default:
-        return colors.textSecondary;
-    }
-  }
-
-  String _formatTime(DateTime dt) {
-    return '${dt.toLocal().day}/${dt.toLocal().month} ${dt.toLocal().hour.toString().padLeft(2, '0')}:${dt.toLocal().minute.toString().padLeft(2, '0')}';
-  }
-}
