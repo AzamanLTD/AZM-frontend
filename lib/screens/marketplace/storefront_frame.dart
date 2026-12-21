@@ -27,6 +27,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/stories/story_rail_strip.dart'
+    show StoryScoopClipper;
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -214,42 +218,12 @@ class StorefrontFrame extends ConsumerWidget {
       onOpenInfo: () => _openInfo(context, ref, tones),
     );
 
-    Widget lowerArea(Widget child) => DecoratedBox(
-      key: const Key('storefront-lower-area'),
-      decoration: BoxDecoration(
-        color: tones.lowerFill,
-        borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(AzRadius.xxl),
-        ),
-      ),
-      child: HomePanelScope(colors: tones.lower, child: child),
+    final page = _CollapsingPage(
+      frame: this,
+      tones: tones,
+      header: header,
+      bottomPad: bottomPad,
     );
-
-    final page = sliverBodyBuilder != null
-        ? _CollapsingPage(
-            frame: this,
-            tones: tones,
-            header: header,
-            bottomPad: bottomPad,
-          )
-        : CustomScrollView(
-            key: const Key('storefront-scroll'),
-            slivers: [
-              SliverToBoxAdapter(child: header),
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: lowerArea(
-                  Padding(
-                    padding: EdgeInsets.only(
-                      top: AzSpace.lg,
-                      bottom: bottomPad + AzSpace.lg,
-                    ),
-                    child: bodyBuilder(context, tones.lower),
-                  ),
-                ),
-              ),
-            ],
-          );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: tones.upper.isDark
@@ -355,34 +329,26 @@ class _Header extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            // The logo's lower half hangs below the cover; it is inside this
-            // box so all of it takes touches.
-            height: _coverHeight + safeTop + _logoSize * 0.5,
+            height: _coverHeight + safeTop + 8,
             child: Stack(
               clipBehavior: Clip.none,
               children: [
                 Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: _coverHeight + safeTop,
+                  top: safeTop + 8,
+                  left: AzSpace.md,
+                  right: AzSpace.md,
+                  height: _coverHeight,
                   child: Hero(
                     tag: storefrontCoverHeroTag(business.id),
                     child: ClipPath(
-                      clipper: const ShapeBorderClipper(
-                        shape: ContinuousRectangleBorder(
-                          borderRadius: BorderRadius.vertical(
-                            bottom: Radius.circular(56),
-                          ),
-                        ),
-                      ),
+                      clipper: const StoreCoverClipper(),
                       child: _cover(colors),
                     ),
                   ),
                 ),
                 Positioned(
-                  top: safeTop + AzSpace.sm,
-                  left: AzSpace.md,
+                  top: safeTop + 18,
+                  left: AzSpace.md + 10,
                   child: _GlassButton(
                     key: const Key('storefront-back'),
                     icon: Icons.arrow_back_rounded,
@@ -391,8 +357,8 @@ class _Header extends ConsumerWidget {
                   ),
                 ),
                 Positioned(
-                  top: safeTop + AzSpace.sm,
-                  right: AzSpace.md,
+                  top: safeTop + 18,
+                  right: AzSpace.md + 10,
                   child: Row(
                     children: [
                       if (frame.onToggleFollow != null)
@@ -426,7 +392,7 @@ class _Header extends ConsumerWidget {
           ),
           Padding(
             padding: const EdgeInsets.only(
-              left: AzSpace.md + _logoSize + AzSpace.md,
+              left: AzSpace.md,
               right: AzSpace.md,
               top: AzSpace.sm,
             ),
@@ -488,9 +454,7 @@ class _Header extends ConsumerWidget {
   }
 
   Widget _logo(BuildContext context, WidgetRef ref, AzamanColors colors) {
-    final shape = ContinuousRectangleBorder(
-      borderRadius: BorderRadius.circular(_logoSize * 0.55),
-    );
+    const shape = CircleBorder();
     final logoUrl = business.logoUrl;
     final surface = business.storefrontNeutral ?? colors.accentSurface;
     final ink =
@@ -502,8 +466,7 @@ class _Header extends ConsumerWidget {
       // No under-shadow and no thick ring: a hairline cut-out in the page
       // colour separates the logo from the cover where they overlap.
       decoration: ShapeDecoration(
-        shape: ContinuousRectangleBorder(
-          borderRadius: BorderRadius.circular(_logoSize * 0.55),
+        shape: CircleBorder(
           side: BorderSide(
             color: tones.upperFill,
             width: StorefrontFrame.logoHairline,
@@ -512,7 +475,7 @@ class _Header extends ConsumerWidget {
         color: colors.card,
       ),
       child: ClipPath(
-        clipper: ShapeBorderClipper(shape: shape),
+        clipper: const ShapeBorderClipper(shape: shape),
         child: logoUrl != null && logoUrl.isNotEmpty
             ? AzamanNetworkImage(imageUrl: logoUrl, fit: BoxFit.cover)
             : ColoredBox(
@@ -726,8 +689,8 @@ class _GlassButton extends StatelessWidget {
           onTap();
         },
         child: Container(
-          width: 38,
-          height: 38,
+          width: 48,
+          height: 48,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: Colors.black.withValues(alpha: 0.32),
@@ -1040,7 +1003,7 @@ class _InfoSheet extends StatelessWidget {
 /// header scrolls up into a pinned bar with the store's name, the vertical's
 /// own bar pins under it, and when the finger lifts mid-way the header
 /// settles fully open or fully collapsed — the page never rests half-cut.
-class _CollapsingPage extends StatefulWidget {
+class _CollapsingPage extends ConsumerStatefulWidget {
   const _CollapsingPage({
     required this.frame,
     required this.tones,
@@ -1054,10 +1017,10 @@ class _CollapsingPage extends StatefulWidget {
   final double bottomPad;
 
   @override
-  State<_CollapsingPage> createState() => _CollapsingPageState();
+  ConsumerState<_CollapsingPage> createState() => _CollapsingPageState();
 }
 
-class _CollapsingPageState extends State<_CollapsingPage> {
+class _CollapsingPageState extends ConsumerState<_CollapsingPage> {
   ScrollController? _own;
   ScrollController get _controller =>
       widget.frame.scrollController ?? (_own ??= ScrollController());
@@ -1109,13 +1072,17 @@ class _CollapsingPageState extends State<_CollapsingPage> {
     final frame = widget.frame;
     final tones = widget.tones;
     final minExtent = _minExtent(context);
+    final tier = azTierOf(context, ref);
     final compact = _CompactBar(
+      controller: _controller,
       frame: frame,
       tones: tones,
       subtitle: frame.compactSubtitle,
     );
     return NotificationListener<ScrollEndNotification>(
-      onNotification: _onScrollEnd,
+      onNotification: frame.sliverBodyBuilder == null || tier == AzTier.still
+          ? null
+          : _onScrollEnd,
       child: CustomScrollView(
         key: const Key('storefront-scroll'),
         controller: _controller,
@@ -1123,6 +1090,7 @@ class _CollapsingPageState extends State<_CollapsingPage> {
           SliverPersistentHeader(
             pinned: true,
             delegate: _CollapsingHeader(
+              tier: tier,
               header: widget.header,
               compact: compact,
               fill: tones.upperFill,
@@ -1150,7 +1118,18 @@ class _CollapsingPageState extends State<_CollapsingPage> {
                       child: frame.pinnedBuilder!(context, tones.lower),
                     ),
                   ),
-                ...frame.sliverBodyBuilder!(context, tones.lower),
+                if (frame.sliverBodyBuilder != null)
+                  ...frame.sliverBodyBuilder!(context, tones.lower)
+                else
+                  SliverToBoxAdapter(
+                    child: HomePanelScope(
+                      colors: tones.lower,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: AzSpace.lg),
+                        child: frame.bodyBuilder(context, tones.lower),
+                      ),
+                    ),
+                  ),
                 SliverToBoxAdapter(
                   child: SizedBox(height: widget.bottomPad + AzSpace.lg),
                 ),
@@ -1168,6 +1147,7 @@ class _CollapsingPageState extends State<_CollapsingPage> {
 /// never duplicated; its height is measured as it lays out.
 class _CollapsingHeader extends SliverPersistentHeaderDelegate {
   _CollapsingHeader({
+    required this.tier,
     required this.header,
     required this.compact,
     required this.fill,
@@ -1177,6 +1157,7 @@ class _CollapsingHeader extends SliverPersistentHeaderDelegate {
   });
 
   final Widget header;
+  final AzTier tier;
   final Widget compact;
   final Color fill;
   final ValueChanged<double> onMeasured;
@@ -1191,7 +1172,8 @@ class _CollapsingHeader extends SliverPersistentHeaderDelegate {
   Widget build(BuildContext context, double shrinkOffset, bool overlaps) {
     final h = (maxExtent - shrinkOffset).clamp(minExtent, maxExtent);
     // The bar comes in over the last stretch of the collapse.
-    final t = (1 - (h - minExtent) / 72).clamp(0.0, 1.0);
+    final progress = (1 - (h - minExtent) / 72).clamp(0.0, 1.0);
+    final t = tier == AzTier.still ? (progress < .5 ? 0.0 : 1.0) : progress;
     return ColoredBox(
       color: fill,
       child: Stack(
@@ -1221,7 +1203,13 @@ class _CollapsingHeader extends SliverPersistentHeaderDelegate {
               top: 0,
               child: IgnorePointer(
                 ignoring: t < 0.5,
-                child: Opacity(opacity: t, child: compact),
+                child: Opacity(
+                  opacity: t,
+                  child: Transform.translate(
+                    offset: Offset(0, tier != AzTier.full ? 0 : -6 * (1 - t)),
+                    child: compact,
+                  ),
+                ),
               ),
             ),
         ],
@@ -1231,6 +1219,7 @@ class _CollapsingHeader extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(_CollapsingHeader old) =>
+      old.tier != tier ||
       old.header != header ||
       old.compact != compact ||
       old.fill != fill ||
@@ -1271,7 +1260,13 @@ class _RenderMeasureHeight extends RenderProxyBox {
 
 /// The store's name in one line, pinned once the cover has scrolled away.
 class _CompactBar extends StatelessWidget {
-  const _CompactBar({required this.frame, required this.tones, this.subtitle});
+  final ScrollController controller;
+  const _CompactBar({
+    required this.controller,
+    required this.frame,
+    required this.tones,
+    this.subtitle,
+  });
 
   static const double height = 56;
 
@@ -1283,8 +1278,7 @@ class _CompactBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = tones.upper;
     final business = frame.business;
-    final logoUrl = business.logoUrl;
-    const logo = 32.0;
+
     return Container(
       key: const Key('storefront-compact-bar'),
       color: tones.upperFill,
@@ -1302,57 +1296,19 @@ class _CompactBar extends StatelessWidget {
             colors: colors,
             onTap: frame.onBack ?? () => Navigator.maybePop(context),
           ),
-          const SizedBox(width: AzSpace.xs),
-          ClipPath(
-            clipper: ShapeBorderClipper(
-              shape: ContinuousRectangleBorder(
-                borderRadius: BorderRadius.circular(logo * 0.55),
+          Expanded(
+            child: Center(
+              child: StoreIdentityPill(
+                business: business,
+                colors: colors,
+                controller: controller,
+                subtitle: subtitle,
               ),
             ),
-            child: SizedBox.square(
-              dimension: logo,
-              child: logoUrl != null && logoUrl.isNotEmpty
-                  ? AzamanNetworkImage(imageUrl: logoUrl, fit: BoxFit.cover)
-                  : ColoredBox(
-                      color: colors.accentSurface,
-                      child: Center(
-                        child: Text(
-                          _Header._initials(business.businessName),
-                          style: AzText.caption.copyWith(
-                            color: colors.accent,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                      ),
-                    ),
-            ),
           ),
-          const SizedBox(width: AzSpace.sm),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  business.businessName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AzText.label.copyWith(
-                    color: colors.textPrimary,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                if (subtitle != null)
-                  Text(
-                    subtitle!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AzText.caption.copyWith(color: colors.textSecondary),
-                  ),
-              ],
-            ),
-          ),
-          if (frame.onShare != null)
+          if (frame.onShare == null)
+            const SizedBox(width: 48)
+          else
             _BarIcon(
               icon: Icons.ios_share_rounded,
               label: 'Share',
@@ -1390,8 +1346,143 @@ class _BarIcon extends StatelessWidget {
           onTap();
         },
         child: SizedBox.square(
-          dimension: 40,
+          dimension: 48,
           child: Icon(icon, size: 20, color: colors.textPrimary),
+        ),
+      ),
+    );
+  }
+}
+
+class StoreCoverClipper extends CustomClipper<Path> {
+  const StoreCoverClipper();
+  @override
+  Path getClip(Size size) => const StoryScoopClipper(scale: 76 / 30)
+      .getClip(size)
+      .transform(
+        (Matrix4.identity()
+              ..translateByDouble(0, size.height, 0, 1)
+              ..scaleByDouble(1, -1, 1, 1))
+            .storage,
+      );
+  @override
+  bool shouldReclip(StoreCoverClipper oldClipper) => false;
+}
+
+class StorePortrait extends StatelessWidget {
+  const StorePortrait({
+    super.key,
+    required this.business,
+    required this.colors,
+    this.size = 76,
+  });
+  final BusinessProfile business;
+  final AzamanColors colors;
+  final double size;
+  @override
+  Widget build(BuildContext context) => ClipOval(
+    child: SizedBox.square(
+      dimension: size,
+      child: business.logoUrl?.isNotEmpty == true
+          ? AzamanNetworkImage(imageUrl: business.logoUrl, fit: BoxFit.cover)
+          : ColoredBox(
+              color: colors.accentSurface,
+              child: Center(
+                child: Text(
+                  _Header._initials(business.businessName),
+                  style: AzText.caption.copyWith(
+                    color: colors.accent,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ),
+    ),
+  );
+}
+
+class StoreIdentityPill extends ConsumerWidget {
+  const StoreIdentityPill({
+    super.key,
+    required this.business,
+    required this.colors,
+    required this.controller,
+    this.subtitle,
+  });
+  final BusinessProfile business;
+  final AzamanColors colors;
+  final ScrollController controller;
+  final String? subtitle;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tier = azTierOf(context, ref);
+    return Semantics(
+      button: true,
+      label: '${business.businessName}, back to top',
+      child: Material(
+        color: colors.card,
+        shape: StadiumBorder(side: BorderSide(color: colors.divider)),
+        child: InkWell(
+          key: const Key('store-return-to-top'),
+          customBorder: const StadiumBorder(),
+          onTap: () {
+            if (!controller.hasClients) return;
+            if (tier == AzTier.still) {
+              controller.jumpTo(0);
+              return;
+            }
+            controller.animateTo(
+              0,
+              duration: Duration(milliseconds: tier == AzTier.full ? 380 : 190),
+              curve: Curves.easeOutCubic,
+            );
+          },
+          child: Container(
+            height: 48,
+            padding: const EdgeInsets.only(left: 7, right: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                StorePortrait(business: business, colors: colors, size: 32),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          business.businessName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AzText.label.copyWith(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      if (subtitle != null &&
+                          MediaQuery.textScalerOf(context).scale(14) < 18)
+                        Text(
+                          subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AzText.caption.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  HugeIconsStroke.arrowUp01,
+                  color: colors.textPrimary,
+                  size: 16,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

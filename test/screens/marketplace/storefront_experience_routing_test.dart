@@ -430,6 +430,36 @@ void main() {
       },
     );
 
+    test('store cover leaves a real portrait recess at bottom left', () {
+      final path = const StoreCoverClipper().getClip(const Size(328, 252));
+      expect(path.contains(const Offset(38, 214)), isFalse);
+      expect(path.contains(const Offset(110, 214)), isTrue);
+      expect(path.contains(const Offset(1, 1)), isFalse);
+    });
+    testWidgets(
+      'a long shop pins its identity in the centre and returns to its cover',
+      (tester) async {
+        await _pump(
+          tester,
+          category: 'RETAIL',
+          menu: List.generate(18, (i) => _product('p$i', 'Item $i', 24)),
+        );
+        final scroll = find.byKey(const Key('storefront-scroll'));
+        final controller = tester.widget<CustomScrollView>(scroll).controller!;
+        controller.jumpTo(720);
+        await tester.pumpAndSettle();
+        final pill = find.byKey(const Key('store-return-to-top'));
+        expect(
+          tester.getCenter(pill).dx,
+          closeTo(tester.getCenter(scroll).dx, 1),
+        );
+        expect(tester.getSize(pill).height, greaterThanOrEqualTo(48));
+        await tester.tap(pill);
+        await tester.pumpAndSettle();
+        expect(controller.offset, 0);
+        expect(find.byKey(const ValueKey('share-product-p0')), findsWidgets);
+      },
+    );
     testWidgets('swiping the rack browses without changing the bag', (
       tester,
     ) async {

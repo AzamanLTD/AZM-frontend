@@ -32,9 +32,15 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
-    show StorefrontFrame, storefrontCoverHeroTag;
+    show
+        StoreIdentityPill,
+        StoreCoverClipper,
+        StorePortrait,
+        StorefrontFrame,
+        storefrontCoverHeroTag;
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/theme/az_radius.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
@@ -180,19 +186,9 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
   }
 
   final _scroll = ScrollController();
-  double _offset = 0;
   late final Future<List<BusinessReview>> _reviews = widget
       .loadReviews()
       .catchError((_) => const <BusinessReview>[]);
-
-  @override
-  void initState() {
-    super.initState();
-    _scroll.addListener(() {
-      final o = _scroll.offset;
-      if ((o - _offset).abs() > 2) setState(() => _offset = o);
-    });
-  }
 
   @override
   void dispose() {
@@ -209,7 +205,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
     final safeTop = MediaQuery.paddingOf(context).top;
     final galleryHeight = math.min(size.height * 0.5, size.width * 1.08);
     final clearance = StorefrontFrame.bandClearance(context);
-    final solidBar = _offset > galleryHeight - safeTop - 64;
+    final tier = azTierOf(context, ref);
 
     return Scaffold(
       key: const Key('stay-hotel-page'),
@@ -235,16 +231,30 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
             controller: _scroll,
             slivers: [
               SliverToBoxAdapter(
-                child: _Gallery(
-                  photos: widget.photos,
-                  heroTag: storefrontCoverHeroTag(b.id),
-                  height: galleryHeight,
-                  accent: colors.accent,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(12, safeTop + 8, 12, 0),
+                  child: Stack(
+                    children: [
+                      ClipPath(
+                        clipper: const StoreCoverClipper(),
+                        child: _Gallery(
+                          photos: widget.photos,
+                          heroTag: storefrontCoverHeroTag(b.id),
+                          height: galleryHeight,
+                          accent: colors.accent,
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        bottom: 0,
+                        child: StorePortrait(business: b, colors: colors),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               SliverToBoxAdapter(
                 child: Container(
-                  transform: Matrix4.translationValues(0, -28, 0),
                   decoration: BoxDecoration(
                     color: colors.background,
                     borderRadius: const BorderRadius.vertical(
@@ -257,7 +267,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
               ),
               SliverToBoxAdapter(
                 child: Transform.translate(
-                  offset: const Offset(0, -28),
+                  offset: Offset.zero,
                   child: Container(
                     color: colors.background,
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
@@ -334,51 +344,75 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
             left: 0,
             right: 0,
             top: 0,
-            child: Container(
-              padding: EdgeInsets.fromLTRB(12, safeTop + 6, 12, 8),
-              color: solidBar ? colors.background : Colors.transparent,
-              child: Row(
-                children: [
-                  _RoundButton(
-                    key: const Key('stay-back'),
-                    icon: HugeIconsStroke.arrowLeft01,
-                    label: 'Back',
-                    onTap: widget.onBack,
-                    colors: colors,
+            child: ListenableBuilder(
+              listenable: _scroll,
+              builder: (context, child) {
+                final scroll = _scroll.hasClients ? _scroll.offset : 0.0;
+                final p = ((scroll - galleryHeight + 96) / 40).clamp(0.0, 1.0);
+                final progress = tier == AzTier.still
+                    ? (p < .5 ? 0.0 : 1.0)
+                    : p;
+                final solidBar = progress > 0;
+                return Container(
+                  padding: EdgeInsets.fromLTRB(
+                    solidBar ? 12 : 22,
+                    safeTop + (solidBar ? 6 : 18),
+                    solidBar ? 12 : 22,
+                    8,
                   ),
-                  Expanded(
-                    child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 160),
-                      opacity: solidBar ? 1 : 0,
-                      child: Text(
-                        b.businessName,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AzText.title.copyWith(color: colors.textPrimary),
+                  color: colors.background.withValues(alpha: progress),
+                  child: Row(
+                    children: [
+                      _RoundButton(
+                        key: const Key('stay-back'),
+                        icon: HugeIconsStroke.arrowLeft01,
+                        label: 'Back',
+                        onTap: widget.onBack,
+                        colors: colors,
                       ),
-                    ),
+                      Expanded(
+                        child: solidBar
+                            ? IgnorePointer(
+                                ignoring: progress < .5,
+                                child: Opacity(
+                                  opacity: progress,
+                                  child: Center(
+                                    child: StoreIdentityPill(
+                                      business: b,
+                                      colors: colors,
+                                      controller: _scroll,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                      if (!solidBar) ...[
+                        _RoundButton(
+                          key: const Key('stay-share'),
+                          icon: HugeIconsStroke.share01,
+                          label: 'Share',
+                          onTap: widget.onShare,
+                          colors: colors,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      _RoundButton(
+                        key: const Key('stay-save'),
+                        icon: widget.isBookmarked
+                            ? HugeIconsSolid.favourite
+                            : HugeIconsStroke.favourite,
+                        label: widget.isBookmarked
+                            ? 'Remove from saved'
+                            : 'Save',
+                        onTap: widget.onToggleBookmark,
+                        colors: colors,
+                        tint: widget.isBookmarked ? colors.danger : null,
+                      ),
+                    ],
                   ),
-                  _RoundButton(
-                    key: const Key('stay-share'),
-                    icon: HugeIconsStroke.share01,
-                    label: 'Share',
-                    onTap: widget.onShare,
-                    colors: colors,
-                  ),
-                  const SizedBox(width: 8),
-                  _RoundButton(
-                    key: const Key('stay-save'),
-                    icon: widget.isBookmarked
-                        ? HugeIconsSolid.favourite
-                        : HugeIconsStroke.favourite,
-                    label: widget.isBookmarked ? 'Remove from saved' : 'Save',
-                    onTap: widget.onToggleBookmark,
-                    colors: colors,
-                    tint: widget.isBookmarked ? colors.danger : null,
-                  ),
-                ],
-              ),
+                );
+              },
             ),
           ),
         ],
