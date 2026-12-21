@@ -206,9 +206,10 @@ class InboxRow extends ConsumerWidget {
                 ),
                 const SizedBox(width: 12),
                 // Time on top, the unread count under it.
-                SizedBox(
-                  height: avatarSize,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: avatarSize),
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [

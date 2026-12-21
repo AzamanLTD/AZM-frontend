@@ -574,7 +574,7 @@ DemoReply? rideHandler(DemoCall call) {
       'trip': {
         ...departure,
         'availableSeats': (departure['seats'] as Map)['left'],
-        'fareGhs': '${trip.route.baseGhs}.00',
+        'fareGhs': '${trip.startingFare}.00',
       },
     });
   }

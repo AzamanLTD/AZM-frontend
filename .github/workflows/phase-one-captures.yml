@@ -1,0 +1,29 @@
+name: Phase one Linux captures
+on:
+  push:
+    branches: [release/phase-one]
+    paths: ['.github/workflows/phase-one-captures.yml']
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test --update-goldens test/widgets/premium_nav_golden_test.dart test/widgets/shell_responsive_captures_test.dart test/widgets/native_amount_captures_test.dart test/widgets/seat_selector/transit_vehicle_captures_test.dart test/widgets/card_transfer_captures_test.dart test/widgets/balance_card_fx_captures_test.dart test/screens/friends/inbox_story_morph_captures_test.dart test/screens/marketplace/ride_crew_screen_test.dart test/screens/marketplace/ride_search_test.dart
+      - run: |
+          git diff --name-only -z -- 'test/*.png' | xargs -0 -r cp --parents -t "$RUNNER_TEMP"
+          git diff --stat -- 'test/*.png'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase-one-captures
+          path: ${{ runner.temp }}/test
+          if-no-files-found: error

@@ -948,7 +948,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                       onStart: () =>
                                           FollowOnboardingSheet.open(context),
                                     ),
-                                    _controlRow(colors),
+                                    if (!typing) _controlRow(colors),
                                     Expanded(
                                       // Listings dissolve under the control row
                                       // instead of being cut by a hard edge.
