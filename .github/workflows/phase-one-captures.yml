@@ -18,7 +18,7 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter test --update-goldens test/widgets/premium_nav_golden_test.dart test/widgets/shell_responsive_captures_test.dart test/widgets/native_amount_captures_test.dart test/widgets/seat_selector/transit_vehicle_captures_test.dart test/widgets/card_transfer_captures_test.dart test/widgets/balance_card_fx_captures_test.dart test/screens/friends/inbox_story_morph_captures_test.dart test/screens/marketplace/ride_crew_screen_test.dart test/screens/marketplace/ride_search_test.dart
+      - run: flutter test --update-goldens test/widgets/premium_nav_golden_test.dart test/widgets/shell_responsive_captures_test.dart test/widgets/native_amount_captures_test.dart test/widgets/seat_selector/transit_vehicle_captures_test.dart test/widgets/card_transfer_captures_test.dart test/widgets/balance_card_fx_captures_test.dart test/screens/friends/inbox_story_morph_captures_test.dart test/screens/marketplace/ride_crew_screen_test.dart test/screens/marketplace/ride_search_screen_test.dart
       - run: |
           git diff --name-only -z -- 'test/*.png' | xargs -0 -r cp --parents -t "$RUNNER_TEMP"
           git diff --stat -- 'test/*.png'
