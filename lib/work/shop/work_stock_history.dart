@@ -386,6 +386,8 @@ class _MovementCard extends ConsumerWidget {
                           fontSize: 14,
                         ),
                       ),
+                      if (m.kind == 'RECEIPT' && l.packs != null)
+                        Text(l.packs!, style: muted),
                       if (stockNote(l) case final note?)
                         Text(note, style: muted),
                     ],

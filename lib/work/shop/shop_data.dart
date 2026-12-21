@@ -255,7 +255,9 @@ class StockMovementLine {
     this.change,
     this.before,
     this.after,
+    this.packs,
   });
+  final String? packs;
   final String? name;
   final String? photoUrl;
 
@@ -278,6 +280,11 @@ class StockMovementLine {
         before: _whole(j['before']),
         after: _whole(j['after']),
         effect: '${j['effect'] ?? 'UNKNOWN'}',
+        packs: switch (j['packs']) {
+          {'count': int count, 'size': int size} when count > 0 && size > 1 =>
+            '$count ${count == 1 ? 'pack' : 'packs'} of $size',
+          _ => null,
+        },
       );
 }
 

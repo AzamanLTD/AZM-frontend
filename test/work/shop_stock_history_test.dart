@@ -179,7 +179,12 @@ void main() {
             'by': 'ama',
             'lineCount': 3,
             'lines': [
-              _line({'change': 24, 'before': 3, 'after': 27}),
+              _line({
+                'change': 24,
+                'before': 3,
+                'after': 27,
+                'packs': {'count': 2, 'size': 12},
+              }),
             ],
           }),
         ],
@@ -193,6 +198,7 @@ void main() {
     expect(find.text('Received from supplier'), findsOneWidget);
     expect(find.textContaining('PO-00001 · Makola · by ama'), findsOneWidget);
     expect(find.text('+24 units'), findsOneWidget);
+    expect(find.text('2 packs of 12'), findsOneWidget);
     expect(find.text('Stock 3 → 27'), findsOneWidget);
     expect(find.text('and 2 more lines'), findsOneWidget);
     expect(api.historyCalls.single.store, 'east');
