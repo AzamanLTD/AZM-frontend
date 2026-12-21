@@ -1302,6 +1302,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       controller: _inboxScroll,
       center: _centerKey,
       physics: StoryRailSnapPhysics(
+        progressive: true,
         travel: travel,
         parent: const AlwaysScrollableScrollPhysics(),
       ),

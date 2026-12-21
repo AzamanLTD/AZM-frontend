@@ -17,9 +17,14 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/liquid/az_hold_dial.dart';
 import 'package:azaman/widgets/story_ring.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 abstract final class StoryRailMetrics {
   static const double ring = 64;
+  static const double card = 84;
+  static const double pitch = card + 8;
+  static const double portrait = 30;
   static const double labelGap = AzSpace.xs + 2;
   static const double label = 16;
   static const double verticalPad = AzSpace.md;
@@ -80,7 +85,6 @@ class StoryRailStrip extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = ref.watch(themeProvider).colors;
     final feed = ref.watch(storyFeedProvider);
     final myAvatar = ref.watch(
       authProvider.select((a) => a.user?.profilePictureUrl),
@@ -96,42 +100,17 @@ class StoryRailStrip extends ConsumerWidget {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(
           horizontal: AzSpace.xl,
-          vertical: StoryRailMetrics.verticalPad,
+          vertical: (StoryRailMetrics.height - StoryRailMetrics.card) / 2,
         ),
         itemCount: groups.length + 1,
-        separatorBuilder: (_, __) => const SizedBox(width: AzSpace.lg - 2),
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (_, i) {
           if (i == 0) {
             return _RailItem(
               label: 'My story',
-              labelColor: colors.textSecondary,
+
               onTap: onCreate,
-              child: Stack(
-                alignment: Alignment.bottomRight,
-                children: [
-                  StoryRing(
-                    avatarUrl: myAvatar,
-                    // "My story" tile is not a story state — plain border.
-                    counts: const StoryRingCounts.empty(),
-                    isBoosted: false,
-                    size: StoryRailMetrics.ring,
-                  ),
-                  Container(
-                    width: 20,
-                    height: 20,
-                    decoration: BoxDecoration(
-                      color: colors.accent,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: colors.surface, width: 2),
-                    ),
-                    child: Icon(
-                      Icons.add,
-                      size: 14,
-                      color: colors.isDark ? Colors.black : Colors.white,
-                    ),
-                  ),
-                ],
-              ),
+              child: StoryPreviewCard(group: null, myAvatar: myAvatar),
             );
           }
           final g = groups[i - 1];
@@ -140,7 +119,7 @@ class StoryRailStrip extends ConsumerWidget {
           final reach = personActions != null && personActions!.canReach(g);
           return _RailItem(
             label: g.authorUsername,
-            labelColor: g.hasUnseen ? colors.textPrimary : colors.textSecondary,
+
             onTap: () => onOpenGroup(groups, i - 1),
             // Hold → lean → release: new up, seen down, profile left,
             // message right. Unavailable directions are dimmed.
@@ -171,13 +150,7 @@ class StoryRailStrip extends ConsumerWidget {
             child: AzIdentityMorph(
               tag: AzIdentityTag.story(g.authorId),
               travel: AzMotion.of(context).travel,
-              child: StoryRing(
-                avatarUrl: g.authorAvatarUrl,
-                // REAL data path: exact seen/unseen counts from the feed.
-                counts: StoryRingCounts.fromGroup(g),
-                isBoosted: g.isBoosted,
-                size: StoryRailMetrics.ring,
-              ),
+              child: StoryPreviewCard(group: g),
             ),
           );
         },
@@ -188,7 +161,7 @@ class StoryRailStrip extends ConsumerWidget {
 
 class _RailItem extends StatelessWidget {
   final String label;
-  final Color labelColor;
+
   final VoidCallback onTap;
   final Widget child;
 
@@ -197,7 +170,7 @@ class _RailItem extends StatelessWidget {
 
   const _RailItem({
     required this.label,
-    required this.labelColor,
+
     required this.onTap,
     required this.child,
     this.dial,
@@ -205,37 +178,162 @@ class _RailItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final body = SizedBox(
-      width: StoryRailMetrics.ring,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          child,
-          const SizedBox(height: StoryRailMetrics.labelGap),
-          // The label sits in a fixed 16dp slot that the story morph's
-          // geometry depends on, so it keeps its designed size: at large text
-          // sizes it used to overflow the slot (a debug stripe in tests, a
-          // clipped baseline on a phone). The avatar's semantics still carry
-          // the full name.
-          MediaQuery.withClampedTextScaling(
-            maxScaleFactor: 1.0,
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: AzText.caption.copyWith(color: labelColor),
-            ),
-          ),
-        ],
-      ),
-    );
+    final body = child;
     return Semantics(
       button: true,
       label: '$label story',
       child: dial == null
           ? GestureDetector(onTap: onTap, child: body)
           : AzHoldDial(onTap: onTap, actions: dial!, child: body),
+    );
+  }
+}
+
+class StoryScoopClipper extends CustomClipper<Path> {
+  const StoryScoopClipper();
+  @override
+  Path getClip(Size size) {
+    final w = size.width;
+    final h = size.height;
+    // The two shoulders meet the circular recess tangentially.
+    return Path()
+      ..moveTo(36, 0)
+      ..lineTo(w - 17, 0)
+      ..quadraticBezierTo(w, 0, w, 17)
+      ..lineTo(w, h - 17)
+      ..quadraticBezierTo(w, h, w - 17, h)
+      ..lineTo(17, h)
+      ..quadraticBezierTo(0, h, 0, h - 17)
+      ..lineTo(0, 36)
+      ..cubicTo(0, 30, 4, 28, 9, 30.5)
+      ..arcToPoint(
+        const Offset(30.5, 9),
+        radius: const Radius.circular(17),
+        clockwise: false,
+      )
+      ..cubicTo(28, 4, 30, 0, 36, 0)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(StoryScoopClipper oldClipper) => false;
+}
+
+/// Both the moving overlay and the resting rail use the same silhouette.
+class StoryPreviewCard extends ConsumerWidget {
+  const StoryPreviewCard({
+    super.key,
+    required this.group,
+    this.myAvatar,
+    this.progress = 1,
+  });
+  final StoryGroup? group;
+  final String? myAvatar;
+  final double progress;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = ref.watch(themeProvider).colors;
+    final g = group;
+    final item =
+        g?.stories.where((s) => !s.seen).firstOrNull ?? g?.stories.firstOrNull;
+    // The feed may omit a poster. Never fetch a full video or full-size
+    // image just because an author came into view.
+    final poster = item?.thumbnailUrl?.trim();
+    final url = poster != null && poster.isNotEmpty
+        ? poster
+        : g?.authorAvatarUrl;
+    final image = url != null && url.isNotEmpty;
+    final reveal = Curves.easeOutCubic.transform(
+      ((progress - .28) / .72).clamp(0.0, 1.0),
+    );
+    return SizedBox.square(
+      dimension: StoryRailMetrics.card,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: Transform.scale(
+              alignment: const Alignment(-.64, -.64),
+              scale: .32 + .68 * reveal,
+              child: Opacity(
+                opacity: reveal,
+                child: ClipPath(
+                  clipper: const StoryScoopClipper(),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColoredBox(
+                        color: Color.alphaBlend(
+                          colors.accent.withValues(alpha: .15),
+                          colors.surface,
+                        ),
+                      ),
+                      if (image)
+                        AzamanNetworkImage(
+                          imageUrl: url,
+                          fit: BoxFit.cover,
+                          width: 84,
+                          height: 84,
+                        ),
+                      if (!image)
+                        Center(
+                          child: Icon(
+                            g == null
+                                ? HugeIconsStroke.add01
+                                : HugeIconsStroke.image01,
+                            color: colors.textPrimary,
+                            size: 22,
+                          ),
+                        ),
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.center,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.transparent, Color(0xCC000000)],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 6,
+                        right: 6,
+                        bottom: 5,
+                        child: MediaQuery.withClampedTextScaling(
+                          maxScaleFactor: 1,
+                          child: Text(
+                            g?.authorUsername ?? 'My story',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: AzText.caption.copyWith(
+                              color: Colors.white,
+                              fontWeight: g?.hasUnseen == true
+                                  ? FontWeight.w700
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 3 * (1 - progress),
+            top: 3 * (1 - progress),
+            child: StoryRing(
+              avatarUrl: g == null ? myAvatar : g.authorAvatarUrl,
+              counts: g == null
+                  ? const StoryRingCounts.empty()
+                  : StoryRingCounts.fromGroup(g),
+              isBoosted: g?.isBoosted ?? false,
+              size: 24 + 6 * progress,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

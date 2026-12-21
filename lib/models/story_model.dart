@@ -4,6 +4,7 @@ import 'package:azaman/models/marketplace_booking_models.dart'
 class StoryItem {
   final String id;
   final String mediaUrl;
+  final String? thumbnailUrl;
   final String mediaType; // IMAGE | VIDEO
   final String? caption;
   final String? linkedBizId;
@@ -24,6 +25,7 @@ class StoryItem {
   const StoryItem({
     required this.id,
     required this.mediaUrl,
+    this.thumbnailUrl,
     required this.mediaType,
     this.caption,
     this.linkedBizId,
@@ -37,6 +39,7 @@ class StoryItem {
   factory StoryItem.fromJson(Map<String, dynamic> j) => StoryItem(
     id: j['id'].toString(),
     mediaUrl: j['mediaUrl'].toString(),
+    thumbnailUrl: j['thumbnailUrl']?.toString(),
     mediaType: j['mediaType']?.toString() ?? 'IMAGE',
     caption: j['caption']?.toString(),
     linkedBizId: j['linkedBizId']?.toString(),
