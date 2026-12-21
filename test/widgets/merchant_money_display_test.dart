@@ -332,7 +332,28 @@ Future<void> _pumpDashboard(
   await tester.pump();
 }
 
+Future<void> _openReport(WidgetTester tester) async {
+  final report = find.byKey(const ValueKey('order-report'));
+  await tester.ensureVisible(report);
+  await tester.pump();
+  await tester.tap(report);
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+}
+
 void main() {
+  testWidgets('order figures stay behind one report until requested', (
+    tester,
+  ) async {
+    await _pumpDashboard(tester, snapshot: _freshSnapshot());
+    final total = MerchantCedi.of(usdc: 12345.67, rate: 15.38).text;
+    expect(find.text(total), findsNothing);
+    expect(find.text('20 of 40 orders completed'), findsOneWidget);
+    await _openReport(tester);
+    expect(find.text(total), findsOneWidget);
+    await _openReport(tester);
+    expect(find.text(total), findsNothing);
+  });
   testWidgets(
     'an order outage keeps catalogue controls and never says no orders',
     (tester) async {
@@ -359,6 +380,9 @@ void main() {
         client: api,
       );
       await tester.pump();
+      expect(find.text('Add Product'), findsNothing);
+      expect(find.text('My Products'), findsNothing);
+      expect(find.text('MY PRODUCTS'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('dashboard-trips')));
       for (var i = 0; i < 15; i++) {
         await tester.pump(const Duration(milliseconds: 60));
@@ -381,6 +405,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Store orders'), findsOneWidget);
+    expect(find.text('Add Product').hitTestable(), findsOneWidget);
+    expect(find.text('View Reviews').hitTestable(), findsOneWidget);
+    expect(find.text('No orders yet.'), findsNothing);
   });
   testWidgets(
     'the owner desk and its ID sheet stay on the hotel when Work selects a different employer',
@@ -652,6 +679,7 @@ void main() {
       products: [_dashboardProduct(priceGhs: '25.50')],
     );
 
+    await _openReport(tester);
     // An answer with no per-currency split is USDC only: converted, ≈.
     final revenue = MerchantCedi.of(usdc: 12345.67, rate: 15.38);
     expect(find.text(revenue.text), findsOneWidget);
@@ -677,6 +705,7 @@ void main() {
       usdcOrders: 1,
     );
     await _pumpDashboard(tester, snapshot: _freshSnapshot(), stats: mixed);
+    await _openReport(tester);
     final total = MerchantCedi.of(ghs: 300, usdc: 10, rate: 15.38);
     expect(total.text, startsWith('≈ GH₵ '));
     expect(find.text(total.text), findsOneWidget);
@@ -697,6 +726,7 @@ void main() {
     // A fresh screen: the dashboard reads its stats once, when it opens.
     await tester.pumpWidget(const SizedBox.shrink());
     await _pumpDashboard(tester, snapshot: _freshSnapshot(), stats: cediOnly);
+    await _openReport(tester);
     expect(find.text('GH₵ 300.00'), findsOneWidget);
     expect(find.text('GH₵ 150.00'), findsOneWidget);
   });
@@ -711,6 +741,7 @@ void main() {
       fetchedAt: old.fetchedAt,
     );
     await _pumpDashboard(tester, snapshot: stale);
+    await _openReport(tester);
     // Revenue and average: a dash with "Rate unavailable" on the figure's row.
     expect(
       find.text('${MerchantCedi.dash}  ${MerchantCedi.rateUnavailable}'),
@@ -809,6 +840,7 @@ void main() {
       products: [_dashboardProduct(priceGhs: '25.50')],
     );
 
+    await _openReport(tester);
     // The GHS display preference is a PERSONAL-rail concept; business
     // aggregates are cedis regardless of it.
     expect(
@@ -935,6 +967,7 @@ void main() {
     );
     await _pumpDashboard(tester, snapshot: _freshSnapshot(), stats: stats);
 
+    await _openReport(tester);
     // Scope is truthful: this is ORDER revenue from completed orders.
     expect(find.text('7-Day Order Revenue'), findsOneWidget);
     // In cedis: the fixture's days are USDC, converted at the rate (≈).

@@ -181,10 +181,7 @@ class _BusinessDashboardScreenState
         actions: [
           if (profile != null)
             IconButton(
-              icon: Icon(
-                Icons.storefront_outlined,
-                color: colors.textSecondary,
-              ),
+              icon: Icon(HugeIconsStroke.store01, color: colors.textSecondary),
               // NEW-A: canonical business profile route.
               onPressed: () =>
                   context.push(AzRoutes.businessProfile(profile.bizId)),
@@ -252,22 +249,17 @@ class _BusinessDashboardScreenState
                         ),
                       ),
                       const SizedBox(height: 16),
-                      _quickActions(colors, profile),
-                      const SizedBox(height: 20),
-                      _recentOrders(colors, profile),
-                      const SizedBox(height: 20),
                     ],
-                    if (_stats != null) _revenueChart(colors),
-                    if (_stats != null) const SizedBox(height: 20),
-                    _statsGrid(colors),
+                    _quickActions(colors, profile),
+                    const SizedBox(height: 16),
+                    if (eat) _recentOrders(colors, profile),
+                    if (_stats != null) ...[
+                      const SizedBox(height: 12),
+                      _orderReport(colors, _stats!),
+                      const SizedBox(height: 16),
+                    ],
+                    if (!eat) _recentOrders(colors, profile),
                     const SizedBox(height: 20),
-
-                    if (!eat) ...[
-                      _quickActions(colors, profile),
-                      const SizedBox(height: 20),
-                      _recentOrders(colors, profile),
-                      const SizedBox(height: 20),
-                    ],
                     KeyedSubtree(
                       key: _productsKey,
                       child: _productsManagement(colors),
@@ -430,7 +422,7 @@ class _BusinessDashboardScreenState
       ),
       child: Row(
         children: [
-          Icon(Icons.shield_outlined, color: colors.warning, size: 22),
+          Icon(HugeIconsStroke.shield01, color: colors.warning, size: 22),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -493,107 +485,120 @@ class _BusinessDashboardScreenState
     );
   }
 
-  Widget _statsGrid(AzamanColors colors) {
-    final s = _stats;
+  bool _reportOpen = false;
+  Widget _orderReport(AzamanColors colors, BusinessStats s) {
     final rate = _rate;
     final revenue = _revenueFigure(s, rate);
-    final orderCount = s == null
-        ? 0
-        : (s.ghsOrders + s.usdcOrders > 0
-              ? s.ghsOrders + s.usdcOrders
-              : s.completedOrders);
+    final orderCount = (s.ghsOrders + s.usdcOrders > 0
+        ? s.ghsOrders + s.usdcOrders
+        : s.completedOrders);
     final average = MerchantCedi.average(revenue, orderCount);
-    final cards = [
-      _StatData(
-        'Total Orders',
-        s?.totalOrders.toString() ?? '\u2014',
-        Icons.shopping_bag_outlined,
-        colors.accent,
-      ),
-      _StatData(
-        'Completed',
-        s?.completedOrders.toString() ?? '\u2014',
-        Icons.check_circle_outline,
-        colors.success,
-      ),
-      // Cedis only (owner rule, 7 Dec 2026). The backend sends completed
-      // revenue per currency (getBusinessStats `revenue`): the cedi part is
-      // real, the USDC part is converted at the server rate and marks the
-      // figure ≈; with no usable rate it is a dash, never 0 or USDC.
-      _StatData(
-        'Revenue',
-        revenue.text,
-        Icons.account_balance_wallet_outlined,
-        colors.success,
-        note: revenue.unavailable ? MerchantCedi.rateUnavailable : null,
-      ),
-      _StatData(
-        'Avg Order',
-        average.text,
-        Icons.show_chart,
-        colors.warning,
-        note: average.unavailable ? MerchantCedi.rateUnavailable : null,
-      ),
-    ];
-    // Narrow screens need taller cards: at 320dp the two-column card is
-    // ~138px wide, and a 1.7 ratio gives ~81px — short of the icon +
-    // grouped figure + label stack (it overflowed by 15px). Ratio 1.35
-    // keeps the full financial figure visible without clipping.
-    final cardWidth = (MediaQuery.of(context).size.width - 32 - 12) / 2;
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: cardWidth < 160 ? 1.35 : 1.7,
-      children: cards.map((c) => _statCard(colors, c)).toList(),
-    );
-  }
-
-  Widget _statCard(AzamanColors colors, _StatData data) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.divider),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    Widget amount(String label, CediFigure figure) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 12,
+        runSpacing: 6,
         children: [
-          Icon(data.icon, color: data.tint, size: 20),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // A fixed-height row: the figure scales down to fit, so a
-              // long cedi figure, or the "≈" and "₵" glyphs coming from a
-              // fallback font with a taller line, never grow the card. With
-              // no rate the dash and "Rate unavailable" share the row.
-              SizedBox(
-                height: 24,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    data.note == null
-                        ? data.value
-                        : '${data.value}  ${data.note}',
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
+          Text(label, style: TextStyle(color: colors.textSecondary)),
+          Text(
+            figure.unavailable
+                ? '${figure.text}  ${MerchantCedi.rateUnavailable}'
+                : figure.text,
+            style: TextStyle(
+              color: colors.textPrimary,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+    );
+    final ratio = s.totalOrders > 0
+        ? (s.completedOrders / s.totalOrders).clamp(0.0, 1.0)
+        : null;
+    return Material(
+      color: colors.card,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            expanded: _reportOpen,
+            button: true,
+            child: InkWell(
+              key: const ValueKey('order-report'),
+              onTap: () => setState(() => _reportOpen = !_reportOpen),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Order report',
+                            style: TextStyle(
+                              fontSize: 16,
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          _reportOpen
+                              ? HugeIconsStroke.arrowUp01
+                              : HugeIconsStroke.arrowDown01,
+                          color: colors.textPrimary,
+                        ),
+                      ],
                     ),
-                  ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${s.completedOrders} of ${s.totalOrders} orders completed',
+                      style: TextStyle(color: colors.textSecondary),
+                    ),
+                    if (ratio != null) ...[
+                      const SizedBox(height: 12),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(5),
+                        child: LinearProgressIndicator(
+                          value: ratio,
+                          color: colors.accent,
+                          backgroundColor: colors.divider,
+                          minHeight: 6,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              Text(
-                data.label,
-                style: TextStyle(color: colors.textTertiary, fontSize: 11.5),
-              ),
-            ],
+            ),
+          ),
+          AnimatedSize(
+            duration: serviceDuration(azTierOf(context, ref)),
+            alignment: Alignment.topCenter,
+            curve: Curves.easeOutCubic,
+            child: !_reportOpen
+                ? const SizedBox(width: double.infinity)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Divider(color: colors.divider, height: 1),
+                            amount('Revenue', revenue),
+                            amount('Per order', average),
+                          ],
+                        ),
+                      ),
+                      _revenueChart(colors),
+                    ],
+                  ),
           ),
         ],
       ),
@@ -601,81 +606,101 @@ class _BusinessDashboardScreenState
   }
 
   Widget _quickActions(AzamanColors colors, BusinessProfile profile) {
+    // Room and trip inventory have their own tools. The catalogue remains
+    // available below for a hotel or operator selling additional products.
+    final serviceDesk = const {
+      'HOSPITALITY',
+      'HOTEL',
+      'LOGISTICS',
+      'TRANSIT',
+    }.contains(profile.category);
     final actions = [
-      ('Add Product', Icons.add_circle_outline, () => _openProductEditor()),
+      if (!serviceDesk)
+        ('Add Product', HugeIconsStroke.add01, () => _openProductEditor()),
       (
         'View Reviews',
-        Icons.star_outline,
+        HugeIconsStroke.star,
         // NEW-A: canonical business profile route.
         () => context.push(AzRoutes.businessProfile(profile.bizId)),
       ),
       if (!profile.isKybVerified)
-        ('Submit KYB', Icons.shield_outlined, _openKybSheet),
-      (
-        'My Products',
-        Icons.storefront_outlined,
-        () {
-          final target = _productsKey.currentContext;
-          if (target != null) {
-            Scrollable.ensureVisible(
-              target,
-              duration: serviceDuration(azTierOf(context, ref)),
-              curve: Curves.easeOutCubic,
-            );
-          }
-        },
-      ),
+        ('Submit KYB', HugeIconsStroke.shield01, _openKybSheet),
+      if (!serviceDesk && profile.category != 'RETAIL')
+        (
+          'My Products',
+          HugeIconsStroke.store01,
+          () {
+            final target = _productsKey.currentContext;
+            if (target != null) {
+              Scrollable.ensureVisible(
+                target,
+                duration: serviceDuration(azTierOf(context, ref)),
+                curve: Curves.easeOutCubic,
+              );
+            }
+          },
+        ),
       if (profile.category != 'RETAIL' && profile.category != 'FUEL')
         (
           'Check-In',
-          Icons.qr_code_scanner,
+          HugeIconsStroke.qrCode,
           () => context.push('/marketplace/business/checkin'),
         ),
     ];
-    return Wrap(
-      spacing: 4,
-      runSpacing: 12,
-      children: actions
-          .map(
-            (a) => SizedBox(
-              width: (MediaQuery.of(context).size.width - 48) / 4.5,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  AzamanHaptics.nav();
-                  a.$3();
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: Column(
-                    children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: colors.accentSurface,
-                          borderRadius: BorderRadius.circular(14),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width =
+            box.maxWidth < 280 ||
+                MediaQuery.textScalerOf(context).scale(14) > 19
+            ? box.maxWidth
+            : (box.maxWidth - 10) / 2;
+        return Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final a in actions)
+              SizedBox(
+                width: width,
+                child: Material(
+                  color: colors.accentSurface,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () {
+                      AzamanHaptics.nav();
+                      a.$3();
+                    },
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 52),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
                         ),
-                        child: Icon(a.$2, color: colors.accent, size: 22),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        a.$1,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
+                        child: Row(
+                          children: [
+                            Icon(a.$2, size: 20, color: colors.accent),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                a.$1,
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-          )
-          .toList(),
+          ],
+        );
+      },
     );
   }
 
@@ -734,7 +759,7 @@ class _BusinessDashboardScreenState
                       ),
                       const SizedBox(width: 2),
                       Icon(
-                        Icons.chevron_right_rounded,
+                        HugeIconsStroke.arrowRight01,
                         size: 18,
                         color: colors.textPrimary,
                       ),
@@ -756,6 +781,8 @@ class _BusinessDashboardScreenState
             child: Text(
               _stats == null
                   ? 'Orders unavailable. Pull down to retry.'
+                  : _stats!.totalOrders > 0
+                  ? 'No recent orders to display.'
                   : 'No orders yet.',
               style: TextStyle(color: colors.textTertiary, fontSize: 13),
             ),
@@ -1149,17 +1176,6 @@ class _BusinessDashboardScreenState
       );
     }
   }
-}
-
-class _StatData {
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color tint;
-
-  /// A short note under the label ("Rate unavailable"), or null.
-  final String? note;
-  _StatData(this.label, this.value, this.icon, this.tint, {this.note});
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
