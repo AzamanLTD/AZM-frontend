@@ -30,6 +30,7 @@ http.Response _json(int status, Map<String, dynamic> body) => http.Response(
 );
 
 class _RailRecordingClient extends ApiClient {
+  final requestedBusinesses = <String?>[];
   final List<String> getPaths = [];
   final Map<String, http.Response> responses;
 
@@ -41,6 +42,7 @@ class _RailRecordingClient extends ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
   }) async {
+    requestedBusinesses.add(headers?['x-azaman-business']);
     getPaths.add(endpoint);
     return responses[endpoint] ?? _json(404, {'success': false});
   }
@@ -138,6 +140,17 @@ void main() {
   });
 
   test(
+    'dashboard follows a change of employer and refuses malformed selections',
+    () async {
+      for (final id in ['job-a', 'job-b', ' ']) {
+        container.read(activeWorkplaceProvider.notifier).state = id;
+        await container.read(workerDashboardProvider.future);
+      }
+      expect(client.requestedBusinesses, ['job-a', 'job-b']);
+    },
+  );
+
+  test(
     'workerDashboardProvider reads the my-dashboard rail exactly once',
     () async {
       final dash = await container.read(workerDashboardProvider.future);
@@ -147,6 +160,25 @@ void main() {
       expect(dash, isNull);
     },
   );
+
+  for (final status in ['ACTIVE', 'SUSPENDED', 'UNKNOWN', null]) {
+    test(
+      'work shortcut requires explicit active employment ($status)',
+      () async {
+        client.responses['/business-os/employees/me'] = _json(200, {
+          'success': true,
+          'employee': {
+            'id': 'e',
+            'userId': 42,
+            'businessProfileId': 'b',
+            'status': status,
+          },
+        });
+        final employee = await container.read(myEmployeeProvider.future);
+        expect(employee?.userId, status == 'ACTIVE' ? '42' : null);
+      },
+    );
+  }
 
   test('myEmployeeProvider reads the employee-identity rail', () async {
     final emp = await container.read(myEmployeeProvider.future);

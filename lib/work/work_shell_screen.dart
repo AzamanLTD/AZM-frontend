@@ -47,7 +47,7 @@ final workShellWorkplaceProvider = Provider<Workplace?>((ref) {
   final emp = ref.watch(workerDashboardProvider).valueOrNull?.employee;
   if (emp == null) return null;
   return Workplace(
-    id: '',
+    id: emp.businessProfileId,
     businessName: emp.businessName ?? 'Workplace',
     vertical: _verticalOfCategory(emp.businessCategory),
     roleLabel: emp.title ?? _roleName(emp.role),
@@ -186,7 +186,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                       ? WorkMyBusinessTab(
                           workplace: w,
                           tone: tone,
-                          bottomInset: 24 + bottom,
+                          bottomInset: 80 + bottom,
                           onStartShift: () => _startShift(w),
                         )
                       : IndexedStack(
@@ -220,18 +220,42 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
               ),
             ],
           ),
-          if (!business)
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 12 + bottom,
-              child: WorkTabBand(
-                items: tabs,
-                index: _tab,
-                tone: tone,
-                onChanged: (i) => setState(() => _tab = i),
-              ),
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 12 + bottom,
+            child: Row(
+              children: [
+                Material(
+                  color: colors.surface,
+                  shape: const CircleBorder(),
+                  child: IconButton(
+                    key: const ValueKey('work-nav-back'),
+                    tooltip: 'Show full navigation',
+                    constraints: const BoxConstraints.tightFor(
+                      width: 48,
+                      height: 48,
+                    ),
+                    icon: Icon(
+                      HugeIconsStroke.arrowLeft01,
+                      color: colors.textPrimary,
+                    ),
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                ),
+                if (!business) const SizedBox(width: 8),
+                if (!business)
+                  Expanded(
+                    child: WorkTabBand(
+                      items: tabs,
+                      index: _tab,
+                      tone: tone,
+                      onChanged: (i) => setState(() => _tab = i),
+                    ),
+                  ),
+              ],
             ),
+          ),
         ],
       ),
     );

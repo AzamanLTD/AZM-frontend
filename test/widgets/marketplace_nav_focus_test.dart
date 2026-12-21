@@ -146,6 +146,47 @@ Future<void> _expectPlusBack(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('Home stays centered across roles and Work opens independently', (
+    tester,
+  ) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.devicePixelRatio = 1;
+    var opened = 0;
+    final taps = <int>[];
+    for (final width in [320.0, 360.0, 390.0]) {
+      tester.view.physicalSize = Size(width, 640);
+      for (final employee in [false, true]) {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                bottomNavigationBar: PremiumBottomNav(
+                  centeredHome: true,
+                  selectedIndex: 0,
+                  onItemSelected: taps.add,
+                  onWork: employee ? () => opened++ : null,
+                  trailing: const SizedBox.square(dimension: 54),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final work = find.byKey(const ValueKey('nav-work'));
+        expect(work, employee ? findsOneWidget : findsNothing);
+        expect(
+          tester.getCenter(find.byKey(const ValueKey('nav-item-0'))).dx,
+          closeTo(width / 2, .1),
+        );
+        if (employee) await tester.tap(work);
+        await tester.tap(find.byKey(const ValueKey('nav-item-1')));
+        expect(tester.takeException(), isNull);
+      }
+    }
+    expect(opened, 3);
+    expect(taps, List.filled(6, 1));
+  });
   testWidgets('normal state: three tabs + the + beside the pill', (
     tester,
   ) async {

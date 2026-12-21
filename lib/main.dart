@@ -37,6 +37,9 @@ import 'package:azaman/widgets/settings_drawer.dart';
 import 'package:azaman/widgets/settings/az_reveal_drawer.dart';
 import 'package:azaman/widgets/liquid/liquid_launcher.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/models/employee_models.dart' show EmployeeStatus;
+import 'package:azaman/work/work_shell_screen.dart' show openWorkMode;
 import 'package:azaman/widgets/shell_swipe_detector.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/widgets/contextual_nav_band.dart';
@@ -942,6 +945,16 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
           backgroundColor: colors.surface,
           extendBody: true,
           bottomNavigationBar: PremiumBottomNav(
+            centeredHome: true,
+            onWork:
+                ref.watch(myEmployeeProvider).asData?.value?.status ==
+                    EmployeeStatus.active
+                ? () {
+                    ref.read(marketplaceNavFocusProvider.notifier).state =
+                        false;
+                    openWorkMode(context);
+                  }
+                : null,
             // NEW-HOME §8/§10 (audit): the + action trigger sits STRUCTURALLY
             // BESIDE the nav pill — [navigation] [+] — themed by the AZM
             // accent identity, sharing the pill's band and safe-area handling.
