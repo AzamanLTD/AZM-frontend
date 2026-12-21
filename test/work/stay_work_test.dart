@@ -64,6 +64,15 @@ StaffAccess _access(Set<String> rights) => StaffAccess(
 );
 
 void main() {
+  test('arrivals distinguish a cleaning task from other room states', () {
+    expect(arrivalRoomLabel('OCCUPIED'), 'Occupied');
+    expect(arrivalRoomLabel('DIRTY'), 'Needs cleaning');
+    expect(arrivalRoomLabel('MAINTENANCE'), 'Maintenance');
+    expect(arrivalRoomLabel('CLEANING'), 'Cleaning');
+    expect(arrivalRoomLabel('RESERVED'), 'Reserved');
+    expect(arrivalRoomLabel(null), '\u2014');
+    expect(arrivalRoomLabel('UNREPORTED'), '\u2014');
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   const secureStorage = MethodChannel(
     'plugins.it_nomads.com/flutter_secure_storage',
@@ -202,6 +211,38 @@ void main() {
         expect(find.byKey(const ValueKey('stay-view-requests')), findsNothing);
         expect(find.textContaining('Extra towels'), findsNothing);
         expect(find.byType(RoomAssignments), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'live dual-role staff can move from arrivals to their assigned rooms and back',
+      (tester) async {
+        await pump(
+          tester,
+          WorkStaySection(
+            demo: false,
+            access: _access({
+              'hotel.front_desk.manage',
+              'hotel.housekeeping.manage',
+            }),
+            tone: WorkTone.of(null),
+          ),
+        );
+        expect(find.byKey(const ValueKey('stay-view-requests')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('arrivals-open-desk')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('stay-view-rooms')));
+        await _frames(tester, 4);
+        expect(find.byType(RoomAssignments), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('stay-view-arrivals')));
+        await _frames(tester, 4);
+        expect(find.byType(RoomAssignments), findsNothing);
+        expect(
+          find.byKey(const ValueKey('arrivals-open-desk')),
+          findsOneWidget,
+        );
       },
     );
 

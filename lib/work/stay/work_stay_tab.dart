@@ -27,7 +27,12 @@ import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/work/stay/stay_requests_data.dart';
 import 'package:azaman/work/work_ui.dart';
 
-enum StayView { requests, arrivals }
+enum StayView { requests, arrivals, rooms }
+
+List<StayView> liveStayViewsFor(StaffAccess a) => [
+  if (a.canRunFrontDesk) StayView.arrivals,
+  if (a.canKeepRooms) StayView.rooms,
+];
 
 List<StayView> stayViewsFor(StaffAccess a) => [
   if (a.canRunFrontDesk || a.canKeepRooms) StayView.requests,
@@ -57,19 +62,14 @@ class _WorkStaySectionState extends ConsumerState<WorkStaySection> {
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    final views = stayViewsFor(widget.access);
+    final views = widget.demo
+        ? stayViewsFor(widget.access)
+        : liveStayViewsFor(widget.access);
     if (views.isEmpty) return const SizedBox.shrink();
-    if (!widget.demo) {
-      if (widget.access.canRunFrontDesk) {
-        return _Arrivals(tone: widget.tone, clock: widget.clock);
-      }
-      return RoomAssignments(
-        rooms: ref.watch(myRoomsProvider),
-        tone: AzTwoTone.of(ref.watch(themeProvider)),
-      );
-    }
     if (!views.contains(_view)) _view = views.first;
-    final reqs = ref.watch(guestRequestsProvider).requests.valueOrNull;
+    final reqs = widget.demo
+        ? ref.watch(guestRequestsProvider).requests.valueOrNull
+        : null;
 
     Widget seg(StayView v, String label) => Expanded(
       child: GestureDetector(
@@ -109,12 +109,19 @@ class _WorkStaySectionState extends ConsumerState<WorkStaySection> {
             ),
             child: Row(
               children: [
-                seg(StayView.requests, 'Requests ${reqs?.length ?? '—'}'),
+                if (widget.demo)
+                  seg(StayView.requests, 'Requests ${reqs?.length ?? '—'}'),
                 seg(StayView.arrivals, 'Arrivals'),
+                if (!widget.demo) seg(StayView.rooms, 'My rooms'),
               ],
             ),
           ),
-        if (_view == StayView.requests)
+        if (_view == StayView.rooms)
+          RoomAssignments(
+            rooms: ref.watch(myRoomsProvider),
+            tone: AzTwoTone.of(ref.watch(themeProvider)),
+          )
+        else if (_view == StayView.requests)
           _Requests(
             tone: widget.tone,
             canDecide: widget.access.canRunFrontDesk,
@@ -691,6 +698,16 @@ String _initials(String name) {
   return (p.first[0] + (p.length > 1 ? p.last[0] : '')).toUpperCase();
 }
 
+String arrivalRoomLabel(String? status) => switch (status) {
+  'AVAILABLE' => 'Ready',
+  'OCCUPIED' => 'Occupied',
+  'DIRTY' => 'Needs cleaning',
+  'CLEANING' => 'Cleaning',
+  'MAINTENANCE' => 'Maintenance',
+  'RESERVED' => 'Reserved',
+  _ => '\u2014',
+};
+
 class _ArrivalRow extends ConsumerWidget {
   const _ArrivalRow({super.key, required this.stay, required this.tone});
   final FrontDeskStay stay;
@@ -711,11 +728,11 @@ class _ArrivalRow extends ConsumerWidget {
       bg = const Color(0xFFD9F0EA);
       fg = const Color(0xFF0E6B5C);
     } else if (room.status == 'AVAILABLE') {
-      pill = 'Ready';
+      pill = arrivalRoomLabel(room.status);
       bg = const Color(0xFFE5F5EC);
       fg = const Color(0xFF1A7A48);
     } else {
-      pill = 'Cleaning';
+      pill = arrivalRoomLabel(room.status);
       bg = const Color(0xFFFFF3D6);
       fg = const Color(0xFF8A5A00);
     }

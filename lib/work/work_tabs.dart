@@ -854,27 +854,34 @@ class WorkToolsTab extends ConsumerWidget {
     final stayTools =
         workplace.vertical.toLowerCase() == 'stay' &&
         access != null &&
-        stayViewsFor(access).isNotEmpty;
+        (AppConfig.demoMode ? stayViewsFor(access) : liveStayViewsFor(access))
+            .isNotEmpty;
     final hasTask =
         eatTools || shopTools || rideTools || stayTools || fuelTools;
-    final inlineRooms =
-        stayTools && !AppConfig.demoMode && !access.canRunFrontDesk;
+    final inlineRooms = stayTools && !AppConfig.demoMode && access.canKeepRooms;
     final hasExtras =
         access?.hasWorkShortcuts(hideRooms: inlineRooms, hideFloor: eatTools) ??
         false;
     return _Page(
       bottomInset: bottomInset,
-      onRefresh: inlineRooms
+      onRefresh: stayTools && !AppConfig.demoMode
           ? () async {
-              ref.invalidate(myRoomsProvider);
-              await ref
-                  .read(myRoomsProvider.future)
-                  .then<void>(
-                    (_) {},
-                    onError: (Object _) {
-                      /* The room list shows the failure. */
-                    },
-                  );
+              final now = DateTime.now();
+              final day = frontDeskDayProvider(
+                DateTime(now.year, now.month, now.day),
+              );
+              // Refresh only the station currently mounted by this worker.
+              try {
+                if (inlineRooms && ref.exists(myRoomsProvider)) {
+                  ref.invalidate(myRoomsProvider);
+                  await ref.read(myRoomsProvider.future);
+                } else if (access.canRunFrontDesk) {
+                  ref.invalidate(day);
+                  await ref.read(day.future);
+                }
+              } catch (_) {
+                // Each station renders its own retry state.
+              }
             }
           : null,
       children: [
