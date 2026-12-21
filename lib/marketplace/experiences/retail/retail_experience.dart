@@ -10,10 +10,13 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 
 import 'retail_variant_swatches.dart';
+
+part 'shop_rack.dart';
 
 // ── Retail shelf geometry (TASK-012) ─────────────────────────────────────────
 // Exported so the permanent test can pin the parallax math and the lift rule.
@@ -267,6 +270,7 @@ class RetailCollectionBox extends ConsumerStatefulWidget {
 
   /// Products in the row.
   final int maxProducts;
+  final bool showcase;
 
   const RetailCollectionBox({
     super.key,
@@ -281,6 +285,7 @@ class RetailCollectionBox extends ConsumerStatefulWidget {
     this.totalCount,
     this.featured = false,
     this.maxProducts = 6,
+    this.showcase = false,
   });
 
   @override
@@ -313,6 +318,18 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
     final products = widget.collection.products
         .take(widget.maxProducts)
         .toList(growable: false);
+    if (widget.showcase && products.isNotEmpty) {
+      return ShopRack(
+        key: ValueKey(
+          Object.hash(
+            widget.collection.id,
+            Object.hashAll(products.map((p) => p.id)),
+          ),
+        ),
+        products: products,
+        onOpen: widget.onProductTap,
+      );
+    }
     final inset = widget.inset;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

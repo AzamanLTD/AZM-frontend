@@ -21,6 +21,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'catalogue_fashion_art.dart';
 import 'dart:math' as math;
 
 import 'package:azaman/visual/az_avatar_art.dart' show azPersonArt;
@@ -92,7 +93,16 @@ Widget? azArtFromUrl(String? url, {BoxFit fit = BoxFit.cover}) {
   }
   if (head == 'goods' && parts.length >= 2) {
     final kind = ShopGoodsKind.values.asNameMap()[parts[1]];
-    if (kind != null) return AzGoodsArt(kind: kind, seed: seedAt(2));
+    final view = seedAt(2);
+    if (kind == ShopGoodsKind.fashion && view >= 1 && view <= 9 && view != 3) {
+      return RepaintBoundary(
+        child: CustomPaint(
+          painter: CatalogueFashionArt(view),
+          child: const SizedBox.expand(),
+        ),
+      );
+    }
+    if (kind != null) return AzGoodsArt(kind: kind, seed: view);
   }
   if (head == 'logo' && parts.length >= 2) {
     final v = PortholeVertical.values.asNameMap()[parts[1]];
