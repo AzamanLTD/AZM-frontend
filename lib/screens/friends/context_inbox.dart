@@ -5,6 +5,7 @@ import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/chat_unread_badge.dart';
 import 'package:azaman/work/team_chat.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -140,7 +141,11 @@ class _ContextInboxState extends ConsumerState<ContextInbox>
         ? row['lastMessage']['text']
         : row['lastMessagePreview'];
     final name = person?.name ?? business;
+    final unread = row['unreadCount'];
     return ListTile(
+      trailing: widget.work && unread is int && unread > 0
+          ? ChatUnreadBadge(count: unread, glow: false, entrance: false)
+          : null,
       leading: ChatAvatar(
         name: name,
         imageUrl: widget.work ? person?.avatar : row['logoUrl'] as String?,

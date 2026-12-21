@@ -53,6 +53,8 @@ class ChatUnreadBadge extends ConsumerWidget {
             : null,
       ),
       child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
         child: Text(
           text,
           style: TextStyle(

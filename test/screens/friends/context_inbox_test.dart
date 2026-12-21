@@ -11,6 +11,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _Api extends ApiClient {
   bool allowed = true;
+  int sentAfter = 0;
+  final reads = <String>[];
+  @override
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) async {
+    reads.add(
+      '$endpoint ${headers?['x-azaman-business']} ${body['messageId']}',
+    );
+    return http.Response('{"success":true,"unreadCount":0}', 200);
+  }
+
   final calls = <String>[];
   @override
   Future<http.Response> get(
@@ -30,11 +46,16 @@ class _Api extends ApiClient {
       jsonEncode({
         'success': true,
         'canChat': allowed,
-        'messages': [message],
+        'messages': [
+          message,
+          for (var i = 0; i < sentAfter; i++)
+            {...message, 'id': 'out$i', 'mine': true, 'text': 'Dispatch $i'},
+        ],
         'conversations': [
           {
             'businessId': 'b',
             'businessName': 'Bay Hotel',
+            'unreadCount': 2,
             'member': {
               'id': 'p',
               'name': 'Jo',
@@ -94,16 +115,45 @@ void main() {
   testWidgets('Work inbox opens the right job without selecting it in Work', (
     t,
   ) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final api = await _open(t, const ContextInbox(work: true));
+    expect(api.reads, isEmpty);
+    expect(find.text('2'), findsOneWidget);
     await t.tap(find.text('Jo'));
     await t.pumpAndSettle();
     expect(api.calls.last, '/business-os/employees/team/p/messages b');
+    expect(api.reads, ['/business-os/employees/team/p/read b m']);
     expect(find.textContaining('Add friend'), findsOneWidget);
     await t.tap(find.textContaining('Add friend'));
     await t.pumpAndSettle();
     expect(find.textContaining('Your work messages stay here'), findsOneWidget);
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
+  });
+  testWidgets('work chat waits for an incoming row to scroll into view', (
+    t,
+  ) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final api = await _open(t, const ContextInbox(work: true));
+    api.sentAfter = 35;
+    await t.tap(find.text('Jo'));
+    await t.pumpAndSettle();
+    expect(api.reads, isEmpty);
+    final list = find
+        .ancestor(
+          of: find.textContaining('Dispatch 34'),
+          matching: find.byType(ListView),
+        )
+        .first;
+    t
+        .widget<ListView>(list)
+        .controller!
+        .jumpTo(t.widget<ListView>(list).controller!.position.maxScrollExtent);
+    await t.pumpAndSettle();
+    expect(api.reads, ['/business-os/employees/team/p/read b m']);
+    await t.pump(const Duration(seconds: 13));
+    await t.pumpAndSettle();
+    expect(api.reads, hasLength(1));
   });
   testWidgets('off duty hides all work previews even on a stale response', (
     t,

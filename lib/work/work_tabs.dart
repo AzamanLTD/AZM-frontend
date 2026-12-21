@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:azaman/config.dart';
 import 'team_chat.dart';
+import 'package:azaman/widgets/chat_unread_badge.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -885,6 +886,12 @@ class WorkTeamTab extends ConsumerWidget {
                           ),
                           trailing: !p.canChat
                               ? null
+                              : (p.unreadCount ?? 0) > 0
+                              ? ChatUnreadBadge(
+                                  count: p.unreadCount!,
+                                  glow: false,
+                                  entrance: false,
+                                )
                               : Icon(
                                   HugeIconsStroke.message01,
                                   semanticLabel: 'Message ${p.name}',

@@ -42,6 +42,7 @@ import 'package:azaman/widgets/inbox/inbox_row.dart';
 import 'package:azaman/widgets/inbox/inbox_tone.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'context_inbox.dart';
+import 'package:azaman/work/team_chat.dart' show WorkUnreadLabel;
 import 'package:azaman/widgets/stories/inbox_story_rail_sliver.dart';
 import 'package:azaman/widgets/stories/story_morph_overlay.dart';
 import 'package:azaman/widgets/stories/story_rail_compact.dart';
@@ -760,14 +761,25 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                             _openRow.value = null;
                             setState(() => _channel = index);
                           },
-                          child: Text(
-                            label,
-                            style: TextStyle(
-                              fontWeight: _channel == index
-                                  ? FontWeight.w800
-                                  : FontWeight.w500,
-                            ),
-                          ),
+                          child: index == 1
+                              ? WorkUnreadLabel(
+                                  Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontWeight: _channel == index
+                                          ? FontWeight.w800
+                                          : FontWeight.w500,
+                                    ),
+                                  ),
+                                )
+                              : Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontWeight: _channel == index
+                                        ? FontWeight.w800
+                                        : FontWeight.w500,
+                                  ),
+                                ),
                         ),
                       ),
                   ],

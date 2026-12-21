@@ -1,5 +1,6 @@
 import 'package:azaman/azaman_id/chat_identity.dart';
 import 'dart:async';
+import 'package:azaman/widgets/chat_unread_badge.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -7,12 +8,81 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:uuid/uuid.dart';
 import 'package:azaman/config.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/theme/az_sheet.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+
+final workUnreadProvider = FutureProvider.autoDispose<int?>((ref) async {
+  if (AppConfig.demoMode ||
+      ref.watch(authProvider.select((a) => a.user?.id)) == null) {
+    return null;
+  }
+  final response = await ref
+      .watch(apiClientProvider)
+      .get('/business-os/employees/team/unread');
+  final data = jsonDecode(response.body);
+  return data['success'] == true && data['canChat'] == true
+      ? data['unreadCount'] as int?
+      : null;
+});
+
+class WorkUnreadLabel extends ConsumerStatefulWidget {
+  const WorkUnreadLabel(this.label, {super.key});
+  final Widget label;
+  @override
+  ConsumerState<WorkUnreadLabel> createState() => _WorkUnreadLabelState();
+}
+
+class _WorkUnreadLabelState extends ConsumerState<WorkUnreadLabel>
+    with WidgetsBindingObserver {
+  Timer? timer;
+  bool foreground = true;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (foreground && ModalRoute.of(context)?.isCurrent == true) {
+        ref.invalidate(workUnreadProvider);
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    setState(() => foreground = state == AppLifecycleState.resumed);
+    if (foreground) {
+      ref.invalidate(workUnreadProvider);
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = foreground && ModalRoute.of(context)?.isCurrent == true
+        ? ref.watch(workUnreadProvider).asData?.value
+        : null;
+    if (count == null || count <= 0) return widget.label;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        widget.label,
+        const SizedBox(width: 4),
+        ChatUnreadBadge(count: count, glow: false, entrance: false),
+      ],
+    );
+  }
+}
 
 class Colleague {
   Colleague(Map m, {this.canChat = false})
@@ -22,11 +92,13 @@ class Colleague {
       avatar = m['avatarUrl'] as String?,
       username = m['username'] as String?,
       role = (m['role'] as String).replaceAll('_', ' '),
+      unreadCount = canChat ? m['unreadCount'] as int? : null,
       onDuty = m['onDuty'] as bool?,
       last = DateTime.tryParse(m['lastMessageAt']?.toString() ?? '');
   final String id, name, role;
   final String? azamanId, avatar, username;
   final bool canChat;
+  final int? unreadCount;
   final bool? onDuty;
   final DateTime? last;
 }
@@ -56,6 +128,14 @@ class TeamChat {
         .cast<Map>()
         .map((m) => Colleague(m, canChat: data['canChat'] == true))
         .toList();
+  }
+
+  Future<int> markRead(String id, String messageId) async {
+    final path = _path(id).replaceFirst('/messages', '/read');
+    final res = await api.post(path, {
+      'messageId': messageId,
+    }, headers: workplaceHeaders(business));
+    return _read(res.body)['unreadCount'] as int;
   }
 
   Future<List<WorkMessage>> history(String id) async {
@@ -135,10 +215,84 @@ class _ConversationState extends ConsumerState<_Conversation>
   String? pendingText, requestId;
   bool busy = false, loading = false, failed = false, refused = false;
   int revision = 0;
+  final viewport = GlobalKey();
+  final newestIncoming = GlobalKey();
+  final scroll = ScrollController();
+  Animation<double>? entrance;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = ModalRoute.of(context)?.animation;
+    if (entrance != next) {
+      entrance?.removeStatusListener(onEntrance);
+      entrance = next;
+      entrance?.addStatusListener(onEntrance);
+    }
+    checkVisible();
+  }
+
+  void onEntrance(AnimationStatus status) {
+    if (status == AnimationStatus.completed) checkVisible();
+  }
+
+  String? acknowledged;
+  bool acknowledging = false;
+  String? get incoming => messages?.where((m) => !m.mine).lastOrNull?.id;
+  void checkVisible() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!active ||
+          refused ||
+          acknowledging ||
+          entrance?.isCompleted == false ||
+          AppConfig.demoMode ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      final id = incoming;
+      if (id == null || acknowledged == id) return;
+      final row = newestIncoming.currentContext?.findRenderObject();
+      final list = viewport.currentContext?.findRenderObject();
+      if (row is! RenderBox ||
+          list is! RenderBox ||
+          !row.hasSize ||
+          !list.hasSize) {
+        return;
+      }
+      final visible = (row.localToGlobal(Offset.zero) & row.size).intersect(
+        list.localToGlobal(Offset.zero) & list.size,
+      );
+      if (visible.height < 16 || visible.width <= 0) return;
+      _acknowledge(id);
+    });
+  }
+
+  Future<void> _acknowledge(String id) async {
+    acknowledging = true;
+    try {
+      await chat.markRead(widget.person.id, id);
+      if (active) {
+        acknowledged = id;
+        ref.invalidate(colleaguesProvider(widget.job.id));
+        ref.invalidate(workUnreadProvider);
+        if (incoming != id) checkVisible();
+      }
+    } catch (e) {
+      if (active &&
+          e is ApiException &&
+          (e.statusCode == 403 || e.statusCode == 401)) {
+        setState(() => revoke(e));
+      }
+    } finally {
+      acknowledging = false;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    scroll.addListener(checkVisible);
     chat = TeamChat(ref.read(apiClientProvider), widget.job.id);
     _load();
     _poll();
@@ -168,6 +322,8 @@ class _ConversationState extends ConsumerState<_Conversation>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
+    entrance?.removeStatusListener(onEntrance);
+    scroll.dispose();
     draft.dispose();
     super.dispose();
   }
@@ -200,6 +356,7 @@ class _ConversationState extends ConsumerState<_Conversation>
       if (active && revision == current) {
         setState(() {
           messages = rows;
+          checkVisible();
           failed = false;
         });
       }
@@ -346,6 +503,8 @@ class _ConversationState extends ConsumerState<_Conversation>
                     ),
                   )
                 : ListView.builder(
+                    key: viewport,
+                    controller: scroll,
                     reverse: true,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     itemCount: messages!.length,
@@ -355,6 +514,7 @@ class _ConversationState extends ConsumerState<_Conversation>
                           ? ''
                           : '${local.formatShortDate(m.at)}  ';
                       return Align(
+                        key: m.id == incoming ? newestIncoming : null,
                         alignment: m.mine
                             ? Alignment.centerRight
                             : Alignment.centerLeft,
