@@ -89,11 +89,19 @@ String? marketplaceLocation(Uri uri) {
       !RegExp(r'^BIZ-[a-zA-Z0-9_-]+$').hasMatch(parts.last)) {
     return null;
   }
-  final kind = uri.queryParameters.containsKey('product') ? 'product' : 'room';
-  final id = uri.queryParameters[kind];
+  final targets = ['product', 'room'].where(uri.queryParametersAll.containsKey);
+  if (targets.isEmpty) return uri.path;
+  if (targets.length != 1) return null;
+  final kind = targets.single;
+  final ids = uri.queryParametersAll[kind]!;
+  if (ids.length != 1 ||
+      !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(ids.single)) {
+    return null;
+  }
+  final id = ids.single;
   return Uri(
     path: '/business/${parts.last}',
-    queryParameters: id == null || id.isEmpty ? null : {kind: id},
+    queryParameters: {kind: id},
   ).toString();
 }
 
