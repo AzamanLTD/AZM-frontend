@@ -2,9 +2,7 @@
 // FRONT DESK — the hotel's day on a receptionist's phone, in the work hub.
 //
 //   • Arriving: check a guest in by scanning their code (the check-in
-//     scanner), or by looking at their photo ID and typing their AZM-ID. A
-//     stay paid in the app keeps its payment held until the guest confirms
-//     it was them.
+//     scanner), or by looking at their photo ID and typing their AZM-ID.
 //   • Leaving: check out. An open room bill stops it; the server says so.
 //   • In the hotel: move a guest to another room, or report a problem with
 //     the room.
@@ -62,13 +60,17 @@ Future<void> openStayCheckIn(
   VoidCallback reload, {
   Color? accent,
 }) async {
+  final scope = ProviderScope.containerOf(context, listen: false);
   final how = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     shape: const ContinuousRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
     ),
-    builder: (ctx) => stayActionSheet(ctx, accent, _CheckInSheet(stay: stay)),
+    builder: (ctx) => UncontrolledProviderScope(
+      container: scope,
+      child: stayActionSheet(ctx, accent, _CheckInSheet(stay: stay)),
+    ),
   );
   if (!context.mounted) return;
   if (how == 'scan') {
@@ -327,13 +329,17 @@ class _StayCardState extends ConsumerState<_StayCard> {
   }
 
   Future<void> _move() async {
+    final scope = ProviderScope.containerOf(context, listen: false);
     final moved = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       shape: const ContinuousRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
       ),
-      builder: (_) => _MoveSheet(stay: widget.stay),
+      builder: (_) => UncontrolledProviderScope(
+        container: scope,
+        child: _MoveSheet(stay: widget.stay),
+      ),
     );
     if (moved != null && mounted) {
       showStaffNote(context, '${widget.stay.guest} is now in room $moved.');
@@ -465,7 +471,7 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
       if (!mounted) return;
       Navigator.of(context).pop(
         held
-            ? '${widget.stay.guest} is checked in. They are asked to confirm it was them before the payment comes to the hotel.'
+            ? '${widget.stay.guest} is checked in. They are asked to confirm it was them.'
             : '${widget.stay.guest} is checked in.',
       );
     } catch (e) {

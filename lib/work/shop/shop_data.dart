@@ -23,6 +23,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/workplace_headers.dart';
 
 /// A cedi amount in pesewas (integers, so the till never rounds a double).
 int? pesewasOf(String? ghs2dp) {
@@ -137,10 +138,9 @@ class TillCart extends StateNotifier<TillCartState> {
   void clear() => state = const TillCartState();
 }
 
-final tillCartProvider =
-    StateNotifierProvider.autoDispose<TillCart, TillCartState>(
-      (ref) => TillCart(),
-    );
+/// One basket per store: a basket never follows the cashier to another store.
+final tillCartProvider = StateNotifierProvider.autoDispose
+    .family<TillCart, TillCartState, String?>((ref, workplaceId) => TillCart());
 
 class TillReceipt {
   const TillReceipt({
@@ -235,8 +235,16 @@ String tillErrorText(
 }
 
 class TillService {
-  TillService(this._api);
+  TillService(this._api, {this.workplaceId});
   final ApiClient _api;
+
+  /// The store this till sells for. Named on every staff call; the shelf is a
+  /// public read of the store its path names.
+  final String? workplaceId;
+
+  /// Read inside each call, so a malformed id fails that call and is never
+  /// sent as "no store named".
+  Map<String, String>? get _headers => workplaceHeaders(workplaceId);
 
   Map<String, dynamic> _map(String body) {
     final d = jsonDecode(body);
@@ -251,11 +259,26 @@ class TillService {
     ];
   }
 
+  Future<bool> canRecordCash() async {
+    final res = await _api.get(
+      '/business-os/pos/settlement',
+      headers: _headers,
+    );
+    final data = _map(res.body);
+    final methods = data['methods'];
+    return data['success'] == true &&
+        data['available'] == true &&
+        data['currency'] == 'GHS' &&
+        methods is List &&
+        methods.contains('CASH');
+  }
+
   /// A barcode or SKU. Returns the product id, or null when none matches.
   Future<StockItem?> lookup(String code) async {
     try {
       final res = await _api.get(
         '/business-os/retail/products/lookup?barcode=${Uri.encodeQueryComponent(code)}',
+        headers: _headers,
       );
       return StockItem.fromJson(_map(res.body));
     } on ApiException catch (e) {
@@ -263,6 +286,7 @@ class TillService {
         try {
           final res = await _api.get(
             '/business-os/retail/products/lookup?sku=${Uri.encodeQueryComponent(code)}',
+            headers: _headers,
           );
           return StockItem.fromJson(_map(res.body));
         } on ApiException catch (e2) {
@@ -275,7 +299,10 @@ class TillService {
   }
 
   Future<List<StockItem>> lowStock() async {
-    final res = await _api.get('/business-os/retail/low-stock');
+    final res = await _api.get(
+      '/business-os/retail/low-stock',
+      headers: _headers,
+    );
     return [
       for (final p in (_map(res.body)['items'] as List? ?? const []))
         if (p is Map) StockItem.fromJson(Map<String, dynamic>.from(p)),
@@ -286,6 +313,7 @@ class TillService {
     final res = await _api.patch(
       '/business-os/retail/products/$productId/barcode',
       body: {'stockQty': count},
+      headers: _headers,
     );
     return StockItem.fromJson(
       Map<String, dynamic>.from(_map(res.body)['product'] as Map),
@@ -297,7 +325,7 @@ class TillService {
     await _api.post('/business-os/retail/count-requests', {
       'productId': productId,
       'counted': count,
-    });
+    }, headers: _headers);
   }
 
   List<Map<String, Object>> _items(List<TillLine> lines) => [
@@ -317,7 +345,7 @@ class TillService {
       'paymentMethod': 'CASH',
       'cashGiven': _money(given),
       'idempotencyKey': key,
-    });
+    }, headers: _headers);
     final b = _map(res.body);
     final order = b['order'] is Map ? b['order'] as Map : const {};
     final ref = '${order['orderRef'] ?? ''}';
@@ -343,28 +371,41 @@ class TillService {
       'method': method,
       if (phone != null) 'phone': phone,
       'idempotencyKey': key,
-    });
+    }, headers: _headers);
     return PaymentIntent.fromJson(
       Map<String, dynamic>.from(_map(res.body)['intent'] as Map),
     );
   }
 
   Future<PaymentIntent> intent(String id) async {
-    final res = await _api.get('/business-os/pos/payment-intents/$id');
+    final res = await _api.get(
+      '/business-os/pos/payment-intents/$id',
+      headers: _headers,
+    );
     return PaymentIntent.fromJson(
       Map<String, dynamic>.from(_map(res.body)['intent'] as Map),
     );
   }
 
   Future<void> cancelIntent(String id) async {
-    await _api.post('/business-os/pos/payment-intents/$id/cancel', {});
+    await _api.post(
+      '/business-os/pos/payment-intents/$id/cancel',
+      const <String, dynamic>{},
+      headers: _headers,
+    );
   }
 
   Future<void> resendIntent(String id) async {
-    await _api.post('/business-os/pos/payment-intents/$id/resend', {});
+    await _api.post(
+      '/business-os/pos/payment-intents/$id/resend',
+      const <String, dynamic>{},
+      headers: _headers,
+    );
   }
 }
 
-final tillServiceProvider = Provider<TillService>(
-  (ref) => TillService(ref.watch(apiClientProvider)),
+/// The till of one store, by BusinessProfile.id (null: the server's default).
+final tillServiceProvider = Provider.autoDispose.family<TillService, String?>(
+  (ref, workplaceId) =>
+      TillService(ref.watch(apiClientProvider), workplaceId: workplaceId),
 );

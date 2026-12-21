@@ -262,6 +262,23 @@ String newCrewEventId() {
   return 'crew-${List.generate(19, (_) => chars[_rand.nextInt(chars.length)]).join()}';
 }
 
+/// Whether [raw] claims to be a counter ticket, readable or not.
+bool isCounterTicket(String raw) =>
+    raw.trim().toUpperCase().startsWith('AZT1.');
+
+/// The two parts of a counter ticket's QR, `AZT1.<booking ref>.<code>`, as the
+/// server reads it (services/transitCounterSaleService.js parseTicket). Null
+/// when it is anything else.
+///
+/// The code is what boards the passenger: it is held only while a scan is
+/// being checked, and is never queued, saved or logged.
+({String bookingRef, String code})? readCounterTicket(String raw) {
+  final m = RegExp(
+    r'^AZT1\.(TRN-[0-9A-F]{8})\.([A-Z0-9]{6})$',
+  ).firstMatch(raw.trim().toUpperCase());
+  return m == null ? null : (bookingRef: m[1]!, code: m[2]!);
+}
+
 /// What a signed boarding pass says about itself, read without the signing
 /// key (the server checks the signature when the scan is sent). Null when it
 /// is not a boarding pass.

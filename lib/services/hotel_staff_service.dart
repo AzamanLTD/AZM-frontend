@@ -107,12 +107,19 @@ class HotelStaffService {
     );
     final d = _decode(res.body);
     final overview = d is Map ? d['overview'] : null;
-    return FrontDeskDay.fromJson(overview is Map ? overview : const {});
+    if (overview is! Map ||
+        overview['arrivalList'] is! List ||
+        overview['departureList'] is! List ||
+        overview['inHouseList'] is! List) {
+      throw const FormatException(
+        'The front desk did not return the guest lists.',
+      );
+    }
+    return FrontDeskDay.fromJson(overview);
   }
 
   /// Checks a guest in after looking at their photo ID: the AZM-ID typed
-  /// must be the guest's. A stay paid in the app holds its payment until the
-  /// guest confirms it was them. Returns whether the payment is held.
+  /// must be the guest's. The legacy flag indicates a guest confirmation request.
   Future<bool> checkInById(String reservationId, String azamanId) async {
     final res = await _api.post(
       '/reservations/${Uri.encodeComponent(reservationId)}/checkin-by-id',
@@ -120,7 +127,10 @@ class HotelStaffService {
       headers: _headers,
     );
     final d = _decode(res.body);
-    return d is Map && d['paymentHeld'] == true;
+    if (d is! Map || d['success'] != true) {
+      throw const FormatException('Check-in was not confirmed.');
+    }
+    return d['paymentHeld'] == true;
   }
 
   Future<void> checkOut(String reservationId) async {
@@ -170,4 +180,5 @@ final myRoomsProvider = FutureProvider.autoDispose<MyRooms>(
 final frontDeskDayProvider = FutureProvider.autoDispose
     .family<FrontDeskDay, DateTime>(
       (ref, day) => ref.watch(hotelStaffServiceProvider).frontDesk(day),
+      dependencies: [hotelStaffServiceProvider],
     );

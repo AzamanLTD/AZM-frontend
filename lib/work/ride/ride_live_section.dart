@@ -21,6 +21,8 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_crew_models.dart';
 import 'package:azaman/providers/ride_crew_controller.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/marketplace/checkin_qr_screen.dart'
+    show CheckInCode;
 import 'package:azaman/screens/marketplace/ride_crew_screen.dart'
     show RideCrewTripScreen, crewStatusLabel;
 import 'package:azaman/services/api_client.dart';
@@ -1187,6 +1189,21 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
                 'live-ticket-total',
               ),
               const Divider(height: 20),
+              if (t.qr != null) ...[
+                Center(
+                  child: Semantics(
+                    label: 'Counter ticket code for the conductor to scan',
+                    image: true,
+                    excludeSemantics: true,
+                    child: CheckInCode(
+                      key: const ValueKey('live-ticket-qr'),
+                      payload: t.qr!,
+                      size: 200,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
               Text('Ticket reference', style: small),
               SelectableText(
                 t.bookingRef,
@@ -1205,7 +1222,9 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
         ),
         _info(
           'live-ticket-help',
-          'Write both on the passenger’s ticket. The conductor needs them for boarding. No SMS was sent.',
+          t.qr == null
+              ? 'Write both on the passenger’s ticket. The conductor needs them for boarding. No SMS was sent.'
+              : 'Let the passenger photograph the code, or write the reference and code on their ticket. The conductor scans or types it, with a signal. No SMS was sent.',
         ),
         const SizedBox(height: 12),
         WorkButton(

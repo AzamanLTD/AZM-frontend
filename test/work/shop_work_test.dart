@@ -13,7 +13,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/handlers/work_shop_handlers.dart';
-import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
@@ -327,7 +326,10 @@ void main() {
     testWidgets(
       'till: tiles add to the basket and cash records a sale with change',
       (tester) async {
-        await pump(tester, WorkTillTab(tone: WorkTone.of(null), bizId: _biz));
+        await pump(
+          tester,
+          WorkTillTab(demo: true, tone: WorkTone.of(null), bizId: _biz),
+        );
         expect(find.text('Bottled water 75cl'), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('till-tile-sp1')));
         await tester.tap(find.byKey(const ValueKey('till-tile-sp1')));
@@ -371,7 +373,10 @@ void main() {
     testWidgets(
       'till: a sold-out product and an unknown code say so and add nothing',
       (tester) async {
-        await pump(tester, WorkTillTab(tone: WorkTone.of(null), bizId: _biz));
+        await pump(
+          tester,
+          WorkTillTab(demo: true, tone: WorkTone.of(null), bizId: _biz),
+        );
         await tester.tap(find.byKey(const ValueKey('till-tile-sp12')));
         await tester.pump();
         expect(find.text('Bread is sold out.'), findsOneWidget);
@@ -391,7 +396,10 @@ void main() {
     );
 
     testWidgets('till: a typed barcode adds the product', (tester) async {
-      await pump(tester, WorkTillTab(tone: WorkTone.of(null), bizId: _biz));
+      await pump(
+        tester,
+        WorkTillTab(demo: true, tone: WorkTone.of(null), bizId: _biz),
+      );
       await tester.enterText(
         find.byKey(const ValueKey('till-search')),
         '6001003',
@@ -409,6 +417,7 @@ void main() {
         await pump(
           tester,
           WorkTillTab(
+            demo: true,
             tone: WorkTone.of(null),
             bizId: _biz,
             poll: const Duration(milliseconds: 100),
@@ -439,7 +448,10 @@ void main() {
     );
 
     testWidgets('till: cancelling a prompt charges nothing', (tester) async {
-      await pump(tester, WorkTillTab(tone: WorkTone.of(null), bizId: _biz));
+      await pump(
+        tester,
+        WorkTillTab(demo: true, tone: WorkTone.of(null), bizId: _biz),
+      );
       await tester.tap(find.byKey(const ValueKey('till-tile-sp9')));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('till-charge')));
@@ -460,7 +472,7 @@ void main() {
       (tester) async {
         await pump(
           tester,
-          WorkStockTab(tone: WorkTone.of(null), canCount: true),
+          WorkStockTab(demo: true, tone: WorkTone.of(null), canCount: true),
         );
         expect(find.text('Low 4'), findsOneWidget);
         expect(
@@ -507,7 +519,7 @@ void main() {
       (tester) async {
         await pump(
           tester,
-          WorkStockTab(tone: WorkTone.of(null), canCount: false),
+          WorkStockTab(demo: true, tone: WorkTone.of(null), canCount: false),
         );
         await tester.tap(find.byKey(const ValueKey('stock-row-sp4')));
         await _frames(tester);

@@ -57,9 +57,11 @@ class WorkHeaderArt extends ConsumerWidget {
     required this.asset,
     this.compact = false,
     this.hotel = false,
+    this.motifs,
   });
   final String title, caption, asset;
   final bool compact, hotel;
+  final List<IconData>? motifs;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tier = azTierOf(context, ref);
@@ -75,7 +77,9 @@ class WorkHeaderArt extends ConsumerWidget {
               child: Transform.rotate(
                 angle: i.isEven ? .28 : -.34,
                 child: Icon(
-                  hotel
+                  motifs?.isNotEmpty == true
+                      ? motifs![i % motifs!.length]
+                      : hotel
                       ? const [
                           HugeIconsStroke.key01,
                           HugeIconsStroke.hotel01,
@@ -149,7 +153,9 @@ class WorkHeaderArt extends ConsumerWidget {
                           color: Colors.white70,
                         )
                       : Image.asset(
-                          hotel
+                          asset.startsWith('assets/')
+                              ? asset
+                              : hotel
                               ? 'assets/render/stay/$asset.webp'
                               : 'assets/render/eat/$asset.webp',
                           height: h,

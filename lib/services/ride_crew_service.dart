@@ -10,6 +10,10 @@
 //   POST /marketplace/transit/boarding  { token, scannedAt }
 //        boards by the passenger's signed pass; a pass scanned offline is
 //        judged at the time it was scanned (up to 12 hours before it is sent)
+//   GET  /business-os/transit/manifests/:tripId
+//        one trip's passengers now; a trip of another workplace is not found
+//   POST /business-os/transit/manifests/board-ticket  { bookingRef, code }
+//        boards a ticket sold at the counter. Only ever sent while online.
 //
 // A request that never reached the server (no signal, a timeout, a 5xx) is a
 // [RideCrewUnreachable]: the queue keeps it and sends it again later. An
@@ -100,6 +104,52 @@ class RideCrewService {
       for (final m in (body['manifests'] as List? ?? const []))
         if (m is Map<String, dynamic>) CrewTrip.fromManifest(m),
     ];
+  });
+
+  /// One trip as the server has it now. The server answers only for a trip of
+  /// the workplace this service names.
+  Future<CrewTrip> trip(String tripId) => _call(() async {
+    final res = await _client.get(
+      '/business-os/transit/manifests/${Uri.encodeComponent(tripId)}',
+      headers: _headers,
+    );
+    final body = _decode(res.body);
+    final manifest = body['manifest'];
+    if (body['success'] != true ||
+        manifest is! Map<String, dynamic> ||
+        manifest['trip'] is! Map<String, dynamic> ||
+        manifest['passengers'] is! List) {
+      throw const RideCrewUnreachable('Missing passenger list');
+    }
+    final trip = CrewTrip.fromManifest(manifest);
+    if (trip.id != tripId) {
+      throw const RideCrewUnreachable('Passenger list for another trip');
+    }
+    return trip;
+  });
+
+  /// Boards a counter ticket. Returns only when the server says this booking
+  /// on this trip is boarded; any other success is not an answer.
+  Future<void> boardCounterTicket({
+    required String bookingRef,
+    required String code,
+    required String bookingId,
+    required String tripId,
+  }) => _call(() async {
+    final res = await _client.post(
+      '/business-os/transit/manifests/board-ticket',
+      {'bookingRef': bookingRef, 'code': code},
+      headers: _headers,
+    );
+    final body = _decode(res.body);
+    final booking = body['booking'];
+    if (body['success'] != true ||
+        booking is! Map ||
+        booking['id'] != bookingId ||
+        booking['tripId'] != tripId ||
+        booking['status'] != 'IN_PROGRESS') {
+      throw const RideCrewUnreachable('Unconfirmed boarding');
+    }
   });
 
   /// Sends one tap. Returns how many passengers were told (0 on a replay).

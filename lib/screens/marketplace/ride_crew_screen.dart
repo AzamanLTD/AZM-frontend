@@ -185,8 +185,13 @@ class _RideCrewScreenState extends ConsumerState<RideCrewScreen> {
                             colors: lower,
                             onOpen: () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    RideCrewTripScreen(tripId: t.id),
+                                builder: (_) => UncontrolledProviderScope(
+                                  container: ProviderScope.containerOf(
+                                    context,
+                                    listen: false,
+                                  ),
+                                  child: RideCrewTripScreen(tripId: t.id),
+                                ),
                               ),
                             ),
                           ),
@@ -572,6 +577,7 @@ class RideCrewTripScreen extends ConsumerStatefulWidget {
 class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
   CrewScanOutcome? _last;
   RideCrewController? _scanOwner;
+  bool _scanning = false;
 
   RideCrewController get _c => ref.read(rideCrewProvider.notifier);
 
@@ -649,10 +655,20 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
   }
 
   Future<void> _scan() async {
+    if (_scanning) return;
     final controller = _c;
     final raw = await widget.openScanner(context);
     if (raw == null || !mounted || !identical(controller, _c)) return;
-    final out = await controller.scan(raw, onTripId: widget.tripId);
+    setState(() {
+      _scanning = true;
+      _last = null;
+    });
+    final CrewScanOutcome out;
+    try {
+      out = await controller.scan(raw, onTripId: widget.tripId);
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
     if (!mounted || !identical(controller, _c)) return;
     _scanOwner = controller;
     if (out.pending) {
@@ -781,7 +797,9 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
                                       child: _BigTap(
                                         key: const Key('crew-scan'),
                                         icon: HugeIconsStroke.qrCode,
-                                        label: 'Scan a pass',
+                                        label: _scanning
+                                            ? 'Checking…'
+                                            : 'Scan a pass',
                                         filled:
                                             steps.isEmpty ||
                                             trip.status == 'BOARDING',
@@ -1232,7 +1250,7 @@ class _CrewScannerPageState extends State<_CrewScannerPage> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: const Text('Scan a boarding pass'),
+        title: const Text('Scan a pass or counter ticket'),
       ),
       body: MobileScanner(
         controller: _controller,

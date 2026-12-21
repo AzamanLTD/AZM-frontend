@@ -243,6 +243,7 @@ class _Page extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final list = ListView(
+      physics: onRefresh == null ? null : const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(16, 20, 16, bottomInset),
       children: children,
     );
@@ -876,7 +877,9 @@ class WorkToolsTab extends ConsumerWidget {
         false;
     return _Page(
       bottomInset: bottomInset,
-      onRefresh: stayTools
+      onRefresh: shopTools
+          ? () => refreshShopWork(context, access)
+          : stayTools
           ? () async {
               final now = DateTime.now();
               final day = frontDeskDayProvider(

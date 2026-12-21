@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/ride_crew_controller.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/marketplace/checkin_qr_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/ride_crew_service.dart';
@@ -74,6 +75,8 @@ class _Server {
     'bookingId': 'bk-1',
     'bookingRef': 'TRN-1A2B3C4D',
     'code': 'K7PQ2M',
+    'qr': 'AZT1.TRN-1A2B3C4D.K7PQ2M',
+    'status': 'CONFIRMED',
     'origin': 'Accra',
     'destination': 'Kumasi',
     'departureAt': '2026-12-24T06:00:00.000Z',
@@ -341,6 +344,27 @@ void main() {
       expect(map.totalFor(['1A', '1B']), isNull);
     });
 
+    test('a QR is kept only from a confirmed sale and for its own ticket', () {
+      CounterTicket read(Map<String, dynamic> change) =>
+          CounterTicket.fromJson({
+            ...server._ticket(['W1'], 'Esi'),
+            ...change,
+          });
+      expect(read({}).qr, 'AZT1.TRN-1A2B3C4D.K7PQ2M');
+      for (final change in <Map<String, dynamic>>[
+        {'qr': null},
+        {'qr': 'K7PQ2M'},
+        {'qr': 'AZT1.TRN-99999999.K7PQ2M'},
+        {'qr': 'AZT1.TRN-1A2B3C4D.AAAAAA'},
+        {'status': 'CANCELLED'},
+        {'status': null},
+      ]) {
+        final t = read(change);
+        expect(t.qr, isNull, reason: '$change');
+        expect(t.code, 'K7PQ2M');
+      }
+    });
+
     test('phone numbers follow the server', () {
       expect(ridePhoneOk('024 400 0111'), isTrue);
       expect(ridePhoneOk('+233244000111'), isTrue);
@@ -554,6 +578,11 @@ void main() {
       await tap(tester, 'live-cash-yes');
       expect(find.byKey(const ValueKey('live-sold')), findsOneWidget);
       expect(find.text('K7PQ2M'), findsOneWidget);
+      final qr = find.byKey(const ValueKey('live-ticket-qr'));
+      expect(
+        tester.widget<CheckInCode>(qr).payload,
+        'AZT1.TRN-1A2B3C4D.K7PQ2M',
+      );
       // Changing tab does not lose the ticket.
       await tap(tester, 'live-view-trip');
       await tap(tester, 'live-view-seats');
@@ -572,6 +601,7 @@ void main() {
       await tap(tester, 'live-cash-yes');
       expect(find.byKey(const ValueKey('live-unsure')), findsOneWidget);
       expect(find.byKey(const ValueKey('live-sold')), findsNothing);
+      expect(find.byKey(const ValueKey('live-ticket-qr')), findsNothing);
       expect(find.byKey(const ValueKey('live-cash')), findsNothing);
     });
 

@@ -11,6 +11,10 @@
 //     is sent: the right trip, a passenger on it, not boarded, not expired.
 //     The signature is the server's to check; a pass the server refuses later
 //     is taken off "boarded" and the conductor is told whom to check again.
+//   • A ticket sold at the counter (AZT1) boards only with a signal: this
+//     trip's list is read again from the server, for the workplace in use, and
+//     the ticket is sent only when it is on that list. Its code is a bearer
+//     secret, so it never joins the queue or the phone's copy.
 //   • What the server refuses is never retried: a tap that no longer fits
 //     (the coach already left) is dropped with a note; a pass already used
 //     counts as boarded. What never reached the server stays queued.
@@ -339,6 +343,7 @@ class RideCrewController extends StateNotifier<RideCrewState> {
 
   /// A scanned code, checked against today's list before anything is sent.
   Future<CrewScanOutcome> scan(String raw, {String? onTripId}) async {
+    if (isCounterTicket(raw)) return _boardCounterTicket(raw, onTripId);
     final parsed = parseCheckInScan(raw);
     if (parsed.kind != CheckInScanKind.transit) {
       return const CrewScanOutcome(false, 'This is not a boarding pass.');
@@ -400,6 +405,119 @@ class RideCrewController extends StateNotifier<RideCrewState> {
           .where((p) => p.bookingId == passenger.bookingId)
           .firstOrNull,
     );
+  }
+
+  /// A counter ticket: checked against this trip's list as the server has it
+  /// now, then sent once. Nothing is queued or tried again by itself.
+  Future<CrewScanOutcome> _boardCounterTicket(
+    String raw,
+    String? tripId,
+  ) async {
+    const changed = CrewScanOutcome(false, 'Workplace changed.');
+    final ticket = readCounterTicket(raw);
+    if (ticket == null) {
+      return const CrewScanOutcome(
+        false,
+        'This counter ticket cannot be read. Nobody was boarded.',
+      );
+    }
+    if (tripId == null || state.trip(tripId) == null) {
+      return const CrewScanOutcome(
+        false,
+        'Open the trip first, then scan the counter ticket.',
+      );
+    }
+    try {
+      final fresh = await _svc.trip(tripId);
+      if (!mounted) return changed;
+      final trip = _withQueue([fresh], state.queue).single;
+      state = state.copyWith(
+        offline: false,
+        trips: [for (final t in state.trips) t.id == tripId ? trip : t],
+      );
+      await _saveTrips();
+    } on RideCrewUnreachable {
+      if (!mounted) return changed;
+      state = state.copyWith(offline: true);
+      return const CrewScanOutcome(
+        false,
+        'The server could not be reached, and a counter ticket needs a signal. Nobody was boarded. Scan it again when you are connected.',
+      );
+    } on RideCrewRefused catch (e) {
+      if (!mounted) return changed;
+      return CrewScanOutcome(false, '${e.message} Nobody was boarded.');
+    }
+    if (!mounted) return changed;
+
+    CrewPassenger? find() => state
+        .trip(tripId)
+        ?.passengers
+        .where((p) => p.bookingRef.toUpperCase() == ticket.bookingRef)
+        .firstOrNull;
+    final passenger = find();
+    if (passenger == null) {
+      return const CrewScanOutcome(
+        false,
+        'This ticket is not on this trip\'s list. Nobody was boarded.',
+      );
+    }
+    if (passenger.boarded) {
+      return CrewScanOutcome(
+        false,
+        passenger.boardedHere
+            ? 'Already scanned on this phone, not confirmed yet: ${passenger.seatText}.'
+            : 'Already boarded: ${passenger.seatText}.',
+        passenger: passenger,
+      );
+    }
+    if (passenger.status != 'CONFIRMED') {
+      return CrewScanOutcome(
+        false,
+        'This booking is ${passenger.status.toLowerCase().replaceAll('_', ' ')}.',
+        passenger: passenger,
+      );
+    }
+
+    void markBoarded() => _setPassenger(
+      tripId,
+      passenger.bookingId,
+      (p) => p.copyWith(status: 'IN_PROGRESS', boardedHere: false),
+    );
+    try {
+      await _svc.boardCounterTicket(
+        bookingRef: ticket.bookingRef,
+        code: ticket.code,
+        bookingId: passenger.bookingId,
+        tripId: tripId,
+      );
+      if (!mounted) return changed;
+      markBoarded();
+      await _saveTrips();
+      if (!mounted) return changed;
+      return CrewScanOutcome.afterScan(find());
+    } on RideCrewUnreachable {
+      return CrewScanOutcome(
+        false,
+        'No clear answer from the server. Scan the same ticket again: it cannot be boarded twice.',
+        passenger: passenger,
+      );
+    } on RideCrewRefused catch (e) {
+      if (!mounted) return changed;
+      if (e.code == 'ALREADY_BOARDED') {
+        markBoarded();
+        await _saveTrips();
+        return CrewScanOutcome(
+          false,
+          'Already boarded: ${passenger.seatText}.',
+          passenger: passenger,
+        );
+      }
+      return CrewScanOutcome(
+        false,
+        '${e.message} Nobody was boarded.',
+        passenger: passenger,
+      );
+    }
   }
 
   /// Sends the queue in order. Stops at the first request that does not
@@ -537,4 +655,4 @@ final rideCrewProvider =
         }
       });
       return controller;
-    });
+    }, dependencies: [rideCrewServiceProvider, rideWorkplaceProvider]);

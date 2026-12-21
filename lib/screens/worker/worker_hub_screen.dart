@@ -585,6 +585,7 @@ class WorkToolsSection extends ConsumerWidget {
                   MaterialPageRoute<void>(
                     builder: (_) => ShopStaffOrdersScreen(
                       canWork: access.canWorkOrders,
+                      workplaceId: access.business.id,
                       storeName: access.business.businessName,
                     ),
                   ),

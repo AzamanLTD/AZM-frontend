@@ -184,13 +184,17 @@ class StaffEmpty extends StatelessWidget {
 /// they take one, a photo. It becomes a repair task for the room on the
 /// housekeeping board. Returns true when it was sent.
 Future<bool> showRoomProblemSheet(BuildContext context, StaffRoom room) async {
+  final scope = ProviderScope.containerOf(context, listen: false);
   final sent = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     shape: const ContinuousRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
     ),
-    builder: (_) => _ProblemSheet(room: room),
+    builder: (_) => UncontrolledProviderScope(
+      container: scope,
+      child: _ProblemSheet(room: room),
+    ),
   );
   if (sent == true && context.mounted) {
     showStaffNote(context, 'Sent. Room ${room.number} is on the repair list.');

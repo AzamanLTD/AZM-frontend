@@ -17,6 +17,9 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -181,13 +184,48 @@ Future<void> _pumpInvoice(
 
 // ── Business dashboard (verified USDC aggregates, authoritative GHS) ─────────
 
+class _OwnerClient extends ApiClient {
+  final calls = <String?>[];
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    calls.add(headers?['x-azaman-business']);
+    if (endpoint.contains('manifests')) {
+      return http.Response('{"success":true,"manifests":[]}', 200);
+    }
+    return http.Response(
+      '{"success":true,"overview":{"arrivalList":[{"id":"a","status":"CONFIRMED","room":{"id":"r","roomNumber":"204","status":"CLEANING"}},{"id":"b","status":"CONFIRMED","room":{"id":"s","roomNumber":"305","status":"AVAILABLE"}}],"departureList":[],"inHouseList":[]}}',
+      200,
+    );
+  }
+
+  @override
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) async {
+    calls.add(headers?['x-azaman-business']);
+    return http.Response('{"success":true}', 200);
+  }
+}
+
 class _FakeDashboardService extends BusinessService {
   _FakeDashboardService(this.stats, this.page);
+  bool failStats = false;
   final BusinessStats stats;
   final ProductPage page;
 
   @override
-  Future<BusinessStats> getBusinessStats() async => stats;
+  Future<BusinessStats> getBusinessStats() async {
+    if (failStats) throw StateError('No order data');
+    return stats;
+  }
 
   @override
   Future<ProductPage> getMyProducts({int limit = 20, String? cursor}) async =>
@@ -259,6 +297,8 @@ Future<void> _pumpDashboard(
   WidgetTester tester, {
   required FxRateSnapshot snapshot,
   BusinessStats? stats,
+  bool failStats = false,
+  _OwnerClient? client,
   String category = 'RETAIL',
   List<BusinessProduct> products = const [],
 }) async {
@@ -266,11 +306,15 @@ Future<void> _pumpDashboard(
     products: products,
     hasMore: false,
     nextCursor: null,
-  ));
+  ))..failStats = failStats;
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         fxRateProvider.overrideWith((ref) async => snapshot),
+        if (client != null) ...[
+          apiClientProvider.overrideWithValue(client),
+          activeWorkplaceProvider.overrideWith((ref) => 'other-job'),
+        ],
         myBusinessProvider.overrideWith(
           (ref) => _PresetBusinessNotifier(
             service,
@@ -289,6 +333,93 @@ Future<void> _pumpDashboard(
 }
 
 void main() {
+  testWidgets(
+    'an order outage keeps catalogue controls and never says no orders',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await _pumpDashboard(tester, snapshot: _freshSnapshot(), failStats: true);
+      await tester.pump();
+      expect(
+        find.text('Orders unavailable. Pull down to retry.'),
+        findsOneWidget,
+      );
+      expect(find.text('No orders yet.'), findsNothing);
+      expect(find.text('MY PRODUCTS'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'Ride opens manifests for the owner without switching the active job',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final api = _OwnerClient();
+      await _pumpDashboard(
+        tester,
+        snapshot: _freshSnapshot(),
+        category: 'LOGISTICS',
+        client: api,
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('dashboard-trips')));
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(api.calls, isNotEmpty);
+      expect(api.calls, everyElement('biz-001'));
+      final scope = ProviderScope.containerOf(
+        tester.element(
+          find.byType(BusinessDashboardScreen, skipOffstage: false),
+        ),
+      );
+      expect(scope.read(activeWorkplaceProvider), 'other-job');
+    },
+  );
+  testWidgets('Shop leads with one store order shortcut', (tester) async {
+    await _pumpDashboard(tester, snapshot: _freshSnapshot());
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('dashboard-store-orders')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.text('Store orders'), findsOneWidget);
+  });
+  testWidgets(
+    'the owner desk and its ID sheet stay on the hotel when Work selects a different employer',
+    (tester) async {
+      final client = _OwnerClient();
+      await _pumpDashboard(
+        tester,
+        snapshot: _freshSnapshot(),
+        category: 'HOSPITALITY',
+        client: client,
+      );
+      Future<void> settle() async {
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 60));
+        }
+      }
+
+      await settle();
+      expect(find.text('Check room readiness for 1 arrival'), findsOneWidget);
+      Future<void> press(String key) async {
+        final target = find.byKey(ValueKey(key));
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await settle();
+      }
+
+      await press('owner-front-desk');
+      expect(find.byKey(const ValueKey('stay-checkin-a')), findsNothing);
+      await press('stay-checkin-b');
+      await tester.enterText(
+        find.byKey(const Key('checkin-azm-id')),
+        'AZM-000000123',
+      );
+      await press('checkin-looked');
+      await press('checkin-by-id');
+      expect(client.calls.length, greaterThanOrEqualTo(4));
+      expect(client.calls, everyElement('biz-001'));
+    },
+  );
   testWidgets('Eat owners reach the catalogue from the service actions', (
     tester,
   ) async {

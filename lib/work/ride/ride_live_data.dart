@@ -31,6 +31,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/marketplace/experiences/transit/ride_crew_models.dart'
+    show readCounterTicket;
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart'
     show rideDayKey;
 import 'package:azaman/services/api_client.dart';
@@ -182,6 +184,7 @@ class CounterTicket {
     required this.origin,
     required this.destination,
     this.code,
+    this.qr,
     this.total,
     this.departureAt,
     this.buyerName,
@@ -189,6 +192,11 @@ class CounterTicket {
 
   final String bookingId, bookingRef, origin, destination;
   final String? code, buyerName;
+
+  /// What the ticket's QR holds, exactly as the server issued it. Null unless
+  /// the sale is confirmed and the QR names this ticket's own reference and
+  /// code: the phone never makes one up.
+  final String? qr;
   final List<String> seats;
   final int? total;
   final DateTime? departureAt;
@@ -199,10 +207,19 @@ class CounterTicket {
     if (id == null || ref == null) {
       throw const FormatException('The ticket is missing its reference.');
     }
+    final code = _text(j['code']);
+    final qr = _text(j['qr']);
+    final read = qr == null ? null : readCounterTicket(qr);
+    final qrOk =
+        j['status'] == 'CONFIRMED' &&
+        read != null &&
+        read.bookingRef == ref &&
+        read.code == code;
     return CounterTicket(
       bookingId: id,
       bookingRef: ref,
-      code: _text(j['code']),
+      code: code,
+      qr: qrOk ? qr : null,
       origin: _text(j['origin']) ?? '—',
       destination: _text(j['destination']) ?? '—',
       buyerName: _text(j['buyerName']),

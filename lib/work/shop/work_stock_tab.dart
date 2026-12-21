@@ -22,15 +22,28 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/work_ui.dart';
 
-final lowStockProvider = FutureProvider.autoDispose<List<StockItem>>(
-  (ref) => ref.watch(tillServiceProvider).lowStock(),
-);
+final lowStockProvider = FutureProvider.autoDispose
+    .family<List<StockItem>, String?>(
+      (ref, workplaceId) =>
+          ref.watch(tillServiceProvider(workplaceId)).lowStock(),
+    );
 
 class WorkStockTab extends ConsumerStatefulWidget {
-  const WorkStockTab({super.key, required this.tone, required this.canCount});
+  const WorkStockTab({
+    super.key,
+    required this.tone,
+    this.demo = false,
+    this.canLookup = true,
+    required this.canCount,
+    this.workplaceId,
+  });
   final WorkTone tone;
 
+  /// The store whose stock this is (BusinessProfile.id).
+  final String? workplaceId;
+
   /// retail.manage: may apply a count. Others send it to a manager.
+  final bool demo, canLookup;
   final bool canCount;
 
   @override
@@ -59,7 +72,9 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
       _found = null;
     });
     try {
-      final item = await ref.read(tillServiceProvider).lookup(code);
+      final item = await ref
+          .read(tillServiceProvider(widget.workplaceId))
+          .lookup(code);
       if (!mounted) return;
       setState(() {
         _found = item;
@@ -75,15 +90,22 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
   }
 
   Future<void> _adjust(StockItem item) async {
+    final store = widget.workplaceId;
+    final service = ref.read(tillServiceProvider(store));
     final saved = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) =>
-          _CountSheet(item: item, tone: widget.tone, canCount: widget.canCount),
+      builder: (_) => _CountSheet(
+        item: item,
+        service: service,
+        tone: widget.tone,
+        canCount: widget.canCount,
+      ),
     );
-    ref.invalidate(lowStockProvider);
-    if (saved != null && mounted) {
+    if (!mounted) return;
+    ref.invalidate(lowStockProvider(store));
+    if (saved != null) {
       setState(() => _found = null);
       ScaffoldMessenger.of(
         context,
@@ -94,7 +116,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    final low = ref.watch(lowStockProvider);
+    final low = ref.watch(lowStockProvider(widget.workplaceId));
     final lowCount = low.valueOrNull?.length;
 
     Widget seg(String label, bool isLow) {
@@ -137,12 +159,15 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
           child: Row(
             children: [
               seg('Low ${lowCount ?? '—'}', true),
-              seg('Count', false),
+              if (widget.canLookup && (widget.canCount || widget.demo))
+                seg('Count', false),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        if (_low) ...[
+        if (_low ||
+            !widget.canLookup ||
+            (!widget.canCount && !widget.demo)) ...[
           if (low.isLoading && !low.hasValue)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
@@ -169,7 +194,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
               _StockRow(
                 key: ValueKey('stock-row-${p.id}'),
                 item: p,
-                onTap: () => _adjust(p),
+                onTap: widget.canCount || widget.demo ? () => _adjust(p) : null,
               ),
         ] else ...[
           Row(
@@ -233,7 +258,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
 class _StockRow extends ConsumerWidget {
   const _StockRow({super.key, required this.item, required this.onTap});
   final StockItem item;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -324,10 +349,14 @@ class _StockRow extends ConsumerWidget {
 class _CountSheet extends ConsumerStatefulWidget {
   const _CountSheet({
     required this.item,
+    required this.service,
     required this.tone,
     required this.canCount,
   });
   final StockItem item;
+
+  /// The store the product was read from, kept while this is open.
+  final TillService service;
   final WorkTone tone;
   final bool canCount;
 
@@ -345,7 +374,7 @@ class _CountSheetState extends ConsumerState<_CountSheet> {
       _busy = true;
       _problem = null;
     });
-    final svc = ref.read(tillServiceProvider);
+    final svc = widget.service;
     try {
       if (widget.canCount) {
         final saved = await svc.setCount(widget.item.id, _n);

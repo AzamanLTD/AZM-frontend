@@ -25,9 +25,10 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/work_ui.dart';
 
-final _shelfProvider = FutureProvider.autoDispose
-    .family<List<TillProduct>, String>(
-      (ref, bizId) => ref.watch(tillServiceProvider).shelf(bizId),
+final workShelfProvider = FutureProvider.autoDispose
+    .family<List<TillProduct>, ({String bizId, String? workplaceId})>(
+      (ref, store) =>
+          ref.watch(tillServiceProvider(store.workplaceId)).shelf(store.bizId),
     );
 
 class WorkTillTab extends ConsumerStatefulWidget {
@@ -35,14 +36,20 @@ class WorkTillTab extends ConsumerStatefulWidget {
     super.key,
     required this.tone,
     required this.bizId,
+    this.workplaceId,
+    this.demo = false,
     this.scanner,
     this.poll = const Duration(seconds: 2),
   });
 
+  final bool demo;
   final WorkTone tone;
 
   /// The store's public id (BIZ-…), for the shelf read.
   final String bizId;
+
+  /// The same store's BusinessProfile.id, for the lookups and the sale.
+  final String? workplaceId;
 
   /// Replaces the camera page (tests): returns the code read.
   final Future<String?> Function(BuildContext context)? scanner;
@@ -67,7 +74,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
   }
 
   void _add(TillProduct p) {
-    final ok = ref.read(tillCartProvider.notifier).add(p);
+    final ok = ref.read(tillCartProvider(widget.workplaceId).notifier).add(p);
     if (ok) {
       HapticFeedback.selectionClick();
       _say(null);
@@ -90,7 +97,9 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
       return;
     }
     try {
-      final found = await ref.read(tillServiceProvider).lookup(text);
+      final found = await ref
+          .read(tillServiceProvider(widget.workplaceId))
+          .lookup(text);
       if (!mounted) return;
       if (found == null) {
         _say('No product in this store has the code $text.');
@@ -121,24 +130,35 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
   }
 
   Future<void> _charge() async {
-    final cart = ref.read(tillCartProvider);
+    final store = widget.workplaceId;
+    final cart = ref.read(tillCartProvider(store));
     if (cart.isEmpty) return;
+    final service = ref.read(tillServiceProvider(store));
     final done = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (_) =>
-          _TenderSheet(tone: widget.tone, cart: cart, poll: widget.poll),
+      builder: (_) => _TenderSheet(
+        demo: widget.demo,
+        tone: widget.tone,
+        service: service,
+        cart: cart,
+        poll: widget.poll,
+      ),
     );
-    if (done == true) ref.read(tillCartProvider.notifier).clear();
+    if (done == true && mounted) {
+      ref.read(tillCartProvider(store).notifier).clear();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    final shelf = ref.watch(_shelfProvider(widget.bizId));
-    final cart = ref.watch(tillCartProvider);
+    final shelf = ref.watch(
+      workShelfProvider((bizId: widget.bizId, workplaceId: widget.workplaceId)),
+    );
+    final cart = ref.watch(tillCartProvider(widget.workplaceId));
     final words = _search.text.trim().toLowerCase();
 
     final tiles = shelf.valueOrNull ?? const <TillProduct>[];
@@ -265,7 +285,14 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
             ],
           ),
         const SizedBox(height: 16),
-        _Basket(cart: cart, tone: widget.tone, onCharge: _charge),
+        _Basket(
+          cart: cart,
+          onChange: ref
+              .read(tillCartProvider(widget.workplaceId).notifier)
+              .change,
+          tone: widget.tone,
+          onCharge: _charge,
+        ),
       ],
     );
   }
@@ -333,17 +360,18 @@ class _Tile extends ConsumerWidget {
 class _Basket extends ConsumerWidget {
   const _Basket({
     required this.cart,
+    required this.onChange,
     required this.tone,
     required this.onCharge,
   });
   final TillCartState cart;
+  final void Function(TillProduct product, int by) onChange;
   final WorkTone tone;
   final VoidCallback onCharge;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
-    final notifier = ref.read(tillCartProvider.notifier);
 
     Widget step(IconData icon, String key, VoidCallback f) => SizedBox(
       width: 40,
@@ -419,12 +447,12 @@ class _Basket extends ConsumerWidget {
                     step(
                       HugeIconsStroke.minusSign,
                       'till-minus-${l.product.id}',
-                      () => notifier.change(l.product, -1),
+                      () => onChange(l.product, -1),
                     ),
                     step(
                       HugeIconsStroke.plusSign,
                       'till-plus-${l.product.id}',
-                      () => notifier.change(l.product, 1),
+                      () => onChange(l.product, 1),
                     ),
                   ],
                 ),
@@ -466,12 +494,18 @@ class _Basket extends ConsumerWidget {
 enum _Stage { choose, cash, phone, waiting, receipt }
 
 class _TenderSheet extends ConsumerStatefulWidget {
+  final bool demo;
   const _TenderSheet({
+    required this.demo,
     required this.tone,
+    required this.service,
     required this.cart,
     required this.poll,
   });
   final WorkTone tone;
+
+  /// The till of the store the basket was filled at, kept while this is open.
+  final TillService service;
   final TillCartState cart;
   final Duration poll;
 
@@ -480,6 +514,7 @@ class _TenderSheet extends ConsumerStatefulWidget {
 }
 
 class _TenderSheetState extends ConsumerState<_TenderSheet> {
+  late Future<bool> _cashAvailable = widget.service.canRecordCash();
   _Stage _stage = _Stage.choose;
   final _given = TextEditingController();
   final _phone = TextEditingController();
@@ -519,15 +554,18 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
     });
     try {
       // Same sale, same key: a retry never records the sale twice.
-      final r = await ref
-          .read(tillServiceProvider)
-          .cash(lines: widget.cart.lines, given: given, key: '$_saleKey-cash');
+      final r = await widget.service.cash(
+        lines: widget.cart.lines,
+        given: given,
+        key: '$_saleKey-cash',
+      );
       HapticFeedback.mediumImpact();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _receipt = r;
           _stage = _Stage.receipt;
         });
+      }
     } catch (e) {
       if (mounted) setState(() => _problem = tillErrorText(e));
     } finally {
@@ -552,14 +590,12 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
       _problem = null;
     });
     try {
-      final i = await ref
-          .read(tillServiceProvider)
-          .startIntent(
-            lines: widget.cart.lines,
-            method: method,
-            phone: phone,
-            key: '$_saleKey-${method.toLowerCase()}',
-          );
+      final i = await widget.service.startIntent(
+        lines: widget.cart.lines,
+        method: method,
+        phone: phone,
+        key: '$_saleKey-${method.toLowerCase()}',
+      );
       if (!mounted) return;
       setState(() {
         _intent = i;
@@ -578,7 +614,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
     final i = _intent;
     if (i == null || !i.waiting) return;
     try {
-      final next = await ref.read(tillServiceProvider).intent(i.id);
+      final next = await widget.service.intent(i.id);
       if (!mounted) return;
       if (next.paid) {
         _timer?.cancel();
@@ -611,7 +647,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
     if (i == null) return;
     setState(() => _busy = true);
     try {
-      await ref.read(tillServiceProvider).cancelIntent(i.id);
+      await widget.service.cancelIntent(i.id);
       _timer?.cancel();
       if (mounted) {
         setState(() {
@@ -631,7 +667,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
     final i = _intent;
     if (i == null) return;
     try {
-      await ref.read(tillServiceProvider).resendIntent(i.id);
+      await widget.service.resendIntent(i.id);
       if (mounted) setState(() => _problem = 'Prompt sent again.');
     } catch (e) {
       if (mounted) setState(() => _problem = tillErrorText(e));
@@ -683,6 +719,55 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
     Widget body;
     switch (_stage) {
       case _Stage.choose:
+        if (!widget.demo) {
+          body = FutureBuilder<bool>(
+            future: _cashAvailable,
+            builder: (context, state) {
+              if (state.connectionState != ConnectionState.done) {
+                return const Text('Checking this till...');
+              }
+              if (state.data != true) {
+                return Column(
+                  children: [
+                    Text(
+                      state.hasError
+                          ? 'Could not check this till.'
+                          : 'Cash sales are unavailable at this till.',
+                    ),
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _cashAvailable = widget.service.canRecordCash();
+                      }),
+                      child: const Text('Check again'),
+                    ),
+                  ],
+                );
+              }
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      method(
+                        'tender-cash',
+                        HugeIconsStroke.money01,
+                        'Cash',
+                        () => setState(() {
+                          _problem = null;
+                          _stage = _Stage.cash;
+                        }),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Record cash received at the counter. No money moves in Azaman.',
+                  ),
+                ],
+              );
+            },
+          );
+          break;
+        }
         body = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

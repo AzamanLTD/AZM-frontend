@@ -3,9 +3,13 @@
 // The Shop Work tab: Till, Stock and Pickups, shown by the member's rights. A
 // role with more than one gets a switch; a role with one sees just that. The
 // rest of the role's tools sit below, as before.
+//
+// Every view acts for the store the rights were read for, and is rebuilt from
+// nothing when that store changes: no basket, list or message carries over.
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/config.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
@@ -14,6 +18,35 @@ import 'package:azaman/work/shop/work_pickups_tab.dart';
 import 'package:azaman/work/shop/work_stock_tab.dart';
 import 'package:azaman/work/shop/work_till_tab.dart';
 import 'package:azaman/work/work_ui.dart';
+
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
+
+/// Only refresh data already opened for this shop. Keep any basket intact.
+Future<void> refreshShopWork(BuildContext context, StaffAccess access) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final store = access.business.id;
+  final shelf = workShelfProvider((
+    bizId: access.business.bizId,
+    workplaceId: store,
+  ));
+  final low = lowStockProvider(store);
+  final open = staffShopOrdersProvider(store);
+  final done = staffDoneShopOrdersProvider(store);
+  try {
+    await Future.wait<Object?>([
+      if (access.canUseTill && container.exists(shelf))
+        container.refresh(shelf.future),
+      if (access.canViewStock && container.exists(low))
+        container.refresh(low.future),
+      if (access.canSeeOrders && container.exists(open))
+        container.refresh(open.future),
+      if (access.canSeeOrders && container.exists(done))
+        container.refresh(done.future),
+    ]);
+  } catch (_) {
+    // The active station shows the failure and its retry action.
+  }
+}
 
 enum ShopView { till, stock, pickups }
 
@@ -36,10 +69,23 @@ class _WorkShopSectionState extends ConsumerState<WorkShopSection> {
   late ShopView _view = shopViewsFor(widget.access).first;
 
   @override
+  void didUpdateWidget(WorkShopSection old) {
+    super.didUpdateWidget(old);
+    final views = shopViewsFor(widget.access);
+    final moved = old.access.business.id != widget.access.business.id;
+    // The new store, or changed rights, may not include the open view.
+    if (views.isNotEmpty && (moved || !views.contains(_view))) {
+      _view = views.first;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final a = widget.access;
     final views = shopViewsFor(a);
+    if (views.isEmpty) return const SizedBox.shrink();
+    final store = a.business.id;
 
     Widget seg(ShopView v, String label) => Expanded(
       child: GestureDetector(
@@ -89,14 +135,23 @@ class _WorkShopSectionState extends ConsumerState<WorkShopSection> {
           ),
         switch (_view) {
           ShopView.till => WorkTillTab(
+            key: ValueKey('till-$store'),
+            workplaceId: store,
             tone: widget.tone,
             bizId: a.business.bizId,
+            demo: AppConfig.demoMode,
           ),
           ShopView.stock => WorkStockTab(
+            key: ValueKey('stock-$store'),
+            workplaceId: store,
             tone: widget.tone,
             canCount: a.canCountStock,
+            demo: AppConfig.demoMode,
+            canLookup: a.can("orders.view"),
           ),
           ShopView.pickups => WorkPickupsTab(
+            key: ValueKey('pickups-$store'),
+            workplaceId: store,
             tone: widget.tone,
             canWork: a.canWorkOrders,
           ),

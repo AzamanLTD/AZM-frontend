@@ -27,7 +27,13 @@ import 'package:azaman/providers/currency_provider.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
-import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
+import 'package:azaman/services/hotel_staff_service.dart';
+import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/ride_crew_service.dart';
+import 'package:azaman/screens/marketplace/ride_crew_screen.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:go_router/go_router.dart';
 import 'package:azaman/photo_studio/photo_studio.dart';
 import 'package:azaman/services/business_service.dart';
@@ -47,6 +53,14 @@ const _kKybTypes = <String, String>{
   'SELFIE_WITH_ID': 'Selfie with ID',
   'OTHER': 'Other',
 };
+
+final ownerDeskProvider = FutureProvider.autoDispose
+    .family<FrontDeskDay, String>(
+      (ref, id) => HotelStaffService(
+        ref.watch(apiClientProvider),
+        workplaceId: id,
+      ).frontDesk(DateUtils.dateOnly(DateTime.now())),
+    );
 
 class BusinessDashboardScreen extends ConsumerStatefulWidget {
   /// Test seam: defaults to the real service; tests inject a subclass
@@ -80,6 +94,8 @@ class _BusinessDashboardScreenState
   BusinessStats? _stats;
   List<BusinessProduct> _products = const [];
   bool _loading = true;
+  bool _productsFailed = false;
+  int _request = 0;
 
   @override
   void initState() {
@@ -93,20 +109,29 @@ class _BusinessDashboardScreenState
   }
 
   Future<void> _loadDashboard() async {
-    try {
-      final results = await Future.wait([
-        _service.getBusinessStats(),
-        _service.getMyProducts(),
-      ]);
-      if (!mounted) return;
-      setState(() {
-        _stats = results[0] as BusinessStats;
-        _products = (results[1] as ProductPage).products;
-        _loading = false;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _loading = false);
+    if (!mounted) return;
+    final request = ++_request;
+    final profile = ref.read(myBusinessProvider).profile;
+    if (profile?.category == 'HOSPITALITY' || profile?.category == 'HOTEL') {
+      ref.invalidate(ownerDeskProvider(profile!.id));
     }
+    BusinessStats? stats;
+    ProductPage? page;
+    await Future.wait<void>([
+      _service.getBusinessStats().then<void>((value) {
+        stats = value;
+      }, onError: (Object _) {}),
+      _service.getMyProducts().then<void>((value) {
+        page = value;
+      }, onError: (Object _) {}),
+    ]);
+    if (!mounted || request != _request) return;
+    setState(() {
+      _stats = stats;
+      _products = page?.products ?? const [];
+      _productsFailed = page == null;
+      _loading = false;
+    });
   }
 
   @override
@@ -130,6 +155,11 @@ class _BusinessDashboardScreenState
     }
 
     final profile = myBiz.profile;
+    final stay =
+        profile?.category == "HOSPITALITY" || profile?.category == "HOTEL";
+    final ride =
+        profile?.category == 'LOGISTICS' || profile?.category == 'TRANSIT';
+    final shop = profile?.category == 'RETAIL';
     final eat =
         profile?.category == 'FOOD_BEVERAGE' ||
         profile?.category == 'RESTAURANT';
@@ -171,6 +201,43 @@ class _BusinessDashboardScreenState
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (!profile.isKybVerified) _kybBanner(colors, profile),
+                    if (ride || shop) ...[
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: ride
+                              ? const Color(0xff123856)
+                              : const Color(0xff533651),
+                          borderRadius: BorderRadius.circular(26),
+                        ),
+                        child: WorkHeaderArt(
+                          title: ride ? 'Departures' : 'Shop floor',
+                          caption: ride
+                              ? 'Trip operations'
+                              : 'Pickup and delivery',
+                          compact: true,
+                          asset: ride
+                              ? 'assets/visual/vehicles/ride_station.webp'
+                              : 'assets/render/shop/store.webp',
+                          motifs: ride
+                              ? const [
+                                  HugeIconsStroke.bus01,
+                                  HugeIconsStroke.ticket01,
+                                ]
+                              : const [
+                                  HugeIconsStroke.store01,
+                                  HugeIconsStroke.shoppingBag01,
+                                  HugeIconsStroke.package,
+                                ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      _ownerOperations(colors, profile, ride: ride),
+                      const SizedBox(height: 16),
+                    ],
+                    if (stay) ...[
+                      _ownerDesk(colors, profile),
+                      const SizedBox(height: 20),
+                    ],
                     if (eat) ...[
                       DecoratedBox(
                         decoration: BoxDecoration(
@@ -187,19 +254,18 @@ class _BusinessDashboardScreenState
                       const SizedBox(height: 16),
                       _quickActions(colors, profile),
                       const SizedBox(height: 20),
-                      _recentOrders(colors),
+                      _recentOrders(colors, profile),
                       const SizedBox(height: 20),
                     ],
                     if (_stats != null) _revenueChart(colors),
                     if (_stats != null) const SizedBox(height: 20),
                     _statsGrid(colors),
                     const SizedBox(height: 20),
-                    _workerTiles(colors),
-                    const SizedBox(height: 20),
+
                     if (!eat) ...[
                       _quickActions(colors, profile),
                       const SizedBox(height: 20),
-                      _recentOrders(colors),
+                      _recentOrders(colors, profile),
                       const SizedBox(height: 20),
                     ],
                     KeyedSubtree(
@@ -214,85 +280,142 @@ class _BusinessDashboardScreenState
     );
   }
 
-  Widget _workerTiles(AzamanColors colors) {
-    return Consumer(
-      builder: (context, ref, _) {
-        final dashAsync = ref.watch(workerDashboardProvider);
-        return dashAsync.when(
-          loading: () => const SizedBox.shrink(),
-          error: (_, __) => const SizedBox.shrink(),
-          data: (dash) {
-            if (dash?.employee == null) return const SizedBox.shrink();
-            return Row(
-              children: [
-                Expanded(
-                  child: _miniStat(
-                    colors,
-                    'Accrued',
-                    dash!.salaryInfo?.netAccrued.toStringAsFixed(0) ?? "0",
-                    Icons.savings,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _miniStat(
-                    colors,
-                    'EWA',
-                    dash.ewaAvailable.toStringAsFixed(0),
-                    Icons.bolt,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _miniStat(
-                    colors,
-                    'Next',
-                    dash.nextShift != null
-                        ? '${dash.nextShift!.startTime.difference(DateTime.now()).inHours}h'
-                        : '—',
-                    Icons.schedule,
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
+  Widget _ownerOperations(
+    AzamanColors colors,
+    BusinessProfile profile, {
+    required bool ride,
+  }) {
+    final stats = _stats;
+    final detail = ride
+        ? 'Passenger lists and boarding'
+        : stats == null
+        ? 'Pickup and delivery'
+        : '${stats.pendingOrders} pending / ${stats.disputedOrders} disputed';
+    return Material(
+      color: colors.card,
+      borderRadius: BorderRadius.circular(20),
+      child: ListTile(
+        key: ValueKey(ride ? 'dashboard-trips' : 'dashboard-store-orders'),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        leading: Icon(
+          ride ? HugeIconsStroke.bus01 : HugeIconsStroke.shoppingBag01,
+          color: colors.textPrimary,
+        ),
+        title: Text(
+          ride ? "Today's trips" : 'Store orders',
+          style: TextStyle(
+            color: colors.textPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        subtitle: Text(detail, style: TextStyle(color: colors.textSecondary)),
+        trailing: Icon(HugeIconsStroke.arrowRight01, color: colors.textPrimary),
+        onTap: () async {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ride
+                  ? ProviderScope(
+                      overrides: [
+                        rideWorkplaceProvider.overrideWithValue(profile.id),
+                        rideCrewServiceProvider.overrideWith(
+                          (ref) => RideCrewService(
+                            ref.watch(apiClientProvider),
+                            workplaceId: profile.id,
+                          ),
+                        ),
+                      ],
+                      child: const RideCrewScreen(),
+                    )
+                  : ShopStaffOrdersScreen(
+                      canWork: true,
+                      workplaceId: profile.id,
+                      storeName: profile.businessName,
+                    ),
+            ),
+          );
+          if (mounted && !ride) await _loadDashboard();
+        },
+      ),
     );
   }
 
-  Widget _miniStat(
-    AzamanColors colors,
-    String label,
-    String value,
-    IconData icon,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.border, width: 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, color: colors.accent, size: 16),
-          const SizedBox(height: 6),
-          Text(
-            value,
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
+  Widget _ownerDesk(AzamanColors colors, BusinessProfile profile) {
+    final id = profile.id;
+    final desk = ref.watch(ownerDeskProvider(id));
+    final day = desk.asData?.value;
+    final blocked = day?.arrivals
+        .where((s) => s.room?.status != 'AVAILABLE')
+        .length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: const Color(0xff102f34),
+            borderRadius: BorderRadius.circular(26),
+          ),
+          child: WorkHeaderArt(
+            title: 'Front desk',
+            caption: day == null
+                ? profile.businessName
+                : '${day.arrivals.length} arriving / ${day.departures.length} leaving',
+            asset: 'facade',
+            hotel: true,
+            compact: true,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Material(
+          color: colors.card,
+          borderRadius: BorderRadius.circular(20),
+          child: ListTile(
+            key: const ValueKey('owner-front-desk'),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
             ),
+            leading: Icon(HugeIconsStroke.hotel01, color: colors.textPrimary),
+            title: Text(
+              'Arrivals and departures',
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            subtitle: Text(
+              desk.hasError
+                  ? 'Could not load the desk. Open to retry.'
+                  : day == null
+                  ? 'Checking rooms...'
+                  : blocked == 0
+                  ? 'Ready rooms: ${day.freeRooms ?? "\u2014"}'
+                  : 'Check room readiness for $blocked ${blocked == 1 ? "arrival" : "arrivals"}',
+              style: TextStyle(color: colors.textSecondary),
+            ),
+            trailing: Icon(
+              HugeIconsStroke.arrowRight01,
+              color: colors.textPrimary,
+            ),
+            onTap: () async {
+              await Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ProviderScope(
+                    overrides: [
+                      hotelStaffServiceProvider.overrideWith(
+                        (ref) => HotelStaffService(
+                          ref.watch(apiClientProvider),
+                          workplaceId: id,
+                        ),
+                      ),
+                    ],
+                    child: const FrontDeskScreen(),
+                  ),
+                ),
+              );
+              if (mounted) ref.invalidate(ownerDeskProvider(id));
+            },
           ),
-          Text(
-            label,
-            style: TextStyle(color: colors.textTertiary, fontSize: 10),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -383,13 +506,13 @@ class _BusinessDashboardScreenState
     final cards = [
       _StatData(
         'Total Orders',
-        '${s?.totalOrders ?? 0}',
+        s?.totalOrders.toString() ?? '\u2014',
         Icons.shopping_bag_outlined,
         colors.accent,
       ),
       _StatData(
         'Completed',
-        '${s?.completedOrders ?? 0}',
+        s?.completedOrders.toString() ?? '\u2014',
         Icons.check_circle_outline,
         colors.success,
       ),
@@ -486,7 +609,8 @@ class _BusinessDashboardScreenState
         // NEW-A: canonical business profile route.
         () => context.push(AzRoutes.businessProfile(profile.bizId)),
       ),
-      ('Submit KYB', Icons.shield_outlined, _openKybSheet),
+      if (!profile.isKybVerified)
+        ('Submit KYB', Icons.shield_outlined, _openKybSheet),
       (
         'My Products',
         Icons.storefront_outlined,
@@ -501,16 +625,11 @@ class _BusinessDashboardScreenState
           }
         },
       ),
-      (
-        'Check-In',
-        Icons.qr_code_scanner,
-        () => context.push('/marketplace/business/checkin'),
-      ),
-      if (profile.category == 'TRANSIT' || profile.category == 'LOGISTICS')
+      if (profile.category != 'RETAIL' && profile.category != 'FUEL')
         (
-          'Today\'s trips',
-          Icons.directions_bus_outlined,
-          () => context.push('/marketplace/business/trips'),
+          'Check-In',
+          Icons.qr_code_scanner,
+          () => context.push('/marketplace/business/checkin'),
         ),
     ];
     return Wrap(
@@ -560,7 +679,7 @@ class _BusinessDashboardScreenState
     );
   }
 
-  Widget _recentOrders(AzamanColors colors) {
+  Widget _recentOrders(AzamanColors colors, BusinessProfile profile) {
     final orders = _stats?.recentOrders ?? const [];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -579,37 +698,50 @@ class _BusinessDashboardScreenState
               ),
             ),
             // Pickup and delivery: pack, hand over with the customer's code.
-            InkWell(
-              key: const ValueKey('dashboard-store-orders'),
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const ShopStaffOrdersScreen(canWork: true),
+            if (profile.category != 'RETAIL' &&
+                profile.category != 'HOSPITALITY' &&
+                profile.category != 'HOTEL' &&
+                profile.category != 'LOGISTICS' &&
+                profile.category != 'TRANSIT' &&
+                profile.category != 'FUEL')
+              InkWell(
+                key: const ValueKey('dashboard-store-orders'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ShopStaffOrdersScreen(
+                      canWork: true,
+                      workplaceId: profile.id,
+                      storeName: profile.businessName,
+                    ),
+                  ),
                 ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Store orders',
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Store orders',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 2),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: colors.textPrimary,
-                    ),
-                  ],
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: colors.textPrimary,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
           ],
         ),
         const SizedBox(height: 8),
@@ -622,7 +754,9 @@ class _BusinessDashboardScreenState
               border: Border.all(color: colors.divider),
             ),
             child: Text(
-              'No orders yet.',
+              _stats == null
+                  ? 'Orders unavailable. Pull down to retry.'
+                  : 'No orders yet.',
               style: TextStyle(color: colors.textTertiary, fontSize: 13),
             ),
           )
@@ -744,7 +878,7 @@ class _BusinessDashboardScreenState
           const SizedBox(height: 4),
           Text(
             '${approx ? '${MerchantCedi.approxSign} ' : ''}GH₵  ·  completed orders, last 7 days',
-            style: TextStyle(color: colors.textTertiary, fontSize: 11),
+            style: TextStyle(color: colors.textSecondary, fontSize: 11),
           ),
           const SizedBox(height: 16),
           if (unavailable)
@@ -752,7 +886,7 @@ class _BusinessDashboardScreenState
               padding: const EdgeInsets.symmetric(vertical: 24),
               child: Text(
                 '${MerchantCedi.dash}  ${MerchantCedi.rateUnavailable}',
-                style: TextStyle(color: colors.textTertiary, fontSize: 13),
+                style: TextStyle(color: colors.textSecondary, fontSize: 13),
               ),
             )
           else
@@ -784,7 +918,7 @@ class _BusinessDashboardScreenState
                         getTitlesWidget: (value, meta) => Text(
                           AzMoney.amount(value, decimals: 0),
                           style: TextStyle(
-                            color: colors.textTertiary,
+                            color: colors.textSecondary,
                             fontSize: 10,
                           ),
                         ),
@@ -804,7 +938,7 @@ class _BusinessDashboardScreenState
                           return Text(
                             series[i].label,
                             style: TextStyle(
-                              color: colors.textTertiary,
+                              color: colors.textSecondary,
                               fontSize: 9,
                             ),
                           );
@@ -814,10 +948,11 @@ class _BusinessDashboardScreenState
                   ),
                   barTouchData: BarTouchData(
                     touchTooltipData: BarTouchTooltipData(
+                      getTooltipColor: (_) => colors.textPrimary,
                       getTooltipItem: (group, _, rod, __) => BarTooltipItem(
                         days[group.x].text,
                         TextStyle(
-                          color: colors.isDark ? Colors.black : Colors.white,
+                          color: colors.background,
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
@@ -871,7 +1006,9 @@ class _BusinessDashboardScreenState
               border: Border.all(color: colors.divider),
             ),
             child: Text(
-              'No products yet. Tap “Add” to create one.',
+              _productsFailed
+                  ? 'Products unavailable. Pull down to retry.'
+                  : 'No products yet. Tap “Add” to create one.',
               style: TextStyle(color: colors.textTertiary, fontSize: 13),
             ),
           )
