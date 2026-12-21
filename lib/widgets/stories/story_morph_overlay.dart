@@ -54,9 +54,15 @@ class StoryMorphLayout {
 
   /// Chat: the row pads 20 either side, rings 64 wide, 14 apart.
   static const StoryMorphLayout chat = StoryMorphLayout(
-    rowInset: AzSpace.xl,
-    rowPitch: StoryRailMetrics.ring + (AzSpace.lg - 2),
-    ringTop: StoryRailMetrics.verticalPad,
+    rowInset:
+        AzSpace.xl + StoryRailMetrics.portrait / 2 - StoryRailMetrics.ring / 2,
+    rowPitch: StoryRailMetrics.pitch,
+    ringTop:
+        (StoryRailMetrics.height -
+            StoryRailMetrics.card +
+            StoryRailMetrics.portrait -
+            StoryRailMetrics.ring) /
+        2,
   );
 
   /// Marketplace: the row pads 16, each item is a 68 wide column holding the
@@ -114,7 +120,7 @@ class StoryMorphItem {
 abstract final class StoryMorphGeometry {
   /// The open row: item k (k = 0 is "My story"; k = i + 1 is story group i).
   static const double rowInset = AzSpace.xl;
-  static const double rowPitch = StoryRailMetrics.ring + (AzSpace.lg - 2);
+  static const double rowPitch = StoryRailMetrics.pitch;
 
   static Offset rowCentre(int k, {double scrollX = 0}) =>
       StoryMorphLayout.chat.rowCentre(k, scrollX: scrollX);
@@ -341,6 +347,20 @@ class StoryMorphOverlay extends ConsumerWidget {
                 t,
               )!;
               final opacity = item.fades ? t * t : 1.0;
+              if (items == null) {
+                return Positioned(
+                  left: centre.dx - 15,
+                  top: centre.dy - 15,
+                  child: Opacity(
+                    opacity: opacity,
+                    child: StoryPreviewCard(
+                      group: k == 0 ? null : groups[k - 1],
+                      myAvatar: myAvatar,
+                      progress: t,
+                    ),
+                  ),
+                );
+              }
               final labelOpacity = StoryMorphGeometry.rowLabelOpacity(p);
               return Positioned(
                 left: centre.dx - StoryRailMetrics.ring / 2,
