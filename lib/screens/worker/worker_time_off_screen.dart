@@ -123,6 +123,9 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
     });
     final colors = ref.watch(themeProvider).colors;
     final timeOffAsync = ref.watch(myTimeOffProvider);
+    final employer = ref.watch(activeWorkplaceProvider) == null
+        ? null
+        : ref.watch(currentWorkplaceProvider)?.businessName;
 
     return Scaffold(
       backgroundColor: colors.scaffoldBackground,
@@ -157,13 +160,23 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                if (employer != null && employer.isNotEmpty) ...[
+                  Text(
+                    'Request for $employer',
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
                 // Type dropdown
                 DropdownButtonFormField<TimeOffType>(
                   initialValue: _selectedType,
                   decoration: InputDecoration(
-                    labelText: 'Type',
+                    labelText: 'Type of leave',
                     labelStyle: TextStyle(
-                      color: colors.textTertiary,
+                      color: colors.textSecondary,
                       fontSize: 12,
                     ),
                     filled: true,
@@ -175,7 +188,12 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
                   ),
                   items: TimeOffType.values
                       .map(
-                        (t) => DropdownMenuItem(value: t, child: Text(t.name)),
+                        (t) => DropdownMenuItem(
+                          value: t,
+                          child: Text(
+                            t.name[0].toUpperCase() + t.name.substring(1),
+                          ),
+                        ),
                       )
                       .toList(),
                   onChanged: _submitting
@@ -188,6 +206,7 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(48, 52),
+                      foregroundColor: colors.textPrimary,
                     ),
                     onPressed: _submitting ? null : _pickDates,
                     child: Text(
@@ -208,7 +227,7 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
                   decoration: InputDecoration(
                     hintText: 'Reason (optional)',
                     hintStyle: TextStyle(
-                      color: colors.textTertiary,
+                      color: colors.textSecondary,
                       fontSize: 13,
                     ),
                     filled: true,
@@ -229,7 +248,7 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
                         : _submitRequest,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: colors.accent,
-                      foregroundColor: Colors.black,
+                      foregroundColor: colors.onAccent,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -282,7 +301,7 @@ class _WorkerTimeOffScreenState extends ConsumerState<WorkerTimeOffScreen> {
                     child: Text(
                       'No requests yet',
                       style: TextStyle(
-                        color: colors.textTertiary,
+                        color: colors.textSecondary,
                         fontSize: 14,
                       ),
                     ),
@@ -366,7 +385,7 @@ class _TimeOffTile extends StatelessWidget {
                     request.reason!,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: colors.textTertiary, fontSize: 11),
+                    style: TextStyle(color: colors.textSecondary, fontSize: 11),
                   ),
               ],
             ),

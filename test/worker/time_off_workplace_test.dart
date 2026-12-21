@@ -46,7 +46,17 @@ void main() {
         SharedPreferences.setMockInitialValues({});
         final api = _Jobs()..confirm = confirmed;
         final c = ProviderContainer(
-          overrides: [apiClientProvider.overrideWithValue(api)],
+          overrides: [
+            apiClientProvider.overrideWithValue(api),
+            currentWorkplaceProvider.overrideWithValue(
+              const Workplace(
+                id: "west",
+                businessName: "West Lodge",
+                vertical: "HOSPITALITY",
+                roleLabel: "Receptionist",
+              ),
+            ),
+          ],
         );
         addTearDown(c.dispose);
         c.read(activeWorkplaceProvider.notifier).state = 'west';
@@ -57,6 +67,7 @@ void main() {
           ),
         );
         await t.pumpAndSettle();
+        expect(find.text('Request for West Lodge'), findsOneWidget);
         final submit = find.widgetWithText(ElevatedButton, 'Submit Request');
         expect(t.widget<ElevatedButton>(submit).onPressed, isNull);
         await t.tap(find.text('Choose days off'));
