@@ -126,6 +126,8 @@ Future<ProviderContainer> _pumpHome(
 
   final container = ProviderContainer(
     overrides: [
+      // Exercise the retained full-edition card deck.
+      homeExternalRecordsProvider.overrideWithValue(false),
       unlockedMoneyAccess(),
       themeProvider.overrideWith((ref) => themeProviderInstance),
       authProvider.overrideWith((ref) => AuthProvider()),

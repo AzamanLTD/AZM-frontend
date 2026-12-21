@@ -53,6 +53,7 @@ Future<void> _loadFonts() async {
 
 Future<ProviderContainer> _pumpHome(
   WidgetTester tester, {
+  bool legacyDeck = true,
   AzamanTheme theme = AzamanTheme.light,
 }) async {
   SharedPreferences.setMockInitialValues({
@@ -63,6 +64,7 @@ Future<ProviderContainer> _pumpHome(
   await tester.binding.setSurfaceSize(_surfaceSize);
   final container = ProviderContainer(
     overrides: [
+      if (legacyDeck) homeExternalRecordsProvider.overrideWithValue(false),
       authProvider.overrideWith((ref) => AuthProvider()),
       // These suites are about the card itself, so money is unlocked; the
       // privacy gate has its own suites and stays locked by default.
@@ -80,9 +82,9 @@ Future<ProviderContainer> _pumpHome(
       container: container,
       child: MaterialApp(
         theme: ThemeProvider.getThemeData(theme),
-        home: MediaQuery(
-          data: const MediaQueryData(size: _surfaceSize),
-          child: const Scaffold(body: AzamanHomePage()),
+        home: const MediaQuery(
+          data: MediaQueryData(size: _surfaceSize),
+          child: Scaffold(body: AzamanHomePage()),
         ),
       ),
     ),
@@ -94,6 +96,23 @@ Future<ProviderContainer> _pumpHome(
 }
 
 void main() {
+  testWidgets(
+    'launch Home shows records without a balance, card transfer or Visa',
+    (tester) async {
+      await _pumpHome(tester, legacyDeck: false);
+      expect(find.text('Payment records'), findsOneWidget);
+      expect(find.textContaining('USDC'), findsNothing);
+      expect(find.textContaining('AVAILABLE BALANCE'), findsNothing);
+      expect(find.byType(HomeBalanceCard), findsOneWidget);
+      expect(find.byType(WalletCardDeck), findsNothing);
+      expect(find.byType(AzmVisaCard), findsNothing);
+      expect(
+        find.byKey(const ValueKey('visa-transfer-seam-control')),
+        findsNothing,
+      );
+    },
+  );
+
   testWidgets('the pill row is gone — actions belong to the + launcher', (
     tester,
   ) async {

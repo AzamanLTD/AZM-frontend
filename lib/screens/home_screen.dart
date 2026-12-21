@@ -44,10 +44,8 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/quiet_depth.dart';
 import 'package:azaman/widgets/home/home_persistent_header.dart';
-import 'package:azaman/widgets/home/balance_card_pair.dart';
 import 'package:azaman/widgets/home/home_balance_card.dart';
 import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
-import 'package:azaman/widgets/home/money_lock_surface.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/home/az_typewriter_heading.dart';
 import 'package:azaman/widgets/home/az_refresh_reward.dart';
@@ -55,6 +53,7 @@ import 'package:azaman/providers/home_shell_active_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/home/wallet_card_deck.dart';
 import 'package:azaman/widgets/home/azm_visa_card.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/widgets/home/visa_transfer_seam_control.dart';
 import 'package:azaman/widgets/home/wallet_modules.dart';
 import 'package:azaman/widgets/home/activity_doorway.dart';
@@ -62,6 +61,10 @@ import 'package:azaman/widgets/home/home_reminder_deck.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/home/home_fit.dart';
+
+final homeExternalRecordsProvider = Provider<bool>(
+  (ref) => LaunchEdition.externalRecords,
+);
 
 /// [onOpenSettings] — 2026-10-12 Home refresh: the profile button in the
 /// header opens the shell's EXISTING settings end drawer. The shell owns the
@@ -1449,10 +1452,6 @@ class _DeckHostState extends ConsumerState<_DeckHost>
   // not just this constant.
   static const double _cardHeight = 180;
 
-  /// The app-wide money gate. Read (not cached) at every gesture so a relock
-  /// is honoured on the very next touch.
-  bool get _moneyLocked => !ref.read(moneyAccessProvider).canViewMoney;
-
   /// A locked member reaching for a card: short haptic, one shake, and the
   /// hint that points at the Azaman lock. No pose change, no route, no queued
   /// action — the unlock path stays the launcher.
@@ -1481,6 +1480,16 @@ class _DeckHostState extends ConsumerState<_DeckHost>
     ref.listen(homeShellActiveProvider, (prev, next) {
       if (!next) _relockNow();
     });
+
+    if (ref.watch(homeExternalRecordsProvider)) {
+      return const MoneyLockShake(
+        child: SizedBox(
+          height: _cardHeight,
+          width: double.infinity,
+          child: HomeBalanceCard(recordsOnly: true),
+        ),
+      );
+    }
 
     return MoneyLockShake(
       child: Column(
