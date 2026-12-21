@@ -219,6 +219,13 @@ class DemoTrip {
     _ => route.baseGhs,
   };
 
+  // Match the search service. Short vehicles may have no economy row.
+  Set<String> get vehicleTiers => {
+    for (var row = route.rows; row > 0; row--) tierOfRow(row),
+  };
+  int get startingFare =>
+      vehicleTiers.map(fareFor).reduce((a, b) => a < b ? a : b);
+
   static String tierOfRow(int row) =>
       row <= 2 ? 'VIP' : (row <= 5 ? 'STANDARD' : 'ECONOMY');
 
@@ -470,9 +477,9 @@ Map<String, dynamic> _departure(DemoTrip t) {
     },
     'fare': {
       'currency': 'GHS',
-      'fromGhs': '${t.route.baseGhs}.00',
+      'fromGhs': '${t.startingFare}.00',
       'tiers': [
-        for (final tier in ['ECONOMY', 'STANDARD', 'VIP'])
+        for (final tier in t.vehicleTiers)
           {'tier': tier, 'fareGhs': '${t.fareFor(tier)}.00'},
       ],
     },
@@ -549,7 +556,7 @@ DemoReply? rideHandler(DemoCall call) {
         'withSeats': on.length,
         if (on.isNotEmpty)
           'fromGhs':
-              '${on.map((t) => t.route.baseGhs).reduce((a, b) => a < b ? a : b)}.00',
+              '${on.map((t) => t.startingFare).reduce((a, b) => a < b ? a : b)}.00',
       });
     }
     return DemoReply.ok({'success': true, 'days': days});

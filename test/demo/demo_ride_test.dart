@@ -33,7 +33,21 @@ void main() {
         .map((d) => RideDeparture.fromJson(d as Map<String, dynamic>))
         .toList();
     expect(deps, isNotEmpty);
-    expect(deps.first.fromGhs, '120.00');
+    // This five-row Sprinter has only VIP and standard seats. The route
+    // base of 120 is not a fare on this particular vehicle.
+    expect(deps.first.fromGhs, '144.00');
+    final map = SeatAvailability.fromJson(
+      await _json(
+        DemoServer.get('/marketplace/transit/trips/${deps.first.id}/seats'),
+      ),
+    );
+    final fares = map.seats
+        .where((s) => !s.isSpace)
+        .map((s) => double.parse(s.fareGhs!));
+    expect(
+      fares.reduce((a, b) => a < b ? a : b).toStringAsFixed(2),
+      deps.first.fromGhs,
+    );
     expect(deps.first.bookable, isTrue);
     final raw = (board['departures'] as List).first as Map<String, dynamic>;
     RideDeparture colored(String hex) => RideDeparture.fromJson({
@@ -49,6 +63,7 @@ void main() {
       ),
     );
     expect((days['days'] as List), hasLength(5));
+    expect(days['days'].first['fromGhs'], deps.first.fromGhs);
     final places = await _json(DemoServer.get('/marketplace/transit/places'));
     expect((places['places'] as List).length, 5);
   });
