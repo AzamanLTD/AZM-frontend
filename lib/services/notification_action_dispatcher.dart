@@ -148,6 +148,10 @@ abstract final class NotificationActionDispatcher {
               : '/business-market?category=${Uri.encodeQueryComponent(category)}',
         );
 
+      // Quotes belong to the buyer. Ignore any supplied path or amount.
+      case 'VIEW_SHOP_QUOTE':
+        return const NotificationAction.navigable('/my-orders');
+
       // A new order for the owner's store: their business notifications
       // (the app has no owner order inbox yet). Older servers sent
       // route '/business/orders', which matched /business/:bizId.

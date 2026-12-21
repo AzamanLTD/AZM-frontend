@@ -490,6 +490,24 @@ void main() {
       );
     });
 
+    test(
+      'a Shop quote opens the protected buyer orders tab from push and bell',
+      () {
+        const data = {'action': 'VIEW_SHOP_QUOTE', 'route': '/my-orders'};
+        expect(
+          NotificationActionDispatcher.routeForAction('VIEW_SHOP_QUOTE', const {
+            'route': '/send',
+          }),
+          '/my-orders',
+        );
+        expect(NotificationActionDispatcher.resolve(data).route, '/my-orders');
+        expect(
+          NotificationActionDispatcher.routeForAction('VIEW_SHOP_QUOTE', data),
+          '/my-orders',
+        );
+      },
+    );
+
     test('a store order notice opens the business notifications', () {
       expect(
         NotificationActionDispatcher.routeForAction(
