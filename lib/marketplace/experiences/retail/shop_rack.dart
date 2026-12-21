@@ -2,7 +2,13 @@ part of 'retail_experience.dart';
 
 /// The rack is for browsing. Only the product page can change a basket.
 class ShopRack extends ConsumerStatefulWidget {
-  const ShopRack({super.key, required this.products, required this.onOpen});
+  const ShopRack({
+    super.key,
+    required this.products,
+    this.shareButton,
+    required this.onOpen,
+  });
+  final Widget Function(RetailProduct)? shareButton;
   final List<RetailProduct> products;
   final ValueChanged<RetailProduct> onOpen;
 
@@ -156,6 +162,12 @@ class _ShopRackState extends ConsumerState<ShopRack> {
                   );
                 },
               ),
+              if (widget.shareButton != null)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  child: widget.shareButton!(product),
+                ),
             ],
           ),
         ),

@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import '../../models/business_models.dart';
+import '../share/shop_share_button.dart';
 import '../../providers/theme_provider.dart';
 import '../../theme/az_space.dart';
 import '../../theme/az_text.dart';
@@ -33,7 +34,9 @@ class ShopShelfWallScreen extends ConsumerStatefulWidget {
   final String title;
   final RetailProduct Function(BusinessProduct product) retailOf;
 
+  final BusinessProfile? business;
   const ShopShelfWallScreen({
+    this.business,
     super.key,
     required this.businessProfileId,
     required this.businessName,
@@ -323,11 +326,25 @@ class _ShopShelfWallScreenState extends ConsumerState<ShopShelfWallScreen> {
                           final source = wall.products[i];
                           final product = widget.retailOf(source);
                           return AzScrollTiltItem(
-                            child: RetailProductCard(
-                              key: Key('shop-wall-card-${product.id}'),
-                              product: product,
-                              onTap: () => _tap(product, source),
-                              onLongPress: () => _quickLook(product),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                RetailProductCard(
+                                  key: Key('shop-wall-card-${product.id}'),
+                                  product: product,
+                                  onTap: () => _tap(product, source),
+                                  onLongPress: () => _quickLook(product),
+                                ),
+                                if (widget.business != null)
+                                  Positioned(
+                                    top: 0,
+                                    right: 0,
+                                    child: ShopShareButton(
+                                      business: widget.business!,
+                                      product: source,
+                                    ),
+                                  ),
+                              ],
                             ),
                           );
                         },

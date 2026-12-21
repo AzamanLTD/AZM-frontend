@@ -271,6 +271,7 @@ class RetailCollectionBox extends ConsumerStatefulWidget {
   /// Products in the row.
   final int maxProducts;
   final bool showcase;
+  final Widget Function(RetailProduct)? shareButton;
 
   const RetailCollectionBox({
     super.key,
@@ -286,6 +287,7 @@ class RetailCollectionBox extends ConsumerStatefulWidget {
     this.featured = false,
     this.maxProducts = 6,
     this.showcase = false,
+    this.shareButton,
   });
 
   @override
@@ -328,6 +330,7 @@ class _RetailCollectionBoxState extends ConsumerState<RetailCollectionBox> {
         ),
         products: products,
         onOpen: widget.onProductTap,
+        shareButton: widget.shareButton,
       );
     }
     final inset = widget.inset;

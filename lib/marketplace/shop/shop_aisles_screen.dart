@@ -27,6 +27,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import '../../models/business_models.dart';
+import '../share/shop_share_button.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../screens/marketplace/cart_screen.dart';
@@ -77,7 +78,9 @@ bool shopNeedsChoice(BusinessProduct product, RetailProduct retail) =>
     retail.variants.isNotEmpty || product.optionGroups.isNotEmpty;
 
 class ShopAislesScreen extends ConsumerStatefulWidget {
+  final BusinessProfile? business;
   const ShopAislesScreen({
+    this.business,
     super.key,
     required this.businessProfileId,
     required this.businessName,
@@ -163,6 +166,7 @@ class _ShopAislesScreenState extends ConsumerState<ShopAislesScreen> {
   void _openWall(ShopShelf shelf) => Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => ShopShelfWallScreen(
+        business: widget.business,
         businessProfileId: widget.businessProfileId,
         businessName: widget.businessName,
         shelfKey: shelf.wallKey,
@@ -222,6 +226,7 @@ class _ShopAislesScreenState extends ConsumerState<ShopAislesScreen> {
                   children: [
                     for (final shelf in list)
                       _Aisle(
+                        business: widget.business,
                         key: Key('shop-aisle-${shelf.wallKey}'),
                         signKey: _signKey(shelf.wallKey),
                         shelf: shelf,
@@ -337,7 +342,9 @@ class _AisleIndex extends StatelessWidget {
 // ── One aisle: its sign and its plank of slots ──────────────────────────────
 
 class _Aisle extends StatelessWidget {
+  final BusinessProfile? business;
   const _Aisle({
+    this.business,
     super.key,
     required this.signKey,
     required this.shelf,
@@ -421,6 +428,7 @@ class _Aisle extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(right: AzSpace.md),
                       child: ShopSlot(
+                        business: business,
                         key: Key('shop-slot-${product.id}'),
                         product: product,
                         retail: retailOf(product),
@@ -443,7 +451,9 @@ class _Aisle extends StatelessWidget {
 // ── A product slot ──────────────────────────────────────────────────────────
 
 class ShopSlot extends StatelessWidget {
+  final BusinessProfile? business;
   const ShopSlot({
+    this.business,
     super.key,
     required this.product,
     required this.retail,
@@ -550,6 +560,12 @@ class ShopSlot extends StatelessWidget {
       child: Stack(
         children: [
           slot,
+          if (business != null)
+            Positioned(
+              left: 0,
+              top: 0,
+              child: ShopShareButton(business: business!, product: product),
+            ),
           // Still: no drag, so every slot you can take has an Add button.
           if (tier == AzTier.still && canTote)
             Positioned(

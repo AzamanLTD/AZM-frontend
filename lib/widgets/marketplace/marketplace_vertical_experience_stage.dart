@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/marketplace/share/shop_share_button.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -419,6 +420,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                       : () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => ShopAislesScreen(
+                              business: business,
                               businessProfileId: business.id,
                               businessName: business.businessName,
                               retailOf: _retailOf,
@@ -430,6 +432,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                       : (row) => Navigator.of(context).push(
                           MaterialPageRoute<void>(
                             builder: (_) => ShopShelfWallScreen(
+                              business: business,
                               businessProfileId: business.id,
                               businessName: business.businessName,
                               shelfKey: row.wallKey,
@@ -439,6 +442,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                           ),
                         ),
                   onOpen: onOpenProduct!,
+                  business: business,
                 );
               }
             }
@@ -484,6 +488,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                       onPressed: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => ShopAislesScreen(
+                            business: business,
                             businessProfileId: business.id,
                             businessName: business.businessName,
                             retailOf: _retailOf,
@@ -532,6 +537,7 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
                           ? () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) => ShopShelfWallScreen(
+                                  business: business,
                                   businessProfileId: business.id,
                                   businessName: business.businessName,
                                   shelfKey: shelf.wallKey,
@@ -982,11 +988,13 @@ class _StoreRack extends StatefulWidget {
     required this.rows,
     required this.colors,
     required this.onOpen,
+    required this.business,
     required this.onBrowse,
     required this.onWall,
   });
   final List<ShopShelf> rows;
   final AzamanColors colors;
+  final BusinessProfile business;
   final ValueChanged<BusinessProduct> onOpen;
   final VoidCallback? onBrowse;
   final ValueChanged<ShopShelf>? onWall;
@@ -1057,6 +1065,10 @@ class _StoreRackState extends State<_StoreRack> {
         RetailCollectionBox(
           key: Key('shop-shelf-${row.wallKey}'),
           showcase: true,
+          shareButton: (p) => ShopShareButton(
+            business: widget.business,
+            product: row.products.firstWhere((item) => item.id == p.id),
+          ),
           maxProducts: row.products.length,
           collection: RetailCollection(
             id: row.wallKey,

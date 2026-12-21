@@ -40,6 +40,8 @@ import 'package:animations/animations.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:azaman/marketplace/share/marketplace_share.dart';
+import 'package:azaman/marketplace/share/shop_share_button.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/marketplace/shop/shop_product_page.dart';
@@ -1154,7 +1156,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                           child: Icon(
                             Icons.local_mall_outlined,
                             size: 22,
-                            color: colors.textTertiary,
+                            color: colors.textSecondary,
                           ),
                         ),
                 ),
@@ -1183,7 +1185,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: colors.textTertiary,
+                            color: colors.textSecondary,
                             fontSize: 12,
                           ),
                         ),
@@ -1194,7 +1196,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                       style: TextStyle(
                         color: price.isKnown && !soldOut
                             ? colors.textPrimary
-                            : colors.textTertiary,
+                            : colors.textSecondary,
                         fontSize: price.isKnown ? 14 : 12.5,
                         fontWeight: FontWeight.w800,
                       ),
@@ -1213,23 +1215,29 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                 ),
               ),
               const SizedBox(width: 8),
+              if (_experience == StorefrontExperience.retail)
+                ShopShareButton(business: business, product: product),
               if (!soldOut)
                 Semantics(
                   button: true,
-                  label: 'Add ${product.name}',
+                  label: _experience == StorefrontExperience.retail
+                      ? 'Open ${product.name}'
+                      : 'Add ${product.name}',
                   child: Container(
-                    width: 34,
-                    height: 34,
+                    width: 48,
+                    height: 48,
                     decoration: BoxDecoration(
                       color: price.isKnown ? colors.accent : colors.softSurface,
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      Icons.add_rounded,
+                      _experience == StorefrontExperience.retail
+                          ? HugeIconsStroke.arrowRight01
+                          : Icons.add_rounded,
                       size: 20,
                       color: price.isKnown
                           ? (colors.isDark ? Colors.black : Colors.white)
-                          : colors.textTertiary,
+                          : colors.textSecondary,
                     ),
                   ),
                 ),
