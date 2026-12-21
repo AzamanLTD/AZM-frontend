@@ -58,8 +58,9 @@ class RideDeparture {
   final String? operatorLiveryName;
   final String? vehiclePhoto;
 
-  Color? get operatorAccent {
-    final hex = operatorAccentHex;
+  Color? get operatorAccent => parseOperatorAccent(operatorAccentHex);
+
+  static Color? parseOperatorAccent(String? hex) {
     if (hex == null || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex)) return null;
     return Color(0xff000000 | int.parse(hex.substring(1), radix: 16));
   }
@@ -140,7 +141,9 @@ class RideDeparture {
       operatorLogoUrl: op?['logoUrl']?.toString(),
       operatorAccentHex: op?['accentColor']?.toString(),
       operatorLiveryName: op?['liveryName']?.toString().trim(),
-      vehiclePhoto: vehicle?['imageUrl']?.toString().trim(),
+      vehiclePhoto: vehicle?['generic'] == true
+          ? null
+          : vehicle?['imageUrl']?.toString().trim(),
       routeName: '${json['routeName'] ?? ''}',
       origin: '${json['origin'] ?? ''}',
       destination: '${json['destination'] ?? ''}',

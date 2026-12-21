@@ -65,6 +65,10 @@ class TransitTrip {
   final String? vehicleType;
   final String? vehicleMake;
   final String? vehicleModel;
+  final String? operatorName;
+  final String? operatorLiveryName;
+  final String? operatorAccentHex;
+  final String? vehicleColor;
   final String? vehicleImageUrl;
   final String? driverName;
   final String? driverPhotoUrl;
@@ -90,6 +94,10 @@ class TransitTrip {
     this.vehicleType,
     this.vehicleMake,
     this.vehicleModel,
+    this.operatorName,
+    this.operatorLiveryName,
+    this.operatorAccentHex,
+    this.vehicleColor,
     this.vehicleImageUrl,
     this.driverName,
     this.driverPhotoUrl,
@@ -125,6 +133,8 @@ class TransitTrip {
   }
 
   factory TransitTrip.fromJson(Map<String, dynamic> json) {
+    final op = json['operator'] as Map<String, dynamic>?;
+    final legacy = json['businessProfile'] as Map<String, dynamic>?;
     final vehicle = json['vehicle'] as Map<String, dynamic>?;
     final count = json['_count'] as Map<String, dynamic>?;
     return TransitTrip(
@@ -145,7 +155,13 @@ class TransitTrip {
       vehicleType: vehicle?['type']?.toString(),
       vehicleMake: vehicle?['make']?.toString(),
       vehicleModel: vehicle?['model']?.toString(),
-      vehicleImageUrl: vehicle?['imageUrl']?.toString(),
+      operatorName: (op?['name'] ?? legacy?['businessName'])?.toString().trim(),
+      operatorLiveryName: op?['liveryName']?.toString().trim(),
+      operatorAccentHex: op?['accentColor']?.toString(),
+      vehicleColor: vehicle?['color']?.toString(),
+      vehicleImageUrl: vehicle?['generic'] == true
+          ? null
+          : vehicle?['imageUrl']?.toString().trim(),
       driverName: vehicle?['driverName']?.toString(),
       driverPhotoUrl: vehicle?['driverPhotoUrl']?.toString(),
       plateNumber: vehicle?['plateNumber']?.toString(),
@@ -1331,8 +1347,9 @@ class ReservationSummary {
   int cancellationShareBps(DateTime now) {
     final s = start;
     if (s == null) return 0;
-    if (!now.isBefore(s))
+    if (!now.isBefore(s)) {
       return lateCancelBps > noShowBps ? lateCancelBps : noShowBps;
+    }
     final late =
         lateCancelBps > 0 &&
         lateCancelHours > 0 &&

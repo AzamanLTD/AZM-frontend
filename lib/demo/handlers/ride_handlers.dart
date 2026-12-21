@@ -555,6 +555,23 @@ DemoReply? rideHandler(DemoCall call) {
     return DemoReply.ok({'success': true, 'days': days});
   }
 
+  final detail = RegExp(
+    r'^/marketplace/transit/trips/([^/]+)$',
+  ).firstMatch(path);
+  if (m == 'GET' && detail != null) {
+    final trip = _tripById(detail.group(1)!);
+    if (trip == null) return null;
+    final departure = _departure(trip);
+    return DemoReply.ok({
+      'success': true,
+      'trip': {
+        ...departure,
+        'availableSeats': (departure['seats'] as Map)['left'],
+        'fareGhs': '${trip.route.baseGhs}.00',
+      },
+    });
+  }
+
   final tripMatch = RegExp(
     r'^/marketplace/transit/trips/([^/]+)/(seats|quote|holds|book)$',
   ).firstMatch(path);

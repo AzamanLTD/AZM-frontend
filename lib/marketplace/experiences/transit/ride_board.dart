@@ -34,7 +34,7 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_vehicle_image.dart';
-import 'package:azaman/widgets/azaman_network_image.dart';
+import 'ride_vehicle.dart';
 import 'package:azaman/widgets/az_crate.dart';
 
 /// The departures for a query (one day).
@@ -510,7 +510,16 @@ class RideDepartureRow extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  _TripVehicle(d, soft),
+                                  RideVehicle(
+                                    type: d.vehicleType,
+                                    make: d.vehicleMake,
+                                    model: d.vehicleModel,
+                                    photo: d.vehiclePhoto,
+                                    accent: d.operatorAccent,
+                                    name: d.operatorName,
+                                    shortName: d.operatorLiveryName,
+                                    ink: soft,
+                                  ),
                                   if (duration != null)
                                     Text(
                                       duration,
@@ -698,52 +707,6 @@ class RideDepartureRow extends StatelessWidget {
 }
 
 /// The operator's initials on a squircle.
-class _TripVehicle extends StatelessWidget {
-  const _TripVehicle(this.departure, this.ink);
-  final RideDeparture departure;
-  final Color ink;
-  @override
-  Widget build(BuildContext context) {
-    final d = departure;
-    final photo = d.vehiclePhoto;
-    final branded =
-        d.operatorAccent != null || d.operatorLiveryName?.isNotEmpty == true;
-    final fallback = AzVehicleImage.generic(
-      livery: d.operatorAccent,
-      type: d.vehicleType,
-      make: d.vehicleMake,
-      model: d.vehicleModel,
-      width: branded ? 72 : 56,
-      height: branded ? 46 : 36,
-      placeholderColor: ink,
-    );
-    if (photo != null && Uri.tryParse(photo)?.scheme == 'https') {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: AzamanNetworkImage(
-          imageUrl: photo,
-          width: 72,
-          height: 46,
-          fit: BoxFit.cover,
-          errorWidget: (_, __, ___) => fallback,
-        ),
-      );
-    }
-    if (!branded) return fallback;
-    final label = d.operatorLiveryName?.isNotEmpty == true
-        ? d.operatorLiveryName
-        : d.operatorName;
-    return Semantics(
-      label: label,
-      child: SizedBox(
-        width: 72,
-        height: 46,
-        child: ClipRect(child: Transform.scale(scale: 1.65, child: fallback)),
-      ),
-    );
-  }
-}
-
 class _OperatorMark extends StatelessWidget {
   final String name;
   final AzamanColors colors;

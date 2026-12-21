@@ -33,7 +33,9 @@ import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
-import 'package:azaman/visual/az_vehicle_image.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_vehicle.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_models.dart'
+    show RideDeparture;
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/marketplace/booking_success_sheet.dart';
@@ -867,11 +869,18 @@ class _JourneyStrip extends StatelessWidget {
               padding: EdgeInsets.all(trip == null ? 11 : 6),
               child: trip == null
                   ? Icon(Icons.directions_bus_rounded, color: colors.accent)
-                  : AzVehicleImage.real(
+                  : RideVehicle(
+                      staticThumbnail: true,
+                      type: trip!.vehicleType,
                       make: trip!.vehicleMake,
                       model: trip!.vehicleModel,
-                      width: 46,
-                      height: 34,
+                      photo: trip!.vehicleImageUrl,
+                      name: trip!.operatorName,
+                      shortName: trip!.operatorLiveryName,
+                      accent: RideDeparture.parseOperatorAccent(
+                        trip!.operatorAccentHex,
+                      ),
+                      ink: colors.textPrimary,
                     ),
             ),
           ),
@@ -880,6 +889,17 @@ class _JourneyStrip extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (trip?.operatorName?.isNotEmpty == true)
+                  Text(
+                    trip!.operatorName!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 Text(
                   route,
                   maxLines: 1,
@@ -893,7 +913,7 @@ class _JourneyStrip extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   detail,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: colors.textTertiary, fontSize: 11),
                 ),
