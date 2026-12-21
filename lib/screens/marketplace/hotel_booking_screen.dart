@@ -120,9 +120,29 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
   @override
   void initState() {
     super.initState();
+    _takeStayDecision();
     Future.microtask(
       () => ref.read(hotelMarketplaceProvider.notifier).load(widget.bizId),
     );
+  }
+
+  /// Starts on what the guest already picked on the hotel's page (dates,
+  /// guests, a room from the building). These are only starting picks: the
+  /// quote is asked for here, and nothing is sent until the guest confirms.
+  void _takeStayDecision() {
+    final picked = ref.read(stayDecisionProvider(widget.bizId));
+    final from = picked.checkIn;
+    if (from != null &&
+        picked.datesChosen &&
+        !from.isBefore(DateUtils.dateOnly(DateTime.now()))) {
+      _checkIn = from;
+      _checkOut = picked.checkOut;
+    }
+    _guests = picked.guests;
+    // A room or a type named by the link wins over an earlier pick.
+    if (widget.roomId == null && _roomType == null) {
+      _selectedRoomId = picked.roomId;
+    }
   }
 
   Future<void> _selectDates() async {

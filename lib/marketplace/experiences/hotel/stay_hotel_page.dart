@@ -3,7 +3,8 @@
 //
 // Photo first (a full-bleed swipe gallery that the marketplace card's cover
 // flies into), then the name and the facts, the host, what the place has, the
-// rooms as large photo cards, how guests rated it, where it is, and a sticky
+// building to walk floor by floor and door by door (StayRoomExplorer), the
+// room types as large photo cards, how guests rated it, where it is, and a sticky
 // bar that always carries the price and the way to pick dates.
 //
 // Everything is read from the business and the hotel inventory the store page
@@ -23,6 +24,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/marketplace/experiences/hotel/stay_decision.dart';
+import 'package:azaman/marketplace/experiences/hotel/stay_room_explorer.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_room_page.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/models/business_models.dart';
@@ -87,18 +90,13 @@ List<int> stayRatingCounts(List<BusinessReview> reviews) {
 }
 
 /// "From GH₵ 350.00" for the sticky bar: the lowest confirmed cedi rate
-/// across the hotel's open rooms, else the lowest USDC rate the server holds
-/// (never converted), else null.
+/// across the hotel's open rooms, else null.
 String? stayFromPriceLabel(List<HotelRoom> rooms) {
   if (rooms.isEmpty) return null;
   final types = hotelRoomTypes(rooms);
   for (final t in types) {
     final ghs = AzMoney.ghsExact(t.fromPriceGhs);
     if (ghs != null) return ghs;
-  }
-  for (final t in types) {
-    final p = t.fromPriceUsdc;
-    if (p != null) return '${AzMoney.amount(p)} USDC';
   }
   return null;
 }
@@ -115,6 +113,7 @@ class StayHotelPage extends ConsumerStatefulWidget {
     required this.onToggleBookmark,
     required this.onBook,
     required this.onBookRoomType,
+    this.initialRoomId,
     required this.onOpenReviews,
     required this.onLaunch,
     required this.loadReviews,
@@ -133,6 +132,7 @@ class StayHotelPage extends ConsumerStatefulWidget {
 
   /// Opens the booking flow on every room.
   final VoidCallback onBook;
+  final String? initialRoomId;
 
   /// Opens the booking flow on one room type (the hotel's exact label), or
   /// on every room when the group mixes labels.
@@ -151,6 +151,17 @@ class StayHotelPage extends ConsumerStatefulWidget {
 }
 
 class _StayHotelPageState extends ConsumerState<StayHotelPage> {
+  /// Leaves the room picked in the building (or none) for the booking flow,
+  /// which opens on it with the same dates and guests.
+  void _carryRoom(String? roomId) {
+    final decision = ref.read(
+      stayDecisionProvider(widget.business.bizId).notifier,
+    );
+    decision.state = roomId == null
+        ? decision.state.copyWith(clearRoom: true)
+        : decision.state.copyWith(roomId: roomId);
+  }
+
   /// A room type opens its own page; Reserve there opens the booking flow.
   void _openRoom(HotelRoomTypeSummary type) {
     Navigator.of(context).push(
@@ -160,6 +171,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
           type: type,
           onReserve: () {
             Navigator.of(context).maybePop();
+            _carryRoom(null);
             widget.onBookRoomType(type);
           },
         ),
@@ -188,8 +200,6 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
     super.dispose();
   }
 
-  static const double _barHeight = 72;
-
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
@@ -204,6 +214,21 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
     return Scaffold(
       key: const Key('stay-hotel-page'),
       backgroundColor: colors.background,
+      bottomNavigationBar: Padding(
+        padding: EdgeInsets.fromLTRB(12, 8, 12, clearance - 8),
+        child: _StickyBar(
+          colors: colors,
+          price: rooms.valueOrNull == null
+              ? null
+              : stayFromPriceLabel(rooms.valueOrNull!),
+          loading: rooms.isLoading,
+          hasRooms: (rooms.valueOrNull ?? const []).isNotEmpty,
+          onTap: () {
+            _carryRoom(null);
+            widget.onBook();
+          },
+        ),
+      ),
       body: Stack(
         children: [
           CustomScrollView(
@@ -248,6 +273,24 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                           colors: colors,
                         ),
                         _Divider(colors),
+                        // Loading, failed and empty are said once, by the
+                        // room types below.
+                        if (rooms.valueOrNull case final list?
+                            when list.isNotEmpty) ...[
+                          StayRoomExplorer(
+                            bizId: b.bizId,
+                            business: b,
+                            initialRoomId: widget.initialRoomId,
+                            rooms: list,
+                            colors: colors,
+                            onContinue: (room) {
+                              _carryRoom(room.id);
+                              widget.onBook();
+                            },
+                            onAboutType: _openRoom,
+                          ),
+                          _Divider(colors),
+                        ],
                         _Rooms(
                           rooms: rooms,
                           colors: colors,
@@ -277,7 +320,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                           colors: colors,
                           onLaunch: widget.onLaunch,
                         ),
-                        SizedBox(height: clearance + _barHeight + 24),
+                        const SizedBox(height: 24),
                       ],
                     ),
                   ),
@@ -336,21 +379,6 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                   ),
                 ],
               ),
-            ),
-          ),
-          // Sticky price and CTA, above the nav band.
-          Positioned(
-            left: 12,
-            right: 12,
-            bottom: clearance - 8,
-            child: _StickyBar(
-              colors: colors,
-              price: rooms.valueOrNull == null
-                  ? null
-                  : stayFromPriceLabel(rooms.valueOrNull!),
-              loading: rooms.isLoading,
-              hasRooms: (rooms.valueOrNull ?? const []).isNotEmpty,
-              onTap: widget.onBook,
             ),
           ),
         ],
@@ -1074,11 +1102,7 @@ class _RoomCard extends StatelessWidget {
               TextSpan(
                 children: [
                   TextSpan(
-                    text:
-                        ghs ??
-                        (t.fromPriceUsdc != null
-                            ? '${AzMoney.amount(t.fromPriceUsdc!)} USDC'
-                            : 'Price unavailable'),
+                    text: ghs ?? 'Price unavailable',
                     style: AzText.bodyL.copyWith(
                       color: colors.textPrimary,
                       fontWeight: FontWeight.w800,
@@ -1545,6 +1569,9 @@ class _StickyBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ink = colors.accent.computeLuminance() > .179
+        ? Colors.black
+        : Colors.white;
     return Material(
       key: const Key('stay-sticky-bar'),
       color: colors.surface,
@@ -1593,8 +1620,7 @@ class _StickyBar extends StatelessWidget {
                       ],
                     ),
             ),
-            SizedBox(
-              height: 52,
+            Flexible(
               child: FilledButton(
                 key: const Key('stay-choose-dates'),
                 onPressed: hasRooms
@@ -1605,8 +1631,12 @@ class _StickyBar extends StatelessWidget {
                     : null,
                 style: FilledButton.styleFrom(
                   backgroundColor: colors.accent,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  foregroundColor: ink,
+                  minimumSize: const Size(48, 52),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
                   shape: ContinuousRectangleBorder(
                     borderRadius: BorderRadius.circular(AzRadius.xxl * 1.2),
                   ),
@@ -1614,7 +1644,7 @@ class _StickyBar extends StatelessWidget {
                 child: Text(
                   'Choose dates',
                   style: AzText.bodyL.copyWith(
-                    color: Colors.white,
+                    color: ink,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
