@@ -805,7 +805,10 @@ class _ConversationOnboardingScreenState
         actions = [
           BarAction(
             id: 'allow',
-            label: 'Allow',
+            // Contacts opens a picker, so the button says so.
+            label: s.step == ConvStep.permContacts
+                ? ConversationCopy.chooseContact
+                : 'Allow',
             primary: true,
             busy: s.busy,
             onPressed: s.busy

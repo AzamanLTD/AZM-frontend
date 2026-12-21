@@ -1314,7 +1314,9 @@ class ConversationController extends AutoDisposeNotifier<ConversationState> {
               _item(
                 step,
                 ThreadKind.say,
-                r.friendsFound == null
+                r.noNumber
+                    ? ConversationCopy.contactHasNoNumber
+                    : r.friendsFound == null
                     ? ConversationCopy.contactsUnknown
                     : ConversationCopy.friendsFound(r.friendsFound!),
               ),
@@ -1329,7 +1331,13 @@ class ConversationController extends AutoDisposeNotifier<ConversationState> {
           result = 'denied';
           answerText = ConversationCopy.notNow;
           extra.add(
-            _item(step, ThreadKind.say, ConversationCopy.permissionLater),
+            _item(
+              step,
+              ThreadKind.say,
+              perm == OnboardingPermission.contacts
+                  ? ConversationCopy.contactsLater
+                  : ConversationCopy.permissionLater,
+            ),
           );
       }
     }

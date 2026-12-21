@@ -265,7 +265,7 @@ void main() {
       expect(find.text('Find friends already on Azaman?'), findsOneWidget);
       expect(
         find.text(
-          'We match phone numbers only. Names and emails are never read.',
+          'We match phone numbers only. Names and emails are never sent.',
         ),
         findsOneWidget,
       );
