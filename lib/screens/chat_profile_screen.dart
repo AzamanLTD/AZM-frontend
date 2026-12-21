@@ -322,28 +322,23 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   void _send(ChatProfileResponse profile) {
     AzamanHaptics.nav();
     final f = profile.friend;
+    final name = f.username.isNotEmpty ? f.username : widget.fallbackUsername;
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => LaunchEdition.externalRecords
-            ? MoneyRouteGuard(
-                child: ExternalPaymentsScreen(
-                  friendshipId: widget.friendshipId,
-                  friendName: f.username.isNotEmpty
-                      ? f.username
-                      : widget.fallbackUsername,
-                  initialKind: 'SEND',
-                ),
-              )
-            : MoneyRouteGuard(
-                child: SendMoneyScreen.toFriend(
+        builder: (_) => MoneyRouteGuard(
+          child: !LaunchEdition.externalRecords
+              ? SendMoneyScreen.toFriend(
                   recipient: SendRecipient.friend(
-                    username: f.username.isNotEmpty
-                        ? f.username
-                        : widget.fallbackUsername,
+                    username: name,
                     friendshipId: widget.friendshipId,
                   ),
+                )
+              : ExternalPaymentsScreen(
+                  friendshipId: widget.friendshipId,
+                  friendName: name,
+                  initialKind: 'SEND',
                 ),
-              ),
+        ),
       ),
     );
   }
