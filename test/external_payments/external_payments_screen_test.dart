@@ -159,6 +159,11 @@ void main() {
       expect(find.text('Waiting for receipt'), findsOneWidget);
       expect(find.text('Upload receipt'), findsOneWidget);
       expect(find.text('Confirmed by recipient'), findsNothing);
+      await tap(tester, 'Upload receipt');
+      expect(find.text('Photograph receipt'), findsOneWidget);
+      expect(find.text('Choose receipt image'), findsOneWidget);
+      expect(find.text('Receipt selected'), findsNothing);
+      expect(attempts, hasLength(2));
     },
   );
 

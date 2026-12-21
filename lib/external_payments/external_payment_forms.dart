@@ -120,13 +120,18 @@ class _PaymentFormState extends State<_PaymentForm> {
     super.dispose();
   }
 
-  Future<void> _pickReceipt() async {
+  Future<void> _pickReceipt([ImageSource source = ImageSource.gallery]) async {
+    if (_picking || _busy) return;
     setState(() {
       _picking = true;
       _receiptError = null;
     });
     try {
-      final file = await ImagePicker().pickImage(source: ImageSource.gallery);
+      final file = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: source == ImageSource.camera ? 2000 : null,
+        imageQuality: source == ImageSource.camera ? 88 : null,
+      );
       if (!mounted || file == null) return;
       if (await file.length() > receiptByteLimit) {
         throw const FormatException();
@@ -460,7 +465,9 @@ class _PaymentFormState extends State<_PaymentForm> {
     ),
     'PROOF' => (
       'Upload receipt',
-      'Add your receipt after your provider confirms the payment. Only you and the recipient can view it in Azaman.',
+      widget.api.shop
+          ? 'Pay externally first. The store owner or an authorised reviewer at this outlet will check your receipt.'
+          : 'Add your receipt after your provider confirms the payment. Only you and the recipient can view it in Azaman.',
       'Submit receipt',
     ),
     'CONFIRM' => (
@@ -540,6 +547,13 @@ class _PaymentFormState extends State<_PaymentForm> {
                 onPressed: _busy ? null : _pickPaidAt,
               ),
               _pickerButton(
+                icon: HugeIconsStroke.camera01,
+                text: 'Photograph receipt',
+                onPressed: _busy || _picking
+                    ? null
+                    : () => _pickReceipt(ImageSource.camera),
+              ),
+              _pickerButton(
                 icon: _receipt == null
                     ? HugeIconsStroke.imageUpload
                     : HugeIconsStroke.image01,
@@ -550,7 +564,25 @@ class _PaymentFormState extends State<_PaymentForm> {
                     : 'Replace selected receipt',
                 onPressed: _busy || _picking ? null : _pickReceipt,
               ),
-              if (_receipt != null) const Text('Receipt selected'),
+              if (_receipt != null) ...[
+                const Text('Receipt selected'),
+                Image.memory(
+                  _receipt!,
+                  height: 132,
+                  fit: BoxFit.contain,
+                  cacheHeight: 396,
+                  semanticLabel: 'Receipt preview',
+                  errorBuilder: (_, __, ___) => const Text(
+                    'Cannot display receipt. Choose another image.',
+                  ),
+                ),
+                TextButton(
+                  onPressed: _busy || _picking
+                      ? null
+                      : () => setState(() => _receipt = null),
+                  child: const Text('Remove receipt'),
+                ),
+              ],
               const Text('JPEG or PNG up to 3 MiB.'),
               if (_receiptError != null) _PaymentError(_receiptError!),
             ],
