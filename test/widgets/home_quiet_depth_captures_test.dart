@@ -334,6 +334,8 @@ Future<ProviderContainer> _pumpHome(
 
   final container = ProviderContainer(
     overrides: [
+      // Exercise the retained full-edition card deck.
+      homeExternalRecordsProvider.overrideWithValue(false),
       authProvider.overrideWith((ref) => AuthProvider()),
       // This suite's subject is the launcher/captures, so money starts
       // unlocked; the privacy gate has its own suites.

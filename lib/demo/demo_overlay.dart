@@ -25,6 +25,7 @@ import 'package:azaman/demo/demo_catalog.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/demo_wallet.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/widgets/worker/workplace_switcher.dart';
 import 'package:azaman/work/work_session.dart';
@@ -205,6 +206,22 @@ class DeveloperOptionsSheet extends ConsumerWidget {
                   value: state.workStaffRole,
                   onChanged: (v) => applyDemoWorkRole(ref, v),
                 ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('New member (no PIN yet)'),
+                subtitle: Text(
+                  state.unlockPin == null
+                      ? 'On: your money is locked and has no PIN. The unlock '
+                            'sheet asks you to create one.'
+                      : 'Off: the demo member already has the PIN 1234.',
+                ),
+                value: state.unlockPin == null,
+                onChanged: (v) {
+                  state.unlockPin = v ? null : kDemoUnlockPin;
+                  // Lock again, so the next money tap meets the sheet.
+                  ref.read(moneyAccessProvider).lock();
+                },
+              ),
               const Divider(),
               const SizedBox(height: 4),
               Text('Network', style: text.titleSmall),

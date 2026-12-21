@@ -129,6 +129,20 @@ void main() {
       devicePixelRatio: 1.0,
     );
 
+    test(
+      'progressive pull stiffens symmetrically and survives split events',
+      () {
+        const spring = StoryRailSnapPhysics(travel: true, progressive: true);
+        double pull(double at, double dy) =>
+            spring.applyPhysicsToUserOffset(metrics(at), dy);
+        final first = pull(0, 20);
+        expect(first, greaterThan(pull(-60, 20)));
+        expect(first, closeTo(-pull(open, -20), .001));
+        expect(first + pull(-first, 20), closeTo(pull(0, 40), .001));
+        expect(pull(120, -20), -20);
+      },
+    );
+
     test('a drag traveling inside the band is resisted', () {
       // Finger equivalent of -40px: the user offset is inverted from
       // scroll pixels, so a -40 user offset moves pixels +40.

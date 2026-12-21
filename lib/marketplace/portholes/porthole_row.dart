@@ -23,6 +23,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:azaman/visual/az_vertical_art.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -132,8 +133,10 @@ class PortholeRow extends ConsumerStatefulWidget {
     required this.accent,
     required this.isDark,
     this.tierOverride,
+    this.illustrated = false,
   });
 
+  final bool illustrated;
   final PortholeOpen onOpen;
   final Color ink;
   final Color mutedInk;
@@ -230,6 +233,7 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
   void _startBurst() {
     _gap?.cancel();
     if (!mounted ||
+        widget.illustrated ||
         _tier == AzTier.still ||
         !TickerMode.valuesOf(context).enabled ||
         !_onScreen()) {
@@ -506,13 +510,26 @@ class _PortholeRowState extends ConsumerState<PortholeRow>
         ? -2 * math.pi / 180
         : null; // wobble
 
-    Widget disc = PortholeDisc(
-      vertical: v,
-      isDark: widget.isDark,
-      clock: live ? _clock : null,
-      animated: live,
-      lifted: held,
-    );
+    Widget disc = widget.illustrated
+        ? SizedBox.square(
+            dimension: kPortholeSize,
+            child: ClipOval(
+              child: Transform.scale(
+                scale: switch (v) {
+                  PortholeVertical.ride || PortholeVertical.fuel => 1.38,
+                  _ => 1.12,
+                },
+                child: AzVerticalArt(vertical: v),
+              ),
+            ),
+          )
+        : PortholeDisc(
+            vertical: v,
+            isDark: widget.isDark,
+            clock: live ? _clock : null,
+            animated: live,
+            lifted: held,
+          );
     if (_reordering && tier == AzTier.still && !held) {
       disc = DecoratedBox(
         position: DecorationPosition.foreground,

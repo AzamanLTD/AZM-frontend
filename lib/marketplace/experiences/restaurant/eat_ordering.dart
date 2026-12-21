@@ -13,6 +13,8 @@
 // =============================================================================
 
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:azaman/storefront/providers/storefront_provider.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -79,12 +81,21 @@ class EatOrdering {
     return n;
   }
 
+  bool _missingChoices(BuildContext context, BusinessProduct product) {
+    if (!product.hasOptions || hasOptions(product)) return false;
+    final source = storefrontProductsProvider(business.id);
+    if (!ref.read(source).isLoading) ref.invalidate(source);
+    _say(context, 'Checking the available choices. Please try again.');
+    return true;
+  }
+
   /// A single tap on a dish.
   Future<void> tap(BuildContext context, BusinessProduct product) async {
     if (!product.orderable) {
       AzamanHaptics.warn();
       return;
     }
+    if (_missingChoices(context, product)) return;
     if (needsChoice(product)) {
       chooseOptions(context, product);
       return;
@@ -130,10 +141,7 @@ class EatOrdering {
     Map<String, String> selections,
     int quantity,
   ) async {
-    if (atTable) {
-      await _sendToTable(context, product, selections, quantity);
-      return;
-    }
+    if (!product.orderable || _missingChoices(context, product)) return;
     final dish = dishes[product.id];
     final unitPrice = dish == null
         ? product.knownPriceUsdc
@@ -150,6 +158,14 @@ class EatOrdering {
             productPriceUsdc: product.priceUsdc,
             selections: selections,
           );
+    if (kReleaseMode && unitPriceGhs == null) {
+      _say(context, 'No cedi price is available for these choices.');
+      return;
+    }
+    if (atTable) {
+      await _sendToTable(context, product, selections, quantity);
+      return;
+    }
     // Cedi is the restaurant's own price: a dish priced in cedis only goes
     // in at its cedi price, and the basket is then paid in cedis. Only a
     // dish with no price at all is refused.

@@ -31,7 +31,10 @@ const Map<String, String> _pushedButNotAScreen = <String, String>{
 /// walked in the browser; the list may only shrink. A NEW pushed screen is
 /// not allowed to join it without a reason added here in review.
 const Map<String, String> _pushedNeedingData = <String, String>{
+  'EatServeYourself': 'needs a loaded business and its menu.',
   'EatMenuBook': 'needs a loaded business and its menu.',
+  'ProductQuestionScreen':
+      'needs a shop and its selected product. Covered by product_question_screen_test.',
   'ShopProductPage': 'needs a product record.',
   'StayRoomPage': 'needs a hotel and room record.',
   'UploadProofScreen': 'needs an active trade.',

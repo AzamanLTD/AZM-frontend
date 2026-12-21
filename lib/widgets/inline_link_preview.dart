@@ -13,13 +13,15 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:azaman/router/pending_deep_link.dart';
+import 'package:azaman/widgets/chat_product_preview.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_media_service.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
 // ── URL Detection ───────────────────────────────────────────────────────────
@@ -187,6 +189,12 @@ class _InlineLinkPreviewState extends ConsumerState<InlineLinkPreview> {
       onTap: () async {
         final uri = Uri.tryParse(_url!);
         if (uri != null) {
+          final product = chatProductRef(marketplaceLocation(uri));
+          if (product != null) {
+            final open = await showChatProductPreview(context, product);
+            if (open && context.mounted) context.push(product.listing);
+            return;
+          }
           await launchUrl(uri, mode: LaunchMode.externalApplication);
         }
       },

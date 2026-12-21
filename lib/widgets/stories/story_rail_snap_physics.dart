@@ -18,10 +18,15 @@ import 'package:flutter/widgets.dart';
 import 'package:azaman/experience/motion/az_snap_solver.dart';
 
 class StoryRailSnapPhysics extends ClampingScrollPhysics {
-  const StoryRailSnapPhysics({super.parent, required this.travel});
+  const StoryRailSnapPhysics({
+    super.parent,
+    required this.travel,
+    this.progressive = false,
+  });
 
   /// From `AzMotion.of(context).travel`. When false the snap is instantaneous.
   final bool travel;
+  final bool progressive;
 
   /// Fraction of the rail that must be *pulled into view* before release
   /// commits to open. [AzSnapSolver.commitFraction] is measured from the lower
@@ -39,8 +44,11 @@ class StoryRailSnapPhysics extends ClampingScrollPhysics {
       SpringDescription.withDampingRatio(mass: 1, stiffness: 350, ratio: 1.0);
 
   @override
-  StoryRailSnapPhysics applyTo(ScrollPhysics? ancestor) =>
-      StoryRailSnapPhysics(parent: buildParent(ancestor), travel: travel);
+  StoryRailSnapPhysics applyTo(ScrollPhysics? ancestor) => StoryRailSnapPhysics(
+    parent: buildParent(ancestor),
+    travel: travel,
+    progressive: progressive,
+  );
 
   /// Where a release at [pixels] with [velocity] settles: `open` or `0`.
   /// Exposed for tests; pure.
@@ -117,6 +125,23 @@ class StoryRailSnapPhysics extends ClampingScrollPhysics {
         math.min(hi, 0.0) - math.max(lo, open); // 0 when no band travel
     if (inBand <= 0.0) {
       return super.applyPhysicsToUserOffset(position, offset);
+    }
+    if (progressive && travel) {
+      // Integrate the inverse of the drag law over the band. This keeps
+      // resistance independent of how often the device delivers events.
+      final span = -open;
+      final start = offset > 0 ? -position.pixels : position.pixels - open;
+      final before = math.max(0.0, -start);
+      final x = start.clamp(0.0, span);
+      final drag = offset.abs() - before;
+      final remaining = (span - x) * 1.15 + .4 * (span * span - x * x) / span;
+      if (drag >= remaining) {
+        return offset.sign * (before + span - x + drag - remaining);
+      }
+      final slope = 1.15 + .8 * x / span;
+      final delta =
+          2 * drag / (slope + math.sqrt(slope * slope + 1.6 * drag / span));
+      return offset.sign * (before + delta);
     }
     // Shrink the event's magnitude by exactly the band slice's resisted
     // share; direction is preserved and out-of-band travel stays 1:1.

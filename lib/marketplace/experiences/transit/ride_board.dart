@@ -34,6 +34,7 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_vehicle_image.dart';
+import 'ride_vehicle.dart';
 import 'package:azaman/widgets/az_crate.dart';
 
 /// The departures for a query (one day).
@@ -463,8 +464,8 @@ class RideDepartureRow extends StatelessWidget {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(22),
           side: BorderSide(
-            color: hc ? colors.textPrimary : colors.divider,
-            width: hc ? 1.2 : 0.6,
+            color: hc ? colors.textPrimary : d.operatorAccent ?? colors.divider,
+            width: hc || d.operatorAccent != null ? 1.5 : 0.6,
           ),
         ),
         clipBehavior: Clip.antiAlias,
@@ -509,13 +510,15 @@ class RideDepartureRow extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  AzVehicleImage.generic(
+                                  RideVehicle(
                                     type: d.vehicleType,
                                     make: d.vehicleMake,
                                     model: d.vehicleModel,
-                                    width: 56,
-                                    height: 36,
-                                    placeholderColor: soft,
+                                    photo: d.vehiclePhoto,
+                                    accent: d.operatorAccent,
+                                    name: d.operatorName,
+                                    shortName: d.operatorLiveryName,
+                                    ink: soft,
                                   ),
                                   if (duration != null)
                                     Text(
@@ -994,6 +997,9 @@ class _DepartureStub extends StatelessWidget {
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: on ? colors.textPrimary : colors.card,
+            border: d.operatorAccent == null
+                ? null
+                : Border.all(color: d.operatorAccent!, width: 1.5),
             borderRadius: BorderRadius.circular(20),
           ),
           child: Column(
@@ -1001,6 +1007,7 @@ class _DepartureStub extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               AzVehicleImage.generic(
+                livery: d.operatorAccent,
                 type: d.vehicleType,
                 make: d.vehicleMake,
                 model: d.vehicleModel,

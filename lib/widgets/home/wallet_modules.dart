@@ -4,7 +4,8 @@
 // card selector above:
 //
 //   SAVE  → /savings                          (unchanged destination)
-//   (P2P was removed from Home on 7 Dec 2026 until it has clearance)
+//   (the P2P pill was removed from Home on 7 Dec 2026, and the buy-and-sell
+//   board itself on 17 Dec 2026)
 //   SUSU  → the deterministic active group, else the susu hub (unchanged)
 //   BILLS → the canonical /bills destination
 //
@@ -113,10 +114,8 @@ class WalletModulesRow extends ConsumerWidget {
                   ),
                 ),
               ),
-              // OWNER DECISION (7 Dec 2026): no P2P pill on Home. P2P needs
-              // international clearance first, so Home does not invite it.
-              // The P2P figure (homeP2pFigureProvider) is kept for when it
-              // returns.
+              // OWNER DECISIONS (7 and 17 Dec 2026): no P2P pill on Home, and
+              // the buy-and-sell board is removed from the app.
               const SizedBox(width: kModuleGap),
               const Expanded(child: _SusuBubble()),
               const SizedBox(width: kModuleGap),

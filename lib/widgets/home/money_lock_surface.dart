@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/widgets/home/money_lock_blocked_feedback.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -24,7 +25,12 @@ class LockedMoneySurface extends ConsumerStatefulWidget {
     this.message = 'Your money is locked',
     this.hint = 'Tap the Azaman button below to unlock.',
     this.compact = false,
+    this.onActivate,
   });
+
+  /// Runs after the refusal feedback, for a surface that can do something
+  /// about being locked (ask for the PIN in place).
+  final VoidCallback? onActivate;
 
   final String message;
   final String hint;
@@ -62,6 +68,7 @@ class _LockedMoneySurfaceState extends ConsumerState<LockedMoneySurface>
 
   void _onTap() {
     AzamanHaptics.selection();
+    widget.onActivate?.call();
     if (_reduceMotion) return;
     _shake.forward(from: 0);
   }
@@ -121,10 +128,16 @@ class MoneyLockGate extends ConsumerWidget {
     this.message,
     this.hint,
     this.height,
+    this.unlockHere = false,
   });
 
   final Widget child;
   final bool compact;
+
+  /// For a gate inside a sheet or dialog, which covers the Home lock: a tap
+  /// asks for the member's PIN right here instead of only shaking. Without
+  /// this the member is stranded behind the sheet with no way to unlock.
+  final bool unlockHere;
   final String? message;
   final String? hint;
 
@@ -144,6 +157,9 @@ class MoneyLockGate extends ConsumerWidget {
         behavior: HitTestBehavior.opaque,
         onTap: () => blockedMoneyAccessFeedback(ref),
         child: LockedMoneySurface(
+          onActivate: unlockHere
+              ? () => unlockMoneyInPlace(context, ref)
+              : null,
           compact: compact,
           message: message ?? 'Your money is locked',
           hint: hint ?? 'Tap the Azaman button below to unlock.',

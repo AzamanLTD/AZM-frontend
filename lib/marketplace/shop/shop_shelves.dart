@@ -19,6 +19,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/business_models.dart';
 import '../../services/api_client.dart';
 
+/// The public API places the business on the response, not each product.
+/// An explicit conflicting owner must never be re-labelled as this store.
+BusinessProduct _shelfProduct(Map row, String? owner) {
+  final fields = Map<String, dynamic>.from(row);
+  if (owner != null && owner.isNotEmpty) {
+    if (fields['businessProfileId'] != null &&
+        fields['businessProfileId'] != owner) {
+      throw const FormatException('Unexpected product owner.');
+    }
+    fields['businessProfileId'] = owner;
+  }
+  return BusinessProduct.fromJson(fields);
+}
+
+String? _owner(Map<String, dynamic> data, String? expected) {
+  final business = data['business'];
+  final id = business is Map ? business['id']?.toString() : null;
+  if (expected != null && id != null && expected != id) {
+    throw const FormatException('Unexpected store.');
+  }
+  return id ?? expected;
+}
+
 class ShopShelf {
   /// Null for "More" (products no section holds).
   final String? id;
@@ -38,10 +61,10 @@ class ShopShelf {
   /// The wall's path segment: the section id, or "more".
   String get wallKey => id ?? 'more';
 
-  factory ShopShelf.fromJson(Map<String, dynamic> json) {
+  factory ShopShelf.fromJson(Map<String, dynamic> json, {String? owner}) {
     final products = (json['products'] as List? ?? const [])
         .whereType<Map>()
-        .map((p) => BusinessProduct.fromJson(Map<String, dynamic>.from(p)))
+        .map((p) => _shelfProduct(p, owner))
         .toList(growable: false);
     final count = json['productCount'];
     return ShopShelf(
@@ -135,7 +158,11 @@ class ShopWall {
     required this.products,
   });
 
-  factory ShopWall.fromJson(Map<String, dynamic> data) {
+  factory ShopWall.fromJson(
+    Map<String, dynamic> data, {
+    String? expectedOwner,
+  }) {
+    final owner = _owner(data, expectedOwner);
     final facets = data['facets'] is Map
         ? Map<String, dynamic>.from(data['facets'] as Map)
         : const <String, dynamic>{};
@@ -146,7 +173,7 @@ class ShopWall {
         (v as List? ?? const []).map((e) => '$e').toList(growable: false);
     final products = (data['products'] as List? ?? const [])
         .whereType<Map>()
-        .map((p) => BusinessProduct.fromJson(Map<String, dynamic>.from(p)))
+        .map((p) => _shelfProduct(p, owner))
         .toList(growable: false);
     final section = data['section'] is Map
         ? Map<String, dynamic>.from(data['section'] as Map)
@@ -182,9 +209,15 @@ final shopShelvesProvider = FutureProvider.autoDispose
         if (response.statusCode != 200) return null;
         final data = _data(response.body);
         if (data == null) return null;
+        final owner = _owner(data, businessProfileId);
         return (data['shelves'] as List? ?? const [])
             .whereType<Map>()
-            .map((s) => ShopShelf.fromJson(Map<String, dynamic>.from(s)))
+            .map(
+              (s) => ShopShelf.fromJson(
+                Map<String, dynamic>.from(s),
+                owner: owner,
+              ),
+            )
             .toList(growable: false);
       } catch (_) {
         return null;
@@ -213,5 +246,5 @@ final shopWallProvider = FutureProvider.autoDispose
       if (data == null) {
         throw StateError('The shelf did not load (${response.statusCode}).');
       }
-      return ShopWall.fromJson(data);
+      return ShopWall.fromJson(data, expectedOwner: key.businessProfileId);
     });

@@ -2,7 +2,9 @@
 // vehicle seen from above, the tap carries the same vehicle on to the 3D view
 // with the booking dock under it, "Change seat" goes back, and reduced motion
 // drops to Still. A vehicle with no body keeps the classic top view.
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -59,6 +61,7 @@ TransitTrip _trip() => TransitTrip(
 Future<ProviderContainer> _pump(
   WidgetTester tester, {
   bool reduceMotion = false,
+  Future<Seat3dCatalogue>? delayedCatalogue,
 }) async {
   tester.view
     ..physicalSize = const Size(400, 800) * 2
@@ -66,9 +69,11 @@ Future<ProviderContainer> _pump(
   addTearDown(tester.view.reset);
   final container = ProviderContainer(
     overrides: [
+      // Exercise the full-edition wallet contract explicitly.
+      launchEditionServerProvider.overrideWith((ref) => false),
       azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
       seat3dCatalogueProvider.overrideWith(
-        (ref) async => Seat3dCatalogue([_voxy()]),
+        (ref) => delayedCatalogue ?? Future.value(Seat3dCatalogue([_voxy()])),
       ),
       tripDetailProvider('demo-trip-7').overrideWith((ref) async => _trip()),
       ...const DemoSeatRepository().overrideFor('demo-trip-7'),
@@ -83,8 +88,8 @@ Future<ProviderContainer> _pump(
           size: const Size(400, 800),
           disableAnimations: reduceMotion,
         ),
-        child: MaterialApp(
-          home: const TransitSeatSelectionScreen(
+        child: const MaterialApp(
+          home: TransitSeatSelectionScreen(
             tripId: 'demo-trip-7',
             holdGateway: DemoTransitHoldGateway(),
           ),
@@ -111,6 +116,22 @@ Future<void> _unmount(WidgetTester tester) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('a cold catalogue never flashes the classic plan', (
+    tester,
+  ) async {
+    final pending = Completer<Seat3dCatalogue>();
+    await _pump(tester, delayedCatalogue: pending.future);
+    expect(find.byKey(const ValueKey('seat-plan-loading')), findsOneWidget);
+    expect(find.byType(BusSeatSelector), findsNothing);
+    pending.complete(Seat3dCatalogue([_voxy()]));
+    for (var frame = 0; frame < 12; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(find.byType(BusSeatSelector), findsNothing);
+    }
+    expect(find.byKey(const ValueKey('seat-pick-2A')), findsOneWidget);
+    await _unmount(tester);
+  });
+
   testWidgets('opens on the plan of the real model, with no 3D toggle', (
     tester,
   ) async {
@@ -136,7 +157,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     }
     expect(container.read(selectedSeatsProvider), {'2A'});
-    expect(find.text('Your seat is 2A'), findsOneWidget);
+    expect(find.text('Selected seat 2A'), findsOneWidget);
     expect(find.byKey(const ValueKey('transit-booking-dock')), findsOneWidget);
     expect(find.byKey(const ValueKey('seat-change')), findsOneWidget);
     expect(find.byKey(const ValueKey('seat3d-surface')), findsOneWidget);
@@ -180,7 +201,7 @@ void main() {
     for (var i = 0; i < 4; i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
-    expect(find.text('Your seat is 2A'), findsOneWidget);
+    expect(find.text('Selected seat 2A'), findsOneWidget);
     expect(find.text('Drag to turn the vehicle'), findsNothing);
     await _unmount(tester);
   });
@@ -192,6 +213,8 @@ void main() {
     addTearDown(tester.view.reset);
     final container = ProviderContainer(
       overrides: [
+        // Exercise the full-edition wallet contract explicitly.
+        launchEditionServerProvider.overrideWith((ref) => false),
         azBenchmarkProvider.overrideWithValue(() async => Duration.zero),
         seat3dCatalogueProvider.overrideWith(
           (ref) async => Seat3dCatalogue([_voxy()]),
@@ -223,8 +246,8 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp(
-          home: const TransitSeatSelectionScreen(
+        child: const MaterialApp(
+          home: TransitSeatSelectionScreen(
             tripId: 'demo-trip-7',
             holdGateway: DemoTransitHoldGateway(),
           ),

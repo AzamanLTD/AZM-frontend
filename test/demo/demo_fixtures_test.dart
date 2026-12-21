@@ -10,6 +10,5 @@ void main() {
     expect(DemoFixtures.vouch().groupId, 'susu-1');
     expect(DemoFixtures.products('retail-001'), isNotEmpty);
     expect(DemoFixtures.business('BIZ-RETAIL-001').businessName, 'Mr. Price');
-    expect(DemoFixtures.trade()['id'], 'trade-1');
   });
 }

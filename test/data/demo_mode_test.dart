@@ -44,12 +44,6 @@ void main() {
       expect(groups[1]['susuGroupId'], isNotNull);
     });
 
-    test('p2pAds returns 4 ads', () {
-      final ads = DemoSeedData.p2pAds();
-      expect(ads['ads'], isNotNull);
-      expect((ads['ads'] as List).length, 4);
-    });
-
     test('storiesFeed returns 3 groups', () {
       final feed = DemoSeedData.storiesFeed();
       expect(feed['groups'], isNotNull);
@@ -240,13 +234,6 @@ void main() {
       expect(resp, isNotNull);
       final body = jsonDecode(resp!.body);
       expect(body['data']['liveUsdToGhs'], 15.42);
-    });
-
-    test('tryGet returns 200 for /p2p/ads', () {
-      final resp = DemoInterceptor.tryGet('/p2p/ads');
-      expect(resp, isNotNull);
-      final body = jsonDecode(resp!.body);
-      expect((body['ads'] as List).length, 4);
     });
 
     test('tryGet returns 200 for /stories/feed', () {

@@ -27,6 +27,7 @@ class PendingDeepLink {
   /// The paths a shared link can open.
   static const deepLinkablePrefixes = <String>[
     '/business/',
+    '/ride/',
     '/storefront/',
     '/susu/invite/',
     '/invite/',
@@ -63,4 +64,35 @@ class PendingDeepLink {
     _location = null;
     _referralCode = null;
   }
+}
+
+bool validDepartureId(String id) =>
+    RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id);
+
+/// Only public Marketplace pages from our verified domain open inside chat.
+/// Reconstruct the location from public identifiers, dropping unrelated data.
+String? marketplaceLocation(Uri uri) {
+  if (uri.scheme != 'https' ||
+      uri.host != kAzamanLinkHost ||
+      uri.userInfo.isNotEmpty ||
+      uri.port != 443) {
+    return null;
+  }
+  final parts = uri.pathSegments;
+  if (parts.length == 2 &&
+      parts.first == 'ride' &&
+      validDepartureId(parts.last)) {
+    return '/ride/${parts.last}';
+  }
+  if (parts.length != 2 ||
+      parts.first != 'business' ||
+      !RegExp(r'^BIZ-[a-zA-Z0-9_-]+$').hasMatch(parts.last)) {
+    return null;
+  }
+  final kind = uri.queryParameters.containsKey('product') ? 'product' : 'room';
+  final id = uri.queryParameters[kind];
+  return Uri(
+    path: '/business/${parts.last}',
+    queryParameters: id == null || id.isEmpty ? null : {kind: id},
+  ).toString();
 }

@@ -52,6 +52,7 @@ class VerticalEntranceHero extends StatefulWidget {
     required this.tier,
     required this.ink,
     required this.mutedInk,
+    this.onExplore,
   });
 
   final PortholeVertical vertical;
@@ -59,6 +60,7 @@ class VerticalEntranceHero extends StatefulWidget {
   final AzTier tier;
   final Color ink;
   final Color mutedInk;
+  final VoidCallback? onExplore;
 
   @override
   State<VerticalEntranceHero> createState() => _VerticalEntranceHeroState();
@@ -79,7 +81,7 @@ class _VerticalEntranceHeroState extends State<VerticalEntranceHero>
   @override
   void didUpdateWidget(VerticalEntranceHero old) {
     super.didUpdateWidget(old);
-    if (old.tier != widget.tier) _sync();
+    if (old.tier != widget.tier || old.vertical != widget.vertical) _sync();
   }
 
   void _sync() {
@@ -91,7 +93,16 @@ class _VerticalEntranceHeroState extends State<VerticalEntranceHero>
     }
   }
 
+  bool get _travel =>
+      widget.vertical == PortholeVertical.ride ||
+      widget.vertical == PortholeVertical.stay;
+
   void _onTick(Duration elapsed) {
+    if (_travel && elapsed.inMilliseconds >= 900) {
+      _clock.value = 1;
+      _ticker.stop();
+      return;
+    }
     final fps = widget.tier == AzTier.lite ? portholeLiteFps : portholeFullFps;
     final secs = elapsed.inMilliseconds / 1000.0;
     _clock.value = (secs * fps).floorToDouble() / fps;
@@ -108,6 +119,126 @@ class _VerticalEntranceHeroState extends State<VerticalEntranceHero>
   Widget build(BuildContext context) {
     final v = widget.vertical;
     final animated = widget.tier != AzTier.still;
+    if (_travel) {
+      final ride = v == PortholeVertical.ride;
+      return SizedBox(
+        key: ValueKey('entrance-hero-${v.name}'),
+        height: kEntranceHeroHeight,
+        width: double.infinity,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(
+                color: ride ? const Color(0xff092d20) : const Color(0xff361f12),
+                child: CustomPaint(
+                  key: ValueKey('entrance-backdrop-${v.name}'),
+                  painter: VerticalBackdropPainter(
+                    vertical: v,
+                    isDark: widget.isDark,
+                    clock: animated ? _clock : null,
+                  ),
+                ),
+              ),
+              ValueListenableBuilder<double>(
+                valueListenable: _clock,
+                child: Image.asset(
+                  ride
+                      ? 'assets/visual/vehicles/ride_entrance.webp'
+                      : 'assets/render/stay/stay_entrance.webp',
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(.45, 0),
+                  excludeFromSemantics: true,
+                  errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                ),
+                builder: (_, elapsed, child) {
+                  final t = animated
+                      ? Curves.easeOutCubic.transform(
+                          (elapsed / .9).clamp(0.0, 1.0),
+                        )
+                      : 1.0;
+                  return Transform.scale(
+                    scale: widget.tier == AzTier.full ? 1 + .045 * (1 - t) : 1,
+                    child: Opacity(opacity: .75 + .25 * t, child: child),
+                  );
+                },
+              ),
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0x66000000), Color(0x00000000)],
+                    stops: [.08, .62],
+                  ),
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: .52,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 18),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Semantics(
+                          header: true,
+                          label: '${v.label}. ${entranceTagline(v)}',
+                          excludeSemantics: true,
+                          child: SizedBox(
+                            height: 50,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                v.label,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 39,
+                                  letterSpacing: -1.4,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (widget.onExplore != null)
+                          TextButton(
+                            onPressed: widget.onExplore,
+                            style: TextButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: ride
+                                  ? const Color(0xff103927)
+                                  : const Color(0xff472916),
+                              minimumSize: const Size(48, 48),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              visualDensity: VisualDensity.standard,
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                ride ? 'Find trips' : 'Browse rooms',
+                                maxLines: 1,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Semantics(
       container: true,
       header: true,

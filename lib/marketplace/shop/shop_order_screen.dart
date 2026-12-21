@@ -12,6 +12,7 @@
 /// customer who thinks someone else has seen it.
 library;
 
+import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -323,6 +324,7 @@ class _Lower extends StatelessWidget {
         : order.steps;
     final payment = switch (order.payment) {
       'PAID' => 'Paid · held until you have it',
+      'AT_STORE' when order.currency == 'GHS' => 'External payment',
       'AT_STORE' =>
         order.isDelivery ? 'Pay the rider or the store' : 'Pay at the store',
       _ => 'Not paid yet',
@@ -374,6 +376,8 @@ class _Lower extends StatelessWidget {
                   ),
                 const SizedBox(height: 4),
                 Text(payment, style: AzText.bodyS.copyWith(color: soft)),
+                if (order.currency == 'GHS' && order.payment == 'AT_STORE')
+                  ShopReceiptButton(orderId: order.id),
               ],
             ),
           ),

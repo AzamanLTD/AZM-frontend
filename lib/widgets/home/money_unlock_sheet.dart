@@ -6,6 +6,12 @@
 // attempts remain. Nothing is stored here except the method choice, which is
 // device-specific and account-scoped.
 //
+// An account with no unlock method at all (the server said so, not a failed
+// call) does not hit a dead end: the sheet becomes "Create your PIN". The member
+// types a new four-digit PIN, types it again, and the server stores it; only
+// after the server then accepts that PIN does the sheet report "unlocked". A
+// PIN that is too easy to guess is refused here, with the reason.
+//
 // Design credit and pin entry follow the same restrained sheet language as the
 // rest of Home: one surface, one primary action, no decorative colour.
 
@@ -18,6 +24,7 @@ import 'package:azaman/services/money_unlock.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/utils/pin_strength.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
 
 /// Opens the challenge sheet. Returns [MoneyUnlockOutcome.unlocked] ONLY when
@@ -72,13 +79,42 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
   String? _error;
   AppUnlockSmsChallenge? _challenge;
 
+  /// Create-PIN state. [_firstPin] is the first entry, held only until the
+  /// confirmation is typed; it is never logged, shown or kept past that.
+  String? _firstPin;
+  bool get _confirming => _firstPin != null;
+
   /// The account's capabilities as last confirmed. Seeded from the caller and
   /// re-read whenever the server says our view is stale, so a method the
   /// backend no longer has cannot stay on screen.
   late AppUnlockCapabilities _caps = widget.capabilities;
 
+  /// The account has no unlock method at all, the server said so, and this
+  /// gateway can store a first PIN: the sheet creates one instead of asking
+  /// for one that cannot exist.
+  bool get _createMode =>
+      widget.gateway is PinCreationGateway &&
+      _caps.known &&
+      _caps.configured.isEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _input.addListener(_clearErrorOnTyping);
+  }
+
+  /// Create mode only: typing after a refusal clears the red state, so the
+  /// next refusal shakes the boxes again.
+  void _clearErrorOnTyping() {
+    if (_createMode && _error != null && _input.text.isNotEmpty && mounted) {
+      setState(() => _error = null);
+    }
+  }
+
   @override
   void dispose() {
+    _firstPin = null;
+    _input.removeListener(_clearErrorOnTyping);
     _input.dispose();
     _inputFocus.dispose();
     super.dispose();
@@ -151,7 +187,151 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
     };
   }
 
+  // ── Create your PIN ───────────────────────────────────────────────────────
+
+  /// One step of creation: the first entry is checked and held, the second
+  /// must match it. Never sends anything until both agree.
+  Future<void> _advanceCreate() async {
+    if (_busy) return;
+    final value = _input.text.trim();
+    if (!RegExp(r'^\d{4}$').hasMatch(value)) {
+      setState(() => _error = 'Your PIN is four digits.');
+      return;
+    }
+    if (!_confirming) {
+      final weak = weakPinReason(value);
+      if (weak != null) {
+        setState(() {
+          _error = weak;
+          _input.clear();
+        });
+        _inputFocus.requestFocus();
+        AzamanHaptics.selection();
+        return;
+      }
+      setState(() {
+        _firstPin = value;
+        _error = null;
+        _input.clear();
+      });
+      _inputFocus.requestFocus();
+      return;
+    }
+    if (value != _firstPin) {
+      setState(() {
+        _error = 'Those two did not match. Type your new PIN again.';
+        _input.clear();
+      });
+      _inputFocus.requestFocus();
+      AzamanHaptics.selection();
+      return;
+    }
+    await _storePin(value);
+  }
+
+  void _startOver() {
+    setState(() {
+      _firstPin = null;
+      _error = null;
+      _input.clear();
+    });
+    _inputFocus.requestFocus();
+  }
+
+  Future<void> _storePin(String pin) async {
+    final Object gateway = widget.gateway;
+    if (gateway is! PinCreationGateway) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    var saved = false;
+    try {
+      await gateway.createPin(pin);
+      saved = true;
+      // The PIN is only good if the server now accepts it: unlocking is the
+      // server's verdict on the very PIN just created, never ours.
+      await widget.gateway.verifyPin(pin);
+      if (!mounted) return;
+      await ref
+          .read(moneyUnlockPreferenceProvider.notifier)
+          .remember(widget.userId, AppUnlockMethod.pin);
+      if (!mounted) return;
+      AzamanHaptics.confirm();
+      Navigator.of(
+        context,
+      ).pop(const MoneyUnlockResult(MoneyUnlockOutcome.unlocked));
+    } on AppUnlockRefusal catch (refusal) {
+      if (!mounted) return;
+      _firstPin = null;
+      if (saved) {
+        // Stored, but the server did not accept it for unlocking yet. The
+        // account does have a PIN now (the server said 200), so the sheet
+        // switches to plain PIN entry and says exactly that.
+        setState(() {
+          _busy = false;
+          _caps = const AppUnlockCapabilities(
+            pinConfigured: true,
+            authenticatorConfigured: false,
+            phoneVerified: false,
+            smsUnlockAvailable: false,
+          );
+          _method = AppUnlockMethod.pin;
+          _input.clear();
+          _error =
+              'Your PIN is saved, but we could not unlock just now. '
+              'Enter it to unlock.';
+        });
+        _inputFocus.requestFocus();
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _input.clear();
+        _error = _createRefusalText(refusal);
+      });
+      _inputFocus.requestFocus();
+      AzamanHaptics.selection();
+      if (refusal.code == 'PIN_CURRENT_REQUIRED' ||
+          refusal.code == 'PIN_ROTATION_CONFLICT') {
+        // The account has a PIN after all: ask the server and show PIN entry.
+        await _refreshCapabilities();
+      }
+    } catch (_) {
+      if (!mounted) return;
+      _firstPin = null;
+      setState(() {
+        _busy = false;
+        _input.clear();
+        _error = saved
+            ? 'Your PIN is saved, but we could not unlock just now. '
+                  'Check your connection and enter it to unlock.'
+            : 'We could not save your PIN, so nothing changed. '
+                  'Check your connection and try again.';
+        if (saved) {
+          _caps = const AppUnlockCapabilities(
+            pinConfigured: true,
+            authenticatorConfigured: false,
+            phoneVerified: false,
+            smsUnlockAvailable: false,
+          );
+          _method = AppUnlockMethod.pin;
+        }
+      });
+      _inputFocus.requestFocus();
+    }
+  }
+
+  String _createRefusalText(AppUnlockRefusal refusal) => switch (refusal.code) {
+    'PIN_FORMAT_INVALID' => 'Your PIN is four digits.',
+    'PIN_LOCKED' => 'Too many attempts. Try again later. Nothing was changed.',
+    'PIN_CURRENT_REQUIRED' || 'PIN_ROTATION_CONFLICT' =>
+      'This account already has a PIN. Enter it to unlock.',
+    _ => 'We could not save your PIN, so nothing changed. Try again.',
+  };
+
   Future<void> _submit() async {
+    if (_createMode) return _advanceCreate();
     final method = _method;
     if (method == null || _busy) return;
     final value = _input.text.trim();
@@ -310,19 +490,31 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
                 ),
               ),
             ),
-            Text(
-              'Unlock your money',
-              style: AzText.title.copyWith(color: colors.textPrimary),
+            Semantics(
+              header: true,
+              child: Text(
+                _createMode ? 'Create your PIN' : 'Unlock your money',
+                style: AzText.title.copyWith(color: colors.textPrimary),
+              ),
             ),
             const SizedBox(height: 4),
             Text(
-              _isDemo
-                  ? 'Demo build: the demo PIN is 1234.'
-                  : 'Your cards stay where they are. Only the figures open.',
+              _createMode
+                  ? (_isDemo
+                        ? 'Demo build: pick any four digits that are not '
+                              'easy to guess.'
+                        : 'Four digits that open your money on this phone. '
+                              'Keep them to yourself.')
+                  : (_isDemo
+                        ? 'Demo build: the demo PIN is 1234.'
+                        : 'Your cards stay where they are. Only the figures '
+                              'open.'),
               style: AzText.caption.copyWith(color: colors.textTertiary),
             ),
             const SizedBox(height: 16),
-            if (methods.isEmpty)
+            if (_createMode)
+              ..._createBody(colors)
+            else if (methods.isEmpty)
               Text(
                 _emptyStateMessage(),
                 key: const ValueKey('money-unlock-empty-state'),
@@ -447,6 +639,84 @@ class _MoneyUnlockSheetState extends ConsumerState<_MoneyUnlockSheet> {
         ),
       ),
     );
+  }
+
+  /// The two steps of creating a first PIN: choose it, then type it again.
+  List<Widget> _createBody(AzamanColors colors) {
+    final confirming = _confirming;
+    return [
+      Text(
+        confirming ? 'Type your PIN again' : 'Choose 4 digits',
+        key: const ValueKey('money-unlock-create-step'),
+        style: AzText.label.copyWith(color: colors.textPrimary),
+      ),
+      const SizedBox(height: 8),
+      // Dots, always: a new PIN is never painted on screen or spoken.
+      AzCodeBoxes(
+        key: ValueKey('money-unlock-create-boxes-$confirming'),
+        fieldKey: const ValueKey('money-unlock-input'),
+        controller: _input,
+        focusNode: _inputFocus,
+        length: 4,
+        autofocus: true,
+        obscure: true,
+        enabled: !_busy,
+        label: confirming ? 'new PIN, again to confirm' : 'new PIN',
+        hasError: _error != null,
+        onSubmitted: (_) => _advanceCreate(),
+        onCompleted: (_) => _advanceCreate(),
+      ),
+      const SizedBox(height: 8),
+      Center(
+        child: Text(
+          confirming
+              ? 'The same four digits once more.'
+              : 'Avoid patterns like 1234 or 0000.',
+          style: AzText.bodyS.copyWith(color: colors.textTertiary),
+        ),
+      ),
+      if (_error != null) ...[
+        const SizedBox(height: 8),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            _error!,
+            key: const ValueKey('money-unlock-error'),
+            style: AzText.caption.copyWith(color: colors.danger),
+          ),
+        ),
+      ],
+      const SizedBox(height: 16),
+      SizedBox(
+        width: double.infinity,
+        child: FilledButton(
+          key: const ValueKey('money-unlock-submit'),
+          onPressed: _busy ? null : _advanceCreate,
+          style: FilledButton.styleFrom(
+            backgroundColor: colors.accent,
+            foregroundColor: colors.onAccent,
+            padding: const EdgeInsets.symmetric(vertical: 14),
+          ),
+          child: Text(
+            _busy
+                ? 'Saving…'
+                : (confirming ? 'Save PIN and unlock' : 'Continue'),
+            style: AzText.label.copyWith(color: colors.onAccent),
+          ),
+        ),
+      ),
+      if (confirming) ...[
+        const SizedBox(height: 8),
+        TextButton(
+          key: const ValueKey('money-unlock-start-over'),
+          onPressed: _busy ? null : _startOver,
+          child: Text(
+            'Start over',
+            style: AzText.caption.copyWith(color: colors.textSecondary),
+          ),
+        ),
+      ],
+    ];
   }
 
   String _emptyStateMessage() {

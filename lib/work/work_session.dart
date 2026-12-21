@@ -21,6 +21,7 @@
 // server does not send one, the screen shows "—" rather than a guess.
 // =============================================================================
 
+import 'package:azaman/services/workplace_headers.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -202,12 +203,17 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
         ? '/business-os/employees/shifts/$shiftId/clock-in'
         : '/business-os/employees/clock-in';
     try {
-      final res = await _ref.read(apiClientProvider).post(path, {
-        'workplace': w.id,
-      }, idempotencyKey: _clockInKey);
+      final res = await _ref
+          .read(apiClientProvider)
+          .post(
+            path,
+            {'workplace': w.id},
+            headers: workplaceHeaders(w.id),
+            idempotencyKey: _clockInKey,
+          );
       await _holdMinimum(started);
       if (attempt != _attempt) return; // cancelled, or a newer attempt
-      final body = _decode(res.body);
+      final body = _shiftReply(res.statusCode, res.body);
       if (res.statusCode >= 400 || body['success'] == false) {
         _refused(body['message']?.toString());
         return;
@@ -302,12 +308,19 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
         : '/business-os/employees/clock-out';
     final started = DateTime.now();
     try {
-      final res = await _ref.read(apiClientProvider).post(path, {
-        if (state.workplace != null) 'workplace': state.workplace!.id,
-        if (_handOver != null) 'handOverTo': _handOver,
-      }, idempotencyKey: _clockOutKey);
+      final res = await _ref
+          .read(apiClientProvider)
+          .post(
+            path,
+            {
+              if (state.workplace != null) 'workplace': state.workplace!.id,
+              if (_handOver != null) 'handOverTo': _handOver,
+            },
+            headers: workplaceHeaders(state.workplace?.id),
+            idempotencyKey: _clockOutKey,
+          );
       await _holdMinimum(started);
-      final body = _decode(res.body);
+      final body = _shiftReply(res.statusCode, res.body);
       if (res.statusCode >= 400 || body['success'] == false) {
         state = state.copyWith(
           phase: WorkPhase.onShift,
@@ -408,6 +421,15 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
     if (spent < _minPending) await Future<void>.delayed(_minPending - spent);
   }
 
+  Map<String, dynamic> _shiftReply(int status, String raw) {
+    final body = _decode(raw);
+    // Retry an ambiguous result with the original idempotency key.
+    if (status < 400 && (status >= 300 || body['success'] is! bool)) {
+      throw const FormatException('Missing shift acknowledgement');
+    }
+    return body;
+  }
+
   Map<String, dynamic> _decode(String raw) {
     try {
       final d = jsonDecode(raw);
@@ -462,6 +484,7 @@ final workOpenItemsProvider = FutureProvider.autoDispose<WorkOpenItems>((
         .get(
           '/business-os/employees/work/open-items'
           '${id == null ? '' : '?workplace=${Uri.encodeQueryComponent(id)}'}',
+          headers: workplaceHeaders(id),
         );
     if (res.statusCode != 200) return WorkOpenItems.unknown;
     final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -527,6 +550,7 @@ final workTodayProvider = FutureProvider.autoDispose<WorkToday>((ref) async {
         .get(
           '/business-os/employees/work/today'
           '${id == null ? '' : '?workplace=${Uri.encodeQueryComponent(id)}'}',
+          headers: workplaceHeaders(id),
         );
     if (res.statusCode != 200) return WorkToday.none;
     final body = jsonDecode(res.body) as Map<String, dynamic>;

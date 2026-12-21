@@ -421,6 +421,7 @@ class _OrderTile extends StatelessWidget {
     final soft = tone.lowerSecondaryInk;
     final payment = switch (order.payment) {
       'PAID' => 'Paid',
+      'AT_STORE' when order.currency == 'GHS' => 'External payment',
       'AT_STORE' => 'Pay at the store',
       _ => 'Awaiting payment',
     };
@@ -559,7 +560,8 @@ Future<ShopOrderView?> showShopHandoverSheet(
     builder: (ctx) => _HandoverSheet(
       order: order,
       prefill: prefill,
-      scan: scanner ??
+      scan:
+          scanner ??
           (c) => Navigator.of(c).push<String>(
             MaterialPageRoute(builder: (_) => const _PickupScanPage()),
           ),
@@ -716,7 +718,9 @@ class _HandoverSheetState extends ConsumerState<_HandoverSheet> {
               side: BorderSide(color: ink, width: 1.6),
               onChanged: (v) => setState(() => _collected = v ?? false),
               title: Text(
-                order!.moneyLabel == null
+                order!.currency == 'GHS'
+                    ? 'I checked that a reviewer confirmed receipt'
+                    : order.moneyLabel == null
                     ? 'I took the payment'
                     : 'I took the payment of ${order.moneyLabel}',
                 style: AzText.body.copyWith(color: ink),

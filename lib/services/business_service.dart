@@ -16,6 +16,7 @@
 // `.nextCursor`) so call sites read clearly.
 // =============================================================================
 
+import 'package:azaman/services/workplace_headers.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -159,6 +160,7 @@ class BusinessService {
         workplaceId == null
             ? '/business/me'
             : '/business/me?workplace=${Uri.encodeQueryComponent(workplaceId)}',
+        headers: workplaceHeaders(workplaceId),
       );
       final body = jsonDecode(res.body);
       if (body is! Map) return null;

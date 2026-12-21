@@ -49,7 +49,6 @@ is listed because the hub itself is deliberately public with only its saved sect
 | `/spending-insights` | `MoneyRouteGuard` | spending totals |
 | `/round-up` | `MoneyRouteGuard` | round-up savings amounts |
 | `/my-orders` | `MoneyRouteGuard` | order totals and payment state |
-| `/trade/:tradeId` | `MoneyRouteGuard` | trade amount, counterparty, payment method |
 | `/vault/:vaultId/yield` | `MoneyRouteGuard` | vault yield figures |
 | `/storefront/staking` | `MoneyRouteGuard` | staked amounts and yield |
 | `/susu/completion` | `MoneyRouteGuard` | group payout amounts |
@@ -92,7 +91,7 @@ without protecting anything.
 
 ## Deliberately not gated
 
-`/marketplace`, `/business-market`, `/business/:bizId`, `/worker` profiles,
+`/business-market`, `/business/:bizId`, `/worker` profiles,
 `/friends`, `/messages`, `/notifications`, `/settings`, `/profile/edit`,
 `/discover/storefronts`, `/loyalty-cards`, `/marketplace/transit/:tripId/seats`
 (the route; its commitment is gated inside), `/susu/position-picker`, story

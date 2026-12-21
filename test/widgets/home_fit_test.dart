@@ -135,6 +135,7 @@ Future<void> pumpHomeFit(
   await tester.binding.setSurfaceSize(viewport);
   final container = ProviderContainer(
     overrides: [
+      homeExternalRecordsProvider.overrideWithValue(false),
       authProvider.overrideWith((ref) => AuthProvider()),
       unlockedMoneyAccess(),
       unreadCountProvider.overrideWith((ref) => 0),

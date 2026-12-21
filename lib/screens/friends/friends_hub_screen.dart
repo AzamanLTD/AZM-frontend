@@ -687,11 +687,15 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   /// and Scan all move money, so they vanish together while sending waits, and
   /// Susu vanishes while Susu waits. Group always stays.
   List<InboxAction> _visibleActions() {
-    final sendWaits = ref.watch(featureLockedProvider(LaunchFeature.send));
+    final sendWaits =
+        !LaunchEdition.externalRecords &&
+        ref.watch(featureLockedProvider(LaunchFeature.send));
     final susuWaits = ref.watch(featureLockedProvider(LaunchFeature.susu));
     return [
       for (final a in InboxAction.values)
-        if (!(sendWaits &&
+        if ((!LaunchEdition.externalRecords ||
+                (a != InboxAction.ticket && a != InboxAction.scan)) &&
+            !(sendWaits &&
                 (a == InboxAction.send ||
                     a == InboxAction.request ||
                     a == InboxAction.ticket ||
@@ -808,7 +812,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       // Launch edition: no swipe-to-send while sending waits.
       onSend:
           e.kind == InboxKind.friend &&
-              !ref.watch(featureLockedProvider(LaunchFeature.send))
+              (LaunchEdition.externalRecords ||
+                  !ref.watch(featureLockedProvider(LaunchFeature.send)))
           ? () => _openEntry(e, startAction: ChatStartAction.send)
           : null,
       child: InboxRow(entry: e, onTap: () => _openEntry(e), onLongPress: null),
@@ -1302,6 +1307,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       controller: _inboxScroll,
       center: _centerKey,
       physics: StoryRailSnapPhysics(
+        progressive: true,
         travel: travel,
         parent: const AlwaysScrollableScrollPhysics(),
       ),

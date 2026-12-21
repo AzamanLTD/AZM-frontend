@@ -16,6 +16,8 @@ import 'package:azaman/screens/savings_screen.dart';
 import 'package:azaman/screens/susu/susu_hub_screen.dart';
 import 'package:azaman/screens/deposit_screen.dart';
 import 'package:azaman/screens/send_money_screen.dart';
+import 'package:azaman/widgets/home/money_route_guard.dart';
+import 'package:azaman/external_payments/external_payments_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -63,13 +65,14 @@ void main() {
     '/send?to=AZM-1': LaunchFeature.send,
     '/payment-requests': LaunchFeature.send,
     '/deposit?amount=5': LaunchFeature.walletTools,
+    '/card-transfer': LaunchFeature.walletTools,
     '/withdraw': LaunchFeature.walletTools,
     '/convert': LaunchFeature.walletTools,
     '/receive': LaunchFeature.walletTools,
   };
 
   for (final e in cases.entries) {
-    testWidgets('launch edition ON: ${e.key} lands on the early-access screen', (
+    testWidgets('launch edition ON: ${e.key} uses its Phase 1 destination', (
       tester,
     ) async {
       final router = await open(tester);
@@ -77,14 +80,40 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
 
-      final screen = tester.widget<ComingSoonScreen>(
-        find.byType(ComingSoonScreen),
-      );
-      expect(screen.feature, e.value);
-      expect(
-        router.routeInformationProvider.value.uri.path,
-        '/coming-soon/${e.value.id}',
-      );
+      final path = Uri.parse(e.key).path;
+      final records = const {
+        '/send',
+        '/payment-requests',
+        '/deposit',
+        '/withdraw',
+        '/convert',
+        '/card-transfer',
+      }.contains(path);
+      if (records) {
+        expect(
+          router.routeInformationProvider.value.uri.path,
+          path == '/send' ? '/send' : '/payment-requests',
+        );
+        final guard = tester.widget<MoneyRouteGuard>(
+          find.byType(MoneyRouteGuard),
+        );
+        expect(guard.child, isA<ExternalPaymentsScreen>());
+        expect(
+          find.byType(ExternalPaymentsScreen),
+          findsNothing,
+          reason: 'Private records stay unmounted until unlock.',
+        );
+        expect(find.byType(ComingSoonScreen), findsNothing);
+      } else {
+        final screen = tester.widget<ComingSoonScreen>(
+          find.byType(ComingSoonScreen),
+        );
+        expect(screen.feature, e.value);
+        expect(
+          router.routeInformationProvider.value.uri.path,
+          '/coming-soon/${e.value.id}',
+        );
+      }
       // The screen behind the link was never built.
       expect(find.byType(SavingsScreen), findsNothing);
       expect(find.byType(BillsHomeScreen), findsNothing);

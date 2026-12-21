@@ -170,6 +170,8 @@ void main() {
     await tester.pumpWidget(_row(vertical: PortholeVertical.eat, mixOn: true));
     expect(find.bySemanticsLabel(RegExp('^Mix:')), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('^Near you:')), findsOneWidget);
+    expect(find.text('Restaurants'), findsOneWidget);
+    expect(find.text('Dishes'), findsOneWidget);
     expect(find.bySemanticsLabel('Places: Restaurants'), findsOneWidget);
     expect(find.bySemanticsLabel('Items: Dishes'), findsOneWidget);
     handle.dispose();
@@ -218,7 +220,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [businessSearchProvider.overrideWith((ref) => notifier)],
-        child: MaterialApp(home: MarketplaceHomeScreen()),
+        child: const MaterialApp(home: MarketplaceHomeScreen()),
       ),
     );
     await tester.pump(const Duration(milliseconds: 600));

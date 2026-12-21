@@ -38,15 +38,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:animations/animations.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:share_plus/share_plus.dart';
 
-import 'package:azaman/marketplace/shop/shop_storefront_render.dart';
+import 'package:azaman/marketplace/share/marketplace_share.dart';
+import 'package:azaman/marketplace/share/shop_share_button.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/marketplace/shop/shop_product_page.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_serve_yourself.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_book.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_controller.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_ordering.dart';
@@ -83,17 +86,24 @@ import 'package:azaman/screens/marketplace/business_reviews_section.dart';
 import 'package:azaman/providers/marketplace_search_provider.dart';
 import 'package:azaman/providers/server_bookmarks_provider.dart'
     show isBusinessSaved, toggleBusinessSaved;
-import 'package:azaman/router/pending_deep_link.dart';
 
 class BusinessProfileScreen extends ConsumerStatefulWidget {
   final String bizId;
+  final String? initialProductId;
+  final String? initialRoomId;
 
   /// Injectable business-data seam. Production leaves this null (a real
   /// BusinessService is created); widget tests pass a counting fake so
   /// load-once invariants (e.g. invoices) can be proven.
   final BusinessService? service;
 
-  const BusinessProfileScreen({super.key, required this.bizId, this.service});
+  const BusinessProfileScreen({
+    super.key,
+    required this.bizId,
+    this.initialProductId,
+    this.initialRoomId,
+    this.service,
+  });
 
   @override
   ConsumerState<BusinessProfileScreen> createState() =>
@@ -367,6 +377,72 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     } catch (_) {}
   }
 
+  bool _openedSharedItem = false;
+
+  void _showSharedItem() {
+    final id = widget.initialProductId;
+    if (id == null || id.isEmpty || _openedSharedItem) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _openedSharedItem ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      final store = _business;
+      if (store == null || store.isSuspended) return;
+      if (_experience == StorefrontExperience.restaurant) {
+        final page = _eatPage;
+        final section = page?.data.sections
+            .where(
+              (s) => s.items.any(
+                (i) =>
+                    i.product.id == id &&
+                    i.product.isActive &&
+                    i.product.businessProfileId == store.id,
+              ),
+            )
+            .firstOrNull;
+        _openedSharedItem = true;
+        if (page == null || section == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('This dish is no longer listed.')),
+          );
+          return;
+        }
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => EatServeYourself(
+              config: page,
+              sectionId: section.id,
+              initialProductId: id,
+            ),
+          ),
+        );
+        return;
+      }
+      if (_experience != StorefrontExperience.retail) return;
+      _openedSharedItem = true;
+      final product =
+          [
+                for (final section in _menuSections)
+                  if (section.isActive) ...section.products,
+                ..._uncategorisedProducts,
+              ]
+              .where(
+                (p) =>
+                    p.id == id && p.businessProfileId == store.id && p.isActive,
+              )
+              .firstOrNull;
+      if (product == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('This product is no longer listed.')),
+        );
+        return;
+      }
+      _openOrderSheet(product: product);
+    });
+  }
+
   Future<void> _loadMenu(String bizId) async {
     setState(() => _menuLoading = true);
     try {
@@ -403,6 +479,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         );
         _menuLoading = false;
       });
+      _showSharedItem();
     } catch (_) {
       if (!mounted) return;
       setState(() => _menuLoading = false);
@@ -486,11 +563,14 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   }
 
   void _shareBusiness(BusinessProfile business) {
-    final shareUrl = '$kAzamanLinkBase/business/${business.bizId}';
-    Share.share(
-      'Check out ${business.businessName} on AZAMAN! $shareUrl',
-      subject: '${business.businessName} on AZAMAN',
-    );
+    final share = MarketplaceShare.store(business);
+    if (share == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This store cannot be shared.')),
+      );
+      return;
+    }
+    showMarketplaceShareSheet(context, share);
   }
 
   Future<void> _launch(String url) async {
@@ -799,19 +879,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       key: const Key('storefront-retail'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-          child: ShopStorefrontHero(
-            categoryNames: [
-              for (final section in _menuSections)
-                if (section.products.isNotEmpty) section.name,
-            ],
-            storeName: business.businessName,
-            mutedColor: colors.textTertiary,
-          ),
-        ),
         BusinessBookTab(
           business: shelf,
+          menuSections: _menuSections,
+          uncategorisedProducts: _uncategorisedProducts,
           colors: colors,
           onNavigate: (route) => context.push(route),
           onOpenOrderSheet: _openCatalogView,
@@ -1085,7 +1156,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                           child: Icon(
                             Icons.local_mall_outlined,
                             size: 22,
-                            color: colors.textTertiary,
+                            color: colors.textSecondary,
                           ),
                         ),
                 ),
@@ -1114,7 +1185,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: colors.textTertiary,
+                            color: colors.textSecondary,
                             fontSize: 12,
                           ),
                         ),
@@ -1125,7 +1196,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                       style: TextStyle(
                         color: price.isKnown && !soldOut
                             ? colors.textPrimary
-                            : colors.textTertiary,
+                            : colors.textSecondary,
                         fontSize: price.isKnown ? 14 : 12.5,
                         fontWeight: FontWeight.w800,
                       ),
@@ -1144,23 +1215,29 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                 ),
               ),
               const SizedBox(width: 8),
+              if (_experience == StorefrontExperience.retail)
+                ShopShareButton(business: business, product: product),
               if (!soldOut)
                 Semantics(
                   button: true,
-                  label: 'Add ${product.name}',
+                  label: _experience == StorefrontExperience.retail
+                      ? 'Open ${product.name}'
+                      : 'Add ${product.name}',
                   child: Container(
-                    width: 34,
-                    height: 34,
+                    width: 48,
+                    height: 48,
                     decoration: BoxDecoration(
                       color: price.isKnown ? colors.accent : colors.softSurface,
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      Icons.add_rounded,
+                      _experience == StorefrontExperience.retail
+                          ? HugeIconsStroke.arrowRight01
+                          : Icons.add_rounded,
                       size: 20,
                       color: price.isKnown
                           ? (colors.isDark ? Colors.black : Colors.white)
-                          : colors.textTertiary,
+                          : colors.textSecondary,
                     ),
                   ),
                 ),
@@ -1696,6 +1773,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     }
 
     return StayHotelPage(
+      initialRoomId: widget.initialRoomId,
       business: business,
       photos: _stayPhotos(business),
       locations: _locations,

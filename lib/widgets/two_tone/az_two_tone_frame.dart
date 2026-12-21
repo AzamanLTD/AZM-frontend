@@ -155,6 +155,7 @@ class AzTwoToneFrame extends ConsumerWidget {
     this.onRefresh,
     this.floatingAction,
     this.scrollKey,
+    this.pinUpper = false,
     this.doodles,
   });
 
@@ -182,6 +183,9 @@ class AzTwoToneFrame extends ConsumerWidget {
   /// The page's main controls, given the tone. Painted on the upper tone.
   final Widget Function(BuildContext context, AzTwoTone tone) upper;
 
+  /// Keep short form instructions with the title above the scrolling fields.
+  final bool pinUpper;
+
   /// The page's list, given the tone. Painted on the lower tone.
   final Widget Function(BuildContext context, AzTwoTone tone) lower;
 
@@ -207,33 +211,43 @@ class AzTwoToneFrame extends ConsumerWidget {
         : SystemUiOverlayStyle.dark;
     final canBack = showBack ?? (ModalRoute.of(context)?.canPop ?? false);
 
+    // With very little space, leave the title visible and allow the full
+    // instructions to scroll, so enlarged text cannot trap the last field.
+    final available =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).bottom -
+        MediaQuery.paddingOf(context).top;
+    final fixed =
+        pinUpper &&
+        available >= 380 * MediaQuery.textScalerOf(context).scale(1);
     Widget scroll = CustomScrollView(
       key: scrollKey,
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
-        SliverToBoxAdapter(
-          child: ColoredBox(
-            key: const ValueKey('two_tone_upper'),
-            color: tone.upperFill,
-            child: doodles == null
-                ? _onUpper(tone, Builder(builder: (c) => upper(c, tone)))
-                : Stack(
-                    children: [
-                      Positioned.fill(
-                        child: _HeaderHeight.listen(
-                          (context, headerHeight) => AzDoodleWallpaper(
-                            page: doodles!,
-                            ink: tone.upper.textPrimary,
-                            originY: headerHeight,
-                            fadeBottom: doodleFade,
+        if (!fixed)
+          SliverToBoxAdapter(
+            child: ColoredBox(
+              key: const ValueKey('two_tone_upper'),
+              color: tone.upperFill,
+              child: doodles == null
+                  ? _onUpper(tone, Builder(builder: (c) => upper(c, tone)))
+                  : Stack(
+                      children: [
+                        Positioned.fill(
+                          child: _HeaderHeight.listen(
+                            (context, headerHeight) => AzDoodleWallpaper(
+                              page: doodles!,
+                              ink: tone.upper.textPrimary,
+                              originY: headerHeight,
+                              fadeBottom: doodleFade,
+                            ),
                           ),
                         ),
-                      ),
-                      _onUpper(tone, Builder(builder: (c) => upper(c, tone))),
-                    ],
-                  ),
+                        _onUpper(tone, Builder(builder: (c) => upper(c, tone))),
+                      ],
+                    ),
+            ),
           ),
-        ),
         SliverToBoxAdapter(
           child: SizedBox(
             key: const ValueKey('two_tone_blend'),
@@ -338,6 +352,15 @@ class AzTwoToneFrame extends ConsumerWidget {
                         ),
                       ),
                     ),
+                    if (fixed)
+                      ColoredBox(
+                        key: const ValueKey('two_tone_upper'),
+                        color: tone.upperFill,
+                        child: _onUpper(
+                          tone,
+                          Builder(builder: (c) => upper(c, tone)),
+                        ),
+                      ),
                     Expanded(
                       child: Stack(
                         children: [

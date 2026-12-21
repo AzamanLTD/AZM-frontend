@@ -63,6 +63,12 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const ValueKey('search-clear')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('search-page-Marketplace')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('search-page-P2P trading')), findsNothing);
+    expect(find.byKey(const ValueKey('search-page-Withdraw')), findsNothing);
   });
 
   testWidgets('typing filters pages and shows matching activity', (

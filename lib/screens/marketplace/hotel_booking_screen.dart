@@ -20,6 +20,7 @@
 // rooms.
 // =============================================================================
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -57,6 +58,12 @@ StayPrice? _reservationPrice(Map<String, dynamic> r) =>
     '${r['currency'] ?? ''}'.toUpperCase() == 'GHS'
     ? StayPrice.of(ghs: ghsFromServerDecimal(r['amountGhs']))
     : StayPrice.of(usdc: double.tryParse('${r['amountUsdc'] ?? ''}'));
+
+// A quote can describe a future wallet option even while the app only
+// accepts a plain hotel request. Never send payment fields at launch.
+final _requestOnly = Provider<bool>(
+  (ref) => kReleaseMode || ref.watch(launchEditionProvider),
+);
 
 class HotelBookingScreen extends ConsumerStatefulWidget {
   final String bizId;
@@ -113,9 +120,29 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
   @override
   void initState() {
     super.initState();
+    _takeStayDecision();
     Future.microtask(
       () => ref.read(hotelMarketplaceProvider.notifier).load(widget.bizId),
     );
+  }
+
+  /// Starts on what the guest already picked on the hotel's page (dates,
+  /// guests, a room from the building). These are only starting picks: the
+  /// quote is asked for here, and nothing is sent until the guest confirms.
+  void _takeStayDecision() {
+    final picked = ref.read(stayDecisionProvider(widget.bizId));
+    final from = picked.checkIn;
+    if (from != null &&
+        picked.datesChosen &&
+        !from.isBefore(DateUtils.dateOnly(DateTime.now()))) {
+      _checkIn = from;
+      _checkOut = picked.checkOut;
+    }
+    _guests = picked.guests;
+    // A room or a type named by the link wins over an earlier pick.
+    if (widget.roomId == null && _roomType == null) {
+      _selectedRoomId = picked.roomId;
+    }
   }
 
   Future<void> _selectDates() async {
@@ -262,7 +289,9 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     // the app (requested, paid at the hotel).
     final payTotal = roomQuote?.payTotal;
     final payCurrency = roomQuote?.payCurrencyOrInferred;
-    final paying = quote?.payInApp == true && payTotal != null;
+    final requestOnly = ref.read(_requestOnly);
+    if (requestOnly && (roomQuote == null || !roomQuote.bookable)) return;
+    final paying = !requestOnly && quote?.payInApp == true && payTotal != null;
     final cedis = paying && payCurrency == 'GHS';
     final notifier = ref.read(hotelMarketplaceProvider.notifier);
 
@@ -319,7 +348,9 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         room: room,
         checkIn: _checkIn!,
         nights: _nights,
-        total: roomQuote?.total ?? _reservationPrice(reservation),
+        total: requestOnly
+            ? (roomQuote?.total?.isCedi == true ? roomQuote?.total : null)
+            : roomQuote?.total ?? _reservationPrice(reservation),
         hotelName: state.business?.businessName,
         guests: _guests,
         paid: paying ? payTotal : null,
@@ -336,7 +367,9 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
       if (!mounted) return;
       final messenger = ScaffoldMessenger.of(context);
       // Paying: a short balance offers a top-up; a changed price re-prices.
-      if (e is ApiException && e.code == 'INSUFFICIENT_BALANCE') {
+      if (!requestOnly &&
+          e is ApiException &&
+          e.code == 'INSUFFICIENT_BALANCE') {
         messenger.showSnackBar(
           SnackBar(
             content: Text(
@@ -442,7 +475,8 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     final roomQuote = selectedRoom == null
         ? null
         : quote?.rooms[selectedRoom.id];
-    final payInApp = quote?.payInApp == true;
+    final requestOnly = ref.watch(_requestOnly);
+    final payInApp = !requestOnly && quote?.payInApp == true;
     // This room can be paid in the app now (the server named a pay total in
     // its currency); otherwise it is requested and paid at the hotel.
     final payable = payInApp && roomQuote?.payTotal != null;
@@ -475,6 +509,7 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         isBooking: state.isBooking,
         onReserve: _confirmBooking,
         colors: colors,
+        cediOnly: requestOnly,
         quotedTotal: payable
             ? (roomQuote?.payTotal ?? roomQuote?.total)
             : roomQuote?.total,
@@ -609,8 +644,15 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
                     firstDay: today,
                     checkIn: _checkIn,
                     checkOut: _checkOut,
-                    nightlyRate: selectedRoom?.nightly?.magnitude,
-                    weekendRate: selectedRoom?.weekendNightly?.magnitude,
+                    nightlyRate:
+                        requestOnly && selectedRoom?.nightly?.isCedi != true
+                        ? null
+                        : selectedRoom?.nightly?.magnitude,
+                    weekendRate:
+                        requestOnly &&
+                            selectedRoom?.weekendNightly?.isCedi != true
+                        ? null
+                        : selectedRoom?.weekendNightly?.magnitude,
                     onRangeChanged: (range) =>
                         _setDates(range.start, range.end),
                     onNightAdded: () => AzamanHaptics.threshold(),

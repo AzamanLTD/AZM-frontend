@@ -96,7 +96,7 @@ void main() {
     await _pump(tester, recorder: _Recorder());
 
     expect(find.text('Set up your account'), findsOneWidget);
-    expect(find.text('P2P trading'), findsOneWidget);
+    expect(find.text('P2P trading'), findsNothing, reason: 'board removed');
     expect(find.text('Susu savings'), findsOneWidget);
 
     // The showcase pages are gone, and with them the claims that cannot be
@@ -149,7 +149,7 @@ void main() {
 
     expect(button().onPressed, isNull);
 
-    await tester.tap(find.text('P2P trading'));
+    await tester.tap(find.text('Susu savings'));
     await tester.pumpAndSettle();
 
     expect(button().onPressed, isNotNull);

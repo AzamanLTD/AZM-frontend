@@ -31,10 +31,9 @@ import '../utils/azaman_haptics.dart';
 import '../providers/cart_provider.dart';
 import '../widgets/floating_cart_bar.dart';
 import 'marketplace/cart_screen.dart';
-import 'package:azaman/utils/az_money.dart';
-import 'package:azaman/marketplace/store_price.dart' show storeUsdcPriceOf;
+import 'package:azaman/marketplace/store_price.dart'
+    show cediPesewas, storeUsdcPriceOf;
 import 'package:azaman/widgets/nav_transitions.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/router/pending_deep_link.dart';
@@ -43,7 +42,9 @@ class StorefrontScreen extends ConsumerStatefulWidget {
   final String businessProfileId;
   final String? businessName;
 
+  final bool external;
   const StorefrontScreen({
+    this.external = false,
     super.key,
     required this.businessProfileId,
     this.businessName,
@@ -104,6 +105,7 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => StorefrontOrderSheet(
+        external: widget.external,
         businessProfileId: widget.businessProfileId,
         businessName: widget.businessName ?? 'Business',
         product: product,
@@ -111,7 +113,7 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     );
     if (result != null && mounted) {
       final order = result['order'] as Map<String, dynamic>?;
-      final orderRef = order?['orderRef'] as String? ?? 'N/A';
+      final orderRef = order?['orderRef'] as String? ?? '\u2014';
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -144,22 +146,20 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       {'ctaType': 'add_to_cart', 'productId': product['id']},
     );
 
-    // The cart is paid in USDC: a product with no USDC price (a cedi-only
-    // product) is not added, never at 0.
-    if (storeUsdcPriceOf(product['priceUsdc']) == null) {
-      final ghs = AzMoney.ghsExact(product['priceGhs'] as String?);
+    final price = _parsePriceGhs(product['priceGhs']);
+    final legacy = storeUsdcPriceOf(product['priceUsdc']);
+    if (widget.external ? (cediPesewas(price) ?? 0) <= 0 : legacy == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            ghs != null
-                ? '${product['name'] ?? 'This item'} is priced in cedis only and cannot be ordered in the app yet.'
-                : '${product['name'] ?? 'This item'} has no price yet, so it cannot be ordered.',
+            !widget.external
+                ? 'Price unavailable'
+                : 'This item needs a confirmed cedi price before you can order.',
           ),
         ),
       );
       return;
     }
-
     final cart = ref.read(cartProvider);
     final bizName = widget.businessName ?? 'Business';
     final bizId = widget.businessProfileId;
@@ -214,7 +214,12 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
           businessName: bizName,
           productId: product['id'] as String,
           name: product['name'] as String? ?? 'Product',
-          unitPrice: storeUsdcPriceOf(product['priceUsdc'])!,
+          unitPrice: widget.external
+              ? null
+              : storeUsdcPriceOf(product['priceUsdc']),
+          unitPriceGhs: widget.external
+              ? _parsePriceGhs(product['priceGhs'])
+              : null,
           imageUrl: imageUrls.isNotEmpty ? imageUrls.first : null,
           category: product['category'] as String?,
         );
@@ -234,7 +239,10 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
   }
 
   void _openCart() {
-    pushWithVerticalTransition(context, const CartScreen());
+    pushWithVerticalTransition(
+      context,
+      widget.external ? const CartScreen.external() : const CartScreen(),
+    );
   }
 
   @override
@@ -381,9 +389,6 @@ class _ProductsSection extends StatelessWidget {
       data: (data) {
         final products = (data['products'] as List?) ?? [];
         if (products.isEmpty) return const SizedBox.shrink();
-
-        final businessName =
-            (data['business'] as Map<String, dynamic>?)?['name'] as String?;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,

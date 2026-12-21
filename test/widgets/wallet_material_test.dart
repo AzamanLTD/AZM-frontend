@@ -136,6 +136,30 @@ void main() {
       expect(find.byKey(const ValueKey('wallet-material-pager')), findsOne);
       expect(find.text('Apply card'), findsOneWidget);
 
+      await tester.tap(find.text('Themes'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('theme-choice-tide')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Halftone Tide'), findsOneWidget);
+      expect(p.cardVariant, BalanceCardVariant.blue);
+      await tester.tap(find.text('Themes'));
+      await tester.pumpAndSettle();
+      final blue = find.byKey(const ValueKey('theme-choice-blue'));
+      await tester.scrollUntilVisible(
+        blue,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byType(GridView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(blue);
+      await tester.pumpAndSettle();
+
       // Swipe the wallet row to the next material.
       await tester.drag(
         find.byKey(const ValueKey('wallet-material-pager')),

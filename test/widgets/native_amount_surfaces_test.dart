@@ -292,6 +292,12 @@ void main() {
     /// form until accepted: every Vault test must walk the REAL gate
     /// (scroll the contract, consent, agree) exactly as a user does.
     Future<void> acceptRules(WidgetTester tester) async {
+      expect(
+        find.byType(TextField),
+        findsNothing,
+        reason:
+            'The rules must be accepted before the vault form can take focus.',
+      );
       final rulesScroll = find.ancestor(
         of: find.text('1. Lockup'),
         matching: find.byType(Scrollable),
