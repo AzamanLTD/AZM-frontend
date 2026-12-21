@@ -369,9 +369,9 @@ class _Header extends ConsumerWidget {
                   child: Hero(
                     tag: storefrontCoverHeroTag(business.id),
                     child: ClipPath(
-                      clipper: ShapeBorderClipper(
+                      clipper: const ShapeBorderClipper(
                         shape: ContinuousRectangleBorder(
-                          borderRadius: const BorderRadius.vertical(
+                          borderRadius: BorderRadius.vertical(
                             bottom: Radius.circular(56),
                           ),
                         ),
@@ -451,7 +451,7 @@ class _Header extends ConsumerWidget {
   }
 
   Widget _cover(AzamanColors colors) {
-    final url = frame.bannerUrl;
+    final url = frame.bannerUrl ?? business.coverImageUrl;
     // No cover photo: our own scene for the vertical (an illustration; the
     // business's own photos win as soon as it has one).
     final fallback = AzVerticalArt(
@@ -490,6 +490,10 @@ class _Header extends ConsumerWidget {
       borderRadius: BorderRadius.circular(_logoSize * 0.55),
     );
     final logoUrl = business.logoUrl;
+    final surface = business.storefrontNeutral ?? colors.accentSurface;
+    final ink =
+        business.readableAccentOn(surface) ??
+        (surface.computeLuminance() > .179 ? Colors.black : Colors.white);
     final face = Container(
       width: _logoSize,
       height: _logoSize,
@@ -510,12 +514,12 @@ class _Header extends ConsumerWidget {
         child: logoUrl != null && logoUrl.isNotEmpty
             ? AzamanNetworkImage(imageUrl: logoUrl, fit: BoxFit.cover)
             : ColoredBox(
-                color: colors.accentSurface,
+                color: surface,
                 child: Center(
                   child: Text(
                     _initials(business.businessName),
                     style: AzText.titleL.copyWith(
-                      color: colors.accent,
+                      color: ink,
                       fontWeight: FontWeight.w900,
                     ),
                   ),
@@ -599,7 +603,9 @@ class _Header extends ConsumerWidget {
               child: Icon(
                 _verticalGlyph(business.category),
                 size: 18,
-                color: colors.textSecondary,
+                color:
+                    business.readableAccentOn(tones.upperFill) ??
+                    colors.textSecondary,
                 semanticLabel: BusinessCategories.labelFor(business.category),
               ),
             ),
