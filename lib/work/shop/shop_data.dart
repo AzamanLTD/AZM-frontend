@@ -4,7 +4,8 @@
 //
 // Existing server routes used: GET /business/:bizId/products (the public shelf,
 // for the tiles), GET /business-os/retail/products/lookup (a barcode or SKU),
-// GET /business-os/retail/low-stock, PATCH /business-os/retail/products/:id/
+// GET /business-os/retail/low-stock, GET /business-os/retail/stock-movements,
+// PATCH /business-os/retail/products/:id/
 // barcode (stockQty), and POST /business-os/pos/order (a cash sale).
 //
 // PROPOSED, not in the backend (the mocks' README lists them as missing): a
@@ -197,6 +198,7 @@ class StockItem {
     this.stock,
     this.threshold,
     this.sku,
+    this.photoUrl,
   });
   final String id;
   final String name;
@@ -205,6 +207,9 @@ class StockItem {
   final int? stock;
   final int? threshold;
   final String? sku;
+
+  /// The product's first picture; null when it has none or none was sent.
+  final String? photoUrl;
 
   bool get low => stock != null && stock! <= (threshold ?? 5);
 
@@ -216,7 +221,118 @@ class StockItem {
         ? (j['lowStockThreshold'] as num).toInt()
         : null,
     sku: j['sku']?.toString(),
+    photoUrl: _httpsUrl(
+      j['imageUrls'] is List
+          ? (j['imageUrls'] as List).whereType<String>().firstOrNull
+          : null,
+    ),
   );
+}
+
+String? _httpsUrl(Object? value) =>
+    value is String && value.startsWith('https://') ? value : null;
+
+int? _whole(Object? value) => value is num ? value.toInt() : null;
+
+/// What the history can be narrowed to, in the server's words.
+enum StockHistoryKind {
+  all('All', null),
+  sales('Sales', 'SALE'),
+  received('Received', 'RECEIPT'),
+  counts('Counts', 'COUNT');
+
+  const StockHistoryKind(this.label, this.type);
+  final String label;
+  final String? type;
+}
+
+/// One product in a movement.
+class StockMovementLine {
+  const StockMovementLine({
+    required this.effect,
+    this.name,
+    this.photoUrl,
+    this.change,
+    this.before,
+    this.after,
+  });
+  final String? name;
+  final String? photoUrl;
+
+  /// Single units in (+) or out (−); null when the server does not know.
+  final int? change;
+
+  /// The product's own figure around the movement, when it was recorded.
+  final int? before;
+  final int? after;
+
+  /// APPLIED, NOT_TRACKED, NOT_LINKED or UNKNOWN: what the server can prove
+  /// about the product's figure.
+  final String effect;
+
+  factory StockMovementLine.fromJson(Map<String, dynamic> j) =>
+      StockMovementLine(
+        name: j['name']?.toString(),
+        photoUrl: _httpsUrl(j['photoUrl']),
+        change: _whole(j['change']),
+        before: _whole(j['before']),
+        after: _whole(j['after']),
+        effect: '${j['effect'] ?? 'UNKNOWN'}',
+      );
+}
+
+/// A sale, an ended order, a delivery, a count or a correction.
+class StockMovement {
+  const StockMovement({
+    required this.id,
+    required this.kind,
+    required this.held,
+    required this.lines,
+    required this.lineCount,
+    this.at,
+    this.ref,
+    this.supplier,
+    this.by,
+  });
+  final String id;
+  final String kind;
+  final DateTime? at;
+  final String? ref;
+  final String? supplier;
+  final String? by;
+
+  /// An app order not paid yet: its units are set aside, not sold.
+  final bool held;
+  final List<StockMovementLine> lines;
+
+  /// Every line of the document; a long one sends only the first of them.
+  final int lineCount;
+
+  factory StockMovement.fromJson(Map<String, dynamic> j) {
+    final lines = [
+      for (final l in (j['lines'] as List? ?? const []))
+        if (l is Map) StockMovementLine.fromJson(Map<String, dynamic>.from(l)),
+    ];
+    return StockMovement(
+      id: '${j['id']}',
+      kind: '${j['kind']}',
+      at: DateTime.tryParse('${j['at']}'),
+      ref: j['ref']?.toString(),
+      supplier: j['supplier']?.toString(),
+      by: j['by']?.toString(),
+      held: j['held'] == true,
+      lines: lines,
+      lineCount: _whole(j['lineCount']) ?? lines.length,
+    );
+  }
+}
+
+class StockMovementPage {
+  const StockMovementPage(this.movements, this.nextCursor);
+  final List<StockMovement> movements;
+
+  /// Null when this is the end.
+  final String? nextCursor;
 }
 
 /// What to tell the person at the counter when a call failed.
@@ -307,6 +423,31 @@ class TillService {
       for (final p in (_map(res.body)['items'] as List? ?? const []))
         if (p is Map) StockItem.fromJson(Map<String, dynamic>.from(p)),
     ];
+  }
+
+  /// What moved at this store, newest first, a page at a time.
+  Future<StockMovementPage> stockMovements({
+    StockHistoryKind kind = StockHistoryKind.all,
+    String? cursor,
+  }) async {
+    final query = {'type': ?kind.type, 'cursor': ?cursor};
+    final res = await _api.get(
+      Uri(
+        path: '/business-os/retail/stock-movements',
+        queryParameters: query.isEmpty ? null : query,
+      ).toString(),
+      headers: _headers,
+    );
+    final body = _map(res.body);
+    // An answer that is not a history is a failure, never "nothing moved".
+    final rows = body['movements'];
+    if (body['success'] != true || rows is! List) {
+      throw const FormatException('The stock history could not be read.');
+    }
+    return StockMovementPage([
+      for (final m in rows)
+        if (m is Map) StockMovement.fromJson(Map<String, dynamic>.from(m)),
+    ], body['nextCursor']?.toString());
   }
 
   Future<StockItem> setCount(String productId, int count) async {

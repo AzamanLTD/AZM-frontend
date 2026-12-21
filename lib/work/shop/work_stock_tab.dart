@@ -1,6 +1,7 @@
 // lib/work/shop/work_stock_tab.dart
 // =============================================================================
-// STOCK (Work mode, Shop): what is running low, and counting a product.
+// STOCK (Work mode, Shop): what is running low, counting a product, and what
+// has moved (work_stock_history.dart).
 // Approved mock: 02-shop.png, screen 3.
 //
 // Benchmarks: Lightspeed Retail (low-stock filter) and Shopify POS (the
@@ -20,6 +21,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
 
 final lowStockProvider = FutureProvider.autoDispose
@@ -27,6 +29,8 @@ final lowStockProvider = FutureProvider.autoDispose
       (ref, workplaceId) =>
           ref.watch(tillServiceProvider(workplaceId)).lowStock(),
     );
+
+enum _StockView { low, count, history }
 
 class WorkStockTab extends ConsumerStatefulWidget {
   const WorkStockTab({
@@ -51,7 +55,7 @@ class WorkStockTab extends ConsumerStatefulWidget {
 }
 
 class _WorkStockTabState extends ConsumerState<WorkStockTab> {
-  bool _low = true;
+  _StockView _view = _StockView.low;
   final _code = TextEditingController();
   String? _problem;
   StockItem? _found;
@@ -119,13 +123,23 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
     final low = ref.watch(lowStockProvider(widget.workplaceId));
     final lowCount = low.valueOrNull?.length;
 
-    Widget seg(String label, bool isLow) {
-      final on = _low == isLow;
+    // A right taken away while a view is open falls back to the low list.
+    final canCountHere = widget.canLookup && (widget.canCount || widget.demo);
+    // The demo store keeps no history, so it offers none.
+    final canSeeHistory = !widget.demo;
+    final view = switch (_view) {
+      _StockView.count when !canCountHere => _StockView.low,
+      _StockView.history when !canSeeHistory => _StockView.low,
+      _ => _view,
+    };
+
+    Widget seg(String label, _StockView v) {
+      final on = view == v;
       return Expanded(
         child: GestureDetector(
           key: ValueKey('stock-seg-${label.split(' ').first.toLowerCase()}'),
           behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => _low = isLow),
+          onTap: () => setState(() => _view = v),
           child: Container(
             height: 44,
             alignment: Alignment.center,
@@ -158,16 +172,16 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
           ),
           child: Row(
             children: [
-              seg('Low ${lowCount ?? '—'}', true),
-              if (widget.canLookup && (widget.canCount || widget.demo))
-                seg('Count', false),
+              seg('Low ${lowCount ?? '—'}', _StockView.low),
+              if (canCountHere) seg('Count', _StockView.count),
+              if (canSeeHistory) seg('History', _StockView.history),
             ],
           ),
         ),
         const SizedBox(height: 12),
-        if (_low ||
-            !widget.canLookup ||
-            (!widget.canCount && !widget.demo)) ...[
+        if (view == _StockView.history)
+          WorkStockHistory(tone: widget.tone, workplaceId: widget.workplaceId)
+        else if (view == _StockView.low) ...[
           if (low.isLoading && !low.hasValue)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
@@ -280,7 +294,7 @@ class _StockRow extends ConsumerWidget {
             padding: const EdgeInsets.all(14),
             child: Row(
               children: [
-                Icon(HugeIconsStroke.package, color: colors.textSecondary),
+                StockPhoto(url: item.photoUrl),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
