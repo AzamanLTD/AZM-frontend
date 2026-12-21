@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/config.dart';
 import 'package:azaman/data/demo_seed_data.dart';
+import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/app_unlock_gateway.dart';
@@ -218,16 +219,32 @@ Future<MoneyUnlockResult> runMoneyUnlockFlow(
 
 /// Demo builds only (never production): one known PIN so the flow is walkable
 /// without a backend. The sheet labels it as a demo PIN.
-class DemoAppUnlockGateway implements AppUnlockGateway {
-  DemoAppUnlockGateway({this.demoPin = '1234'});
+///
+/// The demo member has the published PIN unless Developer options starts the
+/// session as a brand-new member with none ([DemoState.unlockPin] is null); the
+/// unlock sheet then walks the PIN creation and the PIN lives in the session.
+class DemoAppUnlockGateway implements AppUnlockGateway, PinCreationGateway {
+  DemoAppUnlockGateway({String? demoPin}) : _fixedPin = demoPin;
 
-  final String demoPin;
+  /// A PIN fixed by a test; null means "the session's PIN".
+  final String? _fixedPin;
   String? _challengeId;
+
+  String? get _pin => _fixedPin ?? DemoState.instance.unlockPin;
+
+  @override
+  Future<void> createPin(String pin) async {
+    if (_pin != null) throw const AppUnlockRefusal('PIN_CURRENT_REQUIRED');
+    if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
+      throw const AppUnlockRefusal('PIN_FORMAT_INVALID');
+    }
+    DemoState.instance.unlockPin = pin;
+  }
 
   @override
   Future<AppUnlockCapabilities> capabilities() async =>
-      const AppUnlockCapabilities(
-        pinConfigured: true,
+      AppUnlockCapabilities(
+        pinConfigured: _pin != null,
         authenticatorConfigured: false,
         phoneVerified: false,
         smsUnlockAvailable: false,
@@ -236,7 +253,9 @@ class DemoAppUnlockGateway implements AppUnlockGateway {
 
   @override
   Future<void> verifyPin(String pin) async {
-    if (pin == demoPin) return;
+    final current = _pin;
+    if (current == null) throw const AppUnlockRefusal('PIN_NOT_CONFIGURED');
+    if (pin == current) return;
     throw const AppUnlockRefusal('PIN_INVALID', attemptsLeft: 4);
   }
 

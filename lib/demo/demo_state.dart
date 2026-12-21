@@ -51,6 +51,9 @@ class DemoRequestLog {
   final DateTime at;
 }
 
+/// The published demo PIN. A demo value only, never a real credential.
+const String kDemoUnlockPin = '1234';
+
 class DemoState extends ChangeNotifier {
   DemoState._();
 
@@ -114,6 +117,17 @@ class DemoState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The demo member's unlock PIN, or null when the demo starts as a brand-new
+  /// member with no PIN yet (Developer options). Creating one in the unlock
+  /// sheet fills it for the rest of the session. In memory only.
+  String? _unlockPin = kDemoUnlockPin;
+  String? get unlockPin => _unlockPin;
+  set unlockPin(String? value) {
+    if (_unlockPin == value) return;
+    _unlockPin = value;
+    notifyListeners();
+  }
+
   /// Early-access features the member joined this session (wire names).
   final Set<String> earlyAccessJoined = <String>{};
 
@@ -160,6 +174,7 @@ class DemoState extends ChangeNotifier {
     _launchEdition = false;
     _workMode = false;
     _workStaffRole = false;
+    _unlockPin = kDemoUnlockPin;
     _changeCount = 0;
     earlyAccessJoined.clear();
     _buckets.clear();
