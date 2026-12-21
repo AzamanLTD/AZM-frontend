@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:azaman/widgets/captured_media.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -217,6 +218,16 @@ class StoryCameraScreen extends ConsumerStatefulWidget {
 
 class _StoryCameraScreenState extends ConsumerState<StoryCameraScreen> {
   bool _busy = false;
+
+  void _leave() {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    } else {
+      context.go('/');
+    }
+  }
+
   Future<void> _pick({bool video = false, bool gallery = false}) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -246,7 +257,7 @@ class _StoryCameraScreenState extends ConsumerState<StoryCameraScreen> {
         type.type == 'video',
         StoryFilter.none,
       );
-      if (posted && mounted) Navigator.of(context).pop();
+      if (posted && mounted) _leave();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -269,7 +280,10 @@ class _StoryCameraScreenState extends ConsumerState<StoryCameraScreen> {
     final colors = ref.watch(themeProvider).colors;
     return Scaffold(
       backgroundColor: colors.surface,
-      appBar: AppBar(title: const Text('New story')),
+      appBar: AppBar(
+        leading: BackButton(onPressed: _leave),
+        title: const Text('New story'),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
