@@ -14,6 +14,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:azaman/work/eat/service_scene.dart';
+import 'team_chat.dart';
 import 'package:azaman/work/stay/work_stay_tab.dart';
 import 'package:azaman/work/ride/work_ride_tab.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
@@ -72,6 +73,8 @@ String _verticalOfCategory(String? c) {
       return 'Stay';
     case 'LOGISTICS':
       return 'Ride';
+    case 'FUEL':
+      return 'Fuel';
     default:
       return '';
   }
@@ -172,9 +175,15 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     final service = eat && _tab == 1;
     final floor = eat && showingFloor(access, ref);
     final restaurant = w.vertical.toLowerCase() == 'eat';
-    final kitchen = service && !floor;
+    final kitchen = eat && !floor;
+    final members = _tab == 2
+        ? ref.watch(colleaguesProvider(w.id)).asData?.value
+        : null;
+    final teamCaption = members == null || members.any((p) => p.onDuty == null)
+        ? w.businessName
+        : '${members.where((p) => p.onDuty == true).length} on duty';
     final dashboard = dashAsync.asData?.value;
-    if (restaurant && (service || (w.themeHex?.isEmpty ?? true))) {
+    if (restaurant && (eat || (w.themeHex?.isEmpty ?? true))) {
       tone = WorkTone(
         seed: kitchen ? const Color(0xff16554c) : const Color(0xff9d4326),
         upper: kitchen ? const Color(0xff152423) : const Color(0xff261814),
@@ -233,69 +242,58 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                   })
                 : null,
             onSwitchWorkplace: () => _chooseWorkplace(w),
-            hero:
-                (shop || ride) &&
-                    (_tab == 1 || _tab == 2 || (_tab == 0 && business))
-                ? WorkHeaderArt(
-                    title: _tab == 2
-                        ? 'My team'
-                        : ride
-                        ? 'Departures'
-                        : 'Shop floor',
-                    caption: _tab == 2
-                        ? (dashboard == null
-                              ? '\\u2014'
-                              : '${dashboard.teamOnDuty.length} on duty')
-                        : w.businessName,
-                    compact: true,
-                    asset: ride
-                        ? 'assets/visual/vehicles/ride_station.webp'
-                        : 'assets/render/shop/store.webp',
-                    motifs: ride
-                        ? const [
-                            HugeIconsStroke.bus01,
-                            HugeIconsStroke.ticket01,
-                          ]
-                        : const [
-                            HugeIconsStroke.store01,
-                            HugeIconsStroke.shoppingBag01,
-                            HugeIconsStroke.package,
-                          ],
-                  )
-                : stay && _tab == 1
+            hero: stay && _tab == 1
                 ? StayServiceHeader(access: access)
                 : service
                 ? ServiceScene(floor: floor)
-                : (restaurant || hotel) && _tab == 2
-                ? WorkHeaderArt(
-                    title: 'My team',
-                    caption: dashboard == null
-                        ? '\u2014'
-                        : '${dashboard.teamOnDuty.length} on duty',
-                    hotel: hotel,
-                    asset: hotel ? 'facade' : 'dining_room',
+                : WorkHeaderArt(
                     compact: true,
-                  )
-                : (restaurant || hotel || shop || ride) && _tab == 3
-                ? WorkHeaderArt(
-                    title: dashboard?.employee?.username == null
-                        ? 'My work'
-                        : '@${dashboard!.employee!.username}',
-                    caption: w.roleLabel,
+                    steady: true,
+                    title: switch (_tab) {
+                      2 => 'My team',
+                      3 =>
+                        dashboard?.employee?.username == null
+                            ? 'My work'
+                            : '@${dashboard!.employee!.username}',
+                      0 when !business =>
+                        session.isOnShift ? 'On shift' : 'Today',
+                      _ => switch (w.vertical.toLowerCase()) {
+                        'shop' => 'Shop floor',
+                        'ride' => 'Departures',
+                        'fuel' => 'Forecourt',
+                        'eat' => 'Service',
+                        'stay' => 'Hotel service',
+                        _ => 'Work',
+                      },
+                    },
+                    caption: switch (_tab) {
+                      2 => teamCaption,
+                      3 => w.roleLabel,
+                      _ => w.businessName,
+                    },
                     hotel: hotel,
-                    asset: '',
-                    compact: true,
-                  )
-                : (restaurant || hotel) && business && _tab == 0
-                ? WorkHeaderArt(
-                    title: 'Service',
-                    caption: w.businessName,
-                    hotel: hotel,
-                    asset: hotel ? 'facade' : 'dining_room',
-                  )
-                : (!business && _tab == 0)
-                ? WorkTodayHero(workplace: w, tone: tone)
-                : null,
+                    asset: switch (w.vertical.toLowerCase()) {
+                      'shop' => 'assets/render/shop/store.webp',
+                      'ride' => 'assets/visual/vehicles/ride_station.webp',
+                      'fuel' => 'assets/visual/vehicles/fuel_station.webp',
+                      'eat' => eat && !floor ? 'dish_grill' : 'dining_room',
+                      'stay' => rooms ? 'room_double_01' : 'facade',
+                      _ => '',
+                    },
+                    motifs: switch (w.vertical.toLowerCase()) {
+                      'shop' => const [
+                        HugeIconsStroke.store01,
+                        HugeIconsStroke.shoppingBag01,
+                        HugeIconsStroke.package,
+                      ],
+                      'ride' => const [
+                        HugeIconsStroke.bus01,
+                        HugeIconsStroke.ticket01,
+                      ],
+                      'fuel' => const [HugeIconsStroke.fuelStation],
+                      _ => null,
+                    },
+                  ),
           ),
           Expanded(
             child: Container(
@@ -312,6 +310,10 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                 children: [
                   if (business)
                     WorkMyBusinessTab(
+                      openTeam: () => setState(() {
+                        _tab = 2;
+                        _choseTab = true;
+                      }),
                       openStation: (station) {
                         if (access == null) return;
                         if (hotel) {
@@ -356,7 +358,15 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                       onEndShift: _endShift,
                     ),
                   WorkToolsTab(workplace: w, tone: tone, bottomInset: 20),
-                  WorkTeamTab(workplace: w, tone: tone, bottomInset: 20),
+                  if (_tab == 2)
+                    WorkTeamTab(
+                      key: PageStorageKey('team-${w.id}'),
+                      workplace: w,
+                      tone: tone,
+                      bottomInset: 20,
+                    )
+                  else
+                    const SizedBox.shrink(),
                   WorkMeTab(workplace: w, tone: tone, bottomInset: 20),
                 ],
               ),

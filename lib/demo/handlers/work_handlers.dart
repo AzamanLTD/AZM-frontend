@@ -1053,6 +1053,130 @@ DemoReply? workHandler(DemoCall call) {
   final job = _jobFor(call);
   final get = call.method == 'GET';
 
+  final coverId = 'cover-${job.id}';
+  final colleagueShift = _shift(
+    job,
+    'peer',
+    3,
+    10,
+    18,
+    'SCHEDULED',
+    job.shiftLabels.first,
+  );
+  final offer = <String, dynamic>{
+    'id': coverId,
+    'status': 'PENDING',
+    'canClaim': true,
+    'isMine': false,
+    'businessProfileId': job.bizId,
+    'requestingShiftId': colleagueShift['id'],
+    'requestingShift': {...colleagueShift, 'employeeId': 'peer-${job.id}'},
+    'requestingEmployee': {
+      'user': {'username': job.team.first.$1},
+    },
+  };
+  if (get && path == '/business-os/employees/my-shift-swaps') {
+    return DemoReply.ok({
+      'success': true,
+      'swaps': state.shiftCovers.values
+          .where((s) => s['businessProfileId'] == job.bizId)
+          .toList(),
+    });
+  }
+  if (call.method == 'POST' &&
+      path == '/business-os/shifts/swaps/$coverId/claim') {
+    if (state.shiftCovers.containsKey(coverId) ||
+        call.body['expectedStartTime'] != colleagueShift['startTime'] ||
+        call.body['expectedEndTime'] != colleagueShift['endTime']) {
+      return DemoReply.error(409, 'Refresh the shift before claiming.');
+    }
+    final swap = {
+      ...offer,
+      'canClaim': false,
+      'claimingEmployeeId': 'emp-${job.id}',
+    };
+    state.shiftCovers[coverId] = swap;
+    return DemoReply.ok({'success': true, 'swap': swap});
+  }
+  if (call.method == 'POST' &&
+      path.startsWith('/business-os/employees/shifts/') &&
+      path.endsWith('/request-swap')) {
+    final id = path.split('/').reversed.elementAt(1);
+    final shift = _shifts(
+      job,
+      state,
+    ).where((row) => row['id'] == id).firstOrNull;
+    if (shift == null ||
+        shift['status'] != 'SCHEDULED' ||
+        !DateTime.parse(shift['startTime']).isAfter(DateTime.now()) ||
+        state.shiftCovers.containsKey(id)) {
+      return DemoReply.error(
+        409,
+        'Refresh your shifts before requesting cover.',
+      );
+    }
+    final swap = <String, dynamic>{
+      'id': 'request-$id',
+      'businessProfileId': job.bizId,
+      'requestingShiftId': id,
+      'requestingShift': shift,
+      'status': 'PENDING',
+      'isMine': true,
+      'canClaim': false,
+    };
+    state.shiftCovers[id] = swap;
+    return DemoReply.ok({'success': true, 'swap': swap});
+  }
+  const roster = '/business-os/employees/team';
+  if (path == roster || path.startsWith('$roster/')) {
+    if (call.query['workplace'] != job.id) {
+      return DemoReply.error(403, 'Select a workplace.');
+    }
+    final members = [...job.team, ('Esi Boateng', 'STAFF', '')];
+    if (get && path == roster) {
+      return DemoReply.ok({
+        'success': true,
+        'members': [
+          for (final (i, (name, role, station)) in members.indexed)
+            {
+              'id': '${job.id}-$i',
+              'name': name,
+              'role': station.isEmpty ? role : station,
+              'onDuty': i < job.team.length,
+              'lastMessageAt':
+                  state.teamThreads['${job.id}-$i']?.lastOrNull?['createdAt'],
+            },
+        ],
+      });
+    }
+    final id = path.split('/').reversed.elementAt(1);
+    if (!members.indexed.any((p) => id == '${job.id}-${p.$1}') ||
+        path != '$roster/$id/messages') {
+      return DemoReply.error(404, 'No team member.');
+    }
+    final rows = state.teamThreads.putIfAbsent(id, () => []);
+    if (get) return DemoReply.ok({'success': true, 'messages': rows});
+    final key = call.body['requestId'];
+    final text = call.body['text']?.toString().trim() ?? '';
+    if (call.method != 'POST' ||
+        key is! String ||
+        text.isEmpty ||
+        text.length > 1000) {
+      return DemoReply.error(400, 'Check the message.');
+    }
+    if (!rows.any((r) => r['id'] == key)) {
+      rows.add({
+        'id': key,
+        'mine': true,
+        'text': text,
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+      });
+    }
+    return DemoReply.ok({
+      'success': true,
+      'message': rows.firstWhere((r) => r['id'] == key),
+    });
+  }
   if (get && path == '/business-os/employees/my-workplaces') {
     return DemoReply.ok({
       'success': true,
@@ -1111,7 +1235,10 @@ DemoReply? workHandler(DemoCall call) {
           'requests': _timeOff(job, state),
         });
       case '/business-os/employees/shifts/open':
-        return const DemoReply.ok({'success': true, 'swaps': []});
+        return DemoReply.ok({
+          'success': true,
+          'swaps': [if (!state.shiftCovers.containsKey(coverId)) offer],
+        });
       case '/business-os/employees/work/open-items':
         return DemoReply.ok(_openItems(job, state));
       case '/business-os/employees/work/today':

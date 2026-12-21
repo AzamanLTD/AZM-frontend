@@ -199,18 +199,19 @@ final myEmployeeProvider = FutureProvider<BusinessEmployee?>((ref) async {
 
 final myShiftsProvider = FutureProvider<List<Shift>>((ref) async {
   final client = ref.read(apiClientProvider);
-  try {
-    final res = await client.get(
-      _at(ref, '/business-os/employees/my-shifts'),
-      headers: workplaceHeaders(ref.watch(activeWorkplaceProvider)),
-    );
-    if (res.statusCode != 200) return [];
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    final list = body['shifts'] as List<dynamic>? ?? [];
-    return list.map((s) => Shift.fromJson(s as Map<String, dynamic>)).toList();
-  } catch (_) {
-    return [];
+  final res = await client.get(
+    _at(ref, '/business-os/employees/my-shifts'),
+    headers: workplaceHeaders(ref.watch(activeWorkplaceProvider)),
+  );
+  final body = jsonDecode(res.body) as Map<String, dynamic>;
+  if (res.statusCode != 200 ||
+      body['success'] == false ||
+      body['shifts'] is! List) {
+    throw const FormatException('Schedule unavailable.');
   }
+  return (body['shifts'] as List)
+      .map((s) => Shift.fromJson(s as Map<String, dynamic>))
+      .toList();
 });
 
 final myPayrollProvider = FutureProvider<List<PayrollRecord>>((ref) async {

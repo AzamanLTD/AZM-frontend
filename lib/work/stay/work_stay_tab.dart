@@ -123,6 +123,8 @@ class _StayHeaderState extends ConsumerState<StayServiceHeader>
     }
     return WorkHeaderArt(
       hotel: true,
+      compact: true,
+      steady: true,
       title: rooms ? 'My rooms' : 'Front desk',
       caption: caption,
       asset: rooms ? 'room_double_01' : 'facade',

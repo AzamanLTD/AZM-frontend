@@ -42,6 +42,8 @@ class ServiceScene extends ConsumerWidget {
               ? '\u2014'
               : '$tickets ticket${tickets == 1 ? '' : 's'}');
     return WorkHeaderArt(
+      compact: true,
+      steady: true,
       title: floor ? 'My tables' : 'Kitchen',
       caption: caption,
       asset: floor ? 'dining_room' : 'dish_grill',
@@ -56,11 +58,12 @@ class WorkHeaderArt extends ConsumerWidget {
     required this.caption,
     required this.asset,
     this.compact = false,
+    this.steady = false,
     this.hotel = false,
     this.motifs,
   });
   final String title, caption, asset;
-  final bool compact, hotel;
+  final bool compact, hotel, steady;
   final List<IconData>? motifs;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -104,15 +107,19 @@ class WorkHeaderArt extends ConsumerWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        title,
-                        style: const TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -1,
-                          color: Colors.white,
+                    AnimatedSwitcher(
+                      duration: serviceDuration(tier),
+                      child: FittedBox(
+                        key: ValueKey(title),
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 32,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -1,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),
@@ -134,7 +141,7 @@ class WorkHeaderArt extends ConsumerWidget {
                 child: TweenAnimationBuilder<double>(
                   key: ValueKey(asset),
                   tween: Tween(
-                    begin: tier == AzTier.still ? 1.0 : 0.0,
+                    begin: steady || tier == AzTier.still ? 1.0 : 0.0,
                     end: 1.0,
                   ),
                   curve: Curves.easeOutCubic,
