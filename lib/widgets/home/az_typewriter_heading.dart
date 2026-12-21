@@ -93,7 +93,7 @@ const List<HomeHeadingMessage> kHeadingFeatureMessages = [
     glyph: HugeIconsSolid.piggyBank,
   ),
   HomeHeadingMessage(
-    text: 'Send money.',
+    text: 'Track a payment.',
     priority: HomeHeadingPriority.feature,
     glyph: HugeIconsSolid.moneySend01,
   ),

@@ -101,10 +101,34 @@ void main() {
     (tester) async {
       await _pumpHome(tester, legacyDeck: false);
       expect(find.text('Payment records'), findsOneWidget);
+      expect(find.text('Records'), findsOneWidget);
+      final pocket = find.byKey(const ValueKey('wallet-pouch-surface'));
+      expect(pocket, findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      final before = tester.getTopLeft(find.byType(HomeBalanceCard)).dy;
+      await tester.tap(pocket);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        tester.getTopLeft(find.byType(HomeBalanceCard)).dy,
+        lessThan(before),
+      );
+      await tester.tap(pocket);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        tester.getTopLeft(find.byType(HomeBalanceCard)).dy,
+        closeTo(before, .1),
+      );
       expect(find.textContaining('USDC'), findsNothing);
       expect(find.textContaining('AVAILABLE BALANCE'), findsNothing);
       expect(find.byType(HomeBalanceCard), findsOneWidget);
-      expect(find.byType(WalletCardDeck), findsNothing);
+      expect(
+        tester.widget<WalletCardDeck>(find.byType(WalletCardDeck)).visaCard,
+        isNull,
+      );
+      expect(find.byKey(const ValueKey('wallet-visa-strip')), findsNothing);
+      expect(find.byTooltip('Wallet themes'), findsOneWidget);
       expect(find.byType(AzmVisaCard), findsNothing);
       expect(
         find.byKey(const ValueKey('visa-transfer-seam-control')),

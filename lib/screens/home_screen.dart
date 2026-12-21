@@ -344,7 +344,11 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     if (rem > 0) {
       final byDeck = math.min(
         rem,
-        HomeReminderDeck.bandCap - HomeReminderDeck.naturalBand - newFill,
+        (ref.read(homeExternalRecordsProvider)
+                ? 174.0
+                : HomeReminderDeck.bandCap) -
+            HomeReminderDeck.naturalBand -
+            newFill,
       );
       newFill += byDeck;
       rem -= byDeck;
@@ -942,6 +946,9 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                                 key: _reminderDeckKey,
                                                 child: lower(
                                                   HomeReminderDeck(
+                                                    previewOnTap: ref.watch(
+                                                      homeExternalRecordsProvider,
+                                                    ),
                                                     height:
                                                         HomeReminderDeck
                                                             .naturalBand +
@@ -1482,11 +1489,14 @@ class _DeckHostState extends ConsumerState<_DeckHost>
     });
 
     if (ref.watch(homeExternalRecordsProvider)) {
-      return const MoneyLockShake(
-        child: SizedBox(
-          height: _cardHeight,
-          width: double.infinity,
-          child: HomeBalanceCard(recordsOnly: true),
+      return MoneyLockShake(
+        child: WalletCardDeck(
+          key: _deckKey,
+          cardHeight: _cardHeight,
+          balanceCard: const HomeBalanceCard(recordsOnly: true),
+          onStateChanged: _onDeckStateChanged,
+          onPouchLongPress: () =>
+              openWalletSelectorFrom(context, ref, _deckKey.currentContext),
         ),
       );
     }

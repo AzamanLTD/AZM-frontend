@@ -44,12 +44,26 @@ enum BalanceCardVariant {
   green,
   dark,
   red,
-  plum;
+  plum,
+  sun,
+  cyan,
+  tide,
+  riso,
+  compass,
+  ember,
+  night;
 
   /// Persisted value. Stable strings, never indices, so enum order can never
   /// silently remap a user's saved card.
   String get storageValue => switch (this) {
     BalanceCardVariant.blue => 'azablue',
+    BalanceCardVariant.sun => 'print-sun',
+    BalanceCardVariant.cyan => 'print-cyan',
+    BalanceCardVariant.tide => 'print-tide',
+    BalanceCardVariant.riso => 'print-riso',
+    BalanceCardVariant.compass => 'print-compass',
+    BalanceCardVariant.ember => 'print-ember',
+    BalanceCardVariant.night => 'print-night',
     BalanceCardVariant.green => 'azagreen',
     BalanceCardVariant.dark => 'azadark',
     BalanceCardVariant.red => 'azared',
@@ -59,6 +73,13 @@ enum BalanceCardVariant {
   /// Human label for the selector and settings.
   String get label => switch (this) {
     BalanceCardVariant.blue => 'Blue',
+    BalanceCardVariant.sun => 'Halftone Sun',
+    BalanceCardVariant.cyan => 'Halftone Sea',
+    BalanceCardVariant.tide => 'Halftone Tide',
+    BalanceCardVariant.riso => 'Riso',
+    BalanceCardVariant.compass => 'Compass Field',
+    BalanceCardVariant.ember => 'Ember',
+    BalanceCardVariant.night => 'Night',
     BalanceCardVariant.green => 'Green',
     BalanceCardVariant.dark => 'Dark',
     BalanceCardVariant.red => 'Red',
@@ -143,6 +164,125 @@ class AzamanCardPalette {
 }
 
 const Map<BalanceCardVariant, AzamanCardPalette> kCardPalettes = {
+  BalanceCardVariant.sun: AzamanCardPalette(
+    bright: Color(0xFFEF6F26),
+    mid: Color(0xFFB73E13),
+    deep: Color(0xFF812006),
+    inkPrimary: Color(0xFFFFF4E0),
+    inkAccent: Color(0xFFFFD23F),
+    contourLight: Color(0x14FFFFFF),
+    contourDark: Color(0x1A001A3D),
+    chipHigh: Color(0xFFE9E7E4),
+    chipBase: Color(0xFFCFCDCC),
+    chipLow: Color(0xFFA7A29C),
+    chipLine: Color(0xFF8A857F),
+
+    inkSecondary: Color(0xB8EAF1FF),
+    inkTertiary: Color(0x85D3E2F8),
+    inkDivider: Color(0x33DCE9FF),
+  ),
+  BalanceCardVariant.cyan: AzamanCardPalette(
+    bright: Color(0xFF00A3D9),
+    mid: Color(0xFF0B579C),
+    deep: Color(0xFF0B3D91),
+    inkPrimary: Color(0xFFFFFFFF),
+    inkAccent: Color(0xFFFF5CAE),
+    contourLight: Color(0x14FFFFFF),
+    contourDark: Color(0x1A001A3D),
+    chipHigh: Color(0xFFE9E7E4),
+    chipBase: Color(0xFFCFCDCC),
+    chipLow: Color(0xFFA7A29C),
+    chipLine: Color(0xFF8A857F),
+
+    inkSecondary: Color(0xB8EAF1FF),
+    inkTertiary: Color(0x85D3E2F8),
+    inkDivider: Color(0x33DCE9FF),
+  ),
+  BalanceCardVariant.tide: AzamanCardPalette(
+    bright: Color(0xFF384669),
+    mid: Color(0xFF1A2440),
+    deep: Color(0xFF10172B),
+    inkPrimary: Color(0xFFF3ECE0),
+    inkAccent: Color(0xFFE2452F),
+    contourLight: Color(0x14FFFFFF),
+    contourDark: Color(0x1A001A3D),
+    chipHigh: Color(0xFFE9E7E4),
+    chipBase: Color(0xFFCFCDCC),
+    chipLow: Color(0xFFA7A29C),
+    chipLine: Color(0xFF8A857F),
+
+    inkSecondary: Color(0xB8EAF1FF),
+    inkTertiary: Color(0x85D3E2F8),
+    inkDivider: Color(0x33DCE9FF),
+  ),
+  BalanceCardVariant.riso: AzamanCardPalette(
+    bright: Color(0xFF3A5BFF),
+    mid: Color(0xFF303AB2),
+    deep: Color(0xFF202363),
+    inkPrimary: Color(0xFFF6F1E7),
+    inkAccent: Color(0xFFFF4F7B),
+    contourLight: Color(0x14FFFFFF),
+    contourDark: Color(0x1A001A3D),
+    chipHigh: Color(0xFFE9E7E4),
+    chipBase: Color(0xFFCFCDCC),
+    chipLow: Color(0xFFA7A29C),
+    chipLine: Color(0xFF8A857F),
+
+    inkSecondary: Color(0xB8EAF1FF),
+    inkTertiary: Color(0x85D3E2F8),
+    inkDivider: Color(0x33DCE9FF),
+  ),
+  BalanceCardVariant.compass: AzamanCardPalette(
+    bright: Color(0xFFC9715A),
+    mid: Color(0xFF87473A),
+    deep: Color(0xFF502D29),
+    inkPrimary: Color(0xFFF6F4EF),
+    inkAccent: Color(0xFFE5DBD2),
+    contourLight: Color(0x14FFFFFF),
+    contourDark: Color(0x1A001A3D),
+    chipHigh: Color(0xFFE9E7E4),
+    chipBase: Color(0xFFCFCDCC),
+    chipLow: Color(0xFFA7A29C),
+    chipLine: Color(0xFF8A857F),
+
+    inkSecondary: Color(0xB8EAF1FF),
+    inkTertiary: Color(0x85D3E2F8),
+    inkDivider: Color(0x33DCE9FF),
+  ),
+  BalanceCardVariant.ember: AzamanCardPalette(
+    bright: Color(0xFFAC340C),
+    mid: Color(0xFF1A0B07),
+    deep: Color(0xFF120806),
+    inkPrimary: Color(0xFFFFE1B8),
+    inkAccent: Color(0xFFFF5A1F),
+    contourLight: Color(0x14FFFFFF),
+    contourDark: Color(0x1A001A3D),
+    chipHigh: Color(0xFFE9E7E4),
+    chipBase: Color(0xFFCFCDCC),
+    chipLow: Color(0xFFA7A29C),
+    chipLine: Color(0xFF8A857F),
+
+    inkSecondary: Color(0xB8EAF1FF),
+    inkTertiary: Color(0x85D3E2F8),
+    inkDivider: Color(0x33DCE9FF),
+  ),
+  BalanceCardVariant.night: AzamanCardPalette(
+    bright: Color(0xFF1F3FFF),
+    mid: Color(0xFF0F1218),
+    deep: Color(0xFF08090C),
+    inkPrimary: Color(0xFFD9FBFF),
+    inkAccent: Color(0xFF47C6FF),
+    contourLight: Color(0x14FFFFFF),
+    contourDark: Color(0x1A001A3D),
+    chipHigh: Color(0xFFE9E7E4),
+    chipBase: Color(0xFFCFCDCC),
+    chipLow: Color(0xFFA7A29C),
+    chipLine: Color(0xFF8A857F),
+
+    inkSecondary: Color(0xB8EAF1FF),
+    inkTertiary: Color(0x85D3E2F8),
+    inkDivider: Color(0x33DCE9FF),
+  ),
   BalanceCardVariant.blue: AzamanCardPalette(
     bright: Color(0xFF1A6BD4),
     mid: Color(0xFF0A499E),
@@ -230,6 +370,90 @@ const Map<BalanceCardVariant, AzamanCardPalette> kCardPalettes = {
 /// clear 7:1 on white, the dark accents clear 6:1 on the near-black.
 BrandAccent brandAccentFor(BalanceCardVariant variant, bool isDark) {
   switch (variant) {
+    case BalanceCardVariant.sun:
+      return isDark
+          ? const BrandAccent(
+              accent: Color(0xFFFFE9C4),
+              onAccent: Color(0xFF090B11),
+              secondary: Color(0xFFFFF4E0),
+            )
+          : const BrandAccent(
+              accent: Color(0xFFA32D0C),
+              onAccent: Color(0xFFFFFFFF),
+              secondary: Color(0xFF812006),
+            );
+    case BalanceCardVariant.cyan:
+      return isDark
+          ? const BrandAccent(
+              accent: Color(0xFFEEF6FF),
+              onAccent: Color(0xFF090B11),
+              secondary: Color(0xFFFFFFFF),
+            )
+          : const BrandAccent(
+              accent: Color(0xFF07548C),
+              onAccent: Color(0xFFFFFFFF),
+              secondary: Color(0xFF0B3D91),
+            );
+    case BalanceCardVariant.tide:
+      return isDark
+          ? const BrandAccent(
+              accent: Color(0xFFEFE2CC),
+              onAccent: Color(0xFF090B11),
+              secondary: Color(0xFFF3ECE0),
+            )
+          : const BrandAccent(
+              accent: Color(0xFF963822),
+              onAccent: Color(0xFFFFFFFF),
+              secondary: Color(0xFF10172B),
+            );
+    case BalanceCardVariant.riso:
+      return isDark
+          ? const BrandAccent(
+              accent: Color(0xFFF1E9DA),
+              onAccent: Color(0xFF090B11),
+              secondary: Color(0xFFF6F1E7),
+            )
+          : const BrandAccent(
+              accent: Color(0xFF3648C6),
+              onAccent: Color(0xFFFFFFFF),
+              secondary: Color(0xFF202363),
+            );
+    case BalanceCardVariant.compass:
+      return isDark
+          ? const BrandAccent(
+              accent: Color(0xFFF5F1EC),
+              onAccent: Color(0xFF090B11),
+              secondary: Color(0xFFF6F4EF),
+            )
+          : const BrandAccent(
+              accent: Color(0xFF884737),
+              onAccent: Color(0xFFFFFFFF),
+              secondary: Color(0xFF502D29),
+            );
+    case BalanceCardVariant.ember:
+      return isDark
+          ? const BrandAccent(
+              accent: Color(0xFFFF9B3D),
+              onAccent: Color(0xFF090B11),
+              secondary: Color(0xFFFFE1B8),
+            )
+          : const BrandAccent(
+              accent: Color(0xFFA03209),
+              onAccent: Color(0xFFFFFFFF),
+              secondary: Color(0xFF120806),
+            );
+    case BalanceCardVariant.night:
+      return isDark
+          ? const BrandAccent(
+              accent: Color(0xFF92D9FF),
+              onAccent: Color(0xFF090B11),
+              secondary: Color(0xFFD9FBFF),
+            )
+          : const BrandAccent(
+              accent: Color(0xFF1D37BE),
+              onAccent: Color(0xFFFFFFFF),
+              secondary: Color(0xFF08090C),
+            );
     case BalanceCardVariant.blue:
       return isDark
           ? const BrandAccent(

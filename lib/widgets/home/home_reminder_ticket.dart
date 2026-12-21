@@ -51,6 +51,48 @@ class HomeTicketTone {
 ///     ticket stands out from the area it sits on;
 ///   * dark mode: shades lifted above the deep lower tone.
 const Map<BalanceCardVariant, List<HomeTicketTone>> kHomeTicketFamilyTones = {
+  BalanceCardVariant.sun: [
+    HomeTicketTone(light: Color(0xFFEACFC7), dark: Color(0xFF503528)),
+    HomeTicketTone(light: Color(0xFFE7C8BF), dark: Color(0xFF553A2C)),
+    HomeTicketTone(light: Color(0xFFE4C1B7), dark: Color(0xFF5A4030)),
+    HomeTicketTone(light: Color(0xFFE1BAAF), dark: Color(0xFF5E4535)),
+  ],
+  BalanceCardVariant.cyan: [
+    HomeTicketTone(light: Color(0xFFC6D8E5), dark: Color(0xFF2C3F57)),
+    HomeTicketTone(light: Color(0xFFBED2E1), dark: Color(0xFF31445B)),
+    HomeTicketTone(light: Color(0xFFB6CCDD), dark: Color(0xFF374960)),
+    HomeTicketTone(light: Color(0xFFADC7D9), dark: Color(0xFF3C4E65)),
+  ],
+  BalanceCardVariant.tide: [
+    HomeTicketTone(light: Color(0xFFE7D1CC), dark: Color(0xFF353A47)),
+    HomeTicketTone(light: Color(0xFFE3CBC5), dark: Color(0xFF3B3E4A)),
+    HomeTicketTone(light: Color(0xFFE0C4BE), dark: Color(0xFF40434E)),
+    HomeTicketTone(light: Color(0xFFDCBEB6), dark: Color(0xFF454852)),
+  ],
+  BalanceCardVariant.riso: [
+    HomeTicketTone(light: Color(0xFFD1D5F2), dark: Color(0xFF373752)),
+    HomeTicketTone(light: Color(0xFFCACFF0), dark: Color(0xFF3C3C56)),
+    HomeTicketTone(light: Color(0xFFC4C9EE), dark: Color(0xFF41415A)),
+    HomeTicketTone(light: Color(0xFFBDC3EC), dark: Color(0xFF46465E)),
+  ],
+  BalanceCardVariant.compass: [
+    HomeTicketTone(light: Color(0xFFE4D5D1), dark: Color(0xFF473A38)),
+    HomeTicketTone(light: Color(0xFFE0CFCA), dark: Color(0xFF4B3F3D)),
+    HomeTicketTone(light: Color(0xFFDCC9C4), dark: Color(0xFF504442)),
+    HomeTicketTone(light: Color(0xFFD8C2BD), dark: Color(0xFF554947)),
+  ],
+  BalanceCardVariant.ember: [
+    HomeTicketTone(light: Color(0xFFFAF5F3), dark: Color(0xFF412412)),
+    HomeTicketTone(light: Color(0xFFF7EEEB), dark: Color(0xFF472713)),
+    HomeTicketTone(light: Color(0xFFF4E7E2), dark: Color(0xFF4C2B15)),
+    HomeTicketTone(light: Color(0xFFF1E0DA), dark: Color(0xFF512E16)),
+  ],
+  BalanceCardVariant.night: [
+    HomeTicketTone(light: Color(0xFFF4F5FC), dark: Color(0xFF203147)),
+    HomeTicketTone(light: Color(0xFFECEEFA), dark: Color(0xFF23354C)),
+    HomeTicketTone(light: Color(0xFFE5E8F7), dark: Color(0xFF273A51)),
+    HomeTicketTone(light: Color(0xFFDDE1F5), dark: Color(0xFF2A3F57)),
+  ],
   BalanceCardVariant.blue: [
     HomeTicketTone(light: Color(0xFFB8CDEC), dark: Color(0xFF1E3352)),
     HomeTicketTone(light: Color(0xFFA9C2E8), dark: Color(0xFF243B5E)),

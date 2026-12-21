@@ -47,6 +47,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsProperties;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -314,7 +315,8 @@ class HomeReminderDeck extends ConsumerStatefulWidget {
   /// Activity doorway so the deck FILLS the composition. Null (tests,
   /// other hosts) = the natural geometry. Clamped to
   /// [naturalBand, bandCap] so nothing ever renders absurd.
-  const HomeReminderDeck({super.key, this.height});
+  const HomeReminderDeck({super.key, this.height, this.previewOnTap = false});
+  final bool previewOnTap;
 
   final double? height;
 
@@ -649,6 +651,88 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
     );
   }
 
+  Future<void> _previewReminder(HomeReminderCardData card) async {
+    final colors = homeColors(context, ref);
+    final tier = azTierOf(context, ref);
+    final open = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: colors.card,
+      sheetAnimationStyle: !AzMotion.of(context).travel || tier == AzTier.still
+          ? AnimationStyle.noAnimation
+          : AnimationStyle(
+              duration: Duration(milliseconds: tier == AzTier.full ? 260 : 155),
+            ),
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: InkWell(
+          key: const ValueKey('reminder-preview'),
+          onTap: () => Navigator.pop(sheet, true),
+          child: SingleChildScrollView(
+            physics: const NeverScrollableScrollPhysics(),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 10, 22, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(3),
+                        color: colors.textSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      Icon(card.icon, color: colors.accent),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          card.eyebrow,
+                          style: TextStyle(
+                            color: colors.accent,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    card.title,
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    card.subtitle,
+                    style: TextStyle(fontSize: 16, color: colors.textSecondary),
+                  ),
+                  const SizedBox(height: 22),
+                  Text(
+                    'Tap to open',
+                    style: TextStyle(
+                      color: colors.accent,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted && open == true) card.onTap?.call();
+  }
+
   Widget _buildStack(
     BuildContext context,
     List<HomeReminderCardData> cards,
@@ -711,6 +795,11 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
     }
 
     final frontData = cards[_front];
+    final preview =
+        widget.previewOnTap &&
+        frontData.id != _terminalId &&
+        frontData.onTap != null;
+
     final front = Positioned(
       top: _fan,
       left: 0,
@@ -730,7 +819,16 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
           onHorizontalDragEnd: swipable ? _onDragEnd : null,
           child: _frontTransformed(
             HomeReminderTicketFace(
-              card: frontData,
+              card: preview
+                  ? HomeReminderCardData(
+                      id: frontData.id,
+                      eyebrow: frontData.eyebrow,
+                      title: frontData.title,
+                      subtitle: frontData.subtitle,
+                      icon: frontData.icon,
+                      onTap: () => _previewReminder(frontData),
+                    )
+                  : frontData,
               colors: colors,
               height: _cardH,
               toneIndex: toneOf[frontData.id] ?? 0,

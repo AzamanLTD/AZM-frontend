@@ -136,6 +136,52 @@ class AzamanCardPainter extends CustomPainter {
   // A static band of print dots follows the quiet right edge of the card.
   // Vary diameter across the wave while leaving the balance column clear.
   void _printField(Canvas canvas, double w, double h) {
+    final family = kCardPalettes.entries
+        .firstWhere(
+          (e) => identical(e.value, palette),
+          orElse: () => MapEntry(BalanceCardVariant.blue, palette),
+        )
+        .key;
+    if (family.index >= BalanceCardVariant.sun.index) {
+      final p = Paint();
+      for (var i = 0; i < 35; i++) {
+        for (var j = 0; j < 27; j++) {
+          final x = w - i * 5.5;
+          final y = h * j / 26;
+          final wave = math.sin(j * .24 + i * .22 + family.index);
+          final size = (1 - i / 35) * (1.8 + wave * 1.15);
+          p.color = (switch (family) {
+            BalanceCardVariant.riso when wave < 0 => const Color(0xffffb800),
+            BalanceCardVariant.tide when wave < 0 => const Color(0xffffd23f),
+            BalanceCardVariant.cyan when wave > 0 => const Color(0xffeef6ff),
+            BalanceCardVariant.compass when wave < 0 => const Color(0xffc1a294),
+            BalanceCardVariant.ember when wave > 0 => const Color(0xffff9b3d),
+            _ => palette.inkAccent,
+          }).withValues(alpha: .65);
+          if (family == BalanceCardVariant.compass) {
+            p.strokeWidth = 1.4;
+            canvas.drawLine(
+              Offset(x, y),
+              Offset(x + size * 1.7, y + wave * size * 2),
+              p,
+            );
+          } else if (family == BalanceCardVariant.ember) {
+            canvas.drawPath(
+              Path()
+                ..moveTo(x, y - size * 1.6)
+                ..lineTo(x + size, y)
+                ..lineTo(x, y + size * 1.6)
+                ..lineTo(x - size, y)
+                ..close(),
+              p,
+            );
+          } else {
+            canvas.drawCircle(Offset(x, y + wave * 3), size, p);
+          }
+        }
+      }
+      return;
+    }
     final ink = identical(palette, kCardPalettes[BalanceCardVariant.blue])
         ? const Color(0xff47c6ff)
         : identical(palette, kCardPalettes[BalanceCardVariant.green])

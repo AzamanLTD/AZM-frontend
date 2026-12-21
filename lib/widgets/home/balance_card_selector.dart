@@ -32,7 +32,7 @@ import 'package:azaman/theme/wallet_material.dart';
 import 'package:azaman/widgets/home/wallet_pocket_surface.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_crate.dart';
-import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/home/azaman_card_face.dart';
 import 'package:azaman/widgets/home/balance_card_pair.dart'
     show BalanceCardGeometry;
@@ -81,8 +81,10 @@ Future<BalanceCardVariant?> showBalanceCardSelector(
       barrierColor: Colors.transparent,
       transitionDuration: Duration.zero,
       reverseTransitionDuration: Duration.zero,
-      pageBuilder: (context, animation, secondaryAnimation) =>
-          BalanceCardSelector(current: current, originRect: originRect),
+      pageBuilder: (context, animation, secondaryAnimation) => Material(
+        type: MaterialType.transparency,
+        child: BalanceCardSelector(current: current, originRect: originRect),
+      ),
     ),
   );
 }
@@ -161,6 +163,85 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
     setState(() => _preview = v);
   }
 
+  Future<void> _chooseTheme() async {
+    final selected = await showModalBottomSheet<BalanceCardVariant>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheet).height * .72,
+          child: Column(
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'Wallet and app theme',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
+                ),
+              ),
+              Expanded(
+                child: GridView.extent(
+                  maxCrossAxisExtent: 230,
+                  mainAxisExtent: 134,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 8,
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                  children: [
+                    for (final v in [
+                      ...BalanceCardVariant.values.skip(5),
+                      ...BalanceCardVariant.values.take(5),
+                    ])
+                      Semantics(
+                        button: true,
+                        selected: v == _preview,
+                        label: v.label,
+                        excludeSemantics: true,
+                        child: InkWell(
+                          key: ValueKey('theme-choice-${v.name}'),
+                          onTap: () => Navigator.pop(sheet, v),
+                          child: Column(
+                            children: [
+                              Expanded(
+                                child: AzamanCardSurface(
+                                  variant: v,
+                                  radius: 15,
+                                  showChip: false,
+                                  child: const SizedBox.expand(),
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 7,
+                                ),
+                                child: Text(
+                                  v.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: v == _preview
+                                        ? FontWeight.w800
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || selected == null) return;
+    _pages.jumpTo(selected.index);
+    _onPageChanged(selected.index, selected);
+  }
+
   void _onMaterialChanged(int index) {
     final m = WalletMaterial.values[index];
     if (m == _material) return;
@@ -212,24 +293,9 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
               onTap: _cancel,
               child: FadeTransition(
                 opacity: _lift,
-                // Rebuilt on every tick of the lift. The blur and dim used to
-                // read _lift.value straight from build(), which runs once at
-                // value 0, so the home was never actually softened.
-                child: AnimatedBuilder(
-                  animation: _lift,
-                  // Shared glass tier rule: no blur under Reduce effects or
-                  // high contrast, and a slightly stronger dim in its place.
-                  builder: (context, _) => AzGlassBackdrop.builder(
-                    sigma: 18 * _lift.value,
-                    builder: (context, tier) => ColoredBox(
-                      color: (dark ? Colors.black : const Color(0xFF0B1220))
-                          .withValues(
-                            alpha:
-                                (tier == AzGlassTier.solid ? 0.55 : 0.44) *
-                                _lift.value,
-                          ),
-                    ),
-                  ),
+                child: ColoredBox(
+                  color: (dark ? Colors.black : const Color(0xFF0B1220))
+                      .withValues(alpha: .88),
                 ),
               ),
             ),
@@ -440,6 +506,21 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
               ),
             ),
           ),
+          Positioned(
+            top: 8,
+            left: 12,
+            child: SafeArea(
+              child: TextButton.icon(
+                onPressed: _chooseTheme,
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(48, 48),
+                ),
+                icon: const Icon(HugeIconsStroke.paintBoard),
+                label: const Text('Themes'),
+              ),
+            ),
+          ),
           // Close affordance: a real, labelled button for anyone who does not
           // want to rely on the barrier or the Cancel text.
           Positioned(
@@ -582,6 +663,7 @@ class _SelectorCard extends StatelessWidget {
                 child: AzamanCardSurface(
                   variant: variant,
                   radius: BalanceCardGeometry.radius,
+                  showChip: false,
                   // A preview shows the card DESIGN, never a second rendering
                   // of the user's balances.
                   child: const SizedBox.shrink(),
