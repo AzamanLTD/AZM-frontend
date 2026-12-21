@@ -2,6 +2,8 @@
 // On Shift one tap away, staff land on Today, a clock-in says "Clocking in" until
 // the server answers, and unknown figures read "—".
 import 'dart:async';
+import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/services/hotel_staff_service.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -93,6 +95,7 @@ Future<_Server> _pump(
   bool shift = true,
   bool failAccessOnce = false,
   bool floorAccess = false,
+  Set<String>? hotelRights,
   WorkSchedule schedule = WorkSchedule.unknown,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
@@ -111,13 +114,43 @@ Future<_Server> _pump(
           ),
         ),
         myWorkplacesProvider.overrideWith(
-          (ref) async => [_job(gm: gm, shift: shift)],
+          (ref) async => [
+            if (hotelRights != null)
+              Workplace(
+                id: 'stay',
+                businessName: 'The Courtyard',
+                vertical: 'Stay',
+                roleLabel: gm ? 'General manager' : 'Housekeeper',
+                highestRole: gm,
+              )
+            else
+              _job(gm: gm, shift: shift),
+          ],
         ),
+        if (hotelRights != null) ...[
+          frontDeskDayProvider.overrideWith(
+            (ref, day) async =>
+                const FrontDeskDay(arrivals: [], departures: [], inHouse: []),
+          ),
+          myRoomsProvider.overrideWith(
+            (ref) async => const MyRooms(mine: [], open: [], doneToday: []),
+          ),
+        ],
         workerDashboardProvider.overrideWith((ref) async => _dash(gm: gm)),
         staffAccessProvider.overrideWith((ref) async {
           if (failAccessOnce) {
             failAccessOnce = false;
             throw StateError('offline');
+          }
+          if (hotelRights != null) {
+            return StaffAccess(
+              business: BusinessProfile.fromJson({
+                'id': 'stay',
+                'businessName': 'The Courtyard',
+                'category': 'HOSPITALITY',
+              }),
+              permissions: hotelRights,
+            );
           }
           if (floorAccess) {
             return StaffAccess(
@@ -165,6 +198,50 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'Stay manager opens either station from Business with the same detached Back',
+    (tester) async {
+      await _pump(
+        tester,
+        gm: true,
+        hotelRights: {'hotel.front_desk.manage', 'hotel.housekeeping.manage'},
+      );
+      final back = find.byKey(const ValueKey('work-nav-back'));
+      final origin = tester.getCenter(back);
+      for (final rooms in [true, false]) {
+        await tester.tap(find.text(rooms ? 'My rooms' : 'Front desk').first);
+        await _settle(tester);
+        expect(
+          find.byKey(
+            ValueKey(rooms ? 'work-tab-Rooms' : 'work-tab-Front desk'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            rooms ? '0 assigned  /  0 to take' : '0 arriving  /  0 leaving',
+          ),
+          findsOneWidget,
+        );
+        expect(tester.getCenter(back), origin);
+        await tester.tap(find.byKey(const ValueKey('work-tab-Business')));
+        await _settle(tester);
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets('Stay housekeeping has no reception switch or desk shortcut', (
+    tester,
+  ) async {
+    await _pump(tester, gm: false, hotelRights: {'hotel.housekeeping.manage'});
+    await tester.tap(find.byKey(const ValueKey('work-tab-Rooms')));
+    await _settle(tester);
+    expect(find.text('My rooms'), findsOneWidget);
+    expect(find.byKey(const ValueKey('stay-view-arrivals')), findsNothing);
+    expect(find.byKey(const ValueKey('work-front-desk')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'A failed staff lookup allows a retry before declaring no tools',
     (tester) async {

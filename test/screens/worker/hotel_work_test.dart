@@ -225,6 +225,39 @@ Future<void> _tap(WidgetTester tester, Key key) async {
 }
 
 void main() {
+  for (final desk in [true, false]) {
+    testWidgets(
+      '${desk ? "Check-in" : "Finish clean"} stays reachable above the keyboard',
+      (tester) async {
+        await _pump(
+          tester,
+          desk
+              ? FrontDeskScreen(today: DateTime(2026, 12, 21))
+              : const MyRoomsScreen(),
+        );
+        await _tap(tester, ValueKey(desk ? 'stay-checkin-r1' : 'task-done-t1'));
+        await tester.binding.setSurfaceSize(const Size(360, 640));
+        await _settle(tester);
+        await tester.enterText(
+          find.byKey(Key(desk ? 'checkin-azm-id' : 'done-note')),
+          desk ? 'AZM-000000123' : 'All done',
+        );
+        addTearDown(tester.view.resetViewInsets);
+        tester.view.viewInsets = FakeViewPadding(
+          bottom: 300 * tester.view.devicePixelRatio,
+        );
+        await _settle(tester);
+        if (desk) await _tap(tester, const Key('checkin-looked'));
+        final action = find.byKey(Key(desk ? 'checkin-by-id' : 'done-send'));
+        await tester.ensureVisible(action);
+        await _settle(tester);
+        expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
+        expect(tester.getBottomLeft(action).dy, lessThanOrEqualTo(340.1));
+        expect(action.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   group('My rooms', () {
     testWidgets('shows mine, the ones to take, and the guest\'s words', (
       tester,

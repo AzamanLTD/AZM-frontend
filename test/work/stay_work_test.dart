@@ -198,6 +198,63 @@ void main() {
     }
 
     testWidgets(
+      'a confirmed clean unlocks the arrival on returning to reception',
+      (tester) async {
+        await pump(
+          tester,
+          WorkStaySection(
+            inShell: true,
+            demo: false,
+            access: _access({
+              'hotel.front_desk.manage',
+              'hotel.housekeeping.manage',
+            }),
+            tone: WorkTone.of(null),
+          ),
+        );
+        expect(find.byKey(const ValueKey('arrival-checkin-s11')), findsNothing);
+        Future<void> press(String key) async {
+          final target = find.byKey(ValueKey(key));
+          await tester.ensureVisible(target);
+          await tester.tap(target);
+          await _frames(tester, 10);
+          await _real(tester);
+          await _frames(tester, 10);
+        }
+
+        await press('stay-view-rooms');
+        await press('task-done-t3');
+        await press('done-send');
+        await press('stay-view-arrivals');
+        expect(
+          find.byKey(const ValueKey('arrival-checkin-s11')),
+          findsOneWidget,
+        );
+      },
+    );
+    testWidgets('the desk opens check-in only for the ready arrival', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        WorkStaySection(
+          inShell: true,
+          demo: false,
+          access: _access({'hotel.front_desk.manage'}),
+          tone: WorkTone.of(null),
+        ),
+      );
+      expect(find.text('Cleaning'), findsOneWidget);
+      expect(find.byKey(const ValueKey('arrival-checkin-s11')), findsNothing);
+      expect(find.text('Leaving today'), findsOneWidget);
+      expect(find.byKey(const ValueKey('stay-view-rooms')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('arrival-s12')));
+      await _frames(tester, 10);
+      expect(find.byKey(const Key('checkin-by-id')), findsOneWidget);
+      expect(find.byKey(const Key('checkin-scan')), findsOneWidget);
+    });
+
+    testWidgets(
       'live housekeeping opens assigned rooms without a guest request feed',
       (tester) async {
         await pump(

@@ -177,7 +177,7 @@ class _BusinessDashboardScreenState
                           color: const Color(0xff9d4326),
                           borderRadius: BorderRadius.circular(26),
                         ),
-                        child: EatHeaderArt(
+                        child: WorkHeaderArt(
                           title: 'Service',
                           caption: profile.businessName,
                           asset: 'dining_room',

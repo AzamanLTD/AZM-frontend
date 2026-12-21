@@ -41,7 +41,7 @@ class ServiceScene extends ConsumerWidget {
         : (tickets == null
               ? '\u2014'
               : '$tickets ticket${tickets == 1 ? '' : 's'}');
-    return EatHeaderArt(
+    return WorkHeaderArt(
       title: floor ? 'My tables' : 'Kitchen',
       caption: caption,
       asset: floor ? 'dining_room' : 'dish_grill',
@@ -49,16 +49,17 @@ class ServiceScene extends ConsumerWidget {
   }
 }
 
-class EatHeaderArt extends ConsumerWidget {
-  const EatHeaderArt({
+class WorkHeaderArt extends ConsumerWidget {
+  const WorkHeaderArt({
     super.key,
     required this.title,
     required this.caption,
     required this.asset,
     this.compact = false,
+    this.hotel = false,
   });
   final String title, caption, asset;
-  final bool compact;
+  final bool compact, hotel;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tier = azTierOf(context, ref);
@@ -74,12 +75,18 @@ class EatHeaderArt extends ConsumerWidget {
               child: Transform.rotate(
                 angle: i.isEven ? .28 : -.34,
                 child: Icon(
-                  const [
-                    HugeIconsStroke.dish01,
-                    HugeIconsStroke.restaurant01,
-                    HugeIconsStroke.chefHat,
-                    HugeIconsStroke.coffee01,
-                  ][i % 4],
+                  hotel
+                      ? const [
+                          HugeIconsStroke.key01,
+                          HugeIconsStroke.hotel01,
+                          HugeIconsStroke.bedSingle01,
+                        ][i % 3]
+                      : const [
+                          HugeIconsStroke.dish01,
+                          HugeIconsStroke.restaurant01,
+                          HugeIconsStroke.chefHat,
+                          HugeIconsStroke.coffee01,
+                        ][i % 4],
                   color: Colors.white.withValues(alpha: .06),
                 ),
               ),
@@ -142,7 +149,9 @@ class EatHeaderArt extends ConsumerWidget {
                           color: Colors.white70,
                         )
                       : Image.asset(
-                          'assets/render/eat/$asset.webp',
+                          hotel
+                              ? 'assets/render/stay/$asset.webp'
+                              : 'assets/render/eat/$asset.webp',
                           height: h,
                           fit: BoxFit.contain,
                           excludeFromSemantics: true,

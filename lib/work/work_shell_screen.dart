@@ -14,6 +14,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:azaman/work/eat/service_scene.dart';
+import 'package:azaman/work/stay/work_stay_tab.dart';
 import 'package:azaman/widgets/glass/az_glass_controls.dart';
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -149,7 +150,13 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         w.vertical.toLowerCase() == 'eat' &&
         access != null &&
         (access.canWaitTables || access.canViewKitchen);
-    if (!_choseTab && session.phase == WorkPhase.onShift && eat && !business) {
+    final hotel = w.vertical.toLowerCase() == 'stay';
+    final stay = hotel && access != null && liveStayViewsFor(access).isNotEmpty;
+    final rooms = stay && stayStation(access, ref) == StayView.rooms;
+    if (!_choseTab &&
+        session.phase == WorkPhase.onShift &&
+        (eat || stay) &&
+        !business) {
       _tab = 1;
     }
     final service = eat && _tab == 1;
@@ -166,14 +173,30 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         onUpperMuted: Colors.white70,
       );
     }
+    if (hotel &&
+        (w.themeHex == null || w.themeHex!.toUpperCase() == "#0E8A8A")) {
+      tone = const WorkTone(
+        seed: Color(0xff087575),
+        upper: Color(0xff102f34),
+        upperSoft: Colors.white12,
+        onUpper: Colors.white,
+        onUpperMuted: Colors.white70,
+      );
+    }
     final tabs = [
       if (business)
         const WorkTabItem('Business', HugeIconsStroke.store01)
       else
         const WorkTabItem('Today', HugeIconsStroke.home01),
       WorkTabItem(
-        eat && !floor ? 'Kitchen' : workTabLabel(w, access: access),
-        eat && !floor
+        stay
+            ? (rooms ? 'Rooms' : 'Front desk')
+            : eat && !floor
+            ? 'Kitchen'
+            : workTabLabel(w, access: access),
+        stay
+            ? (rooms ? HugeIconsStroke.bedSingle01 : HugeIconsStroke.key01)
+            : eat && !floor
             ? HugeIconsStroke.chefHat
             : workTabIcon(w, access: access),
       ),
@@ -200,31 +223,36 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                   })
                 : null,
             onSwitchWorkplace: () => _chooseWorkplace(w),
-            hero: service
+            hero: stay && _tab == 1
+                ? StayServiceHeader(access: access)
+                : service
                 ? ServiceScene(floor: floor)
-                : restaurant && _tab == 2
-                ? EatHeaderArt(
+                : (restaurant || hotel) && _tab == 2
+                ? WorkHeaderArt(
                     title: 'My team',
                     caption: dashboard == null
                         ? '\u2014'
                         : '${dashboard.teamOnDuty.length} on duty',
-                    asset: 'dining_room',
+                    hotel: hotel,
+                    asset: hotel ? 'facade' : 'dining_room',
                     compact: true,
                   )
-                : restaurant && _tab == 3
-                ? EatHeaderArt(
+                : (restaurant || hotel) && _tab == 3
+                ? WorkHeaderArt(
                     title: dashboard?.employee?.username == null
                         ? 'My work'
                         : '@${dashboard!.employee!.username}',
                     caption: w.roleLabel,
+                    hotel: hotel,
                     asset: '',
                     compact: true,
                   )
-                : restaurant && business && _tab == 0
-                ? EatHeaderArt(
+                : (restaurant || hotel) && business && _tab == 0
+                ? WorkHeaderArt(
                     title: 'Service',
                     caption: w.businessName,
-                    asset: 'dining_room',
+                    hotel: hotel,
+                    asset: hotel ? 'facade' : 'dining_room',
                   )
                 : (!business && _tab == 0)
                 ? WorkTodayHero(workplace: w, tone: tone)
@@ -245,12 +273,26 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                 children: [
                   if (business)
                     WorkMyBusinessTab(
-                      openStation: (floor) {
+                      openStation: (station) {
                         if (access == null) return;
-                        ref
-                                .read(floorChoice(access.business.id).notifier)
-                                .state =
-                            floor;
+                        if (hotel) {
+                          ref
+                              .read(
+                                stayStationProvider(
+                                  access.business.id,
+                                ).notifier,
+                              )
+                              .state = station == WorkStation.rooms
+                              ? StayView.rooms
+                              : StayView.arrivals;
+                        } else {
+                          ref
+                                  .read(
+                                    floorChoice(access.business.id).notifier,
+                                  )
+                                  .state =
+                              station == WorkStation.floor;
+                        }
                         setState(() {
                           _tab = 1;
                           _choseTab = true;

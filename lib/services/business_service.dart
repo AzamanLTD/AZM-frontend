@@ -729,13 +729,25 @@ class StaffAccess {
 
   /// Shortcuts in the worker hub. A dedicated task can exist without any
   /// secondary shortcuts, for example a cook who only reads kitchen tickets.
-  bool hasWorkShortcuts({bool hideRooms = false, bool hideFloor = false}) =>
-      canRunTrips || canRunFrontDesk || (canKeepRooms && !hideRooms) ||
-      (canWaitTables && !hideFloor) || canCheckIn || canShootProducts || canSeeOrders || canPairWithPortal;
+  bool hasWorkShortcuts({
+    bool hideRooms = false,
+    bool hideFloor = false,
+    bool hideDesk = false,
+  }) =>
+      canRunTrips ||
+      (canRunFrontDesk && !hideDesk) ||
+      (canKeepRooms && !hideRooms) ||
+      (canWaitTables && !hideFloor) ||
+      canCheckIn ||
+      canShootProducts ||
+      canSeeOrders ||
+      canPairWithPortal;
 
   /// Whether any job with a screen in the app is theirs.
   bool get hasWorkInApp =>
-      hasWorkShortcuts() || canViewKitchen || canViewStock ||
+      hasWorkShortcuts() ||
+      canViewKitchen ||
+      canViewStock ||
       can('transit.counter.sell') ||
       (canAssignVehicles && can('transit.fleet.view'));
 }

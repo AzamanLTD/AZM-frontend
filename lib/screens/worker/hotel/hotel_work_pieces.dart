@@ -35,10 +35,27 @@ final staffPhotoPickerProvider = Provider<Future<File?> Function()>((ref) {
   };
 });
 
-void showStaffNote(BuildContext context, String text) {
+void showStaffNote(
+  BuildContext context,
+  String text, {
+  bool aboveWorkNav = false,
+}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(text)));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(text),
+        behavior: aboveWorkNav ? SnackBarBehavior.floating : null,
+        margin: aboveWorkNav
+            ? EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                82 + MediaQuery.paddingOf(context).bottom,
+              )
+            : null,
+      ),
+    );
 }
 
 class StaffCard extends StatelessWidget {
@@ -312,4 +329,20 @@ class _ProblemSheetState extends ConsumerState<_ProblemSheet> {
       ),
     );
   }
+}
+
+Widget stayActionSheet(BuildContext context, Color? accent, Widget child) {
+  final base = Theme.of(context);
+  final scheme = accent == null
+      ? base.colorScheme
+      : ColorScheme.fromSeed(seedColor: accent, brightness: base.brightness);
+  return Theme(
+    data: base.copyWith(
+      colorScheme: base.colorScheme.copyWith(
+        primary: scheme.primary,
+        onPrimary: scheme.onPrimary,
+      ),
+    ),
+    child: SafeArea(top: false, child: child),
+  );
 }

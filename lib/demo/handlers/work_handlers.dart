@@ -601,6 +601,13 @@ Map<String, dynamic> _stay(
   'room': room,
 };
 
+String _arrivalRoomStatus(DemoState state, String id) {
+  final bucket = state.bucket(_bucketName);
+  if (bucket['stay-$id'] == 'CHECKED_IN') return 'OCCUPIED';
+  if (id == 's11' && bucket['hk-t3'] != 'COMPLETED') return 'CLEANING';
+  return 'AVAILABLE';
+}
+
 Map<String, dynamic> _frontDesk(DemoState state) {
   final b = state.bucket(_bucketName);
   String statusOf(String id, String fallback) =>
@@ -610,7 +617,7 @@ Map<String, dynamic> _frontDesk(DemoState state) {
       's11',
       statusOf('s11', 'CONFIRMED'),
       'ama.k',
-      _room('r-204', '204', 2, 'AVAILABLE'),
+      _room('r-204', '204', 2, _arrivalRoomStatus(state, 's11')),
       0,
       3,
     ),
@@ -618,7 +625,7 @@ Map<String, dynamic> _frontDesk(DemoState state) {
       's12',
       statusOf('s12', 'CONFIRMED'),
       'kojo.m',
-      _room('r-305', '305', 3, 'AVAILABLE'),
+      _room('r-305', '305', 3, _arrivalRoomStatus(state, 's12')),
       0,
       2,
     ),
@@ -676,6 +683,10 @@ Map<String, dynamic> _housekeeping(DemoState state) {
     'priority': priority,
     'mine': mine || b['hk-$id'] == 'IN_PROGRESS',
     'forGuest': false,
+    if (id == 't3' && b['hk-t3'] != 'COMPLETED') ...{
+      'needsRework': true,
+      'inspectionReason': 'Replace the hand towels by the sink.',
+    },
     'description': description,
     'room': room,
   };
@@ -683,7 +694,7 @@ Map<String, dynamic> _housekeeping(DemoState state) {
     task(
       't1',
       'CHECKOUT_CLEAN',
-      _room('r-112', '112', 1, 'DIRTY'),
+      _room('r-110', '110', 1, 'DIRTY'),
       'PENDING',
       priority: 2,
       description: 'Guest checked out at 11:00',
@@ -691,13 +702,13 @@ Map<String, dynamic> _housekeeping(DemoState state) {
     task(
       't2',
       'DAILY_REFRESH',
-      _room('r-305', '305', 3, 'AVAILABLE'),
+      _room('r-308', '308', 3, 'OCCUPIED'),
       'PENDING',
     ),
     task(
       't3',
       'DEEP_CLEAN',
-      _room('r-204', '204', 2, 'DIRTY'),
+      _room('r-204', '204', 2, _arrivalRoomStatus(state, 's11')),
       'IN_PROGRESS',
       mine: true,
     ),
@@ -1023,7 +1034,7 @@ DemoReply? workHandler(DemoCall call) {
   if (!state.workMode) {
     // Not an employee: the answer the real server gives a customer.
     if (path == '/business-os/employees/me') {
-      return DemoReply.ok({'success': true, 'employee': null});
+      return const DemoReply.ok({'success': true, 'employee': null});
     }
     return null;
   }
@@ -1100,7 +1111,7 @@ DemoReply? workHandler(DemoCall call) {
           'requests': _timeOff(job, state),
         });
       case '/business-os/employees/shifts/open':
-        return DemoReply.ok({'success': true, 'swaps': const []});
+        return const DemoReply.ok({'success': true, 'swaps': []});
       case '/business-os/employees/work/open-items':
         return DemoReply.ok(_openItems(job, state));
       case '/business-os/employees/work/today':
@@ -1112,8 +1123,8 @@ DemoReply? workHandler(DemoCall call) {
         return DemoReply.ok({
           'success': true,
           'rooms': [
-            _room('r-204', '204', 2, 'AVAILABLE'),
-            _room('r-305', '305', 3, 'AVAILABLE'),
+            _room('r-204', '204', 2, _arrivalRoomStatus(state, 's11')),
+            _room('r-305', '305', 3, _arrivalRoomStatus(state, 's12')),
             _room('r-310', '310', 3, 'AVAILABLE'),
           ],
         });
@@ -1205,7 +1216,15 @@ DemoReply? workHandler(DemoCall call) {
   // Stay: check in and out, take and finish a room.
   final checkIn = RegExp(r'^/reservations/([^/]+)/checkin-by-id$');
   if (call.method == 'POST' && checkIn.hasMatch(path)) {
-    b['stay-${checkIn.firstMatch(path)!.group(1)}'] = 'CHECKED_IN';
+    final id = checkIn.firstMatch(path)!.group(1)!;
+    if (_arrivalRoomStatus(state, id) != 'AVAILABLE') {
+      return DemoReply.error(
+        409,
+        'The room is not ready.',
+        code: 'ROOM_NOT_READY',
+      );
+    }
+    b['stay-$id'] = 'CHECKED_IN';
     state.poke();
     return const DemoReply.ok({'success': true, 'paymentHeld': false});
   }

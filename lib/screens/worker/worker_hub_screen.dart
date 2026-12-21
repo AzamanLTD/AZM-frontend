@@ -459,32 +459,41 @@ class WorkToolsSection extends ConsumerWidget {
   final dynamic colors;
   final bool hideRooms;
   final bool hideFloor;
+  final bool hideDesk;
   const WorkToolsSection({
     super.key,
     required this.colors,
     this.hideRooms = false,
     this.hideFloor = false,
+    this.hideDesk = false,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(staffAccessProvider).asData?.value;
-    if (access == null || !access.hasWorkShortcuts(hideRooms: hideRooms, hideFloor: hideFloor)) return const SizedBox.shrink();
+    if (access == null ||
+        !access.hasWorkShortcuts(
+          hideRooms: hideRooms,
+          hideFloor: hideFloor,
+          hideDesk: hideDesk,
+        )) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (!hideFloor) ...[
+          if (!hideFloor && !hideDesk) ...[
             Text(
-            'Work at ${access.business.businessName}',
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
+              'Work at ${access.business.businessName}',
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
+            const SizedBox(height: 8),
           ],
           // One gap between tiles, however many of the jobs are theirs.
           ...[
@@ -498,7 +507,7 @@ class WorkToolsSection extends ConsumerWidget {
                     'Passenger lists, boarding by scan, and departed, delayed or arrived for every passenger. Works without a signal.',
                 onTap: () => context.push('/marketplace/business/trips'),
               ),
-            if (access.canRunFrontDesk)
+            if (access.canRunFrontDesk && !hideDesk)
               _WorkTile(
                 tileKey: const ValueKey('work-front-desk'),
                 colors: colors,

@@ -66,15 +66,18 @@ class WorkTodayHero extends ConsumerWidget {
                       : 'Today\'s shift: —')
                 : 'Next: ${_dayLabel(dash!.nextShift!.startTime)} '
                       '${workClock(dash.nextShift!.startTime)} to ${workClock(dash.nextShift!.endTime)}');
-      if (workplace.vertical.toLowerCase() == 'eat') {
-        return EatHeaderArt(
+      if (const {'eat', 'stay'}.contains(workplace.vertical.toLowerCase())) {
+        return WorkHeaderArt(
           title: 'Today',
           caption: start == null
               ? next
               : MaterialLocalizations.of(
                   context,
                 ).formatMediumDate(start.toLocal()),
-          asset: 'dish_breakfast',
+          hotel: workplace.vertical.toLowerCase() == 'stay',
+          asset: workplace.vertical.toLowerCase() == 'stay'
+              ? 'facade'
+              : 'dish_breakfast',
         );
       }
       return _HeroCard(
@@ -102,13 +105,16 @@ class WorkTodayHero extends ConsumerWidget {
       );
     }
 
-    if (workplace.vertical.toLowerCase() == 'eat') {
-      return EatHeaderArt(
+    if (const {'eat', 'stay'}.contains(workplace.vertical.toLowerCase())) {
+      return WorkHeaderArt(
         title: 'On shift',
         caption: start == null || end == null
             ? 'Unscheduled shift'
             : '${workClock(start)} to ${workClock(end)}',
-        asset: 'dish_breakfast',
+        hotel: workplace.vertical.toLowerCase() == 'stay',
+        asset: workplace.vertical.toLowerCase() == 'stay'
+            ? 'facade'
+            : 'dish_breakfast',
         compact: true,
       );
     }
@@ -858,13 +864,19 @@ class WorkToolsTab extends ConsumerWidget {
             .isNotEmpty;
     final hasTask =
         eatTools || shopTools || rideTools || stayTools || fuelTools;
-    final inlineRooms = stayTools && !AppConfig.demoMode && access.canKeepRooms;
+    final inlineRooms = stayTools && access.canKeepRooms;
+    final showingRooms =
+        stayTools && stayStation(access, ref) == StayView.rooms;
     final hasExtras =
-        access?.hasWorkShortcuts(hideRooms: inlineRooms, hideFloor: eatTools) ??
+        access?.hasWorkShortcuts(
+          hideRooms: inlineRooms,
+          hideFloor: eatTools,
+          hideDesk: stayTools,
+        ) ??
         false;
     return _Page(
       bottomInset: bottomInset,
-      onRefresh: stayTools && !AppConfig.demoMode
+      onRefresh: stayTools
           ? () async {
               final now = DateTime.now();
               final day = frontDeskDayProvider(
@@ -872,7 +884,7 @@ class WorkToolsTab extends ConsumerWidget {
               );
               // Refresh only the station currently mounted by this worker.
               try {
-                if (inlineRooms && ref.exists(myRoomsProvider)) {
+                if (showingRooms) {
                   ref.invalidate(myRoomsProvider);
                   await ref.read(myRoomsProvider.future);
                 } else if (access.canRunFrontDesk) {
@@ -892,7 +904,12 @@ class WorkToolsTab extends ConsumerWidget {
         ] else if (rideTools) ...[
           WorkRideSection(access: access, tone: tone),
         ] else if (stayTools) ...[
-          WorkStaySection(demo: AppConfig.demoMode, access: access, tone: tone),
+          WorkStaySection(
+            inShell: true,
+            demo: AppConfig.demoMode,
+            access: access,
+            tone: tone,
+          ),
         ] else if (shopTools) ...[
           WorkShopSection(access: access, tone: tone),
         ] else
@@ -925,6 +942,7 @@ class WorkToolsTab extends ConsumerWidget {
             colors: colors,
             hideRooms: inlineRooms,
             hideFloor: eatTools,
+            hideDesk: stayTools,
           ),
         ],
       ],
@@ -955,7 +973,7 @@ class WorkTeamTab extends ConsumerWidget {
       bottomInset: bottomInset,
       onRefresh: () => _refresh(ref),
       children: [
-        if (workplace.vertical.toLowerCase() == 'eat')
+        if (const {'eat', 'stay'}.contains(workplace.vertical.toLowerCase()))
           _ServiceLinks(
             tone: tone,
             links: const [
@@ -1062,7 +1080,10 @@ class WorkTeamTab extends ConsumerWidget {
             ),
           ),
         ],
-        if (workplace.vertical.toLowerCase() != 'eat') ...[
+        if (!const {
+          'eat',
+          'stay',
+        }.contains(workplace.vertical.toLowerCase())) ...[
           const SizedBox(height: 16),
           _RowTile(
             colors: colors,
@@ -1112,7 +1133,7 @@ class WorkMeTab extends ConsumerWidget {
       bottomInset: bottomInset,
       onRefresh: () => _refresh(ref),
       children: [
-        if (workplace.vertical.toLowerCase() == 'eat')
+        if (const {'eat', 'stay'}.contains(workplace.vertical.toLowerCase()))
           _ServiceLinks(
             tone: tone,
             links: const [
@@ -1216,7 +1237,10 @@ class WorkMeTab extends ConsumerWidget {
             ],
           ),
         ),
-        if (workplace.vertical.toLowerCase() != 'eat') ...[
+        if (!const {
+          'eat',
+          'stay',
+        }.contains(workplace.vertical.toLowerCase())) ...[
           _Section('My work', colors: colors),
           _RowTile(
             colors: colors,
@@ -1314,6 +1338,8 @@ class WorkMeTab extends ConsumerWidget {
 
 // ── My Business (highest role) ───────────────────────────────────────────────
 
+enum WorkStation { floor, kitchen, desk, rooms }
+
 class WorkMyBusinessTab extends ConsumerWidget {
   const WorkMyBusinessTab({
     super.key,
@@ -1328,7 +1354,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
   final WorkTone tone;
   final double bottomInset;
   final VoidCallback onStartShift;
-  final ValueChanged<bool> openStation;
+  final ValueChanged<WorkStation> openStation;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1338,6 +1364,15 @@ class WorkMyBusinessTab extends ConsumerWidget {
     final team = dash?.teamOnDuty ?? const <TeamMember>[];
     final eat = workplace.vertical.toLowerCase() == 'eat';
     final access = ref.watch(staffAccessProvider).asData?.value;
+    final stay = workplace.vertical.toLowerCase() == 'stay';
+    final day = stay && access?.canRunFrontDesk == true
+        ? ref
+              .watch(frontDeskDayProvider(DateUtils.dateOnly(DateTime.now())))
+              .valueOrNull
+        : null;
+    final rooms = stay && access?.canKeepRooms == true
+        ? ref.watch(myRoomsProvider).valueOrNull
+        : null;
     final ready = eat && access?.canWaitTables == true
         ? ref.watch(floorControllerProvider).asData?.value.readyForMe
         : null;
@@ -1348,7 +1383,30 @@ class WorkMyBusinessTab extends ConsumerWidget {
       bottomInset: bottomInset,
       onRefresh: () => _refresh(ref),
       children: [
-        if (eat) ...[
+        if (stay) ...[
+          if (access?.canRunFrontDesk == true)
+            _RowTile(
+              colors: colors,
+              tone: tone,
+              icon: HugeIconsStroke.key01,
+              title: 'Front desk',
+              body: day == null
+                  ? 'Open arrivals and departures'
+                  : '${day.arrivals.length} arriving  /  ${day.departures.length} leaving',
+              onTap: () => openStation(WorkStation.desk),
+            ),
+          if (access?.canKeepRooms == true)
+            _RowTile(
+              colors: colors,
+              tone: tone,
+              icon: HugeIconsStroke.bedSingle01,
+              title: 'My rooms',
+              body: rooms == null
+                  ? 'Open housekeeping'
+                  : '${rooms.mine.length} assigned to you  /  ${rooms.open.length} to take',
+              onTap: () => openStation(WorkStation.rooms),
+            ),
+        ] else if (eat) ...[
           if (access?.canWaitTables == true)
             _RowTile(
               colors: colors,
@@ -1360,7 +1418,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
                   : ready == 0
                   ? 'No dishes waiting'
                   : '$ready ready to serve',
-              onTap: () => openStation(true),
+              onTap: () => openStation(WorkStation.floor),
             ),
           if (board != null)
             _RowTile(
@@ -1371,7 +1429,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
               body: !board.tickets.hasValue
                   ? 'Open tickets'
                   : '${board.inStatus("NEW").length} new  /  ${board.inStatus("PREPARING").length} cooking',
-              onTap: () => openStation(false),
+              onTap: () => openStation(WorkStation.kitchen),
             ),
         ] else
           _Plain(
@@ -1421,7 +1479,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
           tileKey: const ValueKey('work-business-start-shift'),
           onTap: onStartShift,
         ),
-        if (!eat) _Section('Run the business', colors: colors),
+        if (!eat && !stay) _Section('Run the business', colors: colors),
         _RowTile(
           colors: colors,
           tone: tone,
@@ -1432,7 +1490,7 @@ class WorkMyBusinessTab extends ConsumerWidget {
               : '${team.length} on duty now',
           onTap: () => context.push('/worker/team'),
         ),
-        if (!eat) ...[
+        if (!eat && !stay) ...[
           _RowTile(
             colors: colors,
             tone: tone,
@@ -1458,9 +1516,19 @@ class WorkMyBusinessTab extends ConsumerWidget {
             onTap: () => context.push('/worker/payroll'),
           ),
         ],
-        if (access?.hasWorkShortcuts(hideFloor: eat) == true)
+        if (access?.hasWorkShortcuts(
+              hideFloor: eat,
+              hideRooms: stay,
+              hideDesk: stay,
+            ) ==
+            true)
           _Section('Tools', colors: colors),
-        WorkToolsSection(colors: colors, hideFloor: eat),
+        WorkToolsSection(
+          colors: colors,
+          hideFloor: eat,
+          hideRooms: stay,
+          hideDesk: stay,
+        ),
       ],
     );
   }
