@@ -24,8 +24,8 @@ import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/demo_wallet.dart';
 
-class _Route {
-  const _Route(
+class DemoRideRoute {
+  const DemoRideRoute(
     this.n,
     this.profile,
     this.from,
@@ -71,8 +71,8 @@ class _Route {
       : DemoMarketplaceSeed.transit2BizId;
 }
 
-const List<_Route> _routes = [
-  _Route(
+const List<DemoRideRoute> _routes = [
+  DemoRideRoute(
     1,
     'transit-001',
     'Accra',
@@ -88,7 +88,7 @@ const List<_Route> _routes = [
     6,
     3,
   ),
-  _Route(
+  DemoRideRoute(
     2,
     'transit-001',
     'Accra',
@@ -104,7 +104,7 @@ const List<_Route> _routes = [
     8,
     5,
   ),
-  _Route(
+  DemoRideRoute(
     3,
     'transit-002',
     'Accra',
@@ -120,7 +120,7 @@ const List<_Route> _routes = [
     13,
     4,
   ),
-  _Route(
+  DemoRideRoute(
     4,
     'transit-002',
     'Kumasi',
@@ -136,7 +136,7 @@ const List<_Route> _routes = [
     20,
     9,
   ),
-  _Route(
+  DemoRideRoute(
     5,
     'transit-001',
     'Kumasi',
@@ -152,7 +152,7 @@ const List<_Route> _routes = [
     7,
     2,
   ),
-  _Route(
+  DemoRideRoute(
     6,
     'transit-001',
     'Cape Coast',
@@ -168,7 +168,7 @@ const List<_Route> _routes = [
     15,
     6,
   ),
-  _Route(
+  DemoRideRoute(
     7,
     'transit-002',
     'Ho',
@@ -184,7 +184,7 @@ const List<_Route> _routes = [
     9,
     7,
   ),
-  _Route(
+  DemoRideRoute(
     8,
     'transit-002',
     'Tamale',
@@ -205,7 +205,7 @@ const List<_Route> _routes = [
 /// One departure: a route on a day.
 class DemoTrip {
   DemoTrip(this.route, this.id, this.departure);
-  final _Route route;
+  final DemoRideRoute route;
   final String id;
   final DateTime departure;
 

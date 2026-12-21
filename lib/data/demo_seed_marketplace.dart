@@ -1708,18 +1708,24 @@ class DemoMarketplaceSeed {
   // ── Products / rooms ─────────────────────────────────────────────────
 
   static Map<String, dynamic> getProducts(String bizId) {
-    if (bizId == hotelBizId || bizId == 'hotel-001')
+    if (bizId == hotelBizId || bizId == 'hotel-001') {
       return {'products': _hotelRooms('hotel-001')};
-    if (bizId == hotel2BizId || bizId == 'hotel-002')
+    }
+    if (bizId == hotel2BizId || bizId == 'hotel-002') {
       return {'products': _hotelRooms('hotel-002')};
-    if (bizId == transitBizId || bizId == 'transit-001')
+    }
+    if (bizId == transitBizId || bizId == 'transit-001') {
       return {'products': _transitProducts('transit-001')};
-    if (bizId == transit2BizId || bizId == 'transit-002')
+    }
+    if (bizId == transit2BizId || bizId == 'transit-002') {
       return {'products': _transitProducts('transit-002')};
-    if (bizId == retailBizId || bizId == 'retail-001')
+    }
+    if (bizId == retailBizId || bizId == 'retail-001') {
       return {'products': _retailShelf('retail-001')};
-    if (bizId == retail2BizId || bizId == 'retail-002')
+    }
+    if (bizId == retail2BizId || bizId == 'retail-002') {
       return {'products': _retailProducts('retail-002')};
+    }
     if (bizId == restaurantBizId) {
       return {
         'products': [

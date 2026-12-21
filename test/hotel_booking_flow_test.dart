@@ -70,7 +70,7 @@ class _Hotel extends HotelMarketplaceService {
         }),
         rooms: cedis
             ? [
-                HotelRoom(
+                const HotelRoom(
                   id: 'room-101',
                   businessProfileId: 'bp-h',
                   roomNumber: '101',
@@ -79,8 +79,8 @@ class _Hotel extends HotelMarketplaceService {
                   status: 'AVAILABLE',
                   basePriceUsdc: 0,
                   priceGhs: '450.00',
-                  amenities: const [],
-                  imageUrls: const [],
+                  amenities: [],
+                  imageUrls: [],
                   floor: 1,
                 ),
               ]
@@ -105,7 +105,7 @@ class _Hotel extends HotelMarketplaceService {
         guests: guests,
         payAt: 'APP',
         rooms: {
-          'room-101': RoomQuote(
+          'room-101': const RoomQuote(
             roomId: 'room-101',
             bookable: true,
             totalUsdc: 0,
