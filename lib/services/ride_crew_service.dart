@@ -23,9 +23,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_crew_models.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/services/workplace_headers.dart';
+
+final rideWorkplaceProvider = Provider<String?>(
+  (ref) =>
+      ref.watch(activeWorkplaceProvider) ??
+      ref.watch(currentWorkplaceProvider)?.id,
+);
 
 final rideCrewServiceProvider = Provider<RideCrewService>(
-  (ref) => RideCrewService(ref.watch(apiClientProvider)),
+  (ref) => RideCrewService(
+    ref.watch(apiClientProvider),
+    workplaceId: ref.watch(rideWorkplaceProvider),
+  ),
 );
 
 /// The request did not reach the server (or the server could not answer):
@@ -49,7 +60,9 @@ class RideCrewRefused implements Exception {
 }
 
 class RideCrewService {
-  RideCrewService(this._client);
+  RideCrewService(this._client, {String? workplaceId})
+    : _headers = workplaceHeaders(workplaceId);
+  final Map<String, String>? _headers;
   final ApiClient _client;
 
   Future<T> _call<T>(Future<T> Function() run) async {
@@ -77,8 +90,12 @@ class RideCrewService {
   Future<List<CrewTrip>> today(DateTime day) => _call(() async {
     final res = await _client.get(
       '/business-os/transit/manifests?date=${rideDayKey(day)}',
+      headers: _headers,
     );
     final body = _decode(res.body);
+    if (body['success'] != true || body['manifests'] is! List) {
+      throw const RideCrewUnreachable('Missing passenger list');
+    }
     return [
       for (final m in (body['manifests'] as List? ?? const []))
         if (m is Map<String, dynamic>) CrewTrip.fromManifest(m),
@@ -86,7 +103,7 @@ class RideCrewService {
   });
 
   /// Sends one tap. Returns how many passengers were told (0 on a replay).
-  Future<int> status(CrewTap tap) => _call(() async {
+  Future<int?> status(CrewTap tap) => _call(() async {
     final res = await _client
         .post('/business-os/transit/trips/${tap.tripId}/status', {
           'status': tap.status,
@@ -94,10 +111,13 @@ class RideCrewService {
           'at': tap.at.toUtc().toIso8601String(),
           if (tap.minutes != null) 'minutes': tap.minutes,
           if (tap.reason != null) 'reason': tap.reason,
-        });
+        }, headers: _headers);
     final body = _decode(res.body);
+    if (body['success'] != true) {
+      throw const RideCrewUnreachable('Unconfirmed trip update');
+    }
     final told = body['passengersTold'];
-    return told is num ? told.toInt() : 0;
+    return told is int && told >= 0 ? told : null;
   });
 
   /// Boards by a signed pass, scanned at [scannedAt].
@@ -105,7 +125,7 @@ class RideCrewService {
     final res = await _client.post('/marketplace/transit/boarding', {
       'token': token,
       'scannedAt': scannedAt.toUtc().toIso8601String(),
-    });
+    }, headers: _headers);
     final body = _decode(res.body);
     if (body['success'] != true) {
       throw RideCrewRefused(
