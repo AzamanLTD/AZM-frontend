@@ -34,7 +34,10 @@ void drawFitStudy(
     final rows = entry.value, n = rows.first.length;
     final tape = entry.key == target ? rows[ring].first.$2 : -1000.0;
     final small = n <= 10;
-    final limb = entry.key.endsWith('foot') || entry.key.contains('toe');
+    final limb =
+        entry.key.endsWith('foot') ||
+        entry.key.endsWith('leg') ||
+        entry.key.contains('toe');
     final marks = switch (entry.key) {
       'Head' => [9.5],
       'Trunk' => [64.0],
@@ -96,7 +99,11 @@ void drawFitStudy(
             continue;
           }
           final axis = (col + step * p) * 8 / n;
-          var ruled = !small && !limb && (axis - axis.round()).abs() < .019;
+          var ruled =
+              !small &&
+              !limb &&
+              (entry.key != 'Trunk' || height < 31 || axis < .04) &&
+              (axis - axis.round()).abs() < .019;
           for (final level in marks) {
             if ((height - level).abs() < .15) ruled = true;
           }
@@ -266,15 +273,22 @@ void drawFitStudy(
         (18, 19 * s),
         (22, 24 * s),
         (26, 30 * s),
-        (29, 28 * s),
       ], .28);
+
+      // A continuous tailoring line from the waist to the outside of the knee.
       seam('Trunk', [
-        (23, 72 * s),
-        (24, 48 * s),
-        (26, 26 * s),
-        (28, 14 * s),
-        (30, 0),
-      ], .48);
+        (18, 70 * s),
+        (20, 51 * s),
+        (23, 32 * s),
+        (26, 22.5 * s),
+      ], .37);
+      seam('$side leg', [
+        (0, -18 * s),
+        (3, -19 * s),
+        (6, -18 * s),
+        (9, -15 * s),
+        (12, 2 * s),
+      ], .37);
       seam('$side arm', [
         (3, -37 * s),
         (5, -48 * s),
@@ -297,8 +311,8 @@ void drawFitStudy(
         (20, -16 * s),
       ], .4);
       seam('$side leg', [
-        (2, 48 * s),
-        (4, 26 * s),
+        (0, -6 * s),
+        (4, -1 * s),
         (7, 5 * s),
         (11, -12 * s),
         (13, -30 * s),

@@ -13,6 +13,50 @@ double length(Ring r) {
 
 void main() {
   for (final (i, name) in fitShapes.indexed) {
+    test('$name seat projection changes depth while preserving tape lines', () {
+      final values = {'Waist': 800, 'Hips': 1080, 'Thigh': 620};
+      double previous = double.infinity;
+      for (final v in [-1.0, -.5, 0.0, .5, 1.0]) {
+        final model = fitMesh(values, i, seatProfile: v);
+        final ring = model['Trunk']!.last;
+        final back = ring.map((p) => p.$3).reduce(math.min);
+        expect(back, lessThan(previous));
+        previous = back;
+        expect(length(ring), closeTo(108, .001));
+        expect(length(model['Trunk']![18]), closeTo(80, .001));
+        expect(length(model['Left leg']![6]), closeTo(62, .001));
+        expect(model['Left leg']![0][5], ring[8]);
+      }
+    });
+    test(
+      '$name hips and thighs share a continuous boundary down to the inseam',
+      () {
+        for (final thigh in [480, 610, 760]) {
+          final m = fitMesh({'Thigh': thigh}, i);
+          final left = m['Left leg']!,
+              right = m['Right leg']!,
+              hip = m['Trunk']!.last;
+          for (final sign in [-1, 1]) {
+            final leg = sign > 0 ? left : right;
+            for (int j = 0; j <= 16; j++) {
+              final a = hip[(sign * j) % 32],
+                  b = leg.first[(sign * (j - 3)) % 20];
+              expect(a.$1, closeTo(b.$1, 1e-8));
+              expect(a.$2, b.$2);
+              expect(a.$3, b.$3);
+            }
+            expect(length(leg[6]) * 10, closeTo(thigh, .01));
+            expect(leg[6].every((p) => p.$1 * sign > 0), isTrue);
+          }
+          for (int row = 0; row <= 5; row++) {
+            for (int j = 13; j <= 17; j++) {
+              expect(left[row][j], right[row][(-j) % 20]);
+            }
+          }
+          expect(left[5].first.$2, 90);
+        }
+      },
+    );
     test(
       'The $name ruler starts on the illustrated dimensions without filling the profile',
       () {

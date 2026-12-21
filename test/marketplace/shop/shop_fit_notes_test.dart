@@ -198,6 +198,12 @@ void main() {
     await tap('Balanced');
     await tap('Curved');
     await tap('Side');
+    final profile = find.byKey(const Key('seat-profile'));
+    await tester.ensureVisible(profile);
+    await tester.drag(profile, const Offset(80, 0));
+    await tester.pumpAndSettle();
+    final projection = tester.widget<Slider>(profile).value;
+    expect(projection, greaterThan(0));
     await tap('Full body');
     final turn = find.byKey(const Key('fit-turn'));
     await tester.ensureVisible(turn);
@@ -208,6 +214,11 @@ void main() {
     await tap('Save sizes');
     await tap('Open');
     expect(find.text('Curved'), findsOneWidget);
+    expect(find.text('96.4'), findsOneWidget);
+    await tap('Side profile');
+    expect(tester.widget<Slider>(profile).value, projection);
+    await tap('Reset profile');
+    expect(tester.widget<Slider>(profile).value, 0);
     expect(find.text('96.4'), findsOneWidget);
     await tap('Waist');
     expect(

@@ -155,6 +155,7 @@ class _FitState extends ConsumerState<_FitPage> {
   late FitCategory _category = widget.initial ?? FitCategory.shirts;
   int _index = 0;
   int _shape = 0;
+  double _profile = 0;
   String get _point => _category.points[_index];
   bool _inches = false;
   String get _unit => _inches ? 'in' : 'cm';
@@ -242,6 +243,10 @@ class _FitState extends ConsumerState<_FitPage> {
       _shape = fitShapes
           .indexOf(values['shape']?.toString() ?? '')
           .clamp(0, fitShapes.length - 1);
+      final profile = double.tryParse(values['seatProfile']?.toString() ?? '');
+      _profile = profile != null && profile.isFinite
+          ? profile.clamp(-1.0, 1.0)
+          : 0;
       _discovery = values['discovery'] == 'yes';
       _legacyStyle = values['Fit and style'] as String? ?? '';
       _fit = values['preference'] as String?;
@@ -268,6 +273,7 @@ class _FitState extends ConsumerState<_FitPage> {
         'unit': 'mm',
         'display': _unit,
         'shape': fitShapes[_shape],
+        if (_profile != 0) 'seatProfile': _profile.toString(),
         if (_discovery) 'discovery': 'yes',
         if (_fit != null) 'preference': _fit!,
         if (_legacyStyle.isNotEmpty) 'Fit and style': _legacyStyle,
@@ -428,6 +434,8 @@ class _FitState extends ConsumerState<_FitPage> {
                             : '${_input.text} $_unit',
                         values: Map.of(_mm),
                         shape: _shape,
+                        profile: _profile,
+                        onProfile: (v) => setState(() => _profile = v),
                         onShape: (shape) => setState(() => _shape = shape),
                       ),
                       const Divider(height: 1),

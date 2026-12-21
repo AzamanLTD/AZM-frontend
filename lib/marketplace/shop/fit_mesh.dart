@@ -24,14 +24,19 @@ int fitExample(String point, int shape) {
     'Arm length' => 560,
     'Upper arm' => 320,
     'Inside leg' => 780,
-    'Thigh' => 560,
+    'Thigh' => const [584, 600, 652, 750][shape],
     'Foot width' => 96,
     'Left foot' || 'Right foot' => 250,
     _ => throw ArgumentError.value(point, 'point'),
   };
 }
 
-FitMesh fitMesh(Map<String, int> mm, int shape, {bool feet = false}) {
+FitMesh fitMesh(
+  Map<String, int> mm,
+  int shape, {
+  bool feet = false,
+  double seatProfile = 0,
+}) {
   final result = <String, List<Ring>>{};
   double point(String label, double low, double high) =>
       ((mm[label] ?? fitExample(label, shape)) / 10).clamp(low, high);
@@ -336,5 +341,148 @@ FitMesh fitMesh(Map<String, int> mm, int shape, {bool feet = false}) {
       );
     }
   }
+  if (!feet) {
+    _shapeSeat(result, seatProfile.clamp(-1.0, 1.0));
+    _joinHips(result);
+  }
   return result;
+}
+
+// The waist and legs must join along the same edge. Each thigh starts
+// with half the hip ring (16 edges) and four centreline edges. The latter
+// stay joined until the inside-leg landmark, then open into the inseam.
+// Rows 6 and below keep their original measured circumference.
+void _joinHips(FitMesh mesh) {
+  final body = mesh['Trunk']!, hip = body[26];
+  body.removeRange(27, body.length);
+  for (final sign in [-1, 1]) {
+    final leg = mesh[sign > 0 ? 'Left leg' : 'Right leg']!;
+    // Avoid overlapping inner thighs when a thigh is wide for the given hip.
+    for (int r = 6; r < leg.length; r++) {
+      final inner = leg[r].map((v) => sign * v.$1).reduce(math.min);
+      final shift = math.max(0.0, .12 - inner);
+      if (shift > 0) {
+        leg[r] = [for (final p in leg[r]) (p.$1 + sign * shift, p.$2, p.$3)];
+      }
+    }
+    final drop =
+        (leg[6].map((v) => v.$3).reduce(math.min) -
+                hip.map((v) => v.$3).reduce(math.min))
+            .clamp(0.0, 14.0);
+    // Carry the seat into the back of the thigh by translating whole
+    // sections, fading to zero before the knee. Translation preserves girth.
+    for (int r = 6; r < 12; r++) {
+      final t = ((leg[r].first.$2 - 93) / 20).clamp(0.0, 1.0);
+      final shift = drop * .34 * (1 - t) * (1 - t);
+      leg[r] = [for (final p in leg[r]) (p.$1, p.$2, p.$3 - shift)];
+    }
+    final top = leg[6];
+    for (int r = 0; r < 6; r++) {
+      final dy = const [0.0, 1.8, 3.6, 5.4, 7.0, 8.0][r];
+      final t = dy / 11, ease = t * t * (3 - 2 * t);
+      final ring = List<Vertex3>.filled(20, (0, 0, 0));
+      for (int col = 0; col <= 16; col++) {
+        final i = (sign * (col - 3)) % 20;
+        final a = hip[(sign * col) % 32], b = top[i];
+        final distance = math.min(col, 16 - col);
+        final atSeam = distance == 0;
+        final side = math.sin(math.pi * col / 16);
+        // The outer silhouette rolls over the hip before tapering. On the
+        // inside, the centre seam descends more steeply towards the saddle.
+        final x = atSeam
+            ? 0.0
+            : a.$1 +
+                  (b.$1 - a.$1) * ease +
+                  sign * .38 * side * math.sin(math.pi * t);
+        final lower = ease;
+        final blend = atSeam ? math.pow(dy / 8, 3.0).toDouble() : lower;
+        final end = atSeam ? (col == 0 ? 2.6 : -4.4) : b.$3;
+        final backWeight = math.max(0.0, -math.cos(math.pi * col / 16));
+        final roundness =
+            backWeight *
+            backWeight *
+            math.pow(math.sin(math.pi * t), 2) *
+            (.48 + drop * .12);
+        ring[i] = (x, 82 + dy, a.$3 + (end - a.$3) * blend - roundness);
+      }
+      final back = ring[(sign * 13) % 20], front = ring[(sign * 17) % 20];
+      for (int j = 1; j <= 3; j++) {
+        ring[(sign * (13 + j)) % 20] = (
+          0,
+          82 + dy,
+          back.$3 + (front.$3 - back.$3) * j / 4,
+        );
+      }
+
+      if (r > 0) {
+        // Keep the rear silhouette continuous as its outermost point
+        // moves off the centre seam and onto the two upper legs.
+        final start = hip.map((p) => p.$3).reduce(math.min);
+        final end = top.map((p) => p.$3).reduce(math.min);
+        final desired = start + (end - start) * ease;
+        final rear = ring.map((p) => p.$3).reduce(math.min);
+        for (int j = 0; j < ring.length; j++) {
+          final (x, y, z) = ring[j];
+          if (z < 0) ring[j] = (x, y, z + (desired - rear) * z / rear);
+        }
+      }
+      // Share identical vertices on both sides, including after rounding.
+      if (sign > 0) {
+        final other = mesh['Right leg']![r];
+        for (int j = 13; j <= 17; j++) {
+          ring[j] = other[(-j) % 20];
+        }
+      }
+      leg[r] = ring;
+    }
+  }
+}
+
+// Redistribute the depth of the seat without changing the tape length.
+// The hip ring is the common boundary of the upper and lower surfaces.
+// Moving the rear contour also changes its width, so solve for width at
+// each level rather than silently increasing the measured circumference.
+void _shapeSeat(FitMesh mesh, double profile) {
+  final rows = mesh['Trunk']!;
+  for (int row = 19; row <= 26; row++) {
+    final before = rows[row], y = before.first.$2;
+    final t = ((y - 64) / 18).clamp(0.0, 1.0);
+    final impact = math.pow(math.sin(math.pi * t / 2), 1.42).toDouble();
+
+    final amount = rows[26].first.$3.abs() * profile * impact;
+    final next = <Vertex3>[];
+    for (int j = 0; j < before.length; j++) {
+      final p = before[j], z = math.cos(j * 2 * math.pi / before.length);
+      final rear = math.max(0.0, -z);
+      final offset =
+          amount * (.15 + .15 * rear * rear - .12 * math.max(0.0, z));
+      // Ease from the hollow of the back into a rounded seat, retaining
+      // the centre seam and avoiding a ridge at the top of each thigh.
+      final above = rows[18][j], base = rows[26][j];
+      final smooth = above.$3 + (base.$3 - above.$3) * impact;
+      final depth = p.$3 + (smooth - p.$3) * rear;
+      next.add((p.$1, p.$2, depth - offset));
+    }
+    double perimeter(Ring ring, double scale) {
+      double total = 0;
+      for (int i = 0; i < ring.length; i++) {
+        final a = ring[i], b = ring[(i + 1) % ring.length];
+        final dx = (a.$1 - b.$1) * scale, dz = a.$3 - b.$3;
+        total += math.sqrt(dx * dx + dz * dz);
+      }
+      return total;
+    }
+
+    final target = perimeter(before, 1);
+    double lo = 0, hi = 2;
+    for (int i = 0; i < 22; i++) {
+      final mid = (lo + hi) * .5;
+      if (perimeter(next, mid) < target) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    rows[row] = [for (final p in next) (p.$1 * (lo + hi) * .5, p.$2, p.$3)];
+  }
 }

@@ -12,18 +12,23 @@ class FitFigure extends StatefulWidget {
     required this.values,
     required this.shape,
     required this.onShape,
+    required this.profile,
+    required this.onProfile,
   });
   final String point;
   final String? readout;
   final Map<String, int> values;
   final int shape;
   final ValueChanged<int> onShape;
+  final double profile;
+  final ValueChanged<double> onProfile;
   @override
   State<FitFigure> createState() => _FitFigureState();
 }
 
 class _FitFigureState extends State<FitFigure> {
   double yaw = .43;
+  bool profileOpen = false;
   bool full = true, turning = false;
   late FitMesh mesh;
   @override
@@ -35,7 +40,8 @@ class _FitFigureState extends State<FitFigure> {
   @override
   void didUpdateWidget(FitFigure old) {
     super.didUpdateWidget(old);
-    if (old.shape != widget.shape ||
+    if (old.profile != widget.profile ||
+        old.shape != widget.shape ||
         old.point != widget.point ||
         !mapEquals(old.values, widget.values)) {
       _rebuild();
@@ -46,6 +52,7 @@ class _FitFigureState extends State<FitFigure> {
     mesh = fitMesh(
       widget.values,
       widget.shape,
+      seatProfile: widget.profile,
       feet: widget.point.toLowerCase().contains('foot'),
     );
   }
@@ -60,7 +67,18 @@ class _FitFigureState extends State<FitFigure> {
         if (!feet)
           Row(
             children: [
-              const Expanded(child: Text('Model shape')),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      profileOpen = !profileOpen;
+                      yaw = profileOpen ? math.pi / 2 : .43;
+                    }),
+                    child: Text(profileOpen ? 'Close profile' : 'Side profile'),
+                  ),
+                ),
+              ),
               DropdownButton<int>(
                 value: widget.shape,
                 underline: const SizedBox.shrink(),
@@ -123,11 +141,17 @@ class _FitFigureState extends State<FitFigure> {
             alignment: WrapAlignment.center,
             children: [
               TextButton(
-                onPressed: () => setState(() => yaw = 0),
+                onPressed: () => setState(() {
+                  yaw = 0;
+                  profileOpen = false;
+                }),
                 child: const Text('Front'),
               ),
               TextButton(
-                onPressed: () => setState(() => yaw = math.pi / 2),
+                onPressed: () => setState(() {
+                  yaw = math.pi / 2;
+                  profileOpen = true;
+                }),
                 child: const Text('Side'),
               ),
               TextButton(
@@ -140,6 +164,49 @@ class _FitFigureState extends State<FitFigure> {
               ),
             ],
           ),
+        if (!feet && profileOpen) ...[
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Seat profile',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+              TextButton(
+                onPressed: () => widget.onProfile(0),
+                child: const Text('Reset profile'),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              const Text('Flatter'),
+              Expanded(
+                child: Slider(
+                  key: const Key('seat-profile'),
+                  min: -1,
+                  max: 1,
+                  divisions: 40,
+                  value: widget.profile,
+                  activeColor: colors.brightness == Brightness.dark
+                      ? const Color(0xffffa354)
+                      : const Color(0xffad420a),
+                  semanticFormatterCallback: (v) => v == 0
+                      ? 'Standard'
+                      : v < 0
+                      ? 'Flatter, ${(-v * 20).round()} of 20'
+                      : 'Fuller, ${(v * 20).round()} of 20',
+                  onChanged: widget.onProfile,
+                ),
+              ),
+              const Text('Fuller'),
+            ],
+          ),
+          const Text(
+            'Adjust the side view only. Your measurements and store matches stay the same.',
+          ),
+        ],
         Text(
           'Illustration only. Missing measurements use example proportions.',
           style: Theme.of(context).textTheme.bodySmall,
