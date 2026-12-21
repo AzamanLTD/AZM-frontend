@@ -15,6 +15,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/marketplace/portholes/vertical_entrance_hero.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/visual/az_vertical_art.dart';
 
 class FuelEntranceScreen extends StatelessWidget {
   const FuelEntranceScreen({
@@ -32,7 +33,7 @@ class FuelEntranceScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final upper = isDark ? const Color(0xFF0B0D12) : Colors.white;
     final ink = isDark ? Colors.white : const Color(0xFF14171F);
-    final lower = Color.lerp(PortholeVertical.fuel.color, Colors.black, .35)!;
+    final lower = isDark ? const Color(0xFF17181A) : const Color(0xFFF9F7F2);
     return Scaffold(
       key: const ValueKey('fuel-entrance'),
       backgroundColor: lower,
@@ -73,41 +74,98 @@ class FuelEntranceScreen extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            child: SafeArea(
+              top: false,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 24),
                 children: [
-                  Text(
-                    'Fuel purchases are not open yet. Check a station\'s location before you travel.',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: .85),
-                      fontSize: 15,
-                      height: 1.4,
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(26),
+                    child: SizedBox(
+                      height: (MediaQuery.sizeOf(context).height * .40 - 140)
+                          .clamp(90.0, 210.0),
+                      child: const AzVerticalArt(
+                        vertical: PortholeVertical.fuel,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  FilledButton.tonal(
+                  const SizedBox(height: 20),
+                  Text(
+                    'Plan a fuel stop',
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: 25,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Search verified stations by name. Choose a branch to see directions when a map location is available.',
+                    style: TextStyle(
+                      color: ink.withValues(alpha: .78),
+                      height: 1.42,
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton.icon(
+                    icon: const Icon(HugeIconsStroke.search01),
+                    label: const Text('Find a station'),
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, 48),
+                      minimumSize: const Size(48, 54),
+                      backgroundColor: const Color(0xffFFCB53),
+                      foregroundColor: const Color(0xff251A09),
                     ),
                     onPressed: () => showModalBottomSheet<void>(
                       context: context,
                       useSafeArea: true,
                       isScrollControlled: true,
-                      builder: (_) => const FractionallySizedBox(
-                        heightFactor: .8,
-                        child: _StationGuide(),
+                      builder: (sheet) => Padding(
+                        padding: EdgeInsets.only(
+                          bottom: MediaQuery.viewInsetsOf(sheet).bottom,
+                        ),
+                        child: const FractionallySizedBox(
+                          heightFactor: .88,
+                          child: _StationGuide(),
+                        ),
                       ),
                     ),
-                    child: const Text('Find a station'),
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Price per litre: —',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: .7),
-                      fontSize: 13,
+                  const SizedBox(height: 20),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: ink.withValues(alpha: .055),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Row(
+                        children: [
+                          Icon(HugeIconsStroke.fuelStation, color: ink),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Price per litre: \u2014',
+                                  style: TextStyle(
+                                    color: ink,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Fuel purchases are not open yet.',
+                                  style: TextStyle(
+                                    color: ink.withValues(alpha: .75),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
