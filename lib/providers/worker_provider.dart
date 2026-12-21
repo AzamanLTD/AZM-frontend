@@ -148,14 +148,10 @@ String _at(Ref ref, String path) {
 final staffAccessProvider = FutureProvider.autoDispose<StaffAccess?>((
   ref,
 ) async {
-  try {
-    return await ref
-        .watch(businessServiceProvider)
-        .getStaffAccess(workplaceId: ref.watch(activeWorkplaceProvider));
-  } catch (_) {
-    // A failed lookup shows no work tiles; the server refuses anyway.
-    return null;
-  }
+  // A network error is distinct from a confirmed absence of staff access.
+  return ref
+      .watch(businessServiceProvider)
+      .getStaffAccess(workplaceId: ref.watch(activeWorkplaceProvider));
 });
 
 final workerDashboardProvider = FutureProvider<WorkerDashboard?>((ref) async {

@@ -42,14 +42,23 @@ class WorkTodayHero extends ConsumerWidget {
     final dash = ref.watch(workerDashboardProvider).valueOrNull;
     final today = ref.watch(workTodayProvider).valueOrNull ?? WorkToday.none;
     final current = dash?.currentShift;
-    final start = current?.startTime ?? workplace.todayShift?.start;
-    final end = current?.endTime ?? workplace.todayShift?.end;
+    final schedule = ref.watch(workScheduleProvider);
+    final planned = schedule.valueOrNull?.startableAt(
+      workplace.id,
+      DateTime.now(),
+    );
+    final start =
+        current?.startTime ?? workplace.todayShift?.start ?? planned?.startTime;
+    final end =
+        current?.endTime ?? workplace.todayShift?.end ?? planned?.endTime;
 
     if (!session.isOnShift) {
       final next = start != null
           ? 'Today ${workClock(start)} to ${workClock(end!)}'
           : (dash?.nextShift == null
-                ? 'No shift scheduled today'
+                ? (schedule.valueOrNull?.known == true
+                      ? 'No shift scheduled today'
+                      : 'Today\'s shift: —')
                 : 'Next: ${_dayLabel(dash!.nextShift!.startTime)} '
                       '${workClock(dash.nextShift!.startTime)} to ${workClock(dash.nextShift!.endTime)}');
       return _HeroCard(
@@ -353,6 +362,7 @@ String _initials(String? name) {
 Future<void> _refresh(WidgetRef ref) async {
   ref.invalidate(workerDashboardProvider);
   ref.invalidate(myShiftsProvider);
+  ref.invalidate(workScheduleProvider);
   ref.invalidate(workTodayProvider);
   ref.invalidate(myWorkplacesProvider);
 }
@@ -381,12 +391,21 @@ class WorkTodayTab extends ConsumerWidget {
     final session = ref.watch(workSessionProvider);
     final today = ref.watch(workTodayProvider).valueOrNull ?? WorkToday.none;
     final shifts = ref.watch(myShiftsProvider).valueOrNull ?? const <Shift>[];
+    final schedule = ref.watch(workScheduleProvider);
+    final otherJobs = {
+      for (final w
+          in ref.watch(myWorkplacesProvider).valueOrNull ?? const <Workplace>[])
+        if (w.id != workplace.id) w.id,
+    };
     final now = DateTime.now();
     final upcoming =
         shifts
             .where(
               (s) =>
-                  s.status == ShiftStatus.scheduled && s.startTime.isAfter(now),
+                  // The server lists every job's shifts together.
+                  !otherJobs.contains(s.businessProfileId) &&
+                  s.status == ShiftStatus.scheduled &&
+                  s.startTime.isAfter(now),
             )
             .toList()
           ..sort((a, b) => a.startTime.compareTo(b.startTime));
@@ -396,7 +415,7 @@ class WorkTodayTab extends ConsumerWidget {
       onRefresh: () => _refresh(ref),
       children: [
         if (!session.isOnShift)
-          _offShift(colors, session)
+          _offShift(colors, schedule)
         else
           _onShift(colors, session),
         if (today.announcement != null) ...[
@@ -412,7 +431,11 @@ class WorkTodayTab extends ConsumerWidget {
           _Plain(
             colors: colors,
             child: Text(
-              'Nothing scheduled yet.',
+              schedule.isLoading
+                  ? 'Reading your schedule...'
+                  : (schedule.valueOrNull?.known == true
+                        ? 'Nothing scheduled yet.'
+                        : 'Your schedule could not be read. Pull down to try again.'),
               style: TextStyle(color: colors.textSecondary, fontSize: 14),
             ),
           )
@@ -462,8 +485,26 @@ class WorkTodayTab extends ConsumerWidget {
     );
   }
 
-  Widget _offShift(AzamanColors colors, WorkSession session) {
-    final shift = workplace.todayShift;
+  Widget _offShift(AzamanColors colors, AsyncValue<WorkSchedule> schedule) {
+    final planned = schedule.valueOrNull?.startableAt(
+      workplace.id,
+      DateTime.now(),
+    );
+    final start = workplace.todayShift?.start ?? planned?.startTime;
+    final end = workplace.todayShift?.end ?? planned?.endTime;
+    final String plan;
+    if (start != null && end != null) {
+      plan =
+          'Your shift today is ${workClock(start)} to ${workClock(end)}. Start it when you arrive. Your hours count once the server confirms.';
+    } else if (schedule.isLoading) {
+      plan = 'Reading your schedule...';
+    } else if (schedule.valueOrNull?.known == true) {
+      plan =
+          'No shift is scheduled for you today. If you are at work, try starting one. It counts only once the server confirms.';
+    } else {
+      plan =
+          'Your schedule could not be read, so today\'s shift is unknown. Pull down to try again.';
+    }
     final noDevice = workplace.hasPresenceDevice == false;
     return Container(
       padding: const EdgeInsets.all(18),
@@ -503,9 +544,7 @@ class WorkTodayTab extends ConsumerWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            shift != null
-                ? 'Your shift today is ${workClock(shift.start)} to ${workClock(shift.end)}. Start it when you arrive. Your hours count once the server confirms.'
-                : 'No shift is scheduled for you today. You can still start a shift, and your manager sees it.',
+            plan,
             style: TextStyle(
               color: colors.textSecondary,
               fontSize: 13.5,
@@ -709,7 +748,37 @@ class WorkToolsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
-    final access = ref.watch(staffAccessProvider).valueOrNull;
+    final rights = ref.watch(staffAccessProvider);
+    if (rights.isLoading || rights.hasError) {
+      return _Page(
+        bottomInset: bottomInset,
+        children: [
+          if (rights.isLoading)
+            const LinearProgressIndicator(
+              semanticsLabel: 'Checking work permissions',
+            )
+          else
+            _Plain(
+              colors: colors,
+              child: Column(
+                children: [
+                  const Text(
+                    'Could not check your permissions for this workplace.',
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: () => ref.invalidate(staffAccessProvider),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      );
+    }
+    final access = rights.asData?.value;
     final eatTools =
         workplace.vertical.toLowerCase() == 'eat' &&
         access != null &&

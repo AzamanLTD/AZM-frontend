@@ -89,6 +89,8 @@ Future<_Server> _pump(
   WidgetTester tester, {
   required bool gm,
   bool shift = true,
+  bool failAccessOnce = false,
+  WorkSchedule schedule = WorkSchedule.unknown,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
@@ -109,8 +111,15 @@ Future<_Server> _pump(
           (ref) async => [_job(gm: gm, shift: shift)],
         ),
         workerDashboardProvider.overrideWith((ref) async => _dash(gm: gm)),
-        staffAccessProvider.overrideWith((ref) async => null),
+        staffAccessProvider.overrideWith((ref) async {
+          if (failAccessOnce) {
+            failAccessOnce = false;
+            throw StateError('offline');
+          }
+          return null;
+        }),
         myShiftsProvider.overrideWith((ref) async => <Shift>[]),
+        workScheduleProvider.overrideWith((ref) async => schedule),
         workTodayProvider.overrideWith(
           (ref) async => const WorkToday(
             metrics: [('Tables', '5'), ('Orders', '14'), ('Tips', null)],
@@ -143,6 +152,23 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'A failed staff lookup allows a retry before declaring no tools',
+    (tester) async {
+      await _pump(tester, gm: false, failAccessOnce: true);
+      await tester.tap(find.byKey(const ValueKey('work-tab-Floor')));
+      await _settle(tester);
+      expect(
+        find.textContaining('Could not check your permissions'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('No tools for your role'), findsNothing);
+      await tester.tap(find.text('Retry'));
+      await _settle(tester);
+      expect(find.textContaining('No tools for your role'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets(
     'a General manager lands on My Business, On Shift is one tap away',
     (tester) async {
@@ -226,6 +252,56 @@ void main() {
     expect(find.text('You are off shift'), findsNothing);
     // Unknown tips read a dash, never zero.
     expect(find.text('—'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Today never calls an unread schedule "no shift"', (
+    tester,
+  ) async {
+    await _pump(tester, gm: false, shift: false);
+    expect(
+      find.textContaining('could not be read, so today\'s shift is unknown'),
+      findsOneWidget,
+    );
+    expect(find.text('No shift scheduled today'), findsNothing);
+    expect(find.text('Nothing scheduled yet.'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Today shows the shift the schedule names', (tester) async {
+    final now = DateTime.now();
+    await _pump(
+      tester,
+      gm: false,
+      shift: false,
+      schedule: WorkSchedule(
+        known: true,
+        shifts: [
+          Shift(
+            id: 'mine',
+            businessProfileId: 'eat',
+            employeeId: 'e1',
+            shiftDate: now,
+            startTime: now.subtract(const Duration(minutes: 5)),
+            endTime: now.add(const Duration(hours: 8)),
+            status: ShiftStatus.scheduled,
+          ),
+        ],
+      ),
+    );
+    expect(find.textContaining('Your shift today is'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a read schedule with nothing in it says so', (tester) async {
+    await _pump(
+      tester,
+      gm: false,
+      shift: false,
+      schedule: const WorkSchedule(known: true),
+    );
+    expect(find.text('No shift scheduled today'), findsOneWidget);
+    expect(find.text('Nothing scheduled yet.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
