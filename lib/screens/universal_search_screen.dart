@@ -92,22 +92,10 @@ final _quickActions = <_QuickAction>[
     keywords: ['send', 'transfer', 'pay'],
   ),
   _QuickAction(
-    title: 'Withdraw',
-    icon: HugeIconsSolid.moneySendSquare,
-    route: '/withdraw',
-    keywords: ['withdraw', 'cash out'],
-  ),
-  _QuickAction(
-    title: 'P2P trading',
-    icon: HugeIconsSolid.exchange01,
-    route: '/marketplace',
-    keywords: ['trade', 'exchange', 'buy', 'sell', 'crypto'],
-  ),
-  _QuickAction(
     title: 'Marketplace',
     icon: HugeIconsSolid.store01,
     route: AzRoutes.businessMarketHome,
-    keywords: ['market', 'shop', 'business', 'store'],
+    keywords: ['market', 'shop', 'business', 'store', 'buy', 'sell'],
   ),
   _QuickAction(
     title: 'Susu Groups',

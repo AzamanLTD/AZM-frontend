@@ -105,7 +105,6 @@ import 'package:azaman/screens/story_analytics_screen.dart';
 import 'package:azaman/screens/loyalty_cards_screen.dart';
 import 'package:azaman/screens/susu/susu_position_picker_screen.dart';
 import 'package:azaman/screens/susu/susu_completion_screen.dart';
-import 'package:azaman/screens/p2p/p2p_market_list_screen.dart';
 import 'package:azaman/screens/friends/friends_hub_screen.dart';
 import 'package:azaman/screens/susu/invite_landing_screen.dart';
 import 'package:azaman/screens/susu/liability_acceptance_screen.dart';
@@ -529,18 +528,12 @@ GoRouter _buildAppRouter() => GoRouter(
       ),
     ),
 
-    // ── Marketplace + savings (deep-linkable from FCM "trade match"
-    //    / savings reminder notifications) ────────────────────────────────
+    // Legacy links and notifications land on the same public shopping hub.
     GoRoute(
       path: '/marketplace',
       name: AzRouteNames.marketplace,
-      pageBuilder: (context, state) => traversePage(
-        key: state.pageKey,
-        restorationId: state.name,
-        child: const BubbleMorphDestination(
-          tag: BubbleMorphTag.p2p,
-          child: P2PMarketListScreen(),
-        ),
+      redirect: (_, state) => AzRoutes.businessMarket(
+        category: state.uri.queryParameters['category'],
       ),
     ),
     // ── Bills (Home bubble destination) ────────────────────────────────
@@ -877,9 +870,7 @@ GoRouter _buildAppRouter() => GoRouter(
     ),
 
     // ── V3 Premium Marketplace (2026-06-21) ─────────────────────────────────
-    // NOTE: the existing `/marketplace` route is the P2P crypto market (FCM
-    // `OPEN_AD` targets it), so the new *business* marketplace is mounted under
-    // `/business-market` to avoid hijacking it. The `/business/:bizId`
+    // The /business/:bizId
     // catch-style route MUST stay last among the `/business/...` group so the
     // literal sub-routes (search / register / notifications / :bizId/products)
     // win over it.
