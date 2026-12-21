@@ -214,7 +214,9 @@ class StorefrontFrame extends ConsumerWidget {
         cart.businessProfileId == business.id &&
         onOpenCart != null;
     final clearance = bandClearance(context);
-    final bottomPad = clearance + (trayVisible ? trayReserve : 0);
+    final floating = trayIcon == Icons.restaurant_rounded;
+    final bottomPad =
+        clearance + (trayVisible ? (floating ? 114.0 : trayReserve) : 0.0);
 
     final header = _Header(
       frame: this,
@@ -250,10 +252,12 @@ class StorefrontFrame extends ConsumerWidget {
                 left: AzSpace.md,
                 right: AzSpace.md,
                 bottom: clearance + AzSpace.xs,
+                top: floating ? MediaQuery.paddingOf(context).top + 76 : null,
                 child: trayVisible
                     ? RestaurantTrayRail(
                         key: const Key('storefront-tray'),
                         label: trayLabel,
+                        floating: floating,
                         compact: true,
                         icon: trayIcon,
                         onOpen: onOpenCart!,

@@ -361,6 +361,19 @@ void main() {
       );
       final deco = box.decoration! as BoxDecoration;
       expect(deco.boxShadow ?? const [], isEmpty);
+      expect(rect.height, greaterThan(80));
+      await tester.drag(pill, const Offset(-500, -500));
+      await tester.pumpAndSettle();
+      final moved = tester.getRect(pill);
+      expect(moved.left, greaterThanOrEqualTo(0));
+      expect(moved.left, lessThan(rect.left));
+      expect(moved.top, greaterThanOrEqualTo(70));
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('restaurant-tray-rail-expanded')),
+        findsOneWidget,
+      );
       container.read(cartProvider.notifier).clearCart();
     });
 

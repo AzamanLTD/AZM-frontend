@@ -27,6 +27,7 @@ class RestaurantTrayRail extends ConsumerStatefulWidget {
   /// spanning the width — over a full-width page (the menu book) it then
   /// never sits across centred content.
   final bool compact;
+  final bool floating;
 
   /// The tray's glyph — a plate for a restaurant, a bag for a shop.
   final IconData icon;
@@ -36,6 +37,7 @@ class RestaurantTrayRail extends ConsumerStatefulWidget {
     required this.onOpen,
     this.label = 'Order tray',
     this.compact = false,
+    this.floating = false,
     this.icon = Icons.restaurant_rounded,
   });
 
@@ -76,6 +78,15 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
       MotionTokens.spatial,
     );
 
+    if (widget.floating && !cart.isEmpty) {
+      if (_expanded) {
+        return Align(
+          alignment: Alignment.bottomCenter,
+          child: _expandedRail(context, cart, colors),
+        );
+      }
+      return _floatingBag(cart, colors);
+    }
     final Widget rail;
     if (cart.isEmpty) {
       rail = const SizedBox.shrink(key: ValueKey('restaurant-tray-rail-empty'));
@@ -89,6 +100,137 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
       switchInCurve: MotionTokens.enter,
       switchOutCurve: MotionTokens.exit,
       child: rail,
+    );
+  }
+
+  Offset _position = const Offset(1, .94);
+  bool _dragging = false;
+
+  Widget _floatingBag(CartState cart, AzamanColors colors) {
+    final tier = azTierOf(context, ref);
+    final bag = _bag(cart, colors);
+    final total = _subtotal(cart, colors);
+    void open() {
+      AzamanHaptics.toggle();
+      setState(() => _expanded = true);
+    }
+
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        const width = 106.0, height = 102.0;
+        final dx = (bounds.maxWidth - width).clamp(0.0, double.infinity);
+        final dy = (bounds.maxHeight - height).clamp(0.0, double.infinity);
+        void move(Offset delta) {
+          _position = Offset(
+            dx == 0 ? 0 : (_position.dx + delta.dx / dx).clamp(0.0, 1.0),
+            dy == 0 ? 0 : (_position.dy + delta.dy / dy).clamp(0.0, 1.0),
+          );
+        }
+
+        return Stack(
+          children: [
+            AnimatedPositioned(
+              duration: _dragging || tier == AzTier.still
+                  ? Duration.zero
+                  : Duration(milliseconds: tier == AzTier.full ? 320 : 155),
+              curve: Curves.easeOutCubic,
+              left: dx * _position.dx,
+              top: dy * _position.dy,
+              width: width,
+              height: height,
+              child: Semantics(
+                button: true,
+                label:
+                    'Order tray, ${cart.itemCount} items, ${cart.totalLabel ?? "total unavailable"}',
+                hint: 'Tap to review. Drag to move.',
+                onTap: open,
+                excludeSemantics: true,
+                child: GestureDetector(
+                  key: const ValueKey('restaurant-tray-rail-collapsed'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: open,
+                  onPanStart: (_) => setState(() => _dragging = true),
+                  onPanUpdate: (d) => setState(() => move(d.delta)),
+                  onPanCancel: () => setState(() => _dragging = false),
+                  onPanEnd: (d) => setState(() {
+                    _dragging = false;
+                    if (tier == AzTier.full) {
+                      move(d.velocity.pixelsPerSecond * .14);
+                    }
+                  }),
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: 72,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            const SizedBox.expand(),
+                            SizedBox(
+                              width: 82,
+                              height: 71,
+                              child: FittedBox(child: bag),
+                            ),
+                            Positioned(
+                              right: 3,
+                              top: 2,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.textPrimary,
+                                  borderRadius: AzRadius.brPill,
+                                  border: Border.all(
+                                    color: colors.surface,
+                                    width: 2,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${cart.itemCount}',
+                                  style: TextStyle(
+                                    color: colors.surface,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        height: 30,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surface,
+                          border: Border.all(color: colors.border),
+                          borderRadius: AzRadius.brPill,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(child: total),
+                            Icon(
+                              Icons.keyboard_arrow_up_rounded,
+                              size: 16,
+                              color: colors.textPrimary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -135,33 +277,49 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
         : pill;
   }
 
-  List<Widget> _pillContent(CartState cart, AzamanColors colors) {
+  Widget _bag(CartState cart, AzamanColors colors) {
     final latest = widget.icon == Icons.restaurant_rounded
         ? ref.watch(latestDishProvider)
         : null;
     final image = latest?.line(cart).image_url;
     final arriving = latest?.pending ?? false;
     if (latest != null) latest.pending = false;
+    return EatOrderBag(
+      animateOnMount: arriving,
+      count: cart.itemCount,
+      tier: azTierOf(context, ref),
+      accent: colors.accent,
+      dish: (image ?? '').isEmpty
+          ? Icon(HugeIconsStroke.dish01, color: colors.textPrimary, size: 20)
+          : AzamanNetworkImage(
+              imageUrl: image!,
+              width: 24,
+              height: 24,
+              fit: BoxFit.cover,
+            ),
+    );
+  }
+
+  Widget _subtotal(CartState cart, AzamanColors colors) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(
+      cart.totalLabel ?? '—',
+      key: const ValueKey('tray-rail-subtotal'),
+      // Normal tracking: the money style's display tracking (-1)
+      // collapses small figures.
+      style: AzText.money(
+        colors.textPrimary,
+        size: AzText.sizeBody,
+        weight: FontWeight.w700,
+        tracking: 0,
+      ),
+    ),
+  );
+
+  List<Widget> _pillContent(CartState cart, AzamanColors colors) {
     return [
       if (widget.icon == Icons.restaurant_rounded)
-        EatOrderBag(
-          animateOnMount: arriving,
-          count: cart.itemCount,
-          tier: azTierOf(context, ref),
-          accent: colors.accent,
-          dish: (image ?? '').isEmpty
-              ? Icon(
-                  HugeIconsStroke.dish01,
-                  color: colors.textPrimary,
-                  size: 20,
-                )
-              : AzamanNetworkImage(
-                  imageUrl: image!,
-                  width: 24,
-                  height: 24,
-                  fit: BoxFit.cover,
-                ),
-        )
+        _bag(cart, colors)
       else
         Icon(widget.icon, size: 17, color: colors.accent),
       const SizedBox(width: AzSpace.sm),
@@ -184,23 +342,7 @@ class _RestaurantTrayRailState extends ConsumerState<RestaurantTrayRail> {
       const SizedBox(width: AzSpace.sm),
       // What checkout charges: cedis when every line has a cedi price, else
       // USDC.
-      Flexible(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            cart.totalLabel ?? '—',
-            key: const ValueKey('tray-rail-subtotal'),
-            // Normal tracking: the money style's display tracking (-1)
-            // collapses small figures.
-            style: AzText.money(
-              colors.textPrimary,
-              size: AzText.sizeBody,
-              weight: FontWeight.w700,
-              tracking: 0,
-            ),
-          ),
-        ),
-      ),
+      Flexible(child: _subtotal(cart, colors)),
       const SizedBox(width: AzSpace.sm),
       Icon(
         Icons.keyboard_arrow_up_rounded,
