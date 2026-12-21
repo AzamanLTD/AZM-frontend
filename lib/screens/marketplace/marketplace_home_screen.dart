@@ -777,7 +777,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         key: const ValueKey('marketplace-two-tone'),
         backgroundColor: lowerFill,
         // FAB removed — store management moved to the storefront button (item 9)
-        body: Stack(
+        body: _DiscoveryColumn(content: Stack(
           children: [
             AzPullToRefresh(
               onRefresh: () async {
@@ -949,7 +949,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             if (_entranceVertical == null)
               Positioned.fill(child: _storyMorph(storyExpandRatio)),
           ],
-        ),
+        )),
       ),
     );
   }
@@ -2288,3 +2288,18 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
 /// Immutable view-model for one portal world: the category identity plus a
 /// truthful count and preview derived from the loaded search state.
+
+/// Keep the search, story overlay and results in the same coordinate space.
+class _DiscoveryColumn extends StatelessWidget {
+  const _DiscoveryColumn({required this.content});
+  final Widget content;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.topCenter,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 720),
+      child: content,
+    ),
+  );
+}

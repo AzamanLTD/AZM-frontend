@@ -76,6 +76,28 @@ Future<_RecordingSearchNotifier> _pumpHome(
 }
 
 void main() {
+  for (final width in [360.0, 390.0, 1280.0]) {
+    testWidgets('discovery at $width keeps controls aligned with results', (
+      tester,
+    ) async {
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 800);
+      await _pumpHome(tester);
+      final panel = tester.getRect(
+        find.byKey(const ValueKey('marketplace-upper-panel')),
+      );
+      final feed = tester.getRect(
+        find.byKey(const ValueKey('marketplace-lower-area')),
+      );
+      expect(panel.width, width > 720 ? 720 : width);
+      expect(panel.center.dx, width / 2);
+      expect(feed.left, panel.left);
+      expect(feed.right, panel.right);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
   testWidgets('the bare tab opens the ONE result screen', (tester) async {
     await _pumpHome(tester);
 
