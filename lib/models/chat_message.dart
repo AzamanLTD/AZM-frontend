@@ -2,6 +2,12 @@
 // AZAMAN PREMIUM — Unified Chat Message Model
 // Used by: FriendChatScreen, TransactionChatScreen, GroupChatScreen, TicketWorkspaceScreen
 
+double? chatAmount(Object? raw) {
+  if (raw is! num && raw is! String) return null;
+  final amount = double.tryParse(raw.toString());
+  return amount != null && amount.isFinite && amount > 0 ? amount : null;
+}
+
 enum MessageStatus { sending, sent, delivered, read, failed }
 
 enum MessageKind {
@@ -196,7 +202,13 @@ class ChatMessage {
       kind: _parseKind(rawType),
       timestamp: _parseDate(json['createdAt']),
       status: _parseStatus(json['status'], initialStatus),
-      mediaUrl: json['mediaUrl']?.toString(),
+      mediaUrl: json['mediaUrl']?.toString().trim().isEmpty == true
+          ? null
+          : json['mediaUrl']?.toString(),
+      forwardedFromUser:
+          (json['forwardedFromUser'] ?? meta?['forwardedFromUser'])?.toString(),
+      stickerAssetPath: json['stickerAssetPath']?.toString(),
+      isAnimatedSticker: json['stickerIsAnimated'] == true,
       mediaType: json['mediaType']?.toString(),
       mediaMimeType: json['mediaMimeType']?.toString(),
       mediaSize: json['mediaSize'] is int ? json['mediaSize'] as int : null,
@@ -215,9 +227,7 @@ class ChatMessage {
       isPinned: json['isPinned'] as bool?,
       // Peer-transfer amount/currency live under metadata, not top-level —
       // fall back there so the transfer card always has a number to show.
-      amount:
-          (json['amount'] as num?)?.toDouble() ??
-          (meta?['amount'] as num?)?.toDouble(),
+      amount: chatAmount(json['amount'] ?? meta?['amount']),
       currency: json['currency']?.toString() ?? meta?['currency']?.toString(),
       metadata: meta,
       disappearAfterSeconds: json['disappearAfterSeconds'] is int
@@ -418,6 +428,8 @@ class ChatMessage {
       mediaMimeType: mediaMimeType,
       senderAvatar: senderAvatar,
       forwardedFromUser: forwardedFromUser,
+      stickerAssetPath: stickerAssetPath,
+      isAnimatedSticker: isAnimatedSticker,
       amount: amount,
       currency: currency,
       disappearAfterSeconds:

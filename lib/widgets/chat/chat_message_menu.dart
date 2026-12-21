@@ -12,7 +12,9 @@
 //     a local guess; tapping asks the server, and the chip under the bubble
 //     appears when the server's update arrives;
 //   * nothing here moves money. Cards (transfers, bills, finance moments) never
-//     reach this menu.
+//     reach this menu;
+//   * Forward shows only for messages the server agrees to copy, and only in
+//     chats that provide a [ChatForwardScope] (friend and group chats).
 //
 // Effects: Full lifts the bubble, blurs the page a little, springs the pill in
 // with its emoji staggered and pops the tapped emoji; Lite is one short fade;
@@ -43,17 +45,62 @@ const List<String> kChatQuickReactions = [
   '✅',
 ];
 
+/// Trade time extensions are stored as text whose content is the event's JSON.
+final RegExp _tradeEventText = RegExp(r'"type"\s*:\s*"TIME_EXTENSION_');
+
+/// Whether the server would copy [m] into another chat: something a person
+/// wrote or attached, and never the record of an event (a transfer, a bill, a
+/// ticket, a Susu or system line). Mirrors `forwardableCopy` in the backend's
+/// messageActionController, which has the final say.
+bool chatMessageCanForward(ChatMessage m) {
+  // Without a server id the message is still being sent, or failed.
+  if (m.id.isEmpty || m.isDeleted || m.isExpired) return false;
+  final hasText = m.text.trim().isNotEmpty;
+  final hasMedia = m.mediaUrl?.isNotEmpty ?? false;
+  return switch (m.kind) {
+    MessageKind.text => hasText && !_tradeEventText.hasMatch(m.text),
+    MessageKind.link => hasText || hasMedia,
+    MessageKind.image ||
+    MessageKind.video ||
+    MessageKind.audio ||
+    MessageKind.document => hasMedia,
+    MessageKind.sticker => m.stickerAssetPath?.isNotEmpty ?? false,
+    _ => false,
+  };
+}
+
+/// Lets the messages below it be forwarded. A chat that does not provide one
+/// (a trade, a ticket) offers no Forward action.
+class ChatForwardScope extends InheritedWidget {
+  const ChatForwardScope({
+    super.key,
+    required this.onForward,
+    required super.child,
+  });
+
+  final void Function(ChatMessage message) onForward;
+
+  /// Read when the menu opens, so it does not subscribe [context].
+  static void Function(ChatMessage message)? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ChatForwardScope>()?.onForward;
+
+  @override
+  bool updateShouldNotify(ChatForwardScope oldWidget) => false;
+}
+
 /// What the menu offers for [message]. Pure, so it can be tested.
 @immutable
 class ChatMenuActions {
   const ChatMenuActions({
     required this.reply,
+    required this.forward,
     required this.copy,
     required this.edit,
     required this.delete,
   });
 
   final bool reply;
+  final bool forward;
   final bool copy;
   final bool edit;
   final bool delete;
@@ -62,6 +109,7 @@ class ChatMenuActions {
     final mine = isMe && !m.isDeleted;
     return ChatMenuActions(
       reply: !m.isDeleted,
+      forward: chatMessageCanForward(m),
       copy: m.text.trim().isNotEmpty,
       // Only text can be edited; a photo or a voice note cannot.
       edit: mine && m.kind == MessageKind.text,
@@ -159,6 +207,7 @@ Future<bool> showChatMessageMenu(
   void Function(ChatMessage message)? onEdit,
   void Function(String messageId)? onDelete,
 }) async {
+  final onForward = ChatForwardScope.maybeOf(context);
   final shot = await ChatBubbleSnapshot.capture(
     bubbleKey,
     pixelRatio: MediaQuery.devicePixelRatioOf(context),
@@ -187,6 +236,7 @@ Future<bool> showChatMessageMenu(
       myUserId: myUserId,
       onReact: onReact,
       onReply: onReply,
+      onForward: onForward,
       onEdit: onEdit,
       onDelete: onDelete,
       onCopied: () => messenger?.showSnackBar(
@@ -213,6 +263,7 @@ class _ChatMessageMenu extends StatefulWidget {
     required this.onCopied,
     this.onReact,
     this.onReply,
+    this.onForward,
     this.onEdit,
     this.onDelete,
   });
@@ -227,6 +278,7 @@ class _ChatMessageMenu extends StatefulWidget {
   final VoidCallback onCopied;
   final void Function(String messageId, String emoji)? onReact;
   final void Function(ChatMessage message)? onReply;
+  final void Function(ChatMessage message)? onForward;
   final void Function(ChatMessage message)? onEdit;
   final void Function(String messageId)? onDelete;
 
@@ -286,6 +338,7 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
     final actions = ChatMenuActions.of(widget.message, isMe: widget.isMe);
     final rows = [
       if (actions.reply) _Row.reply,
+      if (actions.forward && widget.onForward != null) _Row.forward,
       if (actions.copy) _Row.copy,
       if (actions.edit) _Row.edit,
       if (actions.delete) _Row.delete,
@@ -455,6 +508,9 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
       case _Row.reply:
         _close();
         widget.onReply?.call(m);
+      case _Row.forward:
+        _close();
+        widget.onForward?.call(m);
       case _Row.copy:
         Clipboard.setData(ClipboardData(text: m.text));
         _close();
@@ -471,6 +527,7 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
 
 enum _Row {
   reply('Reply', HugeIconsSolid.arrowTurnBackward),
+  forward('Forward', HugeIconsSolid.arrowTurnForward),
   copy('Copy', HugeIconsSolid.copy01),
   edit('Edit', HugeIconsSolid.pencilEdit01),
   delete('Delete', HugeIconsSolid.delete01);

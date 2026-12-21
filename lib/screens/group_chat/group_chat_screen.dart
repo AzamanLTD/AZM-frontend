@@ -15,10 +15,12 @@ import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/widgets/typing_indicator_bubble.dart';
 import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/disappearing_message_timer_sheet.dart';
+import 'package:azaman/screens/chat/forward_dialog.dart';
 import 'package:azaman/screens/chat/message_search_screen.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
+import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_recap.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
@@ -154,6 +156,13 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
   void _triggerReply(ChatMessage msg) {
     HapticFeedback.lightImpact();
     setState(() => _replyToMessage = msg);
+  }
+
+  /// Opens the forward picker for [m]. Called after the menu has closed, so
+  /// it uses the screen's context, not the bubble's.
+  void _forward(ChatMessage m) {
+    if (!mounted) return;
+    ForwardDialog.show(context: context, messageId: m.id, fromContext: 'group');
   }
 
   // Legacy _send() and _sendMessage() have been removed. Sending is handled exclusively by PremiumChatInput via premiumChatProvider.
@@ -300,8 +309,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                             reverse: true,
                             physics: const BouncingScrollPhysics(),
                             // The top gap clears the floating Recap pill, so the oldest card
-                              // is never drawn under it.
-                              padding: const EdgeInsets.fromLTRB(4, 52, 4, 8),
+                            // is never drawn under it.
+                            padding: const EdgeInsets.fromLTRB(4, 52, 4, 8),
                             itemCount:
                                 chatState.messages.length +
                                 (chatState.hasMore ? 1 : 0),
@@ -336,41 +345,53 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                                 children: [
                                   if (showDateHeader)
                                     ChatDateHeader(date: msgDate),
-                                  PremiumMessageBubble(
-                                    key: ValueKey(msg.localId),
-                                    message: msg,
-                                    joinsOlder: ChatRun.joins(msg, prevMsg),
-                                    joinsNewer: ChatRun.joins(
-                                      msg,
-                                      i > 0 ? chatState.messages[i - 1] : null,
+                                  ChatForwardScope(
+                                    key: ValueKey('forward-${msg.localId}'),
+                                    onForward: _forward,
+                                    child: PremiumMessageBubble(
+                                      key: ValueKey(msg.localId),
+                                      message: msg,
+                                      joinsOlder: ChatRun.joins(msg, prevMsg),
+                                      joinsNewer: ChatRun.joins(
+                                        msg,
+                                        i > 0
+                                            ? chatState.messages[i - 1]
+                                            : null,
+                                      ),
+                                      myUserId:
+                                          int.tryParse(_myUserId ?? '0') ?? 0,
+                                      showAvatar: true,
+                                      showSenderName: true,
+                                      onReply: (m) =>
+                                          setState(() => _replyToMessage = m),
+                                      onReact: (id, emoji) => ref
+                                          .read(
+                                            premiumChatProvider(
+                                              params,
+                                            ).notifier,
+                                          )
+                                          .reactToMessage(id, emoji),
+                                      onEdit: (m) => _showEditDialog(
+                                        context,
+                                        colors,
+                                        m,
+                                        params,
+                                      ),
+                                      onDelete: (id) => ref
+                                          .read(
+                                            premiumChatProvider(
+                                              params,
+                                            ).notifier,
+                                          )
+                                          .deleteMessage(id),
+                                      onRetry: () => ref
+                                          .read(
+                                            premiumChatProvider(
+                                              params,
+                                            ).notifier,
+                                          )
+                                          .retryMessage(msg.localId),
                                     ),
-                                    myUserId:
-                                        int.tryParse(_myUserId ?? '0') ?? 0,
-                                    showAvatar: true,
-                                    showSenderName: true,
-                                    onReply: (m) =>
-                                        setState(() => _replyToMessage = m),
-                                    onReact: (id, emoji) => ref
-                                        .read(
-                                          premiumChatProvider(params).notifier,
-                                        )
-                                        .reactToMessage(id, emoji),
-                                    onEdit: (m) => _showEditDialog(
-                                      context,
-                                      colors,
-                                      m,
-                                      params,
-                                    ),
-                                    onDelete: (id) => ref
-                                        .read(
-                                          premiumChatProvider(params).notifier,
-                                        )
-                                        .deleteMessage(id),
-                                    onRetry: () => ref
-                                        .read(
-                                          premiumChatProvider(params).notifier,
-                                        )
-                                        .retryMessage(msg.localId),
                                   ),
                                 ],
                               );

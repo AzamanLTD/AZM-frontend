@@ -21,6 +21,7 @@ import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/chat_trust_metrics_provider.dart';
+import 'package:azaman/screens/chat/forward_dialog.dart';
 import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/screens/tickets/ticket_dashboard_screen.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
@@ -34,6 +35,9 @@ import 'package:azaman/services/recipient_discovery_service.dart';
 import 'package:azaman/widgets/trust_breakdown_sheet.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/widgets/chat/chat_finance_moment.dart';
+import 'package:azaman/widgets/chat_money_card.dart';
 import 'package:azaman/widgets/disappearing_message_timer_sheet.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
@@ -43,9 +47,11 @@ import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
+import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_recap.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 
 /// A money or ticket flow to open as soon as the conversation shows, so an
@@ -79,6 +85,7 @@ class FriendChatScreen extends ConsumerStatefulWidget {
 
 class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
   ChatMessage? _replyTo;
+  final FocusNode _composerFocus = FocusNode();
   final TextEditingController _messageController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   String? _highlightedMessageId;
@@ -177,6 +184,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
   @override
   void dispose() {
     _messageController.dispose();
+    _composerFocus.dispose();
+    _highlightTimer?.cancel();
     _scrollController.dispose();
     _typingTimer?.cancel();
     _presenceTimeout?.cancel();
@@ -738,6 +747,65 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
   }
 
   // ===========================================================================
+  // REPLIES
+  // ===========================================================================
+
+  /// Quotes [m] above the composer and opens the keyboard.
+  void _startReply(ChatMessage m) {
+    if (m.id.isEmpty) {
+      // The server does not have this message yet, so a reply to it would
+      // reach the friend without its quote.
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('You can reply once this message has been sent.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _replyTo = m);
+    _composerFocus.requestFocus();
+    SemanticsService.sendAnnouncement(
+      View.of(context),
+      'Replying to ${_senderNameOf(m)}',
+      Directionality.of(context),
+    );
+  }
+
+  /// Opens the forward picker for [m]. Called after the menu has closed, so
+  /// it uses the screen's context, not the bubble's.
+  void _forward(ChatMessage m) {
+    if (!mounted) return;
+    ForwardDialog.show(
+      context: context,
+      messageId: m.id,
+      fromContext: 'direct',
+    );
+  }
+
+  String _senderNameOf(ChatMessage m) =>
+      m.senderUsername ??
+      (m.isMe
+          ? ref.read(authProvider).user?.username ?? 'Message'
+          : widget.friendUsername);
+
+  /// The money event [m] shows as a card in this thread, or null: not money,
+  /// or a card that waits for launch and so does not appear.
+  ChatMoneyEvent? _shownMoney(
+    ChatMessage m, {
+    required bool sendWaits,
+    required bool billsWait,
+  }) {
+    final waits = switch (m.kind) {
+      MessageKind.billPayRequest => billsWait,
+      MessageKind.financeMoment =>
+        sendWaits &&
+            ChatFinanceData.fromMessage(m)?.kind != ChatFinanceKind.receipt,
+      _ => sendWaits,
+    };
+    return waits ? null : ChatMoneyEvent.of(m);
+  }
+
+  // ===========================================================================
   // BUILD
   // ===========================================================================
 
@@ -753,6 +821,39 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
         int.tryParse(ref.read(authProvider).user?.id.toString() ?? '0') ?? 0;
 
     final tone = ChatTone.of(ref.watch(themeProvider));
+
+    final moneyLocked = !ref.watch(moneyAccessProvider).canViewMoney;
+    final sendWaits = ref.watch(featureLockedProvider(LaunchFeature.send));
+    final billsWait = ref.watch(featureLockedProvider(LaunchFeature.bills));
+    final outcomes = ChatMoneyEvent.outcomes(chatState.messages);
+    final byId = {
+      for (final m in chatState.messages)
+        if (m.id.isNotEmpty) m.id: m,
+    };
+    ChatMoneyEvent? moneyOf(ChatMessage m) => _shownMoney(
+      ChatMoneyEvent.withOutcome(m, outcomes),
+      sendWaits: sendWaits,
+      billsWait: billsWait,
+    );
+
+    // A quoted money event follows its original while that is loaded, so its
+    // amount obeys the money lock and its status is the current one.
+    ChatMessage asShown(ChatMessage m) {
+      final quotedId = m.replyToId;
+      if (quotedId == null) return ChatMoneyEvent.withOutcome(m, outcomes);
+      final original = byId[quotedId];
+      final quote =
+          (original == null ? null : moneyOf(original))?.line(
+            locked: moneyLocked,
+          ) ??
+          ChatMoneyEvent.labelForStoredQuote(m.replyToText);
+      return quote == null ? m : m.copyWith(replyToText: quote);
+    }
+
+    final replyTo = _replyTo;
+    final replyMoney = replyTo == null
+        ? null
+        : moneyOf(byId[replyTo.id] ?? replyTo);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: (c.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
@@ -906,57 +1007,66 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                                       msgDate.day != prevMsg.timestamp.day ||
                                       msgDate.month != prevMsg.timestamp.month;
 
+                                  final bubble = PremiumMessageBubble(
+                                    key: ValueKey(msg.localId),
+                                    isHighlighted:
+                                        _highlightedMessageId == msg.localId ||
+                                        _highlightedMessageId == msg.id,
+                                    message: asShown(msg),
+                                    joinsOlder: ChatRun.joins(msg, prevMsg),
+                                    joinsNewer: ChatRun.joins(
+                                      msg,
+                                      i > 0 ? chatState.messages[i - 1] : null,
+                                    ),
+                                    myUserId: myUserId,
+                                    showAvatar: false,
+                                    showSenderName: false,
+                                    onReply: (_) => _startReply(msg),
+                                    onReact: (id, emoji) => ref
+                                        .read(
+                                          premiumChatProvider(params).notifier,
+                                        )
+                                        .reactToMessage(id, emoji),
+                                    onEdit: (m) =>
+                                        _showEditDialog(context, c, m, params),
+                                    onDelete: (id) => ref
+                                        .read(
+                                          premiumChatProvider(params).notifier,
+                                        )
+                                        .deleteMessage(id),
+                                    onRetry: () => ref
+                                        .read(
+                                          premiumChatProvider(params).notifier,
+                                        )
+                                        .retryMessage(msg.localId),
+                                  );
+                                  final money = moneyOf(msg);
+
                                   return Column(
                                     children: [
                                       if (showDateHeader)
                                         ChatDateHeader(date: msgDate),
-                                      PremiumMessageBubble(
-                                        key: ValueKey(msg.localId),
-                                        isHighlighted:
-                                            _highlightedMessageId ==
-                                                msg.localId ||
-                                            _highlightedMessageId == msg.id,
-                                        message: msg,
-                                        joinsOlder: ChatRun.joins(msg, prevMsg),
-                                        joinsNewer: ChatRun.joins(
-                                          msg,
-                                          i > 0
-                                              ? chatState.messages[i - 1]
-                                              : null,
+                                      if (money == null)
+                                        ChatForwardScope(
+                                          key: ValueKey(
+                                            'forward-${msg.localId}',
+                                          ),
+                                          onForward: _forward,
+                                          child: bubble,
+                                        )
+                                      else
+                                        ChatMoneyReply(
+                                          key: ValueKey(
+                                            'money-reply-${msg.localId}',
+                                          ),
+                                          isMe: msg.isMe,
+                                          label: money.spoken(
+                                            isMe: msg.isMe,
+                                            friendName: widget.friendUsername,
+                                          ),
+                                          onReply: () => _startReply(msg),
+                                          child: bubble,
                                         ),
-                                        myUserId: myUserId,
-                                        showAvatar: false,
-                                        showSenderName: false,
-                                        onReply: (m) =>
-                                            setState(() => _replyTo = m),
-                                        onReact: (id, emoji) => ref
-                                            .read(
-                                              premiumChatProvider(
-                                                params,
-                                              ).notifier,
-                                            )
-                                            .reactToMessage(id, emoji),
-                                        onEdit: (m) => _showEditDialog(
-                                          context,
-                                          c,
-                                          m,
-                                          params,
-                                        ),
-                                        onDelete: (id) => ref
-                                            .read(
-                                              premiumChatProvider(
-                                                params,
-                                              ).notifier,
-                                            )
-                                            .deleteMessage(id),
-                                        onRetry: () => ref
-                                            .read(
-                                              premiumChatProvider(
-                                                params,
-                                              ).notifier,
-                                            )
-                                            .retryMessage(msg.localId),
-                                      ),
                                     ],
                                   );
                                 },
@@ -985,7 +1095,13 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
               if (chatState.typingUserIds.isNotEmpty) TypingBubble(colors: c),
 
               PremiumChatInput(
-                replyTo: _replyTo,
+                focusNode: _composerFocus,
+                replyTo: replyTo?.copyWith(
+                  senderUsername: _senderNameOf(replyTo),
+                  text:
+                      replyMoney?.line(locked: moneyLocked) ??
+                      ChatMoneyEvent.of(replyTo)?.label,
+                ),
                 onClearReply: () => setState(() => _replyTo = null),
                 // Launch edition: while sending waits, Send, Request and
                 // Tickets are not offered at all.
@@ -1009,9 +1125,15 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                       .read(premiumChatProvider(params).notifier)
                       .sendTextMessage(
                         text,
-                        replyToId: _replyTo?.id,
-                        replyToText: _replyTo?.text,
-                        replyToSenderName: _replyTo?.senderUsername,
+                        replyToId: replyTo?.id,
+                        // Only the kind of a money event is stored: never its
+                        // amount or its status.
+                        replyToText: replyTo == null
+                            ? null
+                            : ChatMoneyEvent.of(replyTo)?.label ?? replyTo.text,
+                        replyToSenderName: replyTo == null
+                            ? null
+                            : _senderNameOf(replyTo),
                       );
                   setState(() => _replyTo = null);
                 },
@@ -1039,7 +1161,17 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                             waveformPeaks: waveformPeaks,
                             linkPreview: linkPreview,
                             caption: caption,
+                            replyToId: replyTo?.id,
+                            replyToText: replyTo == null
+                                ? null
+                                : ChatMoneyEvent.of(replyTo)?.label ??
+                                      replyTo.text,
+                            replyToSenderName: replyTo == null
+                                ? null
+                                : _senderNameOf(replyTo),
                           );
+                      if (replyTo != null && mounted)
+                        setState(() => _replyTo = null);
                     },
                 onTypingChanged: (isTyping) => ref
                     .read(premiumChatProvider(params).notifier)

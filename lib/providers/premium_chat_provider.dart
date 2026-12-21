@@ -18,6 +18,18 @@ class ChatContextParams {
   final ChatContext context;
   final String contextId; // friendshipId | tradeId | groupId | ticketId
   const ChatContextParams({required this.context, required this.contextId});
+
+  bool acceptsEvent(String event, Map data) => switch (event) {
+    'friend_message' =>
+      context == ChatContext.friend &&
+          contextId.isNotEmpty &&
+          data['friendshipId']?.toString() == contextId,
+    'new_group_message' =>
+      context == ChatContext.group &&
+          contextId.isNotEmpty &&
+          data['groupId']?.toString() == contextId,
+    _ => true,
+  };
   @override
   bool operator ==(Object o) =>
       o is ChatContextParams &&
@@ -388,6 +400,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     List<int>? waveformPeaks,
     Map<String, dynamic>? linkPreview,
     String? caption,
+    String? replyToId,
+    String? replyToText,
+    String? replyToSenderName,
   }) async {
     final localId = _uuid.v4();
     final kind = MessageKind.values.firstWhere(
@@ -399,6 +414,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       senderId: _myUserId,
       text: caption ?? '',
       kind: kind,
+      replyToId: replyToId,
+      replyToText: replyToText,
+      replyToSenderName: replyToSenderName,
       mediaUrl: mediaUrl,
       mediaType: mediaType,
       mediaDuration: duration,
@@ -409,6 +427,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       localId,
       caption ?? '',
       messageType,
+      replyToId: replyToId,
+      replyToText: replyToText,
+      replyToSenderName: replyToSenderName,
       mediaUrl: mediaUrl,
       mediaType: mediaType,
       mediaMimeType: mimeType,
@@ -758,11 +779,16 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     for (final ev in incomingEvents) {
       _onSocket(ev, (data) {
         if (data is! Map) return;
+        if (!_params.acceptsEvent(ev, data)) return;
         final incoming = ChatMessage.fromJson(
           Map<String, dynamic>.from(data),
           myUserId: _myUserId,
           initialStatus: MessageStatus.sent,
         );
+        if (incoming.id.isNotEmpty &&
+            state.messages.any((m) => m.id == incoming.id)) {
+          return;
+        }
         // De-dupe: if we already have this localId (our own optimistic echo), skip
         final localId = incoming.localId;
         if (localId.isNotEmpty) _cancelAckTimer(localId);
