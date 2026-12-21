@@ -56,6 +56,8 @@ PortholeVertical portholeVerticalForWire(String? wire) {
     case 'HOSPITALITY':
     case 'REAL_ESTATE':
       return PortholeVertical.stay;
+    case 'FUEL':
+      return PortholeVertical.fuel;
     case 'LOGISTICS':
       return PortholeVertical.ride;
     default:
