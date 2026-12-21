@@ -10,6 +10,7 @@
 // =============================================================================
 
 import 'dart:async';
+import 'package:azaman/config.dart';
 import 'service_scene.dart';
 import 'package:azaman/visual/az_tier.dart';
 
@@ -74,6 +75,7 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
       'PREPARING': board.inStatus('PREPARING').length,
       'READY': board.inStatus('READY').length,
     };
+    final waiting = [...board.inStatus('PENDING'), ...board.inStatus('HELD')];
     final shown = board.inStatus(_seg);
 
     Widget segment(String key, String label) {
@@ -124,6 +126,32 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
           ),
         ),
         const SizedBox(height: 12),
+        if (waiting.isNotEmpty) ...[
+          Material(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: ExpansionTile(
+              leading: Icon(
+                HugeIconsStroke.clock01,
+                color: colors.textSecondary,
+              ),
+              title: Text('Waiting to start (${waiting.length})'),
+              children: [
+                for (final t in waiting)
+                  ListTile(
+                    title: Text(t.title),
+                    subtitle: Text(
+                      t.status == 'HELD'
+                          ? 'Kitchen on hold'
+                          : 'Waiting for waiter confirmation',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (board.tickets.isLoading && !board.tickets.hasValue)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 32),
@@ -274,13 +302,15 @@ class _TicketCard extends ConsumerWidget {
       switch (t.status) {
         case 'NEW':
           actions.addAll([
-            btn(
-              asked.isNotEmpty ? 'Confirm hold' : 'Hold',
-              busy ? null : onHold,
-              key: ValueKey('kitchen-hold-$id'),
-              icon: HugeIconsStroke.pause,
-            ),
-            const SizedBox(width: 10),
+            if (AppConfig.demoMode) ...[
+              btn(
+                asked.isNotEmpty ? 'Confirm hold' : 'Hold',
+                busy ? null : onHold,
+                key: ValueKey('kitchen-hold-$id'),
+                icon: HugeIconsStroke.pause,
+              ),
+              const SizedBox(width: 10),
+            ],
             btn(
               'Start',
               busy ? null : onStart,
@@ -300,13 +330,15 @@ class _TicketCard extends ConsumerWidget {
                 icon: HugeIconsStroke.fire,
               )
             else ...[
-              btn(
-                asked.isNotEmpty ? 'Confirm hold' : 'Hold',
-                busy ? null : onHold,
-                key: ValueKey('kitchen-hold-$id'),
-                icon: HugeIconsStroke.pause,
-              ),
-              const SizedBox(width: 10),
+              if (AppConfig.demoMode) ...[
+                btn(
+                  asked.isNotEmpty ? 'Confirm hold' : 'Hold',
+                  busy ? null : onHold,
+                  key: ValueKey('kitchen-hold-$id'),
+                  icon: HugeIconsStroke.pause,
+                ),
+                const SizedBox(width: 10),
+              ],
               btn(
                 'Ready',
                 busy ? null : onReady,
@@ -335,157 +367,136 @@ class _TicketCard extends ConsumerWidget {
       decoration: BoxDecoration(
         color: colors.surface,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: age == TicketAge.late
-              ? ageColor.withValues(alpha: 0.5)
-              : colors.border,
-        ),
+        border: Border.all(color: colors.border),
       ),
       clipBehavior: Clip.antiAlias,
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(width: 4, color: ageColor),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    t.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 21,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                if (t.isRush)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 6),
+                    child: _Pill(text: 'Rush', color: Color(0xFFC0392B)),
+                  ),
+                _Pill(
+                  key: ValueKey('kitchen-age-$id'),
+                  text: mins == null ? '—' : '$mins min',
+                  color: ageColor,
+                  icon: HugeIconsStroke.clock01,
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            for (final i in t.items)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            t.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: colors.textPrimary,
-                              fontSize: 21,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
+                    if (MediaQuery.textScalerOf(context).scale(14) < 19)
+                      DishMark(i.name),
+                    SizedBox(
+                      width: 28,
+                      child: Text(
+                        '${i.quantity}×',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 14,
                         ),
-                        if (t.isRush)
-                          const Padding(
-                            padding: EdgeInsets.only(right: 6),
-                            child: _Pill(
-                              text: 'Rush',
-                              color: Color(0xFFC0392B),
-                            ),
-                          ),
-                        _Pill(
-                          key: ValueKey('kitchen-age-$id'),
-                          text: mins == null ? '—' : '$mins min',
-                          color: ageColor,
-                          icon: HugeIconsStroke.clock01,
-                        ),
-                      ],
+                      ),
                     ),
-                    const SizedBox(height: 10),
-                    for (final i in t.items)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (MediaQuery.textScalerOf(context).scale(14) < 19)
-                              DishMark(i.name),
-                            SizedBox(
-                              width: 28,
-                              child: Text(
-                                '${i.quantity}×',
-                                style: TextStyle(
-                                  color: colors.textPrimary,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: Text(
-                                [
-                                  i.name,
-                                  if (i.isHeld) 'held',
-                                  if (i.status == 'READY' &&
-                                      t.status != 'READY')
-                                    'ready',
-                                  for (final m in i.modifiers) m.toLowerCase(),
-                                ].join(' · '),
-                                style: TextStyle(
-                                  color: i.isHeld || i.isDone
-                                      ? colors.textSecondary
-                                      : colors.textPrimary,
-                                  fontSize: 14,
-                                  height: 1.25,
-                                ),
-                              ),
-                            ),
-                          ],
+                    Expanded(
+                      child: Text(
+                        [
+                          i.name,
+                          if (i.isHeld) 'held',
+                          if (i.status == 'READY' && t.status != 'READY')
+                            'ready',
+                          for (final m in i.modifiers) m.toLowerCase(),
+                        ].join(' · '),
+                        style: TextStyle(
+                          color: i.isHeld || i.isDone
+                              ? colors.textSecondary
+                              : colors.textPrimary,
+                          fontSize: 14,
+                          height: 1.25,
                         ),
                       ),
-                    if (t.allergies.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          'Allergy: ${t.allergies.map((a) => a.toLowerCase()).join(', ')}',
-                          style: const TextStyle(
-                            color: Color(0xFFC0392B),
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    if (asked.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      WorkNote(
-                        key: ValueKey('kitchen-asked-$id'),
-                        kind: WorkNoteKind.pending,
-                        icon: HugeIconsStroke.pause,
-                        text:
-                            'The waiter asked to hold ${asked.map((i) => i.name).join(', ')}'
-                            '${asked.first.holdReason == null ? '' : ': ${asked.first.holdReason}'}.',
-                      ),
-                    ],
-                    if (heldNote && asked.isEmpty) ...[
-                      const SizedBox(height: 8),
-                      WorkNote(
-                        key: ValueKey('kitchen-held-$id'),
-                        kind: WorkNoteKind.info,
-                        icon: HugeIconsStroke.pause,
-                        text:
-                            'Held: ${t.held.map((i) => i.name).join(', ')}. Fire it when the table is ready.',
-                      ),
-                    ],
-                    if (problem != null) ...[
-                      const SizedBox(height: 8),
-                      WorkNote(
-                        key: ValueKey('kitchen-problem-$id'),
-                        kind: WorkNoteKind.warning,
-                        icon: HugeIconsStroke.alert02,
-                        text: problem!,
-                      ),
-                    ],
-                    if (actions.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Row(children: actions),
-                    ],
-                    if (busy)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          'Waiting for the kitchen to confirm.',
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ),
+                    ),
                   ],
                 ),
               ),
-            ),
+            if (t.allergies.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Allergy: ${t.allergies.map((a) => a.toLowerCase()).join(', ')}',
+                  style: const TextStyle(
+                    color: Color(0xFFC0392B),
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            if (asked.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              WorkNote(
+                key: ValueKey('kitchen-asked-$id'),
+                kind: WorkNoteKind.pending,
+                icon: HugeIconsStroke.pause,
+                text:
+                    'The waiter asked to hold ${asked.map((i) => i.name).join(', ')}'
+                    '${asked.first.holdReason == null ? '' : ': ${asked.first.holdReason}'}.',
+              ),
+            ],
+            if (heldNote && asked.isEmpty) ...[
+              const SizedBox(height: 8),
+              WorkNote(
+                key: ValueKey('kitchen-held-$id'),
+                kind: WorkNoteKind.info,
+                icon: HugeIconsStroke.pause,
+                text:
+                    'Held: ${t.held.map((i) => i.name).join(', ')}. Fire it when the table is ready.',
+              ),
+            ],
+            if (problem != null) ...[
+              const SizedBox(height: 8),
+              WorkNote(
+                key: ValueKey('kitchen-problem-$id'),
+                kind: WorkNoteKind.warning,
+                icon: HugeIconsStroke.alert02,
+                text: problem!,
+              ),
+            ],
+            if (actions.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Row(children: actions),
+            ],
+            if (busy)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'Waiting for the kitchen to confirm.',
+                  style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+                ),
+              ),
           ],
         ),
       ),

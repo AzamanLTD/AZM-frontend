@@ -184,7 +184,7 @@ class KitchenService {
     ];
   }
 
-  /// New and cooking, then ready. The server's default board omits READY.
+  /// Older boards omitted READY. Merge their separate queue by ticket ID.
   Future<List<KitchenTicket>> board() async {
     final active = await _board('');
     final ready = await _board('?status=READY');
@@ -257,7 +257,8 @@ class KitchenBoardState {
         .where((t) => t.status == status)
         .toList();
     list.sort((a, b) {
-      // Oldest first; one with no time goes last.
+      // Follow the kitchen board's rush priority, then oldest first.
+      if (a.isRush != b.isRush) return a.isRush ? -1 : 1;
       final x = a.sentAt, y = b.sentAt;
       if (x == null && y == null) return 0;
       if (x == null) return 1;

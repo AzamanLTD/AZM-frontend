@@ -24,9 +24,6 @@ class ServiceScene extends ConsumerWidget {
   final bool floor;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tier = azTierOf(context, ref);
-    final height = MediaQuery.sizeOf(context).height;
-    final h = height < 690 ? 86.0 : 132.0;
     final tables = floor
         ? ref.watch(
             floorControllerProvider.select((v) => v.asData?.value.mine.length),
@@ -44,6 +41,28 @@ class ServiceScene extends ConsumerWidget {
         : (tickets == null
               ? '\u2014'
               : '$tickets ticket${tickets == 1 ? '' : 's'}');
+    return EatHeaderArt(
+      title: floor ? 'My tables' : 'Kitchen',
+      caption: caption,
+      asset: floor ? 'dining_room' : 'dish_grill',
+    );
+  }
+}
+
+class EatHeaderArt extends ConsumerWidget {
+  const EatHeaderArt({
+    super.key,
+    required this.title,
+    required this.caption,
+    required this.asset,
+    this.compact = false,
+  });
+  final String title, caption, asset;
+  final bool compact;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tier = azTierOf(context, ref);
+    final h = compact || MediaQuery.sizeOf(context).height < 690 ? 86.0 : 132.0;
     return SizedBox(
       height: h,
       child: Stack(
@@ -77,7 +96,7 @@ class ServiceScene extends ConsumerWidget {
                     FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        floor ? 'My tables' : 'Kitchen',
+                        title,
                         style: const TextStyle(
                           fontSize: 32,
                           fontWeight: FontWeight.w800,
@@ -102,7 +121,7 @@ class ServiceScene extends ConsumerWidget {
               Expanded(
                 flex: 5,
                 child: TweenAnimationBuilder<double>(
-                  key: ValueKey(floor),
+                  key: ValueKey(asset),
                   tween: Tween(
                     begin: tier == AzTier.still ? 1.0 : 0.0,
                     end: 1.0,
@@ -116,12 +135,18 @@ class ServiceScene extends ConsumerWidget {
                       child: child,
                     ),
                   ),
-                  child: Image.asset(
-                    'assets/render/eat/${floor ? 'dining_room' : 'dish_grill'}.webp',
-                    height: h,
-                    fit: BoxFit.contain,
-                    excludeFromSemantics: true,
-                  ),
+                  child: asset.isEmpty
+                      ? const Icon(
+                          HugeIconsStroke.user,
+                          size: 52,
+                          color: Colors.white70,
+                        )
+                      : Image.asset(
+                          'assets/render/eat/$asset.webp',
+                          height: h,
+                          fit: BoxFit.contain,
+                          excludeFromSemantics: true,
+                        ),
                 ),
               ),
             ],

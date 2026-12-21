@@ -200,21 +200,22 @@ class _PresetBusinessNotifier extends MyBusinessNotifier {
   }
 }
 
-BusinessProfile _dashboardProfile() => const BusinessProfile(
-  id: 'biz-001',
-  bizId: 'BIZ-TEST0001',
-  businessName: 'Test Store',
-  category: 'RETAIL',
-  isVerified: true,
-  isSuspended: false,
-  kybStatus: 'APPROVED',
-  totalEscrows: 0,
-  completedEscrows: 0,
-  userId: 10,
-  totalVolume: 0,
-  averageRating: 4.5,
-  username: 'teststore',
-);
+BusinessProfile _dashboardProfile([String category = 'RETAIL']) =>
+    BusinessProfile(
+      id: 'biz-001',
+      bizId: 'BIZ-TEST0001',
+      businessName: 'Test Store',
+      category: category,
+      isVerified: true,
+      isSuspended: false,
+      kybStatus: 'APPROVED',
+      totalEscrows: 0,
+      completedEscrows: 0,
+      userId: 10,
+      totalVolume: 0,
+      averageRating: 4.5,
+      username: 'teststore',
+    );
 
 // The backend contract's dated series (revenueByDay): seven UTC buckets,
 // zero-revenue days included, backend-rendered labels. Fixed dates keep the
@@ -258,6 +259,7 @@ Future<void> _pumpDashboard(
   WidgetTester tester, {
   required FxRateSnapshot snapshot,
   BusinessStats? stats,
+  String category = 'RETAIL',
   List<BusinessProduct> products = const [],
 }) async {
   final service = _FakeDashboardService(stats ?? _dashboardStats(), (
@@ -272,7 +274,10 @@ Future<void> _pumpDashboard(
         myBusinessProvider.overrideWith(
           (ref) => _PresetBusinessNotifier(
             service,
-            MyBusinessState(profile: _dashboardProfile(), hasLoaded: true),
+            MyBusinessState(
+              profile: _dashboardProfile(category),
+              hasLoaded: true,
+            ),
           ),
         ),
       ],
@@ -284,6 +289,22 @@ Future<void> _pumpDashboard(
 }
 
 void main() {
+  testWidgets('Eat owners reach the catalogue from the service actions', (
+    tester,
+  ) async {
+    await _pumpDashboard(
+      tester,
+      snapshot: _freshSnapshot(),
+      category: 'FOOD_BEVERAGE',
+    );
+    expect(find.text('Service'), findsOneWidget);
+    final shortcut = find.text('My Products');
+    expect(shortcut.hitTestable(), findsOneWidget);
+    await tester.tap(shortcut);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('MY PRODUCTS').hitTestable(), findsOneWidget);
+  });
   testWidgets(
     'cart summary: large subtotal renders GROUPED, never raw digits',
     (tester) async {

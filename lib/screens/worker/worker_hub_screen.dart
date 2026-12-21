@@ -458,22 +458,25 @@ class _QuickActionsGrid extends StatelessWidget {
 class WorkToolsSection extends ConsumerWidget {
   final dynamic colors;
   final bool hideRooms;
+  final bool hideFloor;
   const WorkToolsSection({
     super.key,
     required this.colors,
     this.hideRooms = false,
+    this.hideFloor = false,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(staffAccessProvider).asData?.value;
-    if (access == null || !access.hasWorkShortcuts(hideRooms: hideRooms)) return const SizedBox.shrink();
+    if (access == null || !access.hasWorkShortcuts(hideRooms: hideRooms, hideFloor: hideFloor)) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
+          if (!hideFloor) ...[
+            Text(
             'Work at ${access.business.businessName}',
             style: TextStyle(
               color: colors.textPrimary,
@@ -482,6 +485,7 @@ class WorkToolsSection extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 8),
+          ],
           // One gap between tiles, however many of the jobs are theirs.
           ...[
             if (access.canRunTrips)
@@ -520,7 +524,7 @@ class WorkToolsSection extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (access.canWaitTables)
+            if (access.canWaitTables && !hideFloor)
               _WorkTile(
                 tileKey: const ValueKey('work-floor'),
                 colors: colors,

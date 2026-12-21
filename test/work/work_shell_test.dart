@@ -268,6 +268,19 @@ void main() {
   });
 
   testWidgets(
+    'Eat managers can jump straight to the floor without duplicate tools',
+    (tester) async {
+      await _pump(tester, gm: true, floorAccess: true);
+      expect(find.byKey(const ValueKey('work-floor')), findsNothing);
+      await tester.tap(find.text('Floor').first);
+      await _settle(tester);
+      expect(find.text('My tables'), findsOneWidget);
+      expect(find.byKey(const ValueKey('work-floor')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'a confirmed waiter goes to the floor even after visiting Today',
     (tester) async {
       final server = await _pump(tester, gm: false, floorAccess: true);
@@ -399,6 +412,28 @@ void main() {
     );
     expect(find.text('No shift scheduled today'), findsOneWidget);
     expect(find.text('Nothing scheduled yet.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Eat keeps shift tools and personal tools one tap away', (
+    tester,
+  ) async {
+    await _pump(tester, gm: false, floorAccess: true);
+    await tester.tap(find.byKey(const ValueKey('work-tab-Team')));
+    await _settle(tester);
+    expect(find.text('My team'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('work-open-swaps')).hitTestable(),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('work-tab-Me')));
+    await _settle(tester);
+    for (final key in ['shifts', 'payroll', 'time-off']) {
+      expect(
+        find.byKey(ValueKey('work-me-$key')).hitTestable(),
+        findsOneWidget,
+      );
+    }
     await tester.pumpWidget(const SizedBox());
   });
 

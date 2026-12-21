@@ -18,6 +18,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/work/eat/service_scene.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/marketplace/store_order_amount.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/merchant_cedi.dart';
@@ -74,6 +76,7 @@ class BusinessDashboardScreen extends ConsumerStatefulWidget {
 class _BusinessDashboardScreenState
     extends ConsumerState<BusinessDashboardScreen> {
   late final _service = widget.service ?? BusinessService();
+  final _productsKey = GlobalKey();
   BusinessStats? _stats;
   List<BusinessProduct> _products = const [];
   bool _loading = true;
@@ -127,6 +130,9 @@ class _BusinessDashboardScreenState
     }
 
     final profile = myBiz.profile;
+    final eat =
+        profile?.category == 'FOOD_BEVERAGE' ||
+        profile?.category == 'RESTAURANT';
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -159,23 +165,50 @@ class _BusinessDashboardScreenState
           ? const SkeletonList(itemHeight: 90, count: 5)
           : AzPullToRefresh(
               onRefresh: _loadDashboard,
-              child: ListView(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(16),
-                children: [
-                  if (!profile.isKybVerified) _kybBanner(colors, profile),
-                  if (_stats != null) _revenueChart(colors),
-                  if (_stats != null) const SizedBox(height: 20),
-                  _statsGrid(colors),
-                  const SizedBox(height: 20),
-                  _workerTiles(colors),
-                  const SizedBox(height: 20),
-                  _quickActions(colors, profile),
-                  const SizedBox(height: 20),
-                  _recentOrders(colors),
-                  const SizedBox(height: 20),
-                  _productsManagement(colors),
-                  const SizedBox(height: 24),
-                ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!profile.isKybVerified) _kybBanner(colors, profile),
+                    if (eat) ...[
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: const Color(0xff9d4326),
+                          borderRadius: BorderRadius.circular(26),
+                        ),
+                        child: EatHeaderArt(
+                          title: 'Service',
+                          caption: profile.businessName,
+                          asset: 'dining_room',
+                          compact: true,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      _quickActions(colors, profile),
+                      const SizedBox(height: 20),
+                      _recentOrders(colors),
+                      const SizedBox(height: 20),
+                    ],
+                    if (_stats != null) _revenueChart(colors),
+                    if (_stats != null) const SizedBox(height: 20),
+                    _statsGrid(colors),
+                    const SizedBox(height: 20),
+                    _workerTiles(colors),
+                    const SizedBox(height: 20),
+                    if (!eat) ...[
+                      _quickActions(colors, profile),
+                      const SizedBox(height: 20),
+                      _recentOrders(colors),
+                      const SizedBox(height: 20),
+                    ],
+                    KeyedSubtree(
+                      key: _productsKey,
+                      child: _productsManagement(colors),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
+                ),
               ),
             ),
     );
@@ -454,7 +487,20 @@ class _BusinessDashboardScreenState
         () => context.push(AzRoutes.businessProfile(profile.bizId)),
       ),
       ('Submit KYB', Icons.shield_outlined, _openKybSheet),
-      ('My Products', Icons.storefront_outlined, () => _loadDashboard()),
+      (
+        'My Products',
+        Icons.storefront_outlined,
+        () {
+          final target = _productsKey.currentContext;
+          if (target != null) {
+            Scrollable.ensureVisible(
+              target,
+              duration: serviceDuration(azTierOf(context, ref)),
+              curve: Curves.easeOutCubic,
+            );
+          }
+        },
+      ),
       (
         'Check-In',
         Icons.qr_code_scanner,

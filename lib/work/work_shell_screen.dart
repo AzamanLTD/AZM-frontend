@@ -154,10 +154,13 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     }
     final service = eat && _tab == 1;
     final floor = eat && showingFloor(access, ref);
-    if (service) {
+    final restaurant = w.vertical.toLowerCase() == 'eat';
+    final kitchen = service && !floor;
+    final dashboard = dashAsync.asData?.value;
+    if (restaurant && (service || (w.themeHex?.isEmpty ?? true))) {
       tone = WorkTone(
-        seed: floor ? const Color(0xff9d4326) : const Color(0xff16554c),
-        upper: floor ? const Color(0xff261814) : const Color(0xff152423),
+        seed: kitchen ? const Color(0xff16554c) : const Color(0xff9d4326),
+        upper: kitchen ? const Color(0xff152423) : const Color(0xff261814),
         upperSoft: Colors.white12,
         onUpper: Colors.white,
         onUpperMuted: Colors.white70,
@@ -199,6 +202,30 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
             onSwitchWorkplace: () => _chooseWorkplace(w),
             hero: service
                 ? ServiceScene(floor: floor)
+                : restaurant && _tab == 2
+                ? EatHeaderArt(
+                    title: 'My team',
+                    caption: dashboard == null
+                        ? '\u2014'
+                        : '${dashboard.teamOnDuty.length} on duty',
+                    asset: 'dining_room',
+                    compact: true,
+                  )
+                : restaurant && _tab == 3
+                ? EatHeaderArt(
+                    title: dashboard?.employee?.username == null
+                        ? 'My work'
+                        : '@${dashboard!.employee!.username}',
+                    caption: w.roleLabel,
+                    asset: '',
+                    compact: true,
+                  )
+                : restaurant && business && _tab == 0
+                ? EatHeaderArt(
+                    title: 'Service',
+                    caption: w.businessName,
+                    asset: 'dining_room',
+                  )
                 : (!business && _tab == 0)
                 ? WorkTodayHero(workplace: w, tone: tone)
                 : null,
@@ -218,6 +245,17 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                 children: [
                   if (business)
                     WorkMyBusinessTab(
+                      openStation: (floor) {
+                        if (access == null) return;
+                        ref
+                                .read(floorChoice(access.business.id).notifier)
+                                .state =
+                            floor;
+                        setState(() {
+                          _tab = 1;
+                          _choseTab = true;
+                        });
+                      },
                       workplace: w,
                       tone: tone,
                       bottomInset: 20,

@@ -79,6 +79,37 @@ void main() {
         .setMockMethodCallHandler(secureStorage, (call) async => null);
   });
 
+  test(
+    'rush first within each kitchen queue, with holds kept out of cooking',
+    () {
+      KitchenTicket ticket(
+        String id,
+        String status,
+        int hour, {
+        bool rush = false,
+      }) => KitchenTicket(
+        id: id,
+        number: hour,
+        status: status,
+        items: const [],
+        isRush: rush,
+        sentAt: DateTime.utc(2026, 12, 1, hour),
+      );
+      final board = KitchenBoardState(
+        tickets: AsyncValue.data([
+          ticket('old', 'NEW', 8),
+          ticket('rush', 'NEW', 10, rush: true),
+          ticket('first', 'NEW', 9, rush: true),
+          ticket('hold', 'HELD', 6),
+          ticket('wait', 'PENDING', 7),
+        ]),
+      );
+      expect(board.inStatus('NEW').map((t) => t.id), ['first', 'rush', 'old']);
+      expect(board.inStatus('HELD').single.id, 'hold');
+      expect(board.inStatus('PENDING').single.id, 'wait');
+    },
+  );
+
   group('ticket ages', () {
     final sent = DateTime(2026, 12, 16, 10, 0);
     KitchenTicket at() => KitchenTicket(
