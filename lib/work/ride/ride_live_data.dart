@@ -27,6 +27,7 @@
 // =============================================================================
 
 import 'dart:convert';
+import 'package:azaman/services/receipt_request.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -467,6 +468,40 @@ class RideLiveService {
       throw const FormatException('Refresh the service history.');
     }
     return result;
+  }
+
+  String _receiptPath(String id, int revision) {
+    if (_workplace == null || id.isEmpty || revision <= 0) {
+      throw const FormatException();
+    }
+    return '/business-os/transit/fleet/maintenance/${_id(id)}/journal/$revision/receipt';
+  }
+
+  Future<void> attachReceipt(String id, int revision, Uint8List bytes) async {
+    final path = _receiptPath(id, revision);
+    final subtype = receiptSubtype(bytes);
+    if (subtype == null) throw const FormatException();
+    final request =
+        ReceiptRequest(Uri.parse('${ApiClient.baseUrl}$path'), bytes, subtype)
+          ..headers.addAll(_headers!)
+          ..headers['ngrok-skip-browser-warning'] = 'true';
+    final data = _ok((await _api.multipart(path, request)).body);
+    if (data['revision'] != revision || data['hasReceipt'] != true) {
+      throw const FormatException();
+    }
+  }
+
+  Future<Uint8List> receipt(String id, int revision) async {
+    final data = await _get(_receiptPath(id, revision));
+    if (data['revision'] != revision || data['image'] is! String) {
+      throw const FormatException();
+    }
+    final bytes = base64Decode(data['image'] as String);
+    final subtype = receiptSubtype(bytes);
+    if (subtype == null || data['mime'] != 'image/$subtype') {
+      throw const FormatException();
+    }
+    return bytes;
   }
 
   Future<List<FleetVehicle>> fleet() async {
