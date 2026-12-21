@@ -878,6 +878,22 @@ class DemoMarketplaceSeed {
     return {'business': match.first};
   }
 
+  /// Discovery fixtures identify menus by public code. The HTTP menu
+  /// response uses the internal seller ID for each product, as on the server.
+  static Map<String, dynamic> publicMenu(String bizId) {
+    final menu = getMenu(bizId);
+    if (bizId != restaurantBizId && bizId != restaurant2BizId) return menu;
+    final business = getBusinessByBizId(bizId)['business'] as Map;
+    for (final section in menu['sections'] as List) {
+      for (final item in section['products'] as List) {
+        if (item['businessProfileId'] == bizId) {
+          item['businessProfileId'] = business['id'];
+        }
+      }
+    }
+    return menu;
+  }
+
   static Map<String, dynamic> getMenu(String bizId) {
     if (bizId == restaurantBizId) {
       return {

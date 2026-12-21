@@ -448,7 +448,7 @@ class DemoInterceptor {
     // /business/{bizId}/menu
     final menuMatch = RegExp(r'^/business/([^/]+)/menu$').firstMatch(path);
     if (menuMatch != null) {
-      return DemoMarketplaceSeed.getMenu(menuMatch.group(1)!);
+      return DemoMarketplaceSeed.publicMenu(menuMatch.group(1)!);
     }
 
     // /business/{bizId}/products
