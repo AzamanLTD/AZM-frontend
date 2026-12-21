@@ -7,7 +7,9 @@
 //   handed over      → Got it (pays the store) or Report a problem; with no
 //                      answer the store is paid 3 days after hand-over
 //   problem reported → held for review
+import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/launch/launch_edition.dart';
@@ -264,6 +266,7 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
   }
 
   Future<void> _pay(Map<String, dynamic> order) => _run(order, () async {
+    if (kReleaseMode || ref.read(launchEditionProvider)) return;
     final payment = StoreOrderPayment.fromOrder(order);
     if (payment == null) return;
     final messenger = ScaffoldMessenger.of(context);
@@ -602,7 +605,16 @@ class _OrderCard extends ConsumerWidget {
                   ),
                 ],
               ),
-              if (storeOrderStage(order) != StoreOrderStage.none) ...[
+              if (order['currency'] == 'GHS' &&
+                  order['escrowId'] == null &&
+                  order['escrow'] == null &&
+                  order['id'] != null &&
+                  status == 'AWAITING_PAYMENT')
+                ShopReceiptButton(orderId: order['id'].toString())
+              else if (storeOrderStage(order) == StoreOrderStage.pay &&
+                  (kReleaseMode || ref.watch(launchEditionProvider)))
+                const Text('Contact the store about this earlier order.')
+              else if (storeOrderStage(order) != StoreOrderStage.none) ...[
                 const SizedBox(height: 12),
                 _paymentRow(context, tone),
               ],
