@@ -1027,6 +1027,18 @@ Map<String, dynamic> _workToday(_Job j) {
 DemoReply? workHandler(DemoCall call) {
   final state = DemoState.instance;
   final path = call.path;
+  if (call.method == 'GET' && path == '/direct-messages/my-inbox') {
+    return const DemoReply.ok({'success': true, 'conversations': []});
+  }
+  if (!state.workMode &&
+      call.method == 'GET' &&
+      path == '/business-os/employees/team/inbox') {
+    return const DemoReply.ok({
+      'success': true,
+      'canChat': false,
+      'conversations': [],
+    });
+  }
   final isWorkerPath =
       path.startsWith('/business-os/employees/') ||
       path == '/business-os/time-off/my-requests';
@@ -1128,6 +1140,41 @@ DemoReply? workHandler(DemoCall call) {
     return DemoReply.ok({'success': true, 'swap': swap});
   }
   const roster = '/business-os/employees/team';
+  if (get && path == '$roster/inbox') {
+    final jobs = _heldJobs().where((j) => _currentShift(j, state) != null);
+    final conversations = <Map<String, dynamic>>[];
+    for (final j in jobs) {
+      final members = [...j.team, ('Esi Boateng', 'Staff', '')];
+      for (final (i, (name, role, station)) in members.indexed) {
+        final id = '${j.id}-$i';
+        final last = state.teamThreads[id]?.lastOrNull;
+        if (last != null) {
+          conversations.add({
+            'businessId': j.id,
+            'businessName': j.name,
+            'member': {
+              'id': id,
+              'name': name,
+              'role': station.isEmpty ? role : station,
+              'onDuty': i < j.team.length,
+              'lastMessageAt': last['createdAt'],
+            },
+            'lastMessage': last,
+          });
+        }
+      }
+    }
+    conversations.sort(
+      (a, b) => (b['lastMessage']['createdAt'] as String).compareTo(
+        a['lastMessage']['createdAt'],
+      ),
+    );
+    return DemoReply.ok({
+      'success': true,
+      'canChat': jobs.isNotEmpty,
+      'conversations': conversations,
+    });
+  }
   if (path == roster || path.startsWith('$roster/')) {
     if (call.query['workplace'] != job.id) {
       return DemoReply.error(403, 'Select a workplace.');
@@ -1136,6 +1183,7 @@ DemoReply? workHandler(DemoCall call) {
     if (get && path == roster) {
       return DemoReply.ok({
         'success': true,
+        'canChat': _currentShift(job, state) != null,
         'members': [
           for (final (i, (name, role, station)) in members.indexed)
             {
@@ -1153,6 +1201,9 @@ DemoReply? workHandler(DemoCall call) {
     if (!members.indexed.any((p) => id == '${job.id}-${p.$1}') ||
         path != '$roster/$id/messages') {
       return DemoReply.error(404, 'No team member.');
+    }
+    if (_currentShift(job, state) == null) {
+      return DemoReply.error(403, 'Clock in to chat.');
     }
     final rows = state.teamThreads.putIfAbsent(id, () => []);
     if (get) return DemoReply.ok({'success': true, 'messages': rows});

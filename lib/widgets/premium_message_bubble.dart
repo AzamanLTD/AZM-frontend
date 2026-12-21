@@ -1,3 +1,4 @@
+import 'package:azaman/azaman_id/chat_identity.dart';
 // lib/widgets/premium_message_bubble.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -719,6 +720,17 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                               ),
                                             ],
                                           ),
+                                        if (msg.mediaUrl == null &&
+                                            !msg.isDeleted)
+                                          for (final number in chatIdentities(
+                                            msg.text,
+                                          ))
+                                            ChatIdentity(
+                                              number,
+                                              _isMe
+                                                  ? tone.outgoingInk
+                                                  : tone.incomingInk,
+                                            ),
                                         if (msg.text.isNotEmpty &&
                                             msg.mediaUrl == null)
                                           InlineLinkPreview(

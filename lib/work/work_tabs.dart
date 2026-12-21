@@ -9,6 +9,7 @@
 import 'package:flutter/material.dart';
 import 'package:azaman/config.dart';
 import 'team_chat.dart';
+import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -801,6 +802,11 @@ class WorkTeamTab extends ConsumerWidget {
           tileKey: const ValueKey('work-open-swaps'),
           onTap: openCover ?? () => context.push('/worker/swaps'),
         ),
+        if (people.isNotEmpty && !people.first.canChat)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text('Clock in here to message your team.'),
+          ),
         if (directory.hasError) ...[
           TextButton(
             onPressed: () => ref.invalidate(colleaguesProvider(workplace.id)),
@@ -840,24 +846,30 @@ class WorkTeamTab extends ConsumerWidget {
                         child: ListTile(
                           key: ValueKey('message-${p.id}'),
                           contentPadding: EdgeInsets.zero,
-                          leading: Container(
-                            width: 40,
-                            height: 40,
-                            decoration: ShapeDecoration(
-                              color: colors.accent.withValues(alpha: .12),
-                              shape: ContinuousRectangleBorder(
-                                borderRadius: BorderRadius.circular(26),
-                              ),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              _initials(p.name),
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
+                          leading: p.avatar != null
+                              ? ChatAvatar(
+                                  name: p.name,
+                                  imageUrl: p.avatar,
+                                  size: 40,
+                                )
+                              : Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: ShapeDecoration(
+                                    color: colors.accent.withValues(alpha: .12),
+                                    shape: ContinuousRectangleBorder(
+                                      borderRadius: BorderRadius.circular(26),
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    _initials(p.name),
+                                    style: TextStyle(
+                                      color: colors.textPrimary,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
                           title: Text(
                             p.name,
                             style: TextStyle(
@@ -871,12 +883,16 @@ class WorkTeamTab extends ConsumerWidget {
                                 : '${p.role[0].toUpperCase()}${p.role.substring(1)}',
                             style: TextStyle(color: colors.textSecondary),
                           ),
-                          trailing: Icon(
-                            HugeIconsStroke.message01,
-                            semanticLabel: 'Message ${p.name}',
-                            color: colors.textPrimary,
-                          ),
-                          onTap: () => openTeamChat(context, workplace, p),
+                          trailing: !p.canChat
+                              ? null
+                              : Icon(
+                                  HugeIconsStroke.message01,
+                                  semanticLabel: 'Message ${p.name}',
+                                  color: colors.textPrimary,
+                                ),
+                          onTap: !p.canChat
+                              ? null
+                              : () => openTeamChat(context, workplace, p),
                         ),
                       ),
                   ],

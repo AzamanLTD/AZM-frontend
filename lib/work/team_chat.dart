@@ -1,4 +1,6 @@
+import 'package:azaman/azaman_id/chat_identity.dart';
 import 'dart:async';
+import 'package:azaman/widgets/chat_avatar.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,13 +15,18 @@ import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 
 class Colleague {
-  Colleague(Map m)
+  Colleague(Map m, {this.canChat = false})
     : id = m['id'] as String,
       name = m['name'] as String,
+      azamanId = m['azamanId'] as String?,
+      avatar = m['avatarUrl'] as String?,
+      username = m['username'] as String?,
       role = (m['role'] as String).replaceAll('_', ' '),
       onDuty = m['onDuty'] as bool?,
       last = DateTime.tryParse(m['lastMessageAt']?.toString() ?? '');
   final String id, name, role;
+  final String? azamanId, avatar, username;
+  final bool canChat;
   final bool? onDuty;
   final DateTime? last;
 }
@@ -44,9 +51,10 @@ class TeamChat {
 
   Future<List<Colleague>> members() async {
     final res = await api.get(_path(), headers: workplaceHeaders(business));
-    return (_read(res.body)['members'] as List)
+    final data = _read(res.body);
+    return (data['members'] as List)
         .cast<Map>()
-        .map(Colleague.new)
+        .map((m) => Colleague(m, canChat: data['canChat'] == true))
         .toList();
   }
 
@@ -90,8 +98,10 @@ final colleaguesProvider = FutureProvider.autoDispose
 Future<void> openTeamChat(
   BuildContext context,
   Workplace workplace,
-  Colleague person,
-) async {
+  Colleague person, {
+  bool fromInbox = false,
+}) async {
+  if (!person.canChat) return;
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -101,21 +111,23 @@ Future<void> openTeamChat(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: AzSheetSurface(
         weight: AzSheetWeight.panel,
-        child: _Conversation(workplace, person),
+        child: _Conversation(workplace, person, fromInbox),
       ),
     ),
   );
 }
 
 class _Conversation extends ConsumerStatefulWidget {
-  const _Conversation(this.job, this.person);
+  const _Conversation(this.job, this.person, this.fromInbox);
+  final bool fromInbox;
   final Workplace job;
   final Colleague person;
   @override
   ConsumerState<_Conversation> createState() => _ConversationState();
 }
 
-class _ConversationState extends ConsumerState<_Conversation> {
+class _ConversationState extends ConsumerState<_Conversation>
+    with WidgetsBindingObserver {
   final draft = TextEditingController();
   late final TeamChat chat;
   Timer? timer;
@@ -126,8 +138,14 @@ class _ConversationState extends ConsumerState<_Conversation> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     chat = TeamChat(ref.read(apiClientProvider), widget.job.id);
     _load();
+    _poll();
+  }
+
+  void _poll() {
+    timer?.cancel();
     timer = Timer.periodic(const Duration(seconds: 12), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
           ModalRoute.of(context)?.isCurrent == true) {
@@ -137,22 +155,39 @@ class _ConversationState extends ConsumerState<_Conversation> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _load();
+    } else {
+      revision++;
+      setState(() => messages = null);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
     draft.dispose();
     super.dispose();
   }
 
   bool get active =>
-      mounted && ref.read(currentWorkplaceProvider)?.id == widget.job.id;
+      mounted &&
+      (widget.fromInbox ||
+          ref.read(currentWorkplaceProvider)?.id == widget.job.id);
   bool denied(Object e) =>
       e is ApiException && const {401, 403, 404}.contains(e.statusCode);
-  void revoke() {
+  bool offDuty = false;
+  void revoke(Object error) {
+    offDuty = error is ApiException && error.code == 'NOT_ON_DUTY';
     timer?.cancel();
     messages = null;
     refused = true;
-    draft.clear();
-    pendingText = null;
+    if (!offDuty) {
+      draft.clear();
+      pendingText = null;
+    }
     ref.invalidate(colleaguesProvider(widget.job.id));
   }
 
@@ -171,7 +206,11 @@ class _ConversationState extends ConsumerState<_Conversation> {
     } catch (e) {
       if (active && revision == current) {
         setState(() {
-          if (denied(e)) revoke();
+          if (denied(e)) {
+            revoke(e);
+          } else {
+            messages = null;
+          }
           failed = true;
         });
       }
@@ -200,7 +239,7 @@ class _ConversationState extends ConsumerState<_Conversation> {
     });
     try {
       final sent = await chat.send(widget.person.id, text, requestId!);
-      if (!active) return;
+      if (!active || messages == null) return;
       setState(() {
         if (!messages!.any((m) => m.id == sent.id)) {
           messages = [...messages!, sent];
@@ -211,7 +250,7 @@ class _ConversationState extends ConsumerState<_Conversation> {
       });
       ref.invalidate(colleaguesProvider(widget.job.id));
     } catch (e) {
-      if (active && denied(e)) setState(revoke);
+      if (active && denied(e)) setState(() => revoke(e));
       if (e is ApiException && e.statusCode == 409) requestId = null;
     } finally {
       if (mounted) {
@@ -226,7 +265,24 @@ class _ConversationState extends ConsumerState<_Conversation> {
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final local = MaterialLocalizations.of(context);
-    if (ref.watch(currentWorkplaceProvider)?.id != widget.job.id || refused) {
+    if (offDuty) {
+      return SafeArea(
+        child: TextButton(
+          onPressed: () {
+            setState(() {
+              offDuty = false;
+              refused = false;
+            });
+            _load();
+            _poll();
+          },
+          child: const Text('Clock in here to chat. Check again'),
+        ),
+      );
+    }
+    if ((!widget.fromInbox &&
+            ref.watch(currentWorkplaceProvider)?.id != widget.job.id) ||
+        refused) {
       return const SafeArea(
         child: Padding(
           padding: EdgeInsets.all(24),
@@ -239,6 +295,10 @@ class _ConversationState extends ConsumerState<_Conversation> {
       child: Column(
         children: [
           ListTile(
+            leading: ChatAvatar(
+              name: widget.person.name,
+              imageUrl: widget.person.avatar,
+            ),
             title: Text(
               widget.person.name,
               style: TextStyle(
@@ -259,6 +319,13 @@ class _ConversationState extends ConsumerState<_Conversation> {
               icon: const Icon(HugeIconsStroke.cancel01),
             ),
           ),
+          if (messages != null &&
+              RegExp(r'^AZM-\d{9}$').hasMatch(widget.person.azamanId ?? ''))
+            PersonalInvite(
+              widget.person.azamanId!,
+              widget.person.name,
+              fromWork: true,
+            ),
           if (failed)
             TextButton(
               onPressed: _load,

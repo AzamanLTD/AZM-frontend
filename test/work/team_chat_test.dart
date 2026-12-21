@@ -24,6 +24,7 @@ class _Api extends ApiClient {
       return http.Response(
         jsonEncode({
           'success': true,
+          'canChat': true,
           'members': [
             for (final id in ['one', 'two'])
               {

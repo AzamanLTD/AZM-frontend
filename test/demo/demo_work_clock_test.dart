@@ -94,6 +94,9 @@ void main() {
     'team messages stay at the chosen job and retries return one message',
     () async {
       const base = '/business-os/employees/team';
+      expect((await _get('$base/inbox'))['canChat'], false);
+      await _post('/business-os/employees/clock-in', {'workplace': 'shop'});
+      expect((await _get('$base/inbox'))['conversations'], isEmpty);
       final members = (await _get('$base?workplace=shop'))['members'] as List;
       final member = members.firstWhere((m) => m['onDuty'] == false);
       final path = '$base/${member['id']}/messages?workplace=shop';
@@ -101,11 +104,16 @@ void main() {
         await _post(path, {'requestId': 'abc', 'text': 'Friday?'});
       }
       expect((await _get(path))['messages'], hasLength(1));
+      expect((await _get('$base/inbox'))['conversations'], hasLength(1));
+      await _post('/business-os/employees/shifts/ride-today/clock-in', {
+        'workplace': 'ride',
+      });
       expect(
         (await _get('$base/ride-0/messages?workplace=ride'))['messages'],
         isEmpty,
       );
       DemoState.instance.workStaffRole = true;
+      await _post('/business-os/employees/clock-in', {'workplace': 'shop'});
       expect((await _get(path))['messages'], isEmpty);
     },
   );
