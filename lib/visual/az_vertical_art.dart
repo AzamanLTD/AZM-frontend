@@ -4,7 +4,7 @@
 // Our own pictures for places that have no photo of their own: a store cover,
 // a dish tile, a room tile. Each vertical has its own scene, built from the
 // Blender renders under assets/render (Eat dining room, Shop store, Stay
-// facade and rooms) or from the painted Ride and Fuel scenes, standing on a
+// facade and rooms) and the Ride and Fuel station renders, standing on a
 // soft ground in the vertical's colour. It is an illustration and reads as
 // one: it never stands in for a merchant's photo, and a real photo always
 // wins over it.
@@ -145,11 +145,12 @@ class AzVerticalArt extends StatelessWidget {
   final PortholeVertical vertical;
   final int seed;
 
-  String? get _asset => switch (vertical) {
+  String get _asset => switch (vertical) {
     PortholeVertical.eat => kEatDiningAsset,
     PortholeVertical.shop => 'assets/render/shop/store.webp',
     PortholeVertical.stay => kStayFacadeAsset,
-    _ => null,
+    PortholeVertical.ride => 'assets/visual/vehicles/ride_station.webp',
+    PortholeVertical.fuel => 'assets/visual/vehicles/fuel_station.webp',
   };
 
   @override
@@ -162,37 +163,31 @@ class AzVerticalArt extends StatelessWidget {
         builder: (context, box) {
           final w = box.hasBoundedWidth ? box.maxWidth : 300.0;
           final h = box.hasBoundedHeight ? box.maxHeight : 200.0;
-          // Renders stand whole on the ground; the painted scenes (Ride,
-          // Fuel) paint their own sky and road, so they fill the box.
-          final fill = asset == null;
-          final side = fill
-              ? (w > h ? w : h)
-              : ((h * 1.02) < w * 0.9 ? h * 1.02 : w * 0.9);
-          Widget art;
-          if (asset != null) {
-            art = Image.asset(
-              asset,
-              fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-            );
-          } else {
-            art = CustomPaint(
+          // Keep the entire vehicle or pump visible on wide cards.
+          final wide =
+              vertical == PortholeVertical.ride ||
+              vertical == PortholeVertical.fuel;
+          final side = wide ? h : ((h * 1.02) < w * 0.9 ? h * 1.02 : w * 0.9);
+          final art = Image.asset(
+            asset,
+            fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => CustomPaint(
               painter: PortholeScenePainter(
                 vertical: vertical,
                 animated: false,
               ),
-            );
-          }
+            ),
+          );
           return ClipRect(
             child: OverflowBox(
-              alignment: fill ? Alignment.center : const Alignment(0, 0.35),
+              alignment: wide ? Alignment.center : const Alignment(0, 0.35),
               minWidth: 0,
               minHeight: 0,
-              maxWidth: side,
+              maxWidth: wide ? w : side,
               maxHeight: side,
               child: SizedBox(
-                width: side,
-                height: side * (fill ? 1.0 : 0.86),
+                width: wide ? w : side,
+                height: side * (wide ? 1.0 : 0.86),
                 child: ExcludeSemantics(child: _mirror(seed, art)),
               ),
             ),

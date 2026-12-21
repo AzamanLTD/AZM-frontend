@@ -278,7 +278,7 @@ String? _coverUrl(BusinessProfile b) {
 
 String? _logoUrl(BusinessProfile b) {
   final logo = b.logoUrl;
-  if (logo != null && logo.isNotEmpty) return logo;
+  if (logo != null && logo.isNotEmpty && !isArtUrl(logo)) return logo;
   return null;
 }
 
