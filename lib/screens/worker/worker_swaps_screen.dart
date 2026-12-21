@@ -39,6 +39,7 @@ class WorkerSwapsScreen extends ConsumerStatefulWidget {
 class _WorkerSwapsScreenState extends ConsumerState<WorkerSwapsScreen> {
   /// The swap being confirmed or sent. One at a time.
   String? _busyId;
+  String? _notice;
 
   @override
   void initState() {
@@ -94,7 +95,11 @@ class _WorkerSwapsScreenState extends ConsumerState<WorkerSwapsScreen> {
         setState(() => _busyId = null);
         if (message != null) {
           _reload();
-          showShiftCoverMessage(context, message);
+          if (widget.embedded) {
+            setState(() => _notice = message);
+          } else {
+            showShiftCoverMessage(context, message);
+          }
         }
       }
     }
@@ -132,6 +137,22 @@ class _WorkerSwapsScreenState extends ConsumerState<WorkerSwapsScreen> {
               ? const EdgeInsets.all(16)
               : navBandScrollPadding(context, base: const EdgeInsets.all(16)),
           children: [
+            if (_notice != null)
+              Semantics(
+                liveRegion: true,
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    _notice!,
+                    style: TextStyle(color: colors.textPrimary),
+                  ),
+                  trailing: IconButton(
+                    tooltip: 'Dismiss',
+                    icon: const Icon(HugeIconsStroke.cancel01),
+                    onPressed: () => setState(() => _notice = null),
+                  ),
+                ),
+              ),
             if (mineAsync.hasError)
               ShiftCoverRetry(
                 key: const ValueKey('cover-offers-retry'),
@@ -180,6 +201,14 @@ class _WorkerSwapsScreenState extends ConsumerState<WorkerSwapsScreen> {
                     .whereType<Map<String, dynamic>>()
                     .map(ShiftCover.fromJson)
                     .toList();
+                if (swaps.isEmpty && widget.embedded && offers.isNotEmpty) {
+                  return [
+                    Text(
+                      'No open swap requests',
+                      style: TextStyle(color: colors.textSecondary),
+                    ),
+                  ];
+                }
                 if (swaps.isEmpty) return [_Empty(colors: colors)];
                 return [
                   for (final cover in swaps)

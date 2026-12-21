@@ -1132,7 +1132,7 @@ DemoReply? workHandler(DemoCall call) {
     if (call.query['workplace'] != job.id) {
       return DemoReply.error(403, 'Select a workplace.');
     }
-    final members = [...job.team, ('Esi Boateng', 'STAFF', '')];
+    final members = [...job.team, ('Esi Boateng', 'Staff', '')];
     if (get && path == roster) {
       return DemoReply.ok({
         'success': true,

@@ -222,6 +222,30 @@ void main() {
     expect(find.byKey(claim), findsNothing);
   });
 
+  testWidgets('embedded offer feedback stays inside Team above navigation', (
+    tester,
+  ) async {
+    final server = _Server()..open = [_swap()];
+    await _pump(tester, server, const WorkerSwapsScreen(embedded: true));
+    server.onPost = () {
+      server.open = [];
+      server.mine = [_swap(claimer: 'kofi')];
+      return {'success': true, 'swap': _swap(claimer: 'kofi')};
+    };
+    await tester.tap(find.byKey(claim));
+    await _settle(tester);
+    await tester.tap(find.text('Offer to cover'));
+    await _settle(tester);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(
+      find.text('Offer sent. Waiting for a manager to approve.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byTooltip('Dismiss'));
+    await _settle(tester);
+    expect(find.text('Waiting for a manager to approve'), findsOneWidget);
+  });
+
   testWidgets('a refusal is explained and the list is read again', (
     tester,
   ) async {
