@@ -944,6 +944,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       // ?category=<wire> opens the marketplace on that category (home
       // cards, notifications).
       builder: (_, state) => MarketplaceHomeScreen(
+        categoriesInNavigation: true,
         initialCategory: state.uri.queryParameters['category'],
       ),
     ),

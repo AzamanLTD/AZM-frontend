@@ -21,6 +21,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/marketplace/shop/shop_fit_notes.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -326,6 +327,17 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                               ),
                             ),
                           ],
+                          if (_groups.any(
+                            (g) => RegExp(
+                              r'\b(size|sizing|fit|waist|length)\b',
+                              caseSensitive: false,
+                            ).hasMatch(g.name),
+                          ))
+                            TextButton.icon(
+                              onPressed: () => showShopFitNotes(context),
+                              icon: const Icon(HugeIconsStroke.settings02),
+                              label: const Text('My fit notes'),
+                            ),
                           for (final g in _groups) ...[
                             const SizedBox(height: AzSpace.xl),
                             _OptionGroup(

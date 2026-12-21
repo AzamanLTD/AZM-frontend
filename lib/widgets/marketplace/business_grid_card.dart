@@ -163,6 +163,12 @@ Widget _maybeHero({
 String businessGridSubtitle(BusinessProfile business, {required bool follows}) {
   if (follows) return 'Following';
   final products = business.products;
+  // The search payload may only include a sample. The facts row already
+  // shows the complete inventory count when supplied by the store.
+  if ((business.category == 'RETAIL' || business.category == 'TECHNOLOGY') &&
+      business.cardFacts?.itemCount != null) {
+    return 'Browse shelves';
+  }
   switch (business.category) {
     case 'FOOD_BEVERAGE':
       return products.isNotEmpty

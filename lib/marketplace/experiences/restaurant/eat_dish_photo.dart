@@ -52,6 +52,7 @@ class EatDishPicture extends StatelessWidget {
     required this.colors,
     required this.height,
     this.greyed = false,
+    this.photoFit = BoxFit.cover,
   });
 
   final BusinessProduct product;
@@ -61,6 +62,7 @@ class EatDishPicture extends StatelessWidget {
   final AzamanColors colors;
   final double height;
   final bool greyed;
+  final BoxFit photoFit;
 
   @override
   Widget build(BuildContext context) {
@@ -89,7 +91,7 @@ class EatDishPicture extends StatelessWidget {
         ),
       );
     } else {
-      picture = AzamanNetworkImage(imageUrl: url, fit: BoxFit.cover);
+      picture = AzamanNetworkImage(imageUrl: url, fit: photoFit);
     }
     return greyed
         ? ColorFiltered(colorFilter: eatGreyscale, child: picture)

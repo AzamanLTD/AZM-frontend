@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/print_field.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -455,7 +456,12 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                         color: tone.upperFill,
                       ),
                     ),
-                    Expanded(child: ColoredBox(color: tone.lowerFill)),
+                    Expanded(
+                      child: ColoredBox(
+                        color: tone.lowerFill,
+                        child: const PrintField(child: SizedBox.expand()),
+                      ),
+                    ),
                   ],
                 ),
               ),

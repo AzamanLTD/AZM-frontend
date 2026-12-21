@@ -243,6 +243,44 @@ Future<void> _tap(WidgetTester tester, String key) async {
 }
 
 void main() {
+  testWidgets(
+    'a merchant photo keeps its frame and cutouts stand on the table',
+    (tester) async {
+      Future<void> serve(Map<String, dynamic> media) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Center(
+                child: EatPlate(
+                  product: BusinessProduct.fromJson({..._sobolo, ...media}),
+                  icon: Icons.local_drink,
+                  colors: ThemeProvider.getColors(AzamanTheme.light),
+                  diameter: 160,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      await serve({
+        'imageUrls': ['https://example.org/drink.jpg'],
+      });
+      expect(
+        find.byKey(const ValueKey('serve-merchant-photo')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('serve-table-base')), findsNothing);
+      await serve({
+        'imageUrls': ['https://example.org/drink.jpg'],
+        'media': {'cutoutUrl': 'https://example.org/drink.png'},
+      });
+      expect(find.byKey(const ValueKey('serve-merchant-photo')), findsNothing);
+      expect(find.byKey(const ValueKey('serve-table-base')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   group('EatPlateChoice', () {
     final dish = RestaurantDish.fromJson(_jollof);
 

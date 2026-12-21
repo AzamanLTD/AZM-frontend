@@ -96,8 +96,7 @@ const String kBalanceCardVariantPrefKey = 'azaman_balance_card_variant';
 /// card-driven identity.
 const String kLegacyAccentPrefKey = 'azaman_accent';
 
-/// Parses a persisted value, tolerating legacy/corrupt entries. The fresh
-/// install default is BLUE.
+/// Decode saved colours. Unknown legacy values retain the old blue fallback.
 BalanceCardVariant balanceCardVariantFromStorage(Object? raw) {
   final s = raw?.toString();
   for (final v in BalanceCardVariant.values) {

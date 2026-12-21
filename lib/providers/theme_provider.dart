@@ -195,7 +195,7 @@ class ThemeProvider with ChangeNotifier {
   /// there is no independent accent choice any more. Persisted under its own
   /// key ([kBalanceCardVariantPrefKey]) so it can never be confused with the
   /// retired [kLegacyAccentPrefKey].
-  BalanceCardVariant _cardVariant = BalanceCardVariant.blue;
+  BalanceCardVariant _cardVariant = BalanceCardVariant.compass;
 
   /// The wallet's material. It changes only the pouch, never the accent.
   WalletMaterial _walletMaterial = WalletMaterial.carbonLeather;
@@ -256,11 +256,11 @@ class ThemeProvider with ChangeNotifier {
       // Present but out of range (corrupt value): fall back to the default.
       _currentTheme = AzamanTheme.dark;
     }
-    // THE BRAND IDENTITY: the applied balance card. A missing value means a
-    // fresh install (or a pre-card install) and defaults to BLUE.
-    _cardVariant = balanceCardVariantFromStorage(
-      prefs.getString(kBalanceCardVariantPrefKey),
-    );
+    // Only unconfigured wallets start with Compass. Keep every saved colour.
+    final savedCard = prefs.getString(kBalanceCardVariantPrefKey);
+    _cardVariant = savedCard == null
+        ? BalanceCardVariant.compass
+        : balanceCardVariantFromStorage(savedCard);
     // New key, nothing to migrate: a missing value is the original pouch.
     _walletMaterial = walletMaterialFromStorage(
       prefs.getString(kWalletMaterialPrefKey),

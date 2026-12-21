@@ -1358,7 +1358,7 @@ class _ServingTableState extends State<_ServingTable> {
           child: Transform.scale(
             scale: 1 - 0.36 * away,
             child: Transform.rotate(
-              angle: widget.tier == AzTier.full ? d * 0.5 : 0,
+              angle: widget.tier == AzTier.full ? d * 0.08 : 0,
               child: child,
             ),
           ),
@@ -1418,41 +1418,78 @@ class EatPlate extends StatelessWidget {
   final double diameter;
   final bool greyed;
 
-  static const Color _ceramic = Color(0xFFF8F5EF);
-  static const Color _ceramicLine = Color(0x2615181C);
-
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: diameter,
-      height: diameter,
-      padding: EdgeInsets.all(diameter * 0.085),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: _ceramic,
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0x40000000),
-            blurRadius: diameter * 0.09,
-            offset: Offset(0, diameter * 0.05),
-          ),
+    final photo = eatPhotoOf(product);
+    // Keep the merchant's composition intact. A rectangular photo already
+    // includes its surroundings and should never be cut into a second plate.
+    final framed = photo.url != null && !photo.cutout;
+    final picture = EatDishPicture(
+      product: product,
+      icon: icon,
+      colors: colors,
+      height: diameter * .88,
+      greyed: greyed,
+      photoFit: BoxFit.contain,
+    );
+    final radius = BorderRadius.circular(diameter * .13);
+    return SizedBox.square(
+      dimension: diameter,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (framed)
+            Container(
+              key: const ValueKey('serve-merchant-photo'),
+              padding: EdgeInsets.all(diameter * .024),
+              decoration: BoxDecoration(
+                color: colors.surface,
+                borderRadius: radius,
+                border: Border.all(color: colors.border),
+              ),
+              child: ClipRRect(
+                borderRadius: radius * .83,
+                child: SizedBox.expand(child: picture),
+              ),
+            )
+          else ...[
+            // A low ceramic base in perspective. The item stays upright,
+            // including bottled drinks and boxes with a transparent cut-out.
+            Positioned(
+              bottom: diameter * .065,
+              width: diameter * .94,
+              height: diameter * .33,
+              child: DecoratedBox(
+                key: const ValueKey('serve-table-base'),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8F5EF),
+                  borderRadius: BorderRadius.all(
+                    Radius.elliptical(diameter * .47, diameter * .165),
+                  ),
+                  border: Border.all(color: const Color(0x2615181C)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: const Color(0xFFCBC5BA),
+                      offset: Offset(0, diameter * .025),
+                    ),
+                    BoxShadow(
+                      color: const Color(0x33000000),
+                      offset: Offset(0, diameter * .055),
+                      blurRadius: diameter * .07,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              top: 0,
+              bottom: diameter * .16,
+              left: diameter * .06,
+              right: diameter * .06,
+              child: ClipRRect(borderRadius: radius, child: picture),
+            ),
+          ],
         ],
-      ),
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: _ceramicLine),
-        ),
-        child: ClipOval(
-          child: EatDishPicture(
-            product: product,
-            icon: icon,
-            colors: colors,
-            height: diameter * 0.83,
-            greyed: greyed,
-          ),
-        ),
       ),
     );
   }

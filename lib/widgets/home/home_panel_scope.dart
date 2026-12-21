@@ -128,7 +128,7 @@ const Color kHomeLowerInk = Color(0xFF15181C);
 /// The colour set used inside the panel: the app's own colours for the
 /// mode, with the page surfaces re-based on [homePanelFill].
 AzamanColors homePanelColors(ThemeProvider theme) {
-  final base = theme.colors;
+  final base = ThemeProvider.getColors(theme.currentTheme);
   final key = (base.isDark, theme.cardVariant);
   final cached = _panelCache;
   if (cached != null && cached.$1 == key) return cached.$2;

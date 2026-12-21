@@ -27,6 +27,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/print_field.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
@@ -269,7 +270,10 @@ class AzTwoToneFrame extends ConsumerWidget {
           sliver: SliverMainAxisGroup(
             slivers: [
               SliverToBoxAdapter(
-                child: _onLower(tone, Builder(builder: (c) => lower(c, tone))),
+                child: _onLower(
+                  tone,
+                  PrintField(child: Builder(builder: (c) => lower(c, tone))),
+                ),
               ),
               SliverPadding(
                 key: const ValueKey('two_tone_nav_clearance'),
