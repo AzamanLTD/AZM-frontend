@@ -148,6 +148,8 @@ class SeatStagePainter extends CustomPainter {
     required this.yawDeg,
     required this.frame,
     required this.priceFor,
+    this.planHeight,
+    this.planOffset = 0,
     this.curve = Curves.easeInOutCubic,
   }) : super(repaint: morph);
 
@@ -164,6 +166,8 @@ class SeatStagePainter extends CustomPainter {
   final ui.Image? frame;
   final String Function(String seatId) priceFor;
   final Curve curve;
+  final double? planHeight;
+  final double planOffset;
 
   static final Map<String, TextPainter> _labels = {};
 
@@ -173,7 +177,13 @@ class SeatStagePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final e = _e;
     final seats = placeSeats(layout, body);
-    final plan = SeatStagePlan(body: body, seats: seats, size: size);
+    final plan = SeatStagePlan(
+      body: body,
+      seats: seats,
+      size: size,
+      planHeight: planHeight,
+      planOffset: planOffset,
+    );
     final cam = plan.cameraAt(e, yawDeg);
 
     final underAlpha = frame == null ? 1.0 : 1 - _smooth(0.5, 0.92, e);
@@ -661,6 +671,50 @@ class SeatStagePainter extends CustomPainter {
             ..color = palette.held.withValues(alpha: topAlpha),
         );
       }
+      // The arm pads and piped backrest belong to the flat map only.
+      // Fade these at the same rate as its labels, before the camera turns.
+      if (!s.isDriver && !s.isCrew) {
+        final seat = outline.getBounds();
+        final w = seat.width, h = seat.height;
+        final edge = Color.lerp(
+          base,
+          look == Seat3dLook.selected ? palette.onAccent : palette.label,
+          .33,
+        )!.withValues(alpha: topAlpha);
+        final pad = Paint()..color = edge;
+        final seam = Paint()
+          ..color = base.withValues(alpha: topAlpha * .85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1
+          ..strokeCap = StrokeCap.round;
+        for (final x in [seat.left, seat.right]) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromCenter(
+                center: Offset(x, seat.top + h * .56),
+                width: w * .105,
+                height: h * .52,
+              ),
+              Radius.circular(w * .052),
+            ),
+            pad,
+          );
+        }
+        final backrest = Rect.fromCenter(
+          center: Offset(seat.center.dx, seat.bottom - h * .078),
+          width: w * .86,
+          height: h * .18,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(backrest, Radius.circular(h * .085)),
+          pad,
+        );
+        canvas.drawLine(
+          backrest.centerLeft + Offset(w * .15, 0),
+          backrest.centerRight - Offset(w * .15, 0),
+          seam,
+        );
+      }
       _planMarks(canvas, cam, s, look, cushion, sz, topAlpha, plan);
     }
 
@@ -719,6 +773,13 @@ class SeatStagePainter extends CustomPainter {
           palette.label.withValues(alpha: 0.7 * alpha),
           weight: FontWeight.w600,
         );
+        // Keep the seat number readable on densely packed coach plans.
+        final height = sz.x * plan.ppmTop;
+        final width = sz.y * plan.ppmTop * plan.across;
+        if (height < 42 || t2.width > width - 5 || price == '\u2014') {
+          t1.paint(canvas, c - Offset(t1.width / 2, t1.height / 2));
+          break;
+        }
         final h = t1.height + t2.height - 2;
         t1.paint(canvas, c + Offset(-t1.width / 2, -h / 2));
         t2.paint(canvas, c + Offset(-t2.width / 2, -h / 2 + t1.height - 2));
@@ -730,7 +791,7 @@ class SeatStagePainter extends CustomPainter {
           ..lineTo(c.dx + 7, c.dy - 12);
         // A check above the number.
         canvas.drawPath(
-          tick.shift(const Offset(0, 4)),
+          tick.shift(const Offset(0, 1)),
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2.6
@@ -744,7 +805,7 @@ class SeatStagePainter extends CustomPainter {
           palette.onAccent.withValues(alpha: alpha),
           weight: FontWeight.w800,
         );
-        t.paint(canvas, c + Offset(-t.width / 2, 7));
+        t.paint(canvas, c + Offset(-t.width / 2, 0));
       case Seat3dLook.taken:
       case Seat3dLook.blocked:
         final p = Paint()
@@ -1014,6 +1075,8 @@ class SeatStagePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(SeatStagePainter old) =>
+      old.planHeight != planHeight ||
+      old.planOffset != planOffset ||
       old.yawDeg != yawDeg ||
       old.frame != frame ||
       old.selected != selected ||

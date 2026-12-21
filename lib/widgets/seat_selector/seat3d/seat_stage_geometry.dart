@@ -96,13 +96,18 @@ class SeatStagePlan {
     required List<Seat3dSeat> seats,
     required Size size,
     double minPitchPx = 48,
+    double? planHeight,
+    double planOffset = 0,
   }) {
     const padH = 16.0;
     const padTop = 30.0;
     const padBottom = 14.0;
     final len = body.outerLength;
     final wid = body.outerWidth;
-    final availH = math.max(size.height - padTop - padBottom, 40.0);
+    // Only the flat deck extends beyond the viewport. During the tilt its
+    // scrolled centre converges to the centre of the visible 3D stage.
+    final height = planHeight ?? size.height;
+    final availH = math.max(height - padTop - padBottom, 40.0);
     final availW = math.max(size.width - 2 * padH, 40.0);
     final ppmTop = math.min(availH / len, availW / wid);
 
@@ -152,7 +157,7 @@ class SeatStagePlan {
       pitchYPx: pitchY * ppmTop * across,
       // The nose sits near the top: shift the plan down by half the spare
       // top padding difference so the FRONT label has room.
-      topShift: (padTop - padBottom) / 2,
+      topShift: (padTop - padBottom + height - size.height) / 2 - planOffset,
     );
   }
 
@@ -175,6 +180,20 @@ class SeatStagePlan {
   final double pitchXPx;
   final double pitchYPx;
   final double topShift;
+
+  static double deckHeight(
+    Seat3dBody body,
+    List<Seat3dSeat> seats,
+    Size viewport,
+  ) {
+    final rows = seats.where((s) => s.isBookable).map((s) => s.x);
+    final pitch = _pitch(rows, fallback: body.outerLength / 4);
+    // Reserve enough space to show the cushion, fare and armrests.
+    return math.max(
+      viewport.height,
+      (body.outerLength * 60 / pitch).ceilToDouble() + 44,
+    );
+  }
 
   static double _pitch(Iterable<double> values, {required double fallback}) {
     final v = values.map((e) => (e * 1000).round() / 1000).toSet().toList()

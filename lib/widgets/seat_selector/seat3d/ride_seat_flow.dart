@@ -15,7 +15,7 @@
 //
 // Both steps read and write ONE [SeatSelectorController], so the screen's hold
 // and booking flow hear about a seat exactly as before. A vehicle with no body
-// in the catalogue (a coach) keeps the classic top-view selector, unchanged.
+// in the catalogue keeps the classic top-view selector, unchanged.
 //
 // Effects (plan U.4): Full tilts and turns with inertia; Lite tilts faster and
 // turns by drag without inertia; Still (reduced motion) cuts straight to the
@@ -128,6 +128,7 @@ class _RideSeatFlowState extends State<RideSeatFlow>
   bool _disposed = false;
   double _yaw = seat3dOpeningYawDeg - 360;
   Size _stage = Size.zero;
+  double _deckOffset = 0;
   Set<String> _reported = const {};
   String _layoutSig = '';
   List<Seat3dSeat> _seats = const [];
@@ -420,7 +421,13 @@ class _RideSeatFlowState extends State<RideSeatFlow>
     return LayoutBuilder(
       builder: (context, c) {
         _stage = Size(c.maxWidth, c.maxHeight);
-        final plan = SeatStagePlan(body: body, seats: _seats, size: _stage);
+        final height = SeatStagePlan.deckHeight(body, _seats, _stage);
+        final offset = _deckOffset.clamp(0.0, height - _stage.height);
+        final plan = SeatStagePlan(
+          body: body,
+          seats: _seats,
+          size: Size(_stage.width, height),
+        );
         final want = frameForYaw(_yaw, body, stride: _stride);
         final shown = _shownFrame(want);
         // Seats follow the frame on show, so they never drift off the body.
@@ -430,7 +437,7 @@ class _RideSeatFlowState extends State<RideSeatFlow>
           yaw3 = fy + 360 * ((_yaw - fy) / 360).round();
         }
         final free = _seats.where((s) => s.isBookable && s.slot.isTappable);
-        return GestureDetector(
+        final surface = GestureDetector(
           key: const ValueKey('seat3d-surface'),
           behavior: HitTestBehavior.opaque,
           onHorizontalDragUpdate: _canDrag ? _onDragUpdate : null,
@@ -449,6 +456,8 @@ class _RideSeatFlowState extends State<RideSeatFlow>
                       child: CustomPaint(
                         key: const ValueKey('seat-stage-paint'),
                         painter: SeatStagePainter(
+                          planHeight: height,
+                          planOffset: atTop ? 0 : offset,
                           body: body,
                           layout: widget.layout,
                           selected: selected,
@@ -468,6 +477,12 @@ class _RideSeatFlowState extends State<RideSeatFlow>
               ],
             ),
           ),
+        );
+        if (!atTop || height <= _stage.height) return ClipRect(child: surface);
+        return _ScrollingDeck(
+          initial: offset,
+          onScroll: (value) => _deckOffset = value,
+          child: SizedBox(height: height, width: _stage.width, child: surface),
         );
       },
     );
@@ -500,6 +515,43 @@ class _RideSeatFlowState extends State<RideSeatFlow>
 }
 
 // ── pieces around the stage ─────────────────────────────────────────────────
+
+class _ScrollingDeck extends StatefulWidget {
+  const _ScrollingDeck({
+    required this.initial,
+    required this.onScroll,
+    required this.child,
+  });
+  final double initial;
+  final ValueChanged<double> onScroll;
+  final Widget child;
+  @override
+  State<_ScrollingDeck> createState() => _ScrollingDeckState();
+}
+
+class _ScrollingDeckState extends State<_ScrollingDeck> {
+  late final _controller = ScrollController(
+    initialScrollOffset: widget.initial,
+    keepScrollOffset: false,
+  )..addListener(_remember);
+  void _remember() => widget.onScroll(_controller.offset);
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scrollbar(
+    controller: _controller,
+    child: SingleChildScrollView(
+      key: const ValueKey('seat-deck-scroll'),
+      controller: _controller,
+      physics: const ClampingScrollPhysics(),
+      child: widget.child,
+    ),
+  );
+}
 
 class _Header extends StatelessWidget {
   const _Header({
@@ -614,7 +666,7 @@ class _Legend extends StatelessWidget {
         ),
       ],
     );
-    final x = Icon(Icons.close_rounded, size: 12, color: Colors.white);
+    const x = Icon(Icons.close_rounded, size: 12, color: Colors.white);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
       child: Column(

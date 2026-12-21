@@ -1,0 +1,30 @@
+{
+  "name": "coach_intercity",
+  "kind": "seat_turntable",
+  "frames": 36,
+  "width": 528,
+  "height": 396,
+  "pattern": "coach_intercity_{frame:04d}.webp",
+  "degrees_per_frame": 10.0,
+  "rotation": "yaw counter-clockwise seen from above; frame 0 faces screen right",
+  "projection": "orthographic; car frame +x forward, +y left, +z up, origin on the ground under the body centre",
+  "elevation_deg": 46.0,
+  "world_units_across_width": 13.9036,
+  "image_centre_height_m": 1.1904,
+  "length_m": 12.2,
+  "width_m": 2.72,
+  "height_m": 3.72,
+  "cabin_x_m": [
+    -5.937,
+    5.92
+  ],
+  "cabin_y_m": [
+    -1.226,
+    1.226
+  ],
+  "cabin_floor_z_m": 1.45,
+  "belt_z_m": 1.54,
+  "engine": "BLENDER_EEVEE",
+  "samples": 24,
+  "alpha": "straight, transparent background"
+}

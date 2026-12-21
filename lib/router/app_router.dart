@@ -935,8 +935,15 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: '/marketplace/transit/:tripId/seats',
       name: AzRouteNames.transitSeatSelection,
-      builder: (context, state) =>
-          TransitSeatSelectionScreen(tripId: state.pathParameters['tripId']!),
+      builder: (context, state) {
+        // Replacing a departure in the same browser tab must discard the
+        // previous seat controller and any passenger details.
+        final tripId = state.pathParameters['tripId']!;
+        return TransitSeatSelectionScreen(
+          key: ValueKey(tripId),
+          tripId: tripId,
+        );
+      },
     ),
     GoRoute(
       path: '/business-market',

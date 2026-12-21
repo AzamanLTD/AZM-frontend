@@ -25,6 +25,7 @@ import 'package:azaman/marketplace/experiences/transit/transit_experience.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
@@ -206,8 +207,12 @@ Future<(_FakeService, _ServerHold)> _pump(
   TransitPaymentQuote? quote,
   bool dark = false,
   bool launch = false,
+  BalanceCardVariant? savedCard,
 }) async {
-  SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
+  SharedPreferences.setMockInitialValues({
+    'azaman_theme': dark ? 1 : 0,
+    if (savedCard != null) kBalanceCardVariantPrefKey: savedCard.storageValue,
+  });
   tester.view
     ..physicalSize = const Size(360, 780) * 3.0
     ..devicePixelRatio = 3.0;
@@ -411,7 +416,9 @@ void main() {
   for (final dark in [false, true]) {
     final name = 'seat_cedi_${dark ? 'dark' : 'light'}';
     testWidgets('ride $name capture', (tester) async {
-      await _pump(tester, dark: dark);
+      // These legacy booking captures represent the saved Blue theme.
+      // Functional tests above still exercise the current install default.
+      await _pump(tester, dark: dark, savedCard: BalanceCardVariant.blue);
       await _pick(tester, '1A');
       await _pick(tester, '1B');
       await expectLater(

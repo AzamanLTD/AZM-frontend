@@ -1,0 +1,30 @@
+{
+  "name": "van_urvan",
+  "kind": "seat_turntable",
+  "frames": 36,
+  "width": 384,
+  "height": 288,
+  "pattern": "van_urvan_{frame:04d}.webp",
+  "degrees_per_frame": 10.0,
+  "rotation": "yaw counter-clockwise seen from above; frame 0 faces screen right",
+  "projection": "orthographic; car frame +x forward, +y left, +z up, origin on the ground under the body centre",
+  "elevation_deg": 46.0,
+  "world_units_across_width": 6.585,
+  "image_centre_height_m": 0.7312,
+  "length_m": 5.308,
+  "width_m": 1.97,
+  "height_m": 2.285,
+  "cabin_x_m": [
+    -2.585,
+    2.586
+  ],
+  "cabin_y_m": [
+    -0.874,
+    0.874
+  ],
+  "cabin_floor_z_m": 0.45,
+  "belt_z_m": 0.56,
+  "engine": "BLENDER_EEVEE",
+  "samples": 24,
+  "alpha": "straight, transparent background"
+}

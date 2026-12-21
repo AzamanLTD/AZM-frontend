@@ -228,14 +228,14 @@ class Seat3dCatalogue {
   }) {
     if (bodies.isEmpty || passengerSeats <= 0) return null;
     final real = azRealVehicleFor(make: make, model: model);
-    if (real != null) {
-      final md = _squash(real.model);
+    // Some seat bodies ship before their matching list illustrations.
+    final md = _squash(real?.model ?? model ?? '');
+    if (md.isNotEmpty) {
       for (final b in bodies) {
         if (b.models.any((m) => md.contains(_squash(m)))) return b;
       }
-      // A real model we have no body for (a coach): top view only, never a
-      // different vehicle's body.
-      return null;
+      // A recognised model must never borrow another vehicle's body.
+      if (real != null) return null;
     }
     // Some model the catalogue does not know: only the seat count is known.
     Seat3dBody? best;

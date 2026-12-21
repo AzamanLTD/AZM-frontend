@@ -85,6 +85,8 @@ void main() {
         'van_h1',
         'van_sprinter',
         'mpv_voxy',
+        'van_urvan',
+        'coach_intercity',
       ]),
     );
     for (final b in catalogue.bodies) {
@@ -103,8 +105,34 @@ void main() {
           seats: placeSeats(layout, b),
           size: size,
         );
+        final seats = placeSeats(layout, b);
+        final height = SeatStagePlan.deckHeight(b, seats, size);
+        final deck = SeatStagePlan(
+          body: b,
+          seats: seats,
+          size: Size(size.width, height),
+        );
+        final offset = height - size.height;
+        final tilted = SeatStagePlan(
+          body: b,
+          seats: seats,
+          size: size,
+          planHeight: height,
+          planOffset: offset,
+        );
+        for (final s in seats) {
+          // The first moving frame starts exactly at the scrolled seat.
+          expect(
+            tilted.cellFor(s).center.dy,
+            closeTo(deck.cellFor(s).center.dy - offset, .001),
+          );
+        }
         for (var i = 0; i < b.frames; i++) {
-          final cam = plan.cameraAt(1, i * 360.0 / b.frames);
+          final yaw = i * 360.0 / b.frames;
+          final cam = plan.cameraAt(1, yaw);
+          final finalCamera = tilted.cameraAt(1, yaw);
+          expect(finalCamera.pxPerMetre, cam.pxPerMetre);
+          expect(finalCamera.shiftY, 0);
           for (final face in b.shell) {
             for (final (x, y, z) in face.vertices) {
               final pt = cam.project(x, y, z);
@@ -527,6 +555,33 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
       }
     }
+
+    testWidgets(
+      'A tall deck scrolls to the rear and restores the row after 3D',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(390, 350));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final result = await pump(
+          tester,
+          tripId: 'demo-trip-14',
+          body: _catalogue.bodies[2],
+        );
+        final scroll = find.byKey(const ValueKey('seat-deck-scroll'));
+        final seat = find.byKey(const ValueKey('seat-pick-4B'));
+        expect(tester.getSize(seat).height, greaterThanOrEqualTo(58));
+        expect(seat.hitTestable(), findsNothing);
+        await tester.drag(scroll, const Offset(0, -410));
+        await settle(tester);
+        final y = tester.getCenter(seat).dy;
+        await tester.tap(seat);
+        await settle(tester);
+        expect(result.controller.selectedSeats, {'4B'});
+        expect(scroll, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('seat-change')));
+        await settle(tester);
+        expect(tester.getCenter(seat).dy, closeTo(y, 1));
+      },
+    );
 
     testWidgets('opens on the plan: seats to tap, a legend, no 3D toggle', (
       tester,
