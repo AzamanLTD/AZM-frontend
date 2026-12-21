@@ -1,3 +1,4 @@
+import 'package:azaman/theme/merchant_identity.dart';
 // =============================================================================
 // Storefront Theme Resolver
 //
@@ -118,7 +119,7 @@ class StorefrontThemeResolver {
       secondary: secondary,
       onSecondary: _getOnColor(secondary),
       error: _parseColor(tokens.danger, const Color(0xFFE15361)),
-      onError: Colors.white,
+      onError: merchantInk(_parseColor(tokens.danger, const Color(0xFFE15361))),
       surface: _parseColor(tokens.surfaceSolid, Colors.white),
       onSurface: _parseColor(tokens.textPrimary, Colors.black87),
     );
@@ -153,7 +154,7 @@ class StorefrontThemeResolver {
   static bool _isDarkColor(Color color) => color.computeLuminance() < 0.5;
 
   static Color _getOnColor(Color bg) {
-    return _isDarkColor(bg) ? Colors.white : Colors.black87;
+    return merchantInk(bg);
   }
 
   static double _parseBorderRadius(String? radius) {

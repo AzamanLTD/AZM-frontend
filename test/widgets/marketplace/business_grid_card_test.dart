@@ -41,6 +41,7 @@ http.Response _json(int status, Map<String, dynamic> body) => http.Response(
 BusinessProfile _biz(
   int n, {
   String category = 'FOOD_BEVERAGE',
+  String? accent,
   double rating = 0,
   int reviews = 0,
   Map<String, dynamic>? hours,
@@ -48,6 +49,7 @@ BusinessProfile _biz(
   BusinessStoryState? story,
 }) => BusinessProfile(
   storyState: story,
+  brandAccentColor: accent,
   featured: featured,
   id: 'bp-$n',
   bizId: 'BIZ-$n',
@@ -527,6 +529,31 @@ void main() {
       },
     );
 
+    _testCard('uses saved paint and readable ink for missing logos', (
+      tester,
+    ) async {
+      await _pumpWidget(
+        tester,
+        SizedBox(
+          width: 170,
+          height: 320,
+          child: BusinessGridCard(
+            business: _biz(1, accent: '#ffcc00'),
+            shopBuilder: _shop,
+          ),
+        ),
+      );
+      final logo = find.byKey(const ValueKey('business-grid-logo-BIZ-1'));
+      final box = tester.widget<Container>(logo).decoration! as BoxDecoration;
+      expect((box.border! as Border).top.color, const Color(0xffffcc00));
+      expect(
+        tester
+            .widget<Text>(find.descendant(of: logo, matching: find.text('B1')))
+            .style!
+            .color,
+        Colors.black,
+      );
+    });
     _testCard('squircle logo with no glow or shadow', (tester) async {
       await _pumpWidget(
         tester,

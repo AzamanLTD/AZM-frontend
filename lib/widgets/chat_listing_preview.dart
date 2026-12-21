@@ -34,7 +34,17 @@ List<String> _photos(Iterable<String?> urls) => urls
     .toList();
 
 class _Listing {
-  const _Listing(this.title, this.subtitle, this.detail, this.images);
+  const _Listing(
+    this.title,
+    this.subtitle,
+    this.detail,
+    this.images, {
+    this.accent,
+    this.logo,
+    this.name,
+  });
+  final Color? accent;
+  final String? logo, name;
   final String title, subtitle, detail;
   final List<String> images;
 }
@@ -97,6 +107,7 @@ class _ListingState extends ConsumerState<_ListingSheet> {
         trip.operatorName ?? 'Ride',
         'Scheduled for $time GMT\nCheck current seats and fares before booking.',
         _photos([trip.vehicleImageUrl]),
+        accent: RideDeparture.parseOperatorAccent(trip.operatorAccentHex),
       );
     }
     if (roomId != null) {
@@ -119,6 +130,8 @@ class _ListingState extends ConsumerState<_ListingSheet> {
           'Choose dates at the hotel to check the rate and availability.',
         ].join('\n'),
         _photos(room.imageUrls),
+        accent: b.storefrontAccent,
+        logo: b.logoUrl,
       );
     }
     final b = await ref.read(businessServiceProvider).getBusinessByBizId(id);
@@ -134,6 +147,9 @@ class _ListingState extends ConsumerState<_ListingSheet> {
       b.categoryLabel,
       b.description?.trim() ?? '',
       _photos([b.coverImageUrl, b.logoUrl]),
+      accent: b.storefrontAccent,
+      name: b.businessName,
+      logo: b.logoUrl,
     );
   }
 
@@ -177,12 +193,17 @@ class _ListingState extends ConsumerState<_ListingSheet> {
                 ),
               const SizedBox(height: 16),
               if (info != null)
-                Text(
-                  info.subtitle,
-                  style: TextStyle(
-                    color: colors.textSecondary,
-                    fontWeight: FontWeight.w600,
+                _MerchantLabel(
+                  info.name ?? info.subtitle,
+                  info.accent,
+                  Text(
+                    info.subtitle,
+                    style: TextStyle(
+                      color: colors.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
+                  logo: info.logo,
                 ),
               const SizedBox(height: 6),
               Text(

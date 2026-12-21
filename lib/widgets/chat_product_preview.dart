@@ -1,3 +1,6 @@
+import 'package:azaman/theme/merchant_identity.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_models.dart'
+    show RideDeparture;
 // =============================================================================
 // CHAT PRODUCT PREVIEW — an Azaman product link opened inside the chat.
 //
@@ -281,6 +284,67 @@ class _UnavailableState extends StatelessWidget {
   }
 }
 
+/// Identity comes only from the confirmed listing, never the shared payload.
+class _MerchantLabel extends StatelessWidget {
+  const _MerchantLabel(this.name, this.accent, this.child, {this.logo});
+  final String name;
+  final Color? accent;
+  final Widget child;
+  final String? logo;
+
+  @override
+  Widget build(BuildContext context) {
+    final paint = accent;
+    final url = _photos([logo]).firstOrNull;
+    if (paint == null && url == null) return child;
+    final fill = paint ?? Theme.of(context).colorScheme.surface;
+    final fallback = ColoredBox(
+      color: fill,
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            merchantInitials(name),
+            style: TextStyle(
+              color: merchantInk(fill),
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+      ),
+    );
+    return Row(
+      children: [
+        ExcludeSemantics(
+          child: Container(
+            key: const ValueKey('listing-identity'),
+            width: 40,
+            height: 40,
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(11),
+              child: url == null
+                  ? fallback
+                  : AzamanNetworkImage(
+                      imageUrl: url,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => fallback,
+                      errorWidget: (_, __, ___) => fallback,
+                    ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: child),
+      ],
+    );
+  }
+}
+
 class _ReadyState extends StatelessWidget {
   const _ReadyState({
     required this.colors,
@@ -320,16 +384,21 @@ class _ReadyState extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 16),
-        Text(
-          business.businessName.toUpperCase(),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: colors.textTertiary,
-            fontSize: 10,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.7,
+        _MerchantLabel(
+          business.businessName,
+          business.storefrontAccent,
+          Text(
+            business.businessName.toUpperCase(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: colors.textTertiary,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.7,
+            ),
           ),
+          logo: business.logoUrl,
         ),
         const SizedBox(height: 6),
         Text(

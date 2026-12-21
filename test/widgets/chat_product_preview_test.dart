@@ -42,6 +42,7 @@ BusinessProfile _business({bool suspended = false}) =>
       'id': 'biz-1',
       'bizId': 'BIZ-SHOP01',
       'businessName': 'Kwame Phones',
+      'brandAccentColor': '#ffcc00',
       'category': 'RETAIL',
       'isSuspended': suspended,
       'kybStatus': 'VERIFIED',
@@ -150,6 +151,8 @@ void main() {
 
       // The product is shown, not the unavailable state.
       expect(find.text('Tecno Spark 20'), findsOneWidget);
+      expect(find.byKey(const ValueKey('listing-identity')), findsOneWidget);
+      expect(tester.widget<Text>(find.text('KP')).style!.color, Colors.black);
       expect(find.text('This item isn’t available'), findsNothing);
       expect(find.text('Open in store'), findsOneWidget);
       expect(result(), isNull); // not resolved while the sheet is still open

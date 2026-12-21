@@ -1,3 +1,4 @@
+import 'package:azaman/theme/merchant_identity.dart';
 // =============================================================================
 // AZAMAN — MARKETPLACE GRID CARDS (owner reference, Dec 2026)
 //
@@ -428,16 +429,20 @@ class _Logo extends StatelessWidget {
         ? size / 2
         : size * kBusinessAvatarCornerRatio;
     final initials = _initialsOf(business.businessName);
+    final accent = business.storefrontAccent;
     final placeholder = DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            cat.color,
-            Color.lerp(cat.color, const Color(0xFF000000), 0.4)!,
-          ],
-        ),
+        color: accent,
+        gradient: accent == null
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  cat.color,
+                  Color.lerp(cat.color, const Color(0xFF000000), 0.4)!,
+                ],
+              )
+            : null,
       ),
       child: Center(
         child: Text(
@@ -445,7 +450,7 @@ class _Logo extends StatelessWidget {
           style: TextStyle(
             fontSize: size * 0.38,
             fontWeight: FontWeight.w800,
-            color: const Color(0xFFFFFFFF),
+            color: accent == null ? Colors.white : merchantInk(accent),
             letterSpacing: -0.5,
           ),
         ),
@@ -461,7 +466,7 @@ class _Logo extends StatelessWidget {
         color: edge,
         borderRadius: BorderRadius.circular(radius + kGridLogoHairline),
         border: Border.all(
-          color: hasStory ? ringColor : edge,
+          color: hasStory ? ringColor : accent ?? edge,
           width: kGridLogoHairline,
         ),
       ),
