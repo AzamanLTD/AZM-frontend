@@ -1103,8 +1103,11 @@ GoRouter _buildAppRouter() => GoRouter(
     GoRoute(
       path: '/business/:bizId',
       name: AzRouteNames.businessProfile,
-      builder: (_, state) =>
-          BusinessProfileScreen(bizId: state.pathParameters['bizId']!),
+      builder: (_, state) => BusinessProfileScreen(
+        bizId: state.pathParameters['bizId']!,
+        initialProductId: state.uri.queryParameters['product'],
+        initialRoomId: state.uri.queryParameters['room'],
+      ),
     ),
 
     // ── Worker Sub-Portal (Business OS, 2026-07-06) ────────────────────────

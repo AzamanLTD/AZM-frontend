@@ -35,6 +35,9 @@ import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/services/storefront_service.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_book.dart';
+import 'package:azaman/marketplace/shop/shop_product_page.dart';
+import 'package:azaman/marketplace/shop/shop_storefront_render.dart';
+import 'package:azaman/router/pending_deep_link.dart';
 
 http.Response _json(int status, Object body) => http.Response(
   jsonEncode(body),
@@ -69,6 +72,7 @@ class _Client extends ApiClient {
   /// map: an older server's menu with no priceGhs key.
   final Map<String, String?>? menuGhs;
   final requested = <String>[];
+  List<Map<String, dynamic>>? shelves;
 
   /// The `GET /business/:bizId/experience` answer (AZM-backend #448); null
   /// answers 404, as an older server does.
@@ -81,6 +85,12 @@ class _Client extends ApiClient {
     bool requireAuth = true,
   }) async {
     requested.add(endpoint);
+    if (endpoint == '/storefront/biz-1/shelves' && shelves != null) {
+      return _json(200, {
+        'success': true,
+        'data': {'shelves': shelves},
+      });
+    }
     if (endpoint == '/business/BIZ-TEST01/experience') {
       final answer = experience;
       return answer == null
@@ -160,6 +170,7 @@ class _Service extends BusinessService {
 Future<ProviderContainer> _pump(
   WidgetTester tester, {
   required String category,
+  String? sharedProduct,
   List<Map<String, dynamic>>? menu,
   Map<String, String> ghsById = const {},
   Map<String, String?>? menuGhs,
@@ -187,6 +198,7 @@ Future<ProviderContainer> _pump(
       child: MaterialApp(
         home: BusinessProfileScreen(
           bizId: 'BIZ-TEST01',
+          initialProductId: sharedProduct,
           service: _Service(category, client),
         ),
       ),
@@ -196,7 +208,7 @@ Future<ProviderContainer> _pump(
     await tester.pump(const Duration(milliseconds: 50));
   }
   return ProviderScope.containerOf(
-    tester.element(find.byType(BusinessProfileScreen)),
+    tester.element(find.byType(BusinessProfileScreen, skipOffstage: false)),
   );
 }
 
@@ -350,6 +362,141 @@ void main() {
       final deco = box.decoration! as BoxDecoration;
       expect(deco.boxShadow ?? const [], isEmpty);
       container.read(cartProvider.notifier).clearCart();
+    });
+
+    test('chat only routes public listing identifiers into the app', () {
+      expect(
+        marketplaceLocation(
+          Uri.parse(
+            'https://azaman.me/business/BIZ-TEST01?product=p1&unrelated=ignored',
+          ),
+        ),
+        '/business/BIZ-TEST01?product=p1',
+      );
+      for (final url in [
+        'https://example.org/business/BIZ-TEST01',
+        'https://azaman.me/business/register',
+        'https://azaman.me/business/BIZ-TEST01/other',
+      ]) {
+        expect(marketplaceLocation(Uri.parse(url)), isNull);
+      }
+    });
+
+    testWidgets(
+      'merchant placement wins and switching a shelf resets its focus',
+      (tester) async {
+        final one = _product('p1', 'Kente shirt', 30);
+        final two = _product('p2', 'Tote bag', 10);
+        await _pump(
+          tester,
+          category: 'RETAIL',
+          menu: [one, two],
+          onClient: (client) {
+            client.shelves = [
+              {
+                'id': 'first',
+                'name': 'Weekend',
+                'featured': true,
+                'products': [two, one],
+              },
+              {
+                'id': 'next',
+                'name': 'Summer',
+                'products': [one],
+              },
+            ];
+          },
+        );
+        expect(find.byKey(const Key('shop-shelf-first')), findsOneWidget);
+        expect(find.byKey(const Key('shop-walk-aisles')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(RetailCollectionBox),
+            matching: find.text('Tote bag'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Summer'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('shop-shelf-next')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(RetailCollectionBox),
+            matching: find.text('Kente shirt'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byTooltip('Next product'), findsNothing);
+      },
+    );
+
+    testWidgets('swiping the rack browses without changing the bag', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        category: 'RETAIL',
+        menu: [
+          _product('p1', 'Kente shirt', 30),
+          _product('p2', 'Tote bag', 10),
+        ],
+      );
+      expect(find.byType(ShopStorefrontHero), findsNothing);
+      final rack = find.byKey(const Key('shop-product-rack'));
+      await tester.ensureVisible(rack);
+      await tester.pump();
+      await tester.drag(rack, const Offset(-192, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+      expect(container.read(cartProvider).items, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('rack-item-p2')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ShopProductPage), findsOneWidget);
+      expect(container.read(cartProvider).items, isEmpty);
+    });
+
+    testWidgets('sharing a dish opens the right plate without ordering', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        category: 'FOOD_BEVERAGE',
+        menu: [_product('p1', 'Starter', 10), _product('p2', 'Soup', 12)],
+        sharedProduct: 'p2',
+        menuGhs: {'p1': '10.00', 'p2': '12.00'},
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('serve-dish-name'))).data,
+        'Soup',
+      );
+      expect(find.byTooltip('Share dish'), findsOneWidget);
+      expect(container.read(cartProvider).items, isEmpty);
+    });
+
+    testWidgets('a shared item opens its current store listing once', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        category: 'RETAIL',
+        sharedProduct: 'p1',
+        menu: [_product('p1', 'Kente shirt', 30)],
+        menuGhs: {'p1': '450.00'},
+      );
+      final page = tester.widget<ShopProductPage>(find.byType(ShopProductPage));
+      expect(page.product.id, 'p1');
+      expect(page.product.priceGhs, '450.00');
+      Navigator.of(tester.element(find.byType(ShopProductPage))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(ShopProductPage), findsNothing);
+    });
+
+    testWidgets('a removed product link leaves the store usable', (
+      tester,
+    ) async {
+      await _pump(tester, category: 'RETAIL', sharedProduct: 'removed');
+      expect(find.byType(ShopProductPage), findsNothing);
+      expect(find.text('This product is no longer listed.'), findsOneWidget);
     });
 
     testWidgets('a retail store opens onto the shelf, cedi first', (
