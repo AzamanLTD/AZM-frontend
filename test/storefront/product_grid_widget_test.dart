@@ -132,6 +132,32 @@ void main() {
     expect(find.text('Sold out'), findsOneWidget);
   });
 
+  testWidgets('a late pick keeps its position with no page duplicates', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      {
+        'productIds': ['late', 'tee'],
+        'cardStyle': 'compact',
+      },
+      read: (_) async => {
+        'products': _catalogue,
+        'collectionProducts': [
+          _row('late', 'Late pick', soldOut: true),
+          _row('tee', 'Stale name'),
+          _row('other', 'Other section'),
+        ],
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(top(tester, 'late'), lessThan(top(tester, 'tee')));
+    expect(find.text('Sold out'), findsOneWidget);
+    expect(find.text('Everyday cotton tee'), findsOneWidget);
+    expect(find.text('Stale name'), findsNothing);
+    expect(find.text('Other section'), findsNothing);
+  });
+
   testWidgets('feature leads with the first pick, full width', (tester) async {
     await pump(tester, {
       'cardStyle': 'feature',

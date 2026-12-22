@@ -115,6 +115,19 @@ void main() {
         );
         final second = await manager.getDraft();
         hero(second)['subtitle'] = 'Afternoon collection';
+        second.layoutJson.tiles
+            .firstWhere((tile) => tile.widgetType == 'product_grid')
+            .props['productIds'] = [
+          'pick-50',
+          'pick-51',
+          'pick-52',
+          'pick-53',
+          'pick-1',
+        ];
+        final products = storefrontProductsProvider(shop);
+        final initial = await customer.read(products.future);
+        expect(initial['products'], hasLength(50));
+        expect(initial['collectionProducts'], isNull);
         await manager.saveDraft(
           layoutJson: second.layoutJson,
           themeId: second.themeId!,
@@ -141,6 +154,14 @@ void main() {
         ]);
         customer.invalidate(publicPage);
         final after = await customer.read(publicPage.future);
+        customer.invalidate(products);
+        final published = await customer.read(products.future);
+        expect(published['products'], hasLength(50));
+        final extra = published['collectionProducts'] as List;
+        expect(extra, hasLength(1));
+        expect(extra.single['id'], 'pick-50');
+        expect(extra.single['soldOut'], isTrue);
+        expect(extra.single['priceGhs'], isNull);
         return [before!, after!];
       });
       expect(revisions, isNotNull);
