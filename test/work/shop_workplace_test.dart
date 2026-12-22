@@ -43,6 +43,7 @@ Map<String, dynamic> _order(String store) => {
 /// Answers for the store the request names, as the server does.
 class _Stores extends ApiClient {
   bool cashAvailable = true;
+  List? rules = const [];
   bool incomplete = false;
   bool replay = false;
   final calls = <_Call>[];
@@ -62,10 +63,11 @@ class _Stores extends ApiClient {
     return http.Response(
       jsonEncode({
         'success': true,
-        if (endpoint == '/business-os/pos/settlement') ...{
+        if (endpoint == '/business-os/pos/settlement?includeTax=1') ...{
           'available': cashAvailable,
           'currency': 'GHS',
           'methods': ['CASH'],
+          if (rules != null) 'taxRules': rules,
         },
         'orders': [_order(named)],
         'order': endpoint == '/business-os/pos/order'
@@ -176,6 +178,26 @@ Future<void> _frames(WidgetTester tester, [int n = 8]) async {
 }
 
 void main() {
+  test('the till rounds each tax line in pesewas and preserves unknowns', () {
+    const rate = {'type': 'PERCENTAGE', 'value': '2.5'};
+    expect(
+      tillTaxPesewas(5100, [
+        rate,
+        rate,
+        {'type': 'FLAT', 'value': '0.005'},
+      ]),
+      257,
+    );
+    expect(tillTaxPesewas(5100, []), 0);
+    expect(tillTaxPesewas(5100, null), isNull);
+    expect(tillTaxPesewas(5100, [rate, {}]), isNull);
+    expect(
+      tillTaxPesewas(5100, [
+        {'type': 'FLAT', 'value': '-1'},
+      ]),
+      isNull,
+    );
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   const water = TillProduct(
     id: 'p1',
@@ -472,7 +494,7 @@ void main() {
         await _frames(tester);
         expect(find.byKey(const ValueKey('intent-paid')), findsOneWidget);
         expect(api.staff.map((call) => call.path), [
-          '/business-os/pos/settlement',
+          '/business-os/pos/settlement?includeTax=1',
           '/business-os/pos/order',
         ]);
         expect(api.staff.first.store, 'west');
@@ -500,6 +522,46 @@ void main() {
         expect(find.byKey(const ValueKey('tender-azaman')), findsNothing);
       },
     );
+    for (final known in [true, false]) {
+      testWidgets(
+        'cash total and exact cash respect tax availability: $known',
+        (tester) async {
+          final api = _Stores()
+            ..rules = known
+                ? [
+                    {'type': 'PERCENTAGE', 'value': '2.5'},
+                  ]
+                : null;
+          await pump(tester, api, section(_access('west')));
+          await tester.tap(find.byKey(const ValueKey('till-tile-p-west')));
+          await tester.pump();
+          await tester.tap(find.byKey(const ValueKey('till-charge')));
+          await _frames(tester);
+          await tester.tap(find.byKey(const ValueKey('tender-cash')));
+          await _frames(tester);
+          expect(
+            tester
+                .widget<Text>(find.byKey(const ValueKey('tender-total')))
+                .data,
+            ghsText(known ? 2050 : 2000),
+          );
+          expect(
+            find.byKey(const ValueKey('cash-chip-Exact')),
+            known ? findsOneWidget : findsNothing,
+          );
+          await tester.enterText(
+            find.byKey(const ValueKey('cash-given')),
+            '30.001',
+          );
+          await tester.tap(find.byKey(const ValueKey('cash-confirm')));
+          await tester.pump();
+          expect(
+            api.staff.where((c) => c.path.endsWith('/pos/order')),
+            isEmpty,
+          );
+        },
+      );
+    }
     testWidgets('stock and pickups reload for the new store', (tester) async {
       final api = _Stores();
       await pump(tester, api, section(_access('east', {'retail.view'})));
