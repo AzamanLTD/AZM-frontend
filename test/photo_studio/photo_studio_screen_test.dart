@@ -875,6 +875,27 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('shirt alignment can be reversed with one undo', (tester) async {
+    final opened = await openStudio(tester, initialTool: StudioTool.frame);
+    opened.controller.apply(
+      (d) =>
+          d.copyWith(placement: const SubjectPlacement(offset: Offset(.1, .1))),
+    );
+    await tester.pumpAndSettle();
+    final button = find.byKey(const ValueKey('studio-align-shirt'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 150)),
+    );
+    await tester.pumpAndSettle();
+    expect(opened.controller.doc.placement.offset, Offset.zero);
+    await tester.tap(find.byKey(const ValueKey('studio-undo')));
+    await tester.pumpAndSettle();
+    expect(opened.controller.doc.placement.offset, const Offset(.1, .1));
+  });
+
   testWidgets('controls are at least 48 dp to touch', (tester) async {
     await openStudio(tester);
     void big(String key) {
