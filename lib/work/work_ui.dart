@@ -94,8 +94,18 @@ IconData workVerticalIcon(String vertical) {
   }
 }
 
+/// Whether any Ride station can open: trips, the seat counter or the fleet.
+bool _opensRide(StaffAccess a) =>
+    a.canRunTrips ||
+    a.can('transit.counter.sell') ||
+    (a.canAssignVehicles && a.can('transit.fleet.view'));
+
 /// What the Work tab is called for this role (plan F.1): Kitchen or Floor for
 /// Eat, Till for Shop, Front desk for Stay, Trips for Ride, Pumps for Fuel.
+///
+/// Null [access] means the rights are not known yet, and the tab keeps the
+/// name of the line of work. Known rights that open none of its stations read
+/// "Work", so the tab never names a tool the member cannot use.
 String workTabLabel(Workplace? w, {StaffAccess? access}) {
   switch (w?.vertical.toLowerCase()) {
     case 'eat':
@@ -104,19 +114,22 @@ String workTabLabel(Workplace? w, {StaffAccess? access}) {
       if (access != null && access.canViewKitchen && !access.canWaitTables) {
         return 'Kitchen';
       }
+      if (access != null && !access.canWaitTables) return 'Work';
       return 'Floor';
     case 'shop':
       if (access != null && !access.canUseTill) {
         if (access.canViewStock) return 'Stock';
         if (access.canSeeOrders) return 'Pickups';
+        return 'Work';
       }
       return 'Till';
     case 'stay':
-      if (access != null && !access.canRunFrontDesk && access.canKeepRooms) {
-        return 'Rooms';
+      if (access != null && !access.canRunFrontDesk) {
+        return access.canKeepRooms ? 'Rooms' : 'Work';
       }
       return 'Front desk';
     case 'ride':
+      if (access != null && !_opensRide(access)) return 'Work';
       return 'Trips';
     case 'fuel':
       if (access?.permissions.contains('fuel.pumps.attend') == true) {
@@ -137,16 +150,28 @@ IconData workTabIcon(Workplace? w, {StaffAccess? access}) {
       if (access != null && access.canViewKitchen && !access.canWaitTables) {
         return HugeIconsStroke.chefHat;
       }
+      if (access != null && !access.canWaitTables) {
+        return HugeIconsStroke.briefcase01;
+      }
       return HugeIconsStroke.diningTable;
     case 'shop':
       if (access != null && !access.canUseTill) {
         if (access.canViewStock) return HugeIconsStroke.package;
         if (access.canSeeOrders) return HugeIconsStroke.shoppingBag01;
+        return HugeIconsStroke.briefcase01;
       }
       return HugeIconsStroke.cashier;
     case 'stay':
+      if (access != null && !access.canRunFrontDesk) {
+        return access.canKeepRooms
+            ? HugeIconsStroke.bedSingle01
+            : HugeIconsStroke.briefcase01;
+      }
       return HugeIconsStroke.hotel01;
     case 'ride':
+      if (access != null && !_opensRide(access)) {
+        return HugeIconsStroke.briefcase01;
+      }
       return HugeIconsStroke.bus01;
     case 'fuel':
       return HugeIconsStroke.fuelStation;
@@ -437,6 +462,7 @@ class WorkTabBand extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
+    final l10n = MaterialLocalizations.of(context);
     return SizedBox(
       key: const ValueKey('work-tab-band'),
       height: 54,
@@ -451,7 +477,11 @@ class WorkTabBand extends ConsumerWidget {
                 child: Semantics(
                   button: true,
                   selected: i == index,
-                  label: items[i].label,
+                  // The icons carry no text, so the spoken name also says where
+                  // the tab sits: "Floor, Tab 2 of 4".
+                  label:
+                      '${items[i].label}, '
+                      '${l10n.tabLabel(tabIndex: i + 1, tabCount: items.length)}',
                   excludeSemantics: true,
                   onTap: () => onChanged(i),
                   child: Tooltip(
