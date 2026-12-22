@@ -3,6 +3,7 @@
 //
 //   GET    /marketplace/transit/search?from=&to=&date=[&businessProfileId=]
 //   GET    /marketplace/transit/search/days?from=&to=&start=&days=
+//          (the next departure with seats reads the days, then that day)
 //   GET    /marketplace/transit/places?q=
 //   POST   /marketplace/transit/trips/:id/holds      { seatIds }
 //   DELETE /marketplace/transit/holds/:holdId
@@ -67,6 +68,12 @@ class RideHoldRefused implements Exception {
   String toString() => message;
 }
 
+/// The days and the departures kept disagreeing (a trip moved, left or filled
+/// up between the two reads), so no departure can be named as the next one.
+class RideNextChanged implements Exception {
+  const RideNextChanged();
+}
+
 class RideService {
   RideService(this._client);
   final ApiClient _client;
@@ -110,6 +117,56 @@ class RideService {
       for (final d in (body['days'] as List? ?? const []))
         if (d is Map<String, dynamic>) RideDay.fromJson(d),
     ];
+  }
+
+  /// The most days one /search/days answer covers (the server's own limit).
+  static const nextSearchDays = 21;
+
+  /// The soonest departure with seats on [route] (its day is ignored), from
+  /// now to the last day the server can look ahead.
+  ///
+  /// The server picks the first day, so the phone's clock and time zone do not
+  /// matter. The day counts only say where to look: the departure itself comes
+  /// from that day's search. When the two disagree the days are read once more,
+  /// then [RideNextChanged] is thrown rather than naming a later trip as next.
+  Future<RideNext> nextDeparture(RideQuery route) async {
+    for (var read = 0; read < 2; read++) {
+      final next = await _findNext(route);
+      if (next != null) return next;
+    }
+    throw const RideNextChanged();
+  }
+
+  Future<RideNext?> _findNext(RideQuery route) async {
+    final res = await _client.get(
+      '/marketplace/transit/search/days${_query({'from': route.from, 'to': route.to, 'days': '$nextSearchDays', 'businessProfileId': route.businessProfileId})}',
+    );
+    final days = [
+      for (final d in (_decode(res.body)['days'] as List? ?? const []))
+        if (d is Map<String, dynamic>) RideDay.fromJson(d),
+    ];
+    if (days.isEmpty) {
+      throw const FormatException('The server sent no days.');
+    }
+    for (final day in days.where((d) => d.withSeats > 0)) {
+      final key = rideDayKey(day.date);
+      final open = (await search(route.copyWith(day: day.date)))
+          .where(
+            (d) =>
+                d.seats.left > 0 &&
+                !d.seats.soldOut &&
+                rideDayKey(d.departureAt.toUtc()) == key,
+          )
+          .toList();
+      if (open.isEmpty) return null;
+      for (final d in open) {
+        if (ridePlaceIsIn(d.origin, route.from) &&
+            ridePlaceIsIn(d.destination, route.to)) {
+          return RideNext(departure: d, searchedTo: days.last.date);
+        }
+      }
+    }
+    return RideNext(searchedTo: days.last.date);
   }
 
   /// Towns with departures, matching [q].

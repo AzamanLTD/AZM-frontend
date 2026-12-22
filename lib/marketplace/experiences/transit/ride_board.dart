@@ -84,6 +84,14 @@ const _months = [
 String rideDayLabel(DateTime d) =>
     '${_weekdays[d.weekday - 1]} ${d.day} ${_months[d.month - 1]}';
 
+/// "Thu 24 Dec, 06:00 Ghana time". Ghana keeps UTC all year, so this reads the
+/// same on a phone set to any other time zone.
+String rideGhanaTimeText(DateTime t) {
+  final g = t.toUtc();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${rideDayLabel(g)}, ${two(g.hour)}:${two(g.minute)} Ghana time';
+}
+
 // ── THE ROUTE TICKET (upper panel) ───────────────────────────────────────────
 
 /// From, to and the swap, drawn as a ticket stub: two stops joined by a
@@ -1099,6 +1107,7 @@ Future<String?> showRideTownPicker(
   required String title,
   required AzamanColors colors,
   void Function(String, String)? onRoute,
+  void Function(String, String)? onNext,
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -1107,8 +1116,12 @@ Future<String?> showRideTownPicker(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (ctx) =>
-        _TownPicker(title: title, colors: colors, onRoute: onRoute),
+    builder: (ctx) => _TownPicker(
+      title: title,
+      colors: colors,
+      onRoute: onRoute,
+      onNext: onNext,
+    ),
   );
 }
 
@@ -1116,7 +1129,15 @@ class _TownPicker extends ConsumerStatefulWidget {
   final String title;
   final AzamanColors colors;
   final void Function(String, String)? onRoute;
-  const _TownPicker({required this.title, required this.colors, this.onRoute});
+
+  /// Asked for the next departure with seats on the typed route.
+  final void Function(String, String)? onNext;
+  const _TownPicker({
+    required this.title,
+    required this.colors,
+    this.onRoute,
+    this.onNext,
+  });
 
   @override
   ConsumerState<_TownPicker> createState() => _TownPickerState();
@@ -1141,11 +1162,11 @@ class _TownPickerState extends ConsumerState<_TownPicker> {
         widget.onRoute != null &&
         RegExp(r'\s+to\s+', caseSensitive: false).hasMatch(value);
     final isRoute = looksLikeRoute(q);
-    void applyRoute() {
+    void applyRoute({bool next = false}) {
       final current = rideRouteRequest(_text.text, places);
       if (current == null) return;
       Navigator.pop(context);
-      widget.onRoute!(current.from, current.to);
+      (next ? widget.onNext : widget.onRoute)!(current.from, current.to);
     }
 
     final shown = q.isEmpty
@@ -1209,14 +1230,23 @@ class _TownPickerState extends ConsumerState<_TownPicker> {
                 child: ListView(
                   shrinkWrap: true,
                   children: [
-                    if (pair != null)
+                    if (pair != null) ...[
                       ListTile(
                         title: Text(
                           'Find trips from ${pair.from} to ${pair.to}',
                         ),
                         onTap: applyRoute,
-                      )
-                    else if (isRoute)
+                      ),
+                      if (widget.onNext != null)
+                        ListTile(
+                          key: const Key('ride-next-request'),
+                          title: const Text('Next departure with seats'),
+                          subtitle: Text(
+                            '${pair.from} to ${pair.to}, across the coming days',
+                          ),
+                          onTap: () => applyRoute(next: true),
+                        ),
+                    ] else if (isRoute)
                       const ListTile(
                         title: Text(
                           'Choose two different towns from the departure board.',
