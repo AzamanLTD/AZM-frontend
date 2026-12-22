@@ -19,6 +19,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_next_panel.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/ride_recent_searches.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -53,6 +54,10 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
   /// an operator's own page is already a single operator.
   String? _operatorFilter;
 
+  /// The route and operator the passenger asked the next departure for, or
+  /// null. Changing either one drops the question with its answer.
+  RideQuery? _next;
+
   @override
   void initState() {
     super.initState();
@@ -81,11 +86,15 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
 
   void _setOperator(String? id) {
     if (_operatorFilter == id) return;
-    setState(() => _operatorFilter = id);
+    setState(() {
+      _operatorFilter = id;
+      _next = null;
+    });
   }
 
   void _applyRecent(RideRecentSearch recent) {
     setState(() {
+      _next = null;
       _query = RideQuery(
         from: recent.from,
         to: recent.to,
@@ -101,10 +110,27 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
       context,
       title: from ? 'Leaving from' : 'Going to',
       colors: colors,
+      onRoute: (origin, destination) {
+        if (!mounted) return;
+        setState(() {
+          _next = null;
+          _query = _query.copyWith(from: origin, to: destination);
+        });
+      },
+      onNext: (origin, destination) {
+        if (!mounted) return;
+        setState(() {
+          _query = _query.copyWith(from: origin, to: destination);
+          _next = _effectiveQuery;
+        });
+        // Asking again for the same route asks the server again.
+        ref.invalidate(rideNextProvider(_next!));
+      },
     );
     if (picked == null || !mounted) return;
     final value = picked.isEmpty ? null : picked;
     setState(() {
+      _next = null;
       _query = RideQuery(
         from: from ? value : _query.from,
         to: from ? _query.to : value,
@@ -114,14 +140,28 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
     });
   }
 
-  void _open(RideDeparture d) {
+  void _remember() {
     // Opening a departure is the intentional search worth remembering (not the
     // towns tapped while browsing). The record is a no-op when nobody is
     // signed in or when neither end is set.
     ref
         .read(rideRecentSearchesProvider.notifier)
         .record(RideRecentSearch(from: _query.from, to: _query.to));
+  }
+
+  void _open(RideDeparture d) {
+    _remember();
     context.push('/marketplace/transit/${d.id}/seats');
+  }
+
+  /// The read-only departure page, which reads the trip afresh. It may have
+  /// moved or filled up meanwhile, so the answer is asked for again on return.
+  Future<void> _viewNext(RideDeparture d) async {
+    final asked = _next;
+    _remember();
+    await context.push('/ride/${d.id}');
+    if (!mounted || asked == null || _next != asked) return;
+    ref.invalidate(rideNextProvider(asked));
   }
 
   @override
@@ -243,8 +283,10 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
                           colors: upper,
                           onPickFrom: () => _pick(from: true),
                           onPickTo: () => _pick(from: false),
-                          onSwap: () =>
-                              setState(() => _query = _query.swapped()),
+                          onSwap: () => setState(() {
+                            _next = null;
+                            _query = _query.swapped();
+                          }),
                         ),
                       ),
                       if (recents.isNotEmpty)
@@ -294,6 +336,14 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (_next case final next?)
+                    RideNextPanel(
+                      key: ValueKey(next),
+                      query: next,
+                      colors: lower,
+                      onView: _viewNext,
+                      onClose: () => setState(() => _next = null),
+                    ),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 12, left: 4),
                     child: Text(

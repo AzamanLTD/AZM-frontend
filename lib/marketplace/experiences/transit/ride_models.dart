@@ -194,6 +194,16 @@ class RideDay {
   );
 }
 
+/// The soonest departure with seats over the days searched, or none.
+class RideNext {
+  final RideDeparture? departure;
+
+  /// The last Ghana day the server answered for.
+  final DateTime searchedTo;
+
+  const RideNext({this.departure, required this.searchedTo});
+}
+
 /// A town on the from / to pickers.
 class RidePlace {
   final String name;
@@ -258,6 +268,18 @@ String rideDayKey(DateTime d) =>
 DateTime rideDayOf(String key) {
   final d = DateTime.tryParse(key);
   return d == null ? DateTime(1970) : DateTime(d.year, d.month, d.day);
+}
+
+/// Whether [place] names [town] as whole words: "Accra Circle" is in Accra,
+/// but "Hohoe" is not Ho. The server matches any part of a name.
+bool ridePlaceIsIn(String place, String? town) {
+  final want = town?.trim() ?? '';
+  if (want.isEmpty) return true;
+  return RegExp(
+    '(^|[^\\p{L}\\p{N}])${RegExp.escape(want)}(\$|[^\\p{L}\\p{N}])',
+    caseSensitive: false,
+    unicode: true,
+  ).hasMatch(place);
 }
 
 /// "4h 30m", "45m"; null when unknown (never a guess).

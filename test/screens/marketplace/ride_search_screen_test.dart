@@ -324,6 +324,29 @@ void main() {
     expect(rideDayKey(ride.searched.last.day), '2026-12-26');
   });
 
+  testWidgets(
+    'a route request searches both known towns on the selected operator and day',
+    (tester) async {
+      final (ride, pushed) = await _pump(tester, businessProfileId: 'biz-1');
+      await tester.tap(find.byKey(const Key('ride-from')));
+      await _frames(tester);
+      final field = find.byKey(const Key('ride-town-field'));
+      await tester.enterText(field, 'Find the next bus from Unknown to Accra');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await _frames(tester);
+      expect(field, findsOneWidget);
+      await tester.enterText(field, 'Find the next bus from Kumasi to Accra?');
+      await _frames(tester);
+      await tester.tap(find.text('Find trips from Kumasi to Accra'));
+      await _frames(tester);
+      expect(ride.searched.last.from, 'Kumasi');
+      expect(ride.searched.last.to, 'Accra');
+      expect(ride.searched.last.businessProfileId, 'biz-1');
+      expect(ride.searched.last.day, _day);
+      expect(pushed, isEmpty);
+    },
+  );
+
   testWidgets('from and to come from the picker and swap', (tester) async {
     final (ride, _) = await _pump(tester);
     await tester.tap(find.byKey(const Key('ride-from')));
