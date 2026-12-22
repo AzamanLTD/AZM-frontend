@@ -175,28 +175,43 @@ class StationDetails {
     return Uri(scheme: 'tel', path: '${raw.startsWith('+') ? '+' : ''}$digits');
   }
 
-  StationStatus statusAt(DateTime now) {
-    final t = now.toUtc();
+  /// The holiday hours set for the Ghana day of [t], or null.
+  StationHours? _specialOn(DateTime t) {
     final date = t.toIso8601String().substring(0, 10);
-    StationSpecialDay? special;
     for (final s in specialDays ?? const <StationSpecialDay>[]) {
-      if (s.date == date) special = s;
+      if (s.date == date) return s.hours;
     }
-    final today = special?.hours ?? usual(kStationDays[t.weekday - 1]);
-    final abroad = (place.country ?? 'GH').toUpperCase() != 'GH';
-    if (specialDays == null || abroad) {
+    return null;
+  }
+
+  /// [current] is false when the last refresh failed: the hours may have
+  /// changed since, so they still show but nothing is claimed from them.
+  StationStatus statusAt(DateTime now, {bool current = true}) {
+    if ((place.country ?? 'GH').toUpperCase() != 'GH') {
+      // Which day it is there is not known, so no day's hours are "today's".
+      return (open: null, text: 'Hours are in the station’s own time zone');
+    }
+    final t = now.toUtc();
+    final special = _specialOn(t);
+    final today = special ?? usual(kStationDays[t.weekday - 1]);
+    final minute = t.hour * 60 + t.minute;
+
+    // Last night's opening can run into this morning. The server sends holiday
+    // hours from today on, so last night's are known only when these details
+    // were loaded before midnight; otherwise its opening is just the usual one.
+    final lastSpecial = _specialOn(t.subtract(const Duration(days: 1)));
+    final last = lastSpecial ?? usual(kStationDays[(t.weekday + 5) % 7]);
+    if (last.overnight && minute < last.close!) {
+      final until = stationTime(last.close!);
+      return lastSpecial != null && current
+          ? (open: true, text: 'Open now, closes $until')
+          : (open: null, text: 'Usually open until $until');
+    }
+    if (specialDays == null) {
       return (open: null, text: 'Usual hours today: ${today.text}');
     }
-
-    final minute = t.hour * 60 + t.minute;
-    final last = usual(kStationDays[(t.weekday + 5) % 7]);
-    if (last.overnight && minute < last.close!) {
-      // The server no longer sends yesterday's holiday hours, so last night's
-      // opening is the usual one, not a confirmed one.
-      return (
-        open: null,
-        text: 'Usually open until ${stationTime(last.close!)}',
-      );
+    if (!current) {
+      return (open: null, text: 'Hours today: ${today.text}');
     }
     if (today.closed) return (open: false, text: 'Closed today');
     // The same opening and closing time could mean all day or not at all.
