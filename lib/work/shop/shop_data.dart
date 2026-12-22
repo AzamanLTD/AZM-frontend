@@ -413,8 +413,9 @@ class TillService {
         final item = TillProduct.fromJson(row);
         products[item.id] = item;
       }
-      if (page['hasMore'] != true)
+      if (page['hasMore'] != true) {
         return products.values.toList(growable: false);
+      }
       final next = page['nextCursor'];
       if (next is! String ||
           next.trim().isEmpty ||
