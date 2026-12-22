@@ -31,7 +31,8 @@ import 'package:azaman/work/work_ui.dart';
 bool stayNeedsConfirming(FrontDeskStay stay) => stay.status == 'PENDING';
 
 class StayConfirmService {
-  StayConfirmService(this._api, {String? workplaceId})
+  final String? workplaceId;
+  StayConfirmService(this._api, {this.workplaceId})
     : _headers = workplaceHeaders(workplaceId);
   final ApiClient _api;
   final Map<String, String>? _headers;

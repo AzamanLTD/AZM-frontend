@@ -30,7 +30,8 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_media_service.dart';
 
 class HotelStaffService {
-  HotelStaffService(this._api, {String? workplaceId})
+  final String? workplaceId;
+  HotelStaffService(this._api, {this.workplaceId})
     : _headers = workplaceHeaders(workplaceId);
   final Map<String, String>? _headers;
   final ApiClient _api;

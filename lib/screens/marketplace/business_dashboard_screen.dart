@@ -36,6 +36,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
+import 'package:azaman/work/stay/stay_confirm.dart';
 import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/ride_crew_service.dart';
@@ -401,6 +402,12 @@ class _BusinessDashboardScreenState
                 MaterialPageRoute<void>(
                   builder: (_) => ProviderScope(
                     overrides: [
+                      stayConfirmServiceProvider.overrideWith(
+                        (ref) => StayConfirmService(
+                          ref.watch(apiClientProvider),
+                          workplaceId: id,
+                        ),
+                      ),
                       hotelStaffServiceProvider.overrideWith(
                         (ref) => HotelStaffService(
                           ref.watch(apiClientProvider),
