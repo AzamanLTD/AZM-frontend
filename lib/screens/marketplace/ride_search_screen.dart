@@ -61,7 +61,7 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
   @override
   void initState() {
     super.initState();
-    final now = widget.initialDay ?? DateTime.now();
+    final now = widget.initialDay ?? rideToday(DateTime.now());
     _query = RideQuery(
       from: widget.initialFrom,
       to: widget.initialTo,

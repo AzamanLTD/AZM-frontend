@@ -141,12 +141,26 @@ class RideService {
     final res = await _client.get(
       '/marketplace/transit/search/days${_query({'from': route.from, 'to': route.to, 'days': '$nextSearchDays', 'businessProfileId': route.businessProfileId})}',
     );
-    final days = [
-      for (final d in (_decode(res.body)['days'] as List? ?? const []))
-        if (d is Map<String, dynamic>) RideDay.fromJson(d),
-    ];
-    if (days.isEmpty) {
-      throw const FormatException('The server sent no days.');
+    final raw = _decode(res.body)['days'];
+    if (raw is! List || raw.isEmpty || raw.length > nextSearchDays) {
+      throw const FormatException('The search window could not be verified.');
+    }
+    final days = <RideDay>[];
+    for (final row in raw) {
+      if (row is! Map<String, dynamic> ||
+          row['date'] is! String ||
+          row['departures'] is! int ||
+          row['withSeats'] is! int) {
+        throw const FormatException('Incomplete departure counts.');
+      }
+      final day = RideDay.fromJson(row);
+      if (rideDayKey(day.date) != row['date'] ||
+          day.withSeats < 0 ||
+          day.withSeats > day.departures ||
+          (days.isNotEmpty && !day.date.isAfter(days.last.date))) {
+        throw const FormatException('Invalid departure counts or date.');
+      }
+      days.add(day);
     }
     for (final day in days.where((d) => d.withSeats > 0)) {
       final key = rideDayKey(day.date);
@@ -159,6 +173,7 @@ class RideService {
           )
           .toList();
       if (open.isEmpty) return null;
+      open.sort((a, b) => a.departureAt.compareTo(b.departureAt));
       for (final d in open) {
         if (ridePlaceIsIn(d.origin, route.from) &&
             ridePlaceIsIn(d.destination, route.to)) {

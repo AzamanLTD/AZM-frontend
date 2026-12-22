@@ -248,6 +248,53 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('the search', () {
+    test(
+      'the board and assistant use the same Ghana service date and clock',
+      () {
+        final time = DateTime.parse('2027-01-01T01:15:00+03:00');
+        expect(rideDayKey(rideToday(time)), '2026-12-31');
+        expect(rideClock(time.toLocal()), '22:15');
+        expect(rideGhanaTimeText(time), 'Thu 31 Dec, 22:15 Ghana time');
+      },
+    );
+
+    test('missing or inconsistent days cannot mean no seats', () async {
+      final day = {'date': '2026-12-24', 'departures': 1, 'withSeats': 0};
+      for (final days in [
+        [null],
+        [
+          {'date': '2026-12-24', 'departures': 1},
+        ],
+        [
+          {...day, 'withSeats': 2},
+        ],
+        [
+          {...day, 'date': '2026-12-32'},
+        ],
+        [day, day],
+      ]) {
+        final server = _Server()..onNextDays = (_, _) => {'days': days};
+        await expectLater(
+          RideService(server).nextDeparture(_route),
+          throwsFormatException,
+        );
+      }
+    });
+
+    test(
+      'the earliest valid departure wins even if rows arrive out of order',
+      () async {
+        final server = _Server([
+          _trip('later', '2026-12-24T18:00:00.000Z'),
+          _trip('earlier', '2026-12-24T06:00:00.000Z'),
+        ]);
+        expect(
+          (await RideService(server).nextDeparture(_route)).departure!.id,
+          'earlier',
+        );
+      },
+    );
+
     test('names the first departure with seats across the days', () async {
       final server = _Server([
         _trip('full-day', '2026-12-24T06:00:00.000Z', left: 0),
