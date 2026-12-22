@@ -93,6 +93,12 @@ final _business = BusinessProfile.fromJson({
 
 Future<void> _fonts() async {
   await loadGoldenFonts();
+  final serif = File('C:/Windows/Fonts/georgia.ttf');
+  final font = await (serif.existsSync() ? serif : File(kGoldenFontPath))
+      .readAsBytes();
+  await (FontLoader(
+    'Georgia',
+  )..addFont(Future.value(ByteData.sublistView(font)))).load();
   for (final (family, path) in const [
     ('MaterialIcons', 'test/goldens/fonts/MaterialIcons-Regular.otf'),
     (
@@ -114,10 +120,18 @@ Future<void> _fonts() async {
   }
 }
 
+/// The styled captures: one set of details for each design.
+const _styles = {
+  'tower': ('aligned', 'clean', 'numbered', 'original'),
+  'villas': ('below', 'editorial', 'category', 'soft'),
+  'retreat': ('below', 'editorial', 'plain', 'soft'),
+};
+
 Future<void> _shot(
   WidgetTester tester, {
   required String shot,
   required bool dark,
+  bool styled = false,
 }) async {
   SharedPreferences.setMockInitialValues({
     'azaman_theme': dark ? 1 : 0,
@@ -142,6 +156,14 @@ Future<void> _shot(
         ),
         storefrontExperienceProvider('bp-h').overrideWith(
           (ref) async => {
+            if (_styles[template] case final s? when styled)
+              'styling': {
+                'version': 1,
+                'price': s.$1,
+                'heading': s.$2,
+                'label': s.$3,
+                'photo': s.$4,
+              },
             'presentation': {
               'version': 1,
               'template': template,
@@ -206,7 +228,8 @@ Future<void> _shot(
     final image = await boundary.toImage();
     final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
     final file = File(
-      '.screenshots/templates/${shot}_${dark ? 'dark' : 'light'}.png',
+      '.screenshots/templates/'
+      '$shot${styled ? '_styled' : ''}_${dark ? 'dark' : 'light'}.png',
     );
     await file.parent.create(recursive: true);
     await file.writeAsBytes(bytes!.buffer.asUint8List());
@@ -224,6 +247,13 @@ void main() {
         (tester) => _shot(tester, shot: shot, dark: dark),
         skip: !_capture,
       );
+      if (_styles.containsKey(shot)) {
+        testWidgets(
+          'Stay design, $shot styled, ${dark ? 'dark' : 'light'}',
+          (tester) => _shot(tester, shot: shot, dark: dark, styled: true),
+          skip: !_capture,
+        );
+      }
     }
   }
 }

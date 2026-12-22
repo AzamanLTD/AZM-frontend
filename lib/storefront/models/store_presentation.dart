@@ -41,6 +41,7 @@ class StorePresentation {
   static final _id = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$');
 
   final String template, palette, heading, media, density;
+  final StoreStyling? styling;
   final bool showDescription;
   final List<String> selection;
   const StorePresentation._(
@@ -51,6 +52,7 @@ class StorePresentation {
     this.density,
     this.showDescription,
     this.selection,
+    this.styling,
   );
 
   static StorePresentation? fromExperience(
@@ -88,6 +90,7 @@ class StorePresentation {
       p['density'],
       p['showDescription'],
       List<String>.unmodifiable(ids),
+      StoreStyling.read(experience['styling'], p['template']),
     );
   }
 
@@ -99,5 +102,49 @@ class StorePresentation {
         if (records.remove(id) case final item?) item,
       ...records.values,
     ];
+  }
+}
+
+/// An optional sibling so a newer detail style never invalidates the layout.
+class StoreStyling {
+  final String price, heading, label, photo;
+  const StoreStyling._(this.price, this.heading, this.label, this.photo);
+
+  static StoreStyling? read(Object? raw, String template) {
+    if (raw is! Map || raw.length != 5 || raw['version'] != 1) return null;
+    final price = raw['price'],
+        heading = raw['heading'],
+        label = raw['label'],
+        photo = raw['photo'];
+    if (!const ['editorial', 'clean', 'bold'].contains(heading) ||
+        !const ['plain', 'category', 'numbered'].contains(label) ||
+        !const ['original', 'soft', 'hidden'].contains(photo) ||
+        !const ['aligned', 'below', 'tag', 'overlay'].contains(price)) {
+      return null;
+    }
+    if (photo != 'original' &&
+        const [
+          'tasting',
+          'departures',
+          'route',
+          'station',
+          'services',
+          'finder',
+        ].contains(template)) {
+      return null;
+    }
+    if ((price == 'tag' || price == 'overlay') &&
+        (photo == 'hidden' ||
+            !const [
+              'lookbook',
+              'drop',
+              'spotlight',
+              'boutique',
+              'dishbook',
+              'cafe',
+            ].contains(template))) {
+      return null;
+    }
+    return StoreStyling._(price, heading, label, photo);
   }
 }

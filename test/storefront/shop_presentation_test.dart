@@ -7,6 +7,7 @@ import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/widgets/shop_presentation.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -83,20 +84,86 @@ final _stock = [
   ),
 ];
 
-StorePresentation _design(String template, [Map<String, dynamic>? patch]) =>
-    StorePresentation.fromExperience({
-      'presentation': {
-        'version': 1,
-        'template': template,
-        'heading': '',
-        'selection': const <String>[],
-        'palette': 'forest',
-        'media': 'square',
-        'density': 'airy',
-        'showDescription': true,
-        ...?patch,
+/// The same shop with a picture on every product.
+const _art = [1, 4, 2, 5, 6, 7];
+final _pictured = [
+  for (final (i, p) in _stock.indexed)
+    _product(
+      p.id,
+      p.name,
+      ghs: p.priceGhs,
+      category: p.category,
+      description: p.description,
+      soldOut: p.soldOut,
+      more: {
+        'imageUrls': ['art:goods:fashion:${_art[i]}'],
+        if (p.id == 'jacket') ...{'stockState': 'LOW', 'stockLeft': 2},
       },
-    }, 'RETAIL')!;
+    ),
+];
+
+/// Detail styling as the shop publishes it.
+Map<String, dynamic> _style({
+  String price = 'aligned',
+  String heading = 'clean',
+  String label = 'plain',
+  String photo = 'original',
+}) => {
+  'version': 1,
+  'price': price,
+  'heading': heading,
+  'label': label,
+  'photo': photo,
+};
+
+const _pricesOnPhoto = {'lookbook', 'drop', 'spotlight', 'boutique'};
+
+/// Every price and photo choice the layout may publish.
+Iterable<Map<String, dynamic>> _stylesOf(String template) sync* {
+  const labels = ['plain', 'category', 'numbered'];
+  const headings = ['editorial', 'clean', 'bold'];
+  var i = 0;
+  for (final photo in ['original', 'soft', 'hidden']) {
+    for (final price in ['aligned', 'below', 'tag', 'overlay']) {
+      final onPhoto = price == 'tag' || price == 'overlay';
+      if (onPhoto &&
+          (photo == 'hidden' || !_pricesOnPhoto.contains(template))) {
+        continue;
+      }
+      yield _style(
+        price: price,
+        photo: photo,
+        label: labels[i % 3],
+        heading: headings[i % 3],
+      );
+      i++;
+    }
+  }
+}
+
+StorePresentation _design(
+  String template, [
+  Map<String, dynamic>? patch,
+  Map<String, dynamic>? styling,
+]) {
+  final design = StorePresentation.fromExperience({
+    'presentation': {
+      'version': 1,
+      'template': template,
+      'heading': '',
+      'selection': const <String>[],
+      'palette': 'forest',
+      'media': 'square',
+      'density': 'airy',
+      'showDescription': true,
+      ...?patch,
+    },
+    'styling': ?styling,
+  }, 'RETAIL')!;
+  // A refused style would quietly test the plain layout.
+  if (styling != null) expect(design.styling, isNotNull, reason: '$styling');
+  return design;
+}
 
 void main() {
   final opened = <String>[];
@@ -110,6 +177,7 @@ void main() {
     WidgetTester tester,
     String template, {
     Map<String, dynamic>? patch,
+    Map<String, dynamic>? styling,
     List<BusinessProduct>? products,
     Map<String, String> sectionNames = const {},
     double width = 390,
@@ -137,7 +205,7 @@ void main() {
           home: Scaffold(
             body: SingleChildScrollView(
               child: ShopPresentation(
-                presentation: _design(template, patch),
+                presentation: _design(template, patch, styling),
                 products: products ?? _stock,
                 onOpen: (p) => opened.add(p.id),
                 brand: brand,
@@ -684,6 +752,313 @@ void main() {
     });
   });
 
+  group('detail styling', () {
+    final teePrice = StorePrice.of(_stock.first).label();
+    final photos = find.byType(AzamanNetworkImage);
+
+    /// The one product of the shop, so its price is the only one shown.
+    Future<void> pumpTee(
+      WidgetTester tester,
+      String template,
+      Map<String, dynamic> styling, {
+      bool pictured = true,
+    }) => pump(
+      tester,
+      template,
+      products: [pictured ? _pictured.first : _stock.first],
+      styling: styling,
+    );
+
+    for (final template in _templates) {
+      testWidgets('$template fits every style, and prints a price once', (
+        tester,
+      ) async {
+        for (final styling in _stylesOf(template)) {
+          await pump(
+            tester,
+            template,
+            width: 320,
+            height: 6000,
+            textScale: 2,
+            styling: styling,
+            patch: {'heading': 'Everything we made for the long dry season'},
+            products: [
+              _product(
+                'long',
+                'Hand-finished reversible linen overshirt with pockets',
+                ghs: '123456.00',
+                description: 'A long line about the cloth and the cut. ' * 4,
+                more: {
+                  'stockState': 'LOW',
+                  'stockLeft': 2,
+                  'imageUrls': ['art:goods:fashion:1'],
+                },
+              ),
+              ..._pictured,
+            ],
+          );
+          expect(tester.takeException(), isNull, reason: '320 $styling');
+          for (final width in [390.0, 1024.0]) {
+            await pump(
+              tester,
+              template,
+              width: width,
+              height: 6000,
+              styling: styling,
+              products: _pictured,
+              brightness: Brightness.dark,
+            );
+            expect(tester.takeException(), isNull, reason: '$width $styling');
+          }
+          for (final pictured in [true, false]) {
+            await pumpTee(tester, template, styling, pictured: pictured);
+            expect(
+              find.textContaining(teePrice),
+              findsOneWidget,
+              reason: 'pictured $pictured $styling',
+            );
+          }
+        }
+      });
+
+      testWidgets('$template says sold out and no price in every style', (
+        tester,
+      ) async {
+        for (final styling in _stylesOf(template)) {
+          opened.clear();
+          await pump(
+            tester,
+            template,
+            styling: styling,
+            products: [
+              _product(
+                'bag',
+                'Quilted bag',
+                ghs: null,
+                soldOut: true,
+                more: {
+                  'imageUrls': ['art:goods:fashion:5'],
+                },
+              ),
+            ],
+          );
+          expect(
+            find.textContaining(StorePrice.unavailable),
+            findsOneWidget,
+            reason: '$styling',
+          );
+          expect(find.textContaining('Sold out'), findsOneWidget);
+          expect(find.textContaining('0.00'), findsNothing);
+          await tap(tester, leading(template, 'bag'));
+          expect(opened, ['bag'], reason: '$styling');
+        }
+      });
+
+      testWidgets(
+        '$template closes up without photos and stays easy to press',
+        (tester) async {
+          await pump(
+            tester,
+            template,
+            products: _pictured,
+            styling: _style(price: 'below'),
+          );
+          expect(photos, findsWidgets);
+          final full = tester.getSize(find.byType(ShopPresentation)).height;
+          for (final price in ['aligned', 'below']) {
+            await pump(
+              tester,
+              template,
+              products: _pictured,
+              styling: _style(price: price, photo: 'hidden'),
+            );
+            expect(photos, findsNothing);
+            expect(
+              tester.getSize(find.byType(ShopPresentation)).height,
+              lessThan(full),
+            );
+            for (final well in find.byType(InkWell).evaluate()) {
+              final size = well.size!;
+              expect(
+                math.min(size.width, size.height),
+                greaterThanOrEqualTo(48),
+              );
+            }
+          }
+        },
+      );
+
+      testWidgets('$template sets its heading in the chosen face', (
+        tester,
+      ) async {
+        TextStyle face() =>
+            tester.widget<Text>(find.text(_defaultHeading[template]!)).style!;
+        await pump(tester, template, styling: _style(heading: 'editorial'));
+        expect(face().fontFamily, 'Georgia');
+        await pump(tester, template, styling: _style(heading: 'bold'));
+        expect(face().fontFamily, 'Inter');
+        expect(face().fontWeight, FontWeight.w900);
+        await pump(tester, template, styling: _style(heading: 'clean'));
+        expect(face().fontWeight, FontWeight.w600);
+      });
+
+      testWidgets('$template labels by category, by number or not at all', (
+        tester,
+      ) async {
+        Future<void> show(String label) =>
+            pumpTee(tester, template, _style(label: label));
+        await show('category');
+        expect(find.text('Clothing'), findsOneWidget);
+        await show('numbered');
+        expect(find.text('01'), findsOneWidget);
+        await show('plain');
+        expect(find.text('Clothing'), findsNothing);
+        expect(find.text('01'), findsNothing);
+
+        // Nothing is invented for a product without a category.
+        await pump(
+          tester,
+          template,
+          products: [_product('odd', 'Odd piece', category: null)],
+          styling: _style(label: 'category'),
+        );
+        expect(find.text('Other'), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final template in _pricesOnPhoto) {
+      testWidgets('$template puts the price on the photo only when it can '
+          'be read there', (tester) async {
+        for (final price in ['tag', 'overlay']) {
+          final styling = _style(price: price);
+          await pumpTee(tester, template, styling);
+          expect(
+            tester
+                .getRect(photos.first)
+                .contains(tester.getCenter(find.text(teePrice))),
+            isTrue,
+            reason: 'on the photo: $price',
+          );
+          expect(
+            tester.getTopLeft(find.text('Studio tee')).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(photos.first).dy),
+            reason: 'the name stays off the photo',
+          );
+
+          // No photo: the price is printed after the name.
+          await pumpTee(tester, template, styling, pictured: false);
+          expect(
+            tester.getTopLeft(find.text(teePrice)).dy,
+            greaterThan(tester.getTopLeft(find.text('Studio tee')).dy),
+          );
+        }
+      });
+    }
+
+    testWidgets('a card too small for its text size keeps the price off the '
+        'photo', (tester) async {
+      Finder inRail(Type type) =>
+          find.descendant(of: item('runner'), matching: find.byType(type));
+      final price = find.descendant(
+        of: item('runner'),
+        matching: find.text(StorePrice.of(_stock[1]).label()),
+      );
+      final styling = _style(price: 'tag');
+      await pump(tester, 'lookbook', products: _pictured, styling: styling);
+      expect(
+        tester.getCenter(price).dy,
+        lessThan(tester.getBottomLeft(inRail(AzamanNetworkImage)).dy),
+      );
+      await pump(
+        tester,
+        'lookbook',
+        products: _pictured,
+        styling: styling,
+        width: 320,
+        textScale: 2,
+      );
+      expect(
+        tester.getTopLeft(price).dy,
+        greaterThan(tester.getBottomLeft(inRail(AzamanNetworkImage)).dy),
+      );
+    });
+
+    testWidgets('aligned prices end at one edge, below comes last', (
+      tester,
+    ) async {
+      Rect price(int i) => tester.getRect(
+        find.descendant(
+          of: item(_stock[i].id),
+          matching: find.text(StorePrice.of(_stock[i]).label()),
+        ),
+      );
+      await pump(tester, 'catalogue', styling: _style());
+      expect(price(0).right, closeTo(price(1).right, 0.01));
+      expect(price(0).right, closeTo(price(3).right, 0.01));
+
+      await pump(tester, 'catalogue', styling: _style(price: 'below'));
+      final description = tester.getRect(find.text('Relaxed cotton, S to XL'));
+      expect(price(0).top, greaterThanOrEqualTo(description.bottom));
+      expect(price(0).left, closeTo(description.left, 0.01));
+    });
+
+    testWidgets('a product keeps its number when sorted or filtered', (
+      tester,
+    ) async {
+      final styling = _style(label: 'numbered');
+      Finder number(String id, String text) =>
+          find.descendant(of: item(id), matching: find.text(text));
+      await pump(tester, 'catalogue', styling: styling);
+      expect(find.text('006'), findsNothing, reason: 'one number, not two');
+      await tap(tester, find.byKey(const Key('shop-sort-price')));
+      expect(number('jacket', '06'), findsOneWidget);
+
+      await pump(tester, 'drop', styling: styling);
+      expect(find.text('NO. 05'), findsNothing);
+      await tap(tester, find.byKey(const Key('shop-drop-available')));
+      expect(number('denim', '05'), findsOneWidget);
+    });
+
+    testWidgets('a product still speaks its price, stock and category', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      for (final photo in ['original', 'hidden']) {
+        await pump(
+          tester,
+          'boutique',
+          products: _pictured,
+          styling: _style(price: 'below', label: 'category', photo: photo),
+        );
+        expect(
+          find.bySemanticsLabel(
+            RegExp(r'^Denim jacket, .*80\.00.*, Only 2 left, Clothing'),
+          ),
+          findsOneWidget,
+        );
+      }
+      handle.dispose();
+    });
+
+    testWidgets('spotlight without photos is still walked by number', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        'spotlight',
+        products: _pictured,
+        styling: _style(photo: 'hidden'),
+      );
+      await tap(tester, find.byKey(const ValueKey('shop-thumb-watch')));
+      expect(find.text('3 / 6'), findsOneWidget);
+      await tap(tester, find.byKey(const Key('shop-next')));
+      expect(find.text('4 / 6'), findsOneWidget);
+      await tap(tester, find.byKey(const Key('shop-spotlight-open')));
+      expect(opened, ['bag']);
+    });
+  });
+
   group('capture', () {
     Future<void> loadFonts() async {
       await loadGoldenFonts();
@@ -694,6 +1069,7 @@ void main() {
         ),
         // Stands in for the serif of the phone.
         ('serif', 'C:/Windows/Fonts/georgia.ttf'),
+        ('Georgia', 'C:/Windows/Fonts/georgia.ttf'),
       ]) {
         final file = File(path);
         if (!file.existsSync()) continue;
@@ -705,10 +1081,15 @@ void main() {
     }
 
     const palettes = ['forest', 'ink', 'clay', 'ocean', 'plum', 'brand'];
-    const art = [1, 4, 2, 5, 6, 7];
-    for (final (index, template) in _templates.indexed) {
+
+    /// `<template>_<light|dark>` as before; styled shots add their style.
+    void capture(String template, {String? name, Map<String, dynamic>? style}) {
       for (final dark in [false, true]) {
-        final shot = '${template}_${dark ? 'dark' : 'light'}';
+        final shot = [
+          template,
+          if (name != null) 'styled_$name',
+          dark ? 'dark' : 'light',
+        ].join('_');
         testWidgets(shot, (tester) async {
           tester.view
             ..physicalSize = const Size(390, 1100) * 2
@@ -729,22 +1110,9 @@ void main() {
                     body: SingleChildScrollView(
                       child: ShopPresentation(
                         presentation: _design(template, {
-                          'palette': palettes[index],
-                        }),
-                        products: [
-                          for (final (i, p) in _stock.indexed)
-                            _product(
-                              p.id,
-                              p.name,
-                              ghs: p.priceGhs,
-                              category: p.category,
-                              description: p.description,
-                              soldOut: p.soldOut,
-                              more: {
-                                'imageUrls': ['art:goods:fashion:${art[i]}'],
-                              },
-                            ),
-                        ],
+                          'palette': palettes[_templates.indexOf(template)],
+                        }, style),
+                        products: _pictured,
                         onOpen: (_) {},
                         brand: const Color(0xFF6A4A1E),
                         storeName: 'Osu Objects',
@@ -771,6 +1139,61 @@ void main() {
           });
         }, skip: !_capture);
       }
+    }
+
+    _templates.forEach(capture);
+
+    for (final (template, name, style) in [
+      (
+        'lookbook',
+        'tag',
+        _style(price: 'tag', heading: 'editorial', label: 'category'),
+      ),
+      (
+        'lookbook',
+        'hidden',
+        _style(price: 'below', heading: 'bold', photo: 'hidden'),
+      ),
+      ('aisles', 'aligned', _style(label: 'numbered')),
+      (
+        'aisles',
+        'soft',
+        _style(price: 'below', heading: 'editorial', photo: 'soft'),
+      ),
+      (
+        'drop',
+        'overlay',
+        _style(price: 'overlay', heading: 'bold', label: 'numbered'),
+      ),
+      ('drop', 'hidden', _style(label: 'category', photo: 'hidden')),
+      (
+        'catalogue',
+        'soft',
+        _style(price: 'below', label: 'category', photo: 'soft'),
+      ),
+      (
+        'catalogue',
+        'hidden',
+        _style(heading: 'editorial', label: 'numbered', photo: 'hidden'),
+      ),
+      (
+        'spotlight',
+        'tag',
+        _style(price: 'tag', heading: 'editorial', photo: 'soft'),
+      ),
+      ('spotlight', 'hidden', _style(label: 'category', photo: 'hidden')),
+      (
+        'boutique',
+        'overlay',
+        _style(price: 'overlay', label: 'category', photo: 'soft'),
+      ),
+      (
+        'boutique',
+        'hidden',
+        _style(price: 'below', heading: 'bold', photo: 'hidden'),
+      ),
+    ]) {
+      capture(template, name: name, style: style);
     }
   });
 }

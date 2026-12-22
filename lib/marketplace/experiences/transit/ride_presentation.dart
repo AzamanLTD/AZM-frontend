@@ -14,6 +14,10 @@
 // The search answer names only where a coach starts and ends, so the route
 // layout shows those two ends and says that stops between them are not shown.
 //
+// Optional styling changes the details: where a fare sits, the heading's face
+// and a label over each departure. Only the fleet layout has pictures, so only
+// there can they fade at the edges or be left out.
+//
 // RideStoreBoard owns the day, the loading, failure and empty states, and
 // the way into the seat map; this file draws the page around them.
 // =============================================================================
@@ -25,6 +29,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
+import 'package:azaman/storefront/widgets/store_detail_style.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_vehicle_image.dart';
@@ -142,6 +147,10 @@ class RideLook {
     _ => 1,
   };
 
+  StoreStyling? get styling => design.styling;
+  bool get aligned => styling?.price == 'aligned';
+  bool get noPhoto => styling?.photo == 'hidden';
+
   String get heading {
     final own = design.heading.trim();
     if (own.isNotEmpty) return own;
@@ -239,12 +248,15 @@ class RidePresentationFrame extends StatelessWidget {
                         textScaler: MediaQuery.textScalerOf(
                           context,
                         ).clamp(maxScaleFactor: 1.4),
-                        style: TextStyle(
-                          color: look.bandInk,
-                          fontSize: poster ? AzText.sizeHero : 26,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: poster ? -1.6 : -0.6,
-                          height: 1.06,
+                        style: storeHeading(
+                          TextStyle(
+                            color: look.bandInk,
+                            fontSize: poster ? AzText.sizeHero : 26,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: poster ? -1.6 : -0.6,
+                            height: 1.06,
+                          ),
+                          look.styling,
                         ),
                       ),
                     ),
@@ -332,6 +344,29 @@ String _fare(RideDeparture d) {
   final fare = rideFareText(d.fromGhs);
   return fare == null ? 'Fare at booking' : 'From $fare';
 }
+
+/// "Coach", as the operator recorded it. Nothing when the type is not known.
+String _kind(RideDeparture d) {
+  final t = (d.vehicleType ?? '').trim().replaceAll('_', ' ');
+  if (t.isEmpty || t == 'null') return '';
+  return t[0].toUpperCase() + t.substring(1).toLowerCase();
+}
+
+bool _hasPhoto(RideDeparture d) {
+  final photo = Uri.tryParse(d.vehiclePhoto ?? '');
+  return photo?.scheme == 'https' && photo!.host.isNotEmpty;
+}
+
+/// A title with the fare at the far edge, or under it when both do not fit.
+Widget _titleAndFare(Widget title, Widget fare) => SizedBox(
+  width: double.infinity,
+  child: Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    spacing: 12,
+    runSpacing: 2,
+    children: [title, fare],
+  ),
+);
 
 /// "Arrives 10:30", with the day when the coach arrives after midnight in
 /// Ghana. An unknown arrival is a dash.
@@ -473,6 +508,7 @@ class _Line extends StatelessWidget {
   const _Line(
     this.view,
     this.departure, {
+    required this.index,
     required this.title,
     required this.leading,
     this.details = const [],
@@ -480,8 +516,11 @@ class _Line extends StatelessWidget {
 
   final RidePresentationBody view;
   final RideDeparture departure;
+
+  /// Its place in the list, from zero.
+  final int index;
   final String title;
-  final Widget leading;
+  final Widget? leading;
   final List<String> details;
 
   @override
@@ -490,32 +529,31 @@ class _Line extends StatelessWidget {
     final d = departure;
     final ink = d.bookable ? look.ink : look.quiet;
     final duration = rideDurationText(d.durationMins);
+    final name = Text(
+      title,
+      style: look.text(AzText.sizeBodyL, color: ink, weight: FontWeight.w800),
+    );
+    final fare = Text(
+      _fare(d),
+      style: look.text(AzText.sizeBody, color: ink, weight: FontWeight.w800),
+    );
     final facts = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: look.text(
-            AzText.sizeBodyL,
-            color: ink,
-            weight: FontWeight.w800,
-          ),
+        storeLabel(
+          styling: look.styling,
+          category: _kind(d),
+          index: index,
+          ink: ink,
         ),
+        look.aligned ? _titleAndFare(name, fare) : name,
         Text(
           duration == null ? _arrival(d) : '${_arrival(d)} · $duration',
           style: look.text(AzText.sizeBodyS, color: look.quiet),
         ),
         for (final line in details)
           Text(line, style: look.text(AzText.sizeBodyS, color: look.quiet)),
-        const SizedBox(height: 3),
-        Text(
-          _fare(d),
-          style: look.text(
-            AzText.sizeBody,
-            color: ink,
-            weight: FontWeight.w800,
-          ),
-        ),
+        if (!look.aligned) ...[const SizedBox(height: 3), fare],
         const SizedBox(height: 3),
         _Status(look, d),
       ],
@@ -528,13 +566,15 @@ class _Line extends StatelessWidget {
         child: _largeText(context)
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [leading, const SizedBox(height: 4), facts],
+                children: [
+                  if (leading != null) ...[leading!, const SizedBox(height: 4)],
+                  facts,
+                ],
               )
             : Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  leading,
-                  const SizedBox(width: 14),
+                  if (leading != null) ...[leading!, const SizedBox(width: 14)],
                   Expanded(child: facts),
                   if (d.bookable)
                     Padding(
@@ -613,6 +653,7 @@ class _Departures extends StatelessWidget {
           _Line(
             view,
             d,
+            index: i,
             leading: _Time(look, d),
             title: shared
                 ? _place(d.destination)
@@ -724,6 +765,7 @@ class _Route extends StatelessWidget {
           _Line(
             view,
             d,
+            index: i,
             leading: _Time(look, d, size: 24),
             title: d.bookable ? 'Choose seats' : 'Cannot be booked',
             details: _extras(look, d),
@@ -859,17 +901,26 @@ class _Fleet extends StatelessWidget {
             _Line(
               view,
               d,
-              leading: RideVehicle(
-                type: d.vehicleType,
-                make: d.vehicleMake,
-                model: d.vehicleModel,
-                photo: d.vehiclePhoto,
-                accent: d.operatorAccent,
-                name: d.operatorName,
-                shortName: d.operatorLiveryName,
-                ink: look.quiet,
-                staticThumbnail: true,
-              ),
+              // The leading vehicle is the first.
+              index: i + 1,
+              leading: look.noPhoto
+                  ? null
+                  : _softPhoto(
+                      look,
+                      d,
+                      look.colors.background,
+                      RideVehicle(
+                        type: d.vehicleType,
+                        make: d.vehicleMake,
+                        model: d.vehicleModel,
+                        photo: d.vehiclePhoto,
+                        accent: d.operatorAccent,
+                        name: d.operatorName,
+                        shortName: d.operatorLiveryName,
+                        ink: look.quiet,
+                        staticThumbnail: true,
+                      ),
+                    ),
               title: '${rideClock(d.departureAt)} · ${_place(d.destination)}',
               details: [
                 'From ${_place(d.origin)}',
@@ -884,6 +935,16 @@ class _Fleet extends StatelessWidget {
   }
 }
 
+/// Soft edges belong to a photo; a drawing has no background to fade.
+Widget _softPhoto(
+  RideLook look,
+  RideDeparture d,
+  Color paper,
+  Widget picture,
+) => _hasPhoto(d)
+    ? storePhoto(styling: look.styling, paper: paper, child: picture)
+    : picture;
+
 /// The leading vehicle, large, with its departure and the way to its seats.
 class _Lead extends StatelessWidget {
   const _Lead(this.view, this.departure);
@@ -896,9 +957,23 @@ class _Lead extends StatelessWidget {
     final look = view.look;
     final d = departure;
     final duration = rideDurationText(d.durationMins);
-    final photo = Uri.tryParse(d.vehiclePhoto ?? '');
-    final hasPhoto = photo?.scheme == 'https' && photo!.host.isNotEmpty;
-    final drawing = _VehicleDrawing(look, d);
+    final hasPhoto = _hasPhoto(d);
+    final styled = look.styling != null;
+    final drawing = _VehicleDrawing(
+      look,
+      d,
+      inset: hasPhoto && look.styling?.photo == 'soft',
+    );
+    final trip = Text(
+      '${rideClock(d.departureAt)} · ${_place(d.origin)} to '
+      '${_place(d.destination)}',
+      style: look.text(AzText.sizeBodyL, weight: FontWeight.w700),
+    );
+    final fare = Text(
+      _fare(d),
+      style: look.text(AzText.sizeBodyL, weight: FontWeight.w800),
+    );
+    final action = d.bookable ? 'Choose seats' : 'Cannot be booked';
     return DecoratedBox(
       decoration: BoxDecoration(
         color: look.wash,
@@ -912,30 +987,45 @@ class _Lead extends StatelessWidget {
           key: const Key('ride-fleet-lead'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 420),
-                child: AspectRatio(
-                  aspectRatio: look.ratio,
-                  child: hasPhoto
-                      ? ClipRRect(
-                          borderRadius: BorderRadius.circular(20),
-                          child: AzamanNetworkImage(
-                            imageUrl: d.vehiclePhoto,
-                            fit: BoxFit.cover,
-                            placeholder: (_, _) => const SizedBox.expand(),
-                            errorWidget: (_, _, _) => drawing,
-                          ),
-                        )
-                      : drawing,
+            if (!look.noPhoto)
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 420),
+                  child: AspectRatio(
+                    aspectRatio: look.ratio,
+                    child: _softPhoto(
+                      look,
+                      d,
+                      look.wash,
+                      hasPhoto
+                          ? ClipRRect(
+                              borderRadius: BorderRadius.circular(20),
+                              child: AzamanNetworkImage(
+                                imageUrl: d.vehiclePhoto,
+                                fit: BoxFit.cover,
+                                placeholder: (_, _) => const SizedBox.expand(),
+                                errorWidget: (_, _, _) => drawing,
+                              ),
+                            )
+                          : drawing,
+                    ),
+                  ),
                 ),
               ),
-            ),
             Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: storeLabel(
+                      styling: look.styling,
+                      category: _kind(d),
+                      index: 0,
+                      ink: look.ink,
+                    ),
+                  ),
                   Text(
                     d.vehicleLabel,
                     style: look.text(
@@ -944,11 +1034,7 @@ class _Lead extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    '${rideClock(d.departureAt)} · ${_place(d.origin)} to '
-                    '${_place(d.destination)}',
-                    style: look.text(AzText.sizeBodyL, weight: FontWeight.w700),
-                  ),
+                  look.aligned ? _titleAndFare(trip, fare) : trip,
                   Text(
                     duration == null
                         ? _arrival(d)
@@ -960,6 +1046,10 @@ class _Lead extends StatelessWidget {
                       line,
                       style: look.text(AzText.sizeBody, color: look.quiet),
                     ),
+                  if (styled && !look.aligned) ...[
+                    const SizedBox(height: 6),
+                    fare,
+                  ],
                   const SizedBox(height: 6),
                   _Status(look, d),
                   SizedBox(height: look.gap),
@@ -978,9 +1068,8 @@ class _Lead extends StatelessWidget {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(
-                      d.bookable
-                          ? 'Choose seats · ${_fare(d)}'
-                          : 'Cannot be booked · ${_fare(d)}',
+                      // Styled, the fare has its own place above.
+                      styled ? action : '$action · ${_fare(d)}',
                       textAlign: TextAlign.center,
                       style: look.text(
                         AzText.sizeButton,
@@ -1002,17 +1091,24 @@ class _Lead extends StatelessWidget {
 /// The catalogue picture when the operator has no photo: the real model when
 /// there is one, otherwise the type of vehicle. It says that it is a drawing.
 class _VehicleDrawing extends StatelessWidget {
-  const _VehicleDrawing(this.look, this.departure);
+  const _VehicleDrawing(this.look, this.departure, {this.inset = false});
 
   final RideLook look;
   final RideDeparture departure;
+
+  /// Keeps the words in the clear middle when the edges around it fade.
+  final bool inset;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final d = departure;
       final width = math.max(0.0, box.maxWidth - 24);
-      final height = math.max(0.0, box.maxHeight - 40);
+      final side = inset ? box.maxWidth * 0.2 : 12.0;
+      final bottom = inset ? box.maxHeight * 0.16 : 8.0;
+      final height = inset
+          ? box.maxHeight * 0.4
+          : math.max(0.0, box.maxHeight - 40);
       final real = AzVehicleImage.real(
         make: d.vehicleMake,
         model: d.vehicleModel,
@@ -1035,9 +1131,9 @@ class _VehicleDrawing extends StatelessWidget {
         children: [
           Positioned.fill(child: Center(child: picture)),
           Positioned(
-            left: 12,
-            right: 12,
-            bottom: 8,
+            left: side,
+            right: side,
+            bottom: bottom,
             child: Text(
               picture.vehicle == null
                   ? 'No picture of this vehicle yet'
