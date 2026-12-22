@@ -1,3 +1,4 @@
+import 'menu_lookup.dart';
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 
@@ -7,6 +8,8 @@ final assistantRoutes = AssistantRoutes();
 /// immediately invalidates a request made on the previous page.
 class AssistantRoutes extends NavigatorObserver with ChangeNotifier {
   Route<dynamic>? top;
+  final menus = Expando<MenuTarget>();
+  MenuTarget? get menu => top == null ? null : menus[top!];
   final _stations = Expando<String>();
   void setWorkStation(Route<dynamic>? route, String? label) {
     if (route != null) _stations[route] = label;
