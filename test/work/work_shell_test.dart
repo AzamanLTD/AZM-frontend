@@ -25,6 +25,7 @@ class _Server extends ApiClient {
   _Server(this.answer);
   final Completer<http.Response> answer;
   final posts = <String>[];
+  final gets = <String>[];
 
   @override
   Future<http.Response> post(
@@ -43,7 +44,10 @@ class _Server extends ApiClient {
     String endpoint, {
     Map<String, String>? headers,
     bool requireAuth = true,
-  }) async => http.Response('{}', 404);
+  }) async {
+    gets.add(endpoint);
+    return http.Response('{}', 404);
+  }
 }
 
 Workplace _job({bool gm = true, bool shift = true}) => Workplace(
@@ -431,6 +435,7 @@ void main() {
         await tester.tap(find.byKey(ValueKey('work-tab-$label')));
         await _settle(tester);
       }
+      expect(server.gets, isNot(contains('/dine-in/floor/attention')));
       await tester.tap(find.byKey(const ValueKey('work-start-shift')));
       await _settle(tester);
       server.answer.complete(
@@ -457,6 +462,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('work-clock-go-today')));
       await _settle(tester);
       expect(find.text('My tables'), findsOneWidget);
+      expect(server.gets, contains('/dine-in/floor/attention'));
       await tester.tap(find.byKey(const ValueKey('work-tab-Today')));
       await _settle(tester);
       expect(find.byKey(const ValueKey('work-end-shift')), findsOneWidget);
