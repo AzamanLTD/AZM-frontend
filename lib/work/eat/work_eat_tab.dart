@@ -1,12 +1,12 @@
 // lib/work/eat/work_eat_tab.dart
 // =============================================================================
-// The Eat Work tab: Floor and Kitchen, shown by the member's rights. A role
-// with both gets a switch; a role with one sees just that one. The rest of the
-// role's tools sit below, as before.
+// Staff can switch between the stations assigned to them at this restaurant.
 // =============================================================================
 
 import 'package:flutter/material.dart';
 import 'service_scene.dart';
+import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/shop/work_till_tab.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
@@ -30,29 +30,45 @@ class _WorkEatSectionState extends ConsumerState<WorkEatSection> {
     final colors = ref.watch(themeProvider).colors;
     final a = widget.access;
     final floorActive = showingFloor(a, ref);
-    final both = a.canWaitTables && a.canViewKitchen;
+    final hasTill = canTakeaway(a);
+    final till = showingTakeaway(a, ref);
+    final store = a.business.id;
+    // Keep an unfinished order when the cashier checks the kitchen.
+    if (hasTill) {
+      ref.watch(tillCartProvider(store).select((cart) => cart.count));
+    }
+    final switchable =
+        (a.canWaitTables && a.canViewKitchen) ||
+        (hasTill && (a.canWaitTables || a.canViewKitchen));
 
-    Widget seg(String label, bool floor) {
-      final on = floorActive == floor;
+    Widget seg(String label, bool? floor) {
+      final on = floor == null ? till : !till && floorActive == floor;
       return Expanded(
-        child: GestureDetector(
-          key: ValueKey('eat-view-${label.toLowerCase()}'),
-          behavior: HitTestBehavior.opaque,
-          onTap: () =>
-              ref.read(floorChoice(a.business.id).notifier).state = floor,
-          child: Container(
-            height: 48,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: on ? widget.tone.seed : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                color: on ? Colors.white : colors.textSecondary,
-                fontWeight: FontWeight.w800,
-                fontSize: 14,
+        child: Semantics(
+          button: true,
+          selected: on,
+          child: InkWell(
+            key: ValueKey('eat-view-${label.toLowerCase()}'),
+            onTap: () {
+              ref.read(takeawayChoice(store).notifier).state = floor == null;
+              if (floor != null) {
+                ref.read(floorChoice(store).notifier).state = floor;
+              }
+            },
+            child: Container(
+              height: 48,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: on ? widget.tone.seed : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: on ? Colors.white : colors.textSecondary,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
               ),
             ),
           ),
@@ -63,7 +79,7 @@ class _WorkEatSectionState extends ConsumerState<WorkEatSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (both) ...[
+        if (switchable) ...[
           Container(
             padding: const EdgeInsets.all(4),
             margin: const EdgeInsets.only(bottom: 14),
@@ -72,10 +88,29 @@ class _WorkEatSectionState extends ConsumerState<WorkEatSection> {
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: colors.border),
             ),
-            child: Row(children: [seg('Floor', true), seg('Kitchen', false)]),
+            child: Row(
+              children: [
+                if (a.canWaitTables) seg('Floor', true),
+                if (a.canViewKitchen) seg('Kitchen', false),
+                if (hasTill) seg('Till', null),
+              ],
+            ),
           ),
         ],
-        if (floorActive)
+        if (till) ...[
+          Text(
+            'Takeaway cash sales only. Give the order to the kitchen separately.',
+            style: TextStyle(color: colors.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          WorkTillTab(
+            key: ValueKey('eat-till-$store'),
+            workplaceId: store,
+            bizId: a.business.bizId,
+            tone: widget.tone,
+            takeaway: true,
+          ),
+        ] else if (floorActive)
           WorkFloorTab(tone: widget.tone)
         else if (a.canViewKitchen)
           WorkKitchenTab(tone: widget.tone, canManage: a.canRunKitchen),

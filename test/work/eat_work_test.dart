@@ -3,6 +3,9 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/work/shop/work_till_tab.dart';
+import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/eat/service_scene.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -543,6 +546,73 @@ void main() {
     );
 
     testWidgets(
+      'a restaurant cashier can add a dish without floor or kitchen access',
+      (tester) async {
+        await pump(
+          tester,
+          SizedBox(
+            height: 1500,
+            child: WorkToolsTab(
+              workplace: const Workplace(
+                id: 'eat',
+                businessName: "Chef Abby's",
+                vertical: 'Eat',
+                roleLabel: 'General manager',
+              ),
+              tone: WorkTone.of(null),
+              bottomInset: 0,
+            ),
+          ),
+          extra: [
+            workShelfProvider.overrideWith((ref, key) async {
+              expect(key.workplaceId, 'b1');
+              return const [
+                TillProduct(
+                  id: 'rice',
+                  name: 'Jollof',
+                  pesewas: 2050,
+                  soldOut: false,
+                ),
+              ];
+            }),
+            staffAccessProvider.overrideWith(
+              (ref) async => StaffAccess(
+                business: BusinessProfile.fromJson({
+                  'id': 'b1',
+                  'businessName': "Chef Abby's",
+                  'category': 'FOOD_BEVERAGE',
+                }),
+                permissions: const {'orders.manage', 'restaurant.menu.view'},
+              ),
+            ),
+          ],
+        );
+        await _frames(tester);
+        expect(find.text('Search the menu'), findsOneWidget);
+        expect(find.byKey(const ValueKey('till-scan')), findsNothing);
+        expect(find.byKey(const ValueKey('eat-view-floor')), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('till-tile-rice')));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('till-line-rice')), findsOneWidget);
+      },
+    );
+    test(
+      'a menu viewer or order manager alone cannot open the takeaway till',
+      () {
+        for (final right in ['orders.manage', 'restaurant.menu.view']) {
+          expect(
+            canTakeaway(
+              StaffAccess(
+                business: BusinessProfile.fromJson({'id': 'b1'}),
+                permissions: {right},
+              ),
+            ),
+            isFalse,
+          );
+        }
+      },
+    );
+    testWidgets(
       'the Eat Work tab shows Floor and Kitchen for a role with both',
       (tester) async {
         await pump(
@@ -561,6 +631,16 @@ void main() {
             ),
           ),
           extra: [
+            workShelfProvider.overrideWith(
+              (ref, key) async => const [
+                TillProduct(
+                  id: 'rice',
+                  name: 'Jollof',
+                  pesewas: 2050,
+                  soldOut: false,
+                ),
+              ],
+            ),
             staffAccessProvider.overrideWith(
               (ref) async => StaffAccess(
                 business: BusinessProfile.fromJson({
@@ -583,6 +663,17 @@ void main() {
         );
         await _frames(tester);
         expect(find.text('New 2'), findsOneWidget);
+        Future<void> station(String name) async {
+          await tester.tap(find.byKey(ValueKey('eat-view-$name')));
+          await _frames(tester);
+        }
+
+        await station('till');
+        await tester.tap(find.byKey(const ValueKey('till-tile-rice')));
+        await tester.pump();
+        await station('floor');
+        await station('till');
+        expect(find.byKey(const ValueKey('till-line-rice')), findsOneWidget);
       },
     );
 
@@ -590,6 +681,8 @@ void main() {
       await pump(tester, WorkFloorTab(tone: WorkTone.of(null)));
       await tester.tap(find.byKey(const ValueKey('floor-table-t1')));
       await _frames(tester);
+      expect(find.byTooltip('Add one guest'), findsOneWidget);
+      expect(find.byTooltip('Remove one guest'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('seat-plus')));
       await tester.pump();
       expect(find.byKey(const ValueKey('seat-count')), findsOneWidget);
