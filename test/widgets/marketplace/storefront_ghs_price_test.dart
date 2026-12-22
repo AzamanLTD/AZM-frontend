@@ -73,9 +73,13 @@ Map<String, dynamic> _productsPayload(Map<String, dynamic> product) => {
 
 Future<void> _pumpStorefront(
   WidgetTester tester,
-  Map<String, dynamic> product,
-) async {
-  final fake = _FakeStorefrontService(_productsPayload(product));
+  Map<String, dynamic> product, {
+  List<Map<String, dynamic>>? extra,
+}) async {
+  final fake = _FakeStorefrontService({
+    ..._productsPayload(product),
+    if (extra != null) 'collectionProducts': extra,
+  });
   await tester.pumpWidget(
     ProviderScope(
       overrides: [storefrontServiceProvider.overrideWithValue(fake)],
@@ -103,6 +107,24 @@ Future<void> _pumpStorefront(
 }
 
 void main() {
+  testWidgets(
+    'Browse and Order includes a pick outside the default page once',
+    (tester) async {
+      final late = {
+        ..._product(priceGhs: '36.20'),
+        'id': 'p73',
+        'name': 'Later product',
+      };
+      await _pumpStorefront(
+        tester,
+        _product(priceGhs: '12.50'),
+        extra: [late, late],
+      );
+      expect(find.text('Later product'), findsOneWidget);
+      expect(find.text('GH₵36.20'), findsOneWidget);
+      expect(find.text('2 items'), findsOneWidget);
+    },
+  );
   testWidgets(
     'storefront catalogue card: confirmed GHS price is displayed exactly — '
     'never the priceUsdc figure, never a bare \$',
