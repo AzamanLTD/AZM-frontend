@@ -1,3 +1,5 @@
+import 'package:azaman/storefront/core/storefront_renderer.dart';
+import 'package:flutter/material.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/storefront/models/storefront_models.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
@@ -65,70 +67,102 @@ void main() {
     expect(container.read(draftLayoutProvider).hasConflict, isTrue);
   });
 
-  test(
+  testWidgets(
     'phone reads restored portal revision, detects a competing save and publishes after refresh',
-    () async {
-      FlutterSecureStorage.setMockInitialValues({});
-      StorefrontService client(int id) => StorefrontService(
-        apiClient: ApiClient(
-          client: MockClient((request) async {
-            final uri = Uri.parse('http://127.0.0.1:53124').replace(
-              path: request.url.path,
-              query: request.url.hasQuery ? request.url.query : null,
-            );
-            final outgoing = http.Request(request.method, uri)
-              ..headers.addAll(request.headers)
-              ..headers['x-lab-user'] = id.toString()
-              ..bodyBytes = request.bodyBytes
-              ..followRedirects = false;
-            return http.Response.fromStream(await network!.send(outgoing));
-          }),
-        ),
-      );
-      final owner = client(1);
-      final manager = client(2);
-      final container = ProviderContainer(
-        overrides: [storefrontServiceProvider.overrideWithValue(owner)],
-      );
-      addTearDown(container.dispose);
-      final editor = container.read(draftLayoutProvider.notifier);
-      Map<String, dynamic> hero(StorefrontLayout layout) => layout
-          .layoutJson
-          .tiles
-          .firstWhere((tile) => tile.widgetType == 'hero_header')
-          .props;
-      await editor.loadDraft();
-      expect(container.read(draftLayoutProvider).error, isNull);
-      expect(
-        hero(container.read(draftLayoutProvider).layout!)['subtitle'],
-        'Morning collection',
-      );
-      final second = await manager.getDraft();
-      hero(second)['subtitle'] = 'Afternoon collection';
-      await manager.saveDraft(
-        layoutJson: second.layoutJson,
-        themeId: second.themeId!,
-        expectedUpdatedAt: second.updatedAt!.toIso8601String(),
-      );
-      expect(await editor.publish(), isFalse);
-      expect(container.read(draftLayoutProvider).hasConflict, isTrue);
-      expect(
-        hero((await owner.getPublished())!)['subtitle'],
-        'Morning collection',
-      );
-      await editor.loadDraft();
-      expect(container.read(draftLayoutProvider).hasConflict, isFalse);
-      expect(
-        hero(container.read(draftLayoutProvider).layout!)['subtitle'],
-        'Afternoon collection',
-      );
-      expect(await editor.publish(), isTrue);
-      expect((await manager.getHistory()).map((v) => v.publishedBy), [
-        '1',
-        '1',
-        '2',
-        '1',
-      ]);
+    (tester) async {
+      const shop = 'publishing-lab';
+      final revisions = await tester.runAsync(() async {
+        FlutterSecureStorage.setMockInitialValues({});
+        StorefrontService client(int id) => StorefrontService(
+          apiClient: ApiClient(
+            client: MockClient((request) async {
+              final uri = Uri.parse('http://127.0.0.1:53124').replace(
+                path: request.url.path,
+                query: request.url.hasQuery ? request.url.query : null,
+              );
+              final outgoing = http.Request(request.method, uri)
+                ..headers.addAll(request.headers)
+                ..headers['x-lab-user'] = id.toString()
+                ..bodyBytes = request.bodyBytes
+                ..followRedirects = false;
+              return http.Response.fromStream(await network!.send(outgoing));
+            }),
+          ),
+        );
+        final owner = client(1);
+        final manager = client(2);
+        final customer = ProviderContainer(
+          overrides: [storefrontServiceProvider.overrideWithValue(client(3))],
+        );
+        addTearDown(customer.dispose);
+        final publicPage = storefrontRenderProvider(shop);
+        final before = await customer.read(publicPage.future);
+        final container = ProviderContainer(
+          overrides: [storefrontServiceProvider.overrideWithValue(owner)],
+        );
+        addTearDown(container.dispose);
+        final editor = container.read(draftLayoutProvider.notifier);
+        Map<String, dynamic> hero(StorefrontLayout layout) => layout
+            .layoutJson
+            .tiles
+            .firstWhere((tile) => tile.widgetType == 'hero_header')
+            .props;
+        await editor.loadDraft();
+        expect(container.read(draftLayoutProvider).error, isNull);
+        expect(
+          hero(container.read(draftLayoutProvider).layout!)['subtitle'],
+          'Morning collection',
+        );
+        final second = await manager.getDraft();
+        hero(second)['subtitle'] = 'Afternoon collection';
+        await manager.saveDraft(
+          layoutJson: second.layoutJson,
+          themeId: second.themeId!,
+          expectedUpdatedAt: second.updatedAt!.toIso8601String(),
+        );
+        expect(await editor.publish(), isFalse);
+        expect(container.read(draftLayoutProvider).hasConflict, isTrue);
+        expect(
+          hero((await owner.getPublished())!)['subtitle'],
+          'Morning collection',
+        );
+        await editor.loadDraft();
+        expect(container.read(draftLayoutProvider).hasConflict, isFalse);
+        expect(
+          hero(container.read(draftLayoutProvider).layout!)['subtitle'],
+          'Afternoon collection',
+        );
+        expect(await editor.publish(), isTrue);
+        expect((await manager.getHistory()).map((v) => v.publishedBy), [
+          '1',
+          '1',
+          '2',
+          '1',
+        ]);
+        customer.invalidate(publicPage);
+        final after = await customer.read(publicPage.future);
+        return [before!, after!];
+      });
+      expect(revisions, isNotNull);
+      for (final (index, response) in revisions!.indexed) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: StorefrontRenderer(response: response),
+              ),
+            ),
+          ),
+        );
+        expect(
+          find.text(index == 0 ? 'Morning collection' : 'Afternoon collection'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(index == 0 ? 'Afternoon collection' : 'Morning collection'),
+          findsNothing,
+        );
+      }
     },
     skip: !lab,
   );
