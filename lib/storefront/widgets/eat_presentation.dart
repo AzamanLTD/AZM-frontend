@@ -1090,8 +1090,7 @@ class _Kit {
     required this.onOpen,
   });
 
-  static String price(BusinessProduct dish) =>
-      StorePrice.of(dish).label(from: dish.hasOptions);
+  static String price(BusinessProduct dish) => cataloguePriceLabel(dish);
 
   bool get photoless => styling?.photo == 'hidden';
 

@@ -295,8 +295,7 @@ String? _descriptionOf(BusinessProduct p) {
   return text.isEmpty ? null : text;
 }
 
-String _priceOf(BusinessProduct p) =>
-    StorePrice.of(p).label(from: p.hasOptions);
+String _priceOf(BusinessProduct p) => cataloguePriceLabel(p);
 
 bool _hasPhoto(BusinessProduct p) =>
     (p.primaryImage?.trim() ?? '').isNotEmpty || (p.cutoutUrl ?? '').isNotEmpty;
@@ -1565,8 +1564,7 @@ class _CatalogueState extends State<_Catalogue> {
   /// Lowest cedi price first. A product without one goes last, and equal
   /// prices keep the shop's order.
   List<BusinessProduct> _sorted(List<BusinessProduct> items) {
-    int? price(BusinessProduct p) =>
-        StorePrice.of(p).ghs == null ? null : cediPesewas(p.priceGhs);
+    int? price(BusinessProduct p) => startingPesewas(p);
 
     final rows = [for (final (i, p) in items.indexed) (i, price(p), p)];
     rows.sort((a, b) {

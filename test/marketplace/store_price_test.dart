@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/product_options.dart';
 import 'package:azaman/utils/az_money.dart';
 
 BusinessProduct _p(String id, {String? ghs, double usdc = 0}) =>
@@ -18,6 +19,79 @@ BusinessProduct _p(String id, {String? ghs, double usdc = 0}) =>
     });
 
 void main() {
+  group('catalogue minimum', () {
+    BusinessProduct dish({Object? variants, Object? extras}) =>
+        BusinessProduct.fromJson({
+          'id': 'dish',
+          'businessProfileId': 'shop',
+          'name': 'Rice',
+          'priceGhs': '38.00',
+          'variants': variants,
+          'modifierGroups': extras,
+        });
+    Map<String, Object> choice(String name, String cost) => {
+      'name': name,
+      'priceDeltaGhs': cost,
+    };
+
+    test('the base alone cannot buy a required size', () {
+      final p = dish(
+        variants: [choice('Large', '7.00'), choice('Small', '5.00')],
+      );
+      expect(cataloguePriceLabel(p), 'From ${AzMoney.ghsExact("43.00")}');
+      expect(p.priceGhs, '38.00');
+    });
+    test(
+      'required extras add once and optional discounts obey their limit',
+      () {
+        final p = dish(
+          extras: [
+            {
+              'name': 'Sauce',
+              'required': true,
+              'options': [choice('Hot', '1.05'), choice('Mild', '1.25')],
+            },
+            {
+              'name': 'Extras',
+              'maxSelection': 2,
+              'options': [
+                choice('A', '-0.90'),
+                choice('B', '-0.25'),
+                choice('C', '-0.01'),
+              ],
+            },
+          ],
+        );
+        expect(startingPesewas(p), 3790);
+      },
+    );
+    test('a selected malformed change cannot become a free option', () {
+      final p = dish(variants: [choice('Large', '5.005')]);
+      expect(
+        configuredUnitPriceGhs(p.priceGhs, p.optionGroups, {
+          p.optionGroups.single.name: ['Large'],
+        }),
+        isNull,
+      );
+    });
+    test('unpriced and ambiguous selections do not promise a minimum', () {
+      for (final variants in [
+        [
+          {'name': 'Large', 'priceDelta': 2},
+        ],
+        [choice('Large', '1.00'), choice('Large', '2.00')],
+        [choice('Large', '-38.00')],
+        [choice('Large', 'invalid')],
+        [choice('Large', '999999999999999999999999.00')],
+      ]) {
+        expect(
+          cataloguePriceLabel(dish(variants: variants)),
+          'Base ${AzMoney.ghsExact("38.00")}',
+        );
+      }
+    });
+  });
+
   group('StorePrice', () {
     test('cedi first when both exist; USDC is the second figure', () {
       final price = StorePrice.fromParts(priceGhs: '45.00', priceUsdc: 3.1);

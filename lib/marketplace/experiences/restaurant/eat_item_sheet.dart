@@ -196,10 +196,7 @@ class _EatItemSheetState extends State<EatItemSheet> {
         'About ${product.preparationMins} min',
       ...product.tags.where((t) => t.trim().isNotEmpty).take(3),
     ];
-    final configurable =
-        dish != null &&
-        (dish.variants.isNotEmpty || dish.optionGroups.isNotEmpty);
-    final from = StorePrice.of(product).label(from: configurable);
+    final from = cataloguePriceLabel(product);
 
     return Column(
       key: Key('eat-dish-sheet-${product.id}'),

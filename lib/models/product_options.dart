@@ -59,11 +59,15 @@ class ProductOption {
   /// when the business stored none.
   final int? priceDeltaGhsPesewas;
 
+  /// A malformed stored amount cannot be treated as a free choice.
+  final bool invalidCediDelta;
+
   const ProductOption({
     this.bodySize,
     required this.name,
     this.priceDelta = 0,
     this.priceDeltaGhsPesewas,
+    this.invalidCediDelta = false,
   });
 }
 
@@ -104,16 +108,17 @@ String _optionName(Object? o) {
 List<ProductOption> _options(Object? raw) {
   if (raw is! List) return const [];
   return raw
-      .map(
-        (o) => ProductOption(
+      .map((o) {
+        final rawDelta = o is Map ? o['priceDeltaGhs'] : null;
+        final delta = cediPesewas(rawDelta);
+        return ProductOption(
           name: _optionName(o),
           bodySize: o is Map ? BodySizeRange.parse(o['bodySize']) : null,
           priceDelta: o is Map ? _num(o['priceDelta']) : 0,
-          priceDeltaGhsPesewas: o is Map
-              ? cediPesewas(o['priceDeltaGhs'])
-              : null,
-        ),
-      )
+          priceDeltaGhsPesewas: delta,
+          invalidCediDelta: rawDelta != null && delta == null,
+        );
+      })
       .where((o) => o.name.isNotEmpty)
       .toList();
 }
@@ -274,6 +279,7 @@ String? configuredUnitPriceGhs(
     final names = (selection[g.name] ?? const []).toSet();
     for (final o in g.options) {
       if (names.contains(o.name)) {
+        if (o.invalidCediDelta) return null;
         chosen.add((
           usdcDelta: o.priceDelta,
           ghsDeltaPesewas: o.priceDeltaGhsPesewas,

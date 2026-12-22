@@ -892,13 +892,12 @@ class EatDishListRow extends ConsumerWidget {
       ),
     );
     final reason = section.unavailableReason(item);
-    final price = StorePrice.of(product);
-    final configurable = config.ordering.hasOptions(product);
+    final price = cataloguePriceLabel(product);
     final description = product.description?.trim();
     return Semantics(
       button: reason == null,
       label:
-          '${product.name}, ${price.label(from: configurable)}'
+          '${product.name}, $price'
           '${reason == null ? '' : ', $reason'}'
           '${count > 0 ? ', $count in basket' : ''}',
       hint: reason == null ? 'Tap to add, hold for details' : null,
@@ -955,7 +954,7 @@ class EatDishListRow extends ConsumerWidget {
                         ],
                         const SizedBox(height: 8),
                         Text(
-                          reason ?? price.label(from: configurable),
+                          reason ?? price,
                           style: AzText.label.copyWith(
                             color: reason == null
                                 ? colors.textPrimary
@@ -1063,12 +1062,11 @@ class EatDishTile extends ConsumerWidget {
       ),
     );
     final reason = section.unavailableReason(item);
-    final price = StorePrice.of(product);
-    final configurable = config.ordering.hasOptions(product);
+    final price = cataloguePriceLabel(product);
     return Semantics(
       button: reason == null,
       label:
-          '${product.name}, ${price.label(from: configurable)}'
+          '${product.name}, $price'
           '${reason == null ? '' : ', $reason'}'
           '${count > 0 ? ', $count in basket' : ''}',
       hint: reason == null ? 'Tap to add, hold for details' : null,
@@ -1126,7 +1124,7 @@ class EatDishTile extends ConsumerWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  price.label(from: configurable),
+                  price,
                   maxLines: 1,
                   style: AzText.caption.copyWith(
                     color: colors.textSecondary,

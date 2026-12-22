@@ -638,6 +638,31 @@ void main() {
       expect(item('tee'), findsNothing);
     });
 
+    testWidgets('sorts by the price including the required size', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        'catalogue',
+        products: [
+          _product(
+            'sized',
+            'Tee',
+            ghs: '38.00',
+            more: {
+              'variants': [
+                {'name': 'Large', 'priceDeltaGhs': '5.00'},
+              ],
+            },
+          ),
+          _product('plain', 'Cap', ghs: '40.00'),
+        ],
+      );
+      await tap(tester, find.byKey(const Key('shop-sort-price')));
+      expect(top(tester, 'plain'), lessThan(top(tester, 'sized')));
+      expect(find.text('From GH\u20b5\u00A043.00'), findsOneWidget);
+    });
+
     testWidgets('sorts by cedi price with unknown prices last', (tester) async {
       await pump(tester, 'catalogue');
       expect(top(tester, 'tee'), lessThan(top(tester, 'jacket')));
