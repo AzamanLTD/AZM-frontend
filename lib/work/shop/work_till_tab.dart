@@ -64,6 +64,19 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
   final _search = TextEditingController();
   static const _batch = 24;
   int _visible = _batch;
+  String _lastSearch = '';
+
+  @override
+  void initState() {
+    super.initState();
+    // Also reset after a scan clears the controller programmatically.
+    _search.addListener(() {
+      if (_lastSearch != _search.text) {
+        _lastSearch = _search.text;
+        _visible = _batch;
+      }
+    });
+  }
   String? _note;
 
   @override
@@ -209,7 +222,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
                           border: InputBorder.none,
                           isDense: true,
                         ),
-                        onChanged: (_) => setState(() => _visible = _batch),
+                        onChanged: (_) => setState(() {}),
                         onSubmitted: (v) => _lookup(v, tiles),
                       ),
                     ),
