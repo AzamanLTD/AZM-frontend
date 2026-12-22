@@ -62,6 +62,8 @@ class WorkTillTab extends ConsumerStatefulWidget {
 
 class _WorkTillTabState extends ConsumerState<WorkTillTab> {
   final _search = TextEditingController();
+  static const _batch = 24;
+  int _visible = _batch;
   String? _note;
 
   @override
@@ -207,7 +209,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
                           border: InputBorder.none,
                           isDense: true,
                         ),
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) => setState(() => _visible = _batch),
                         onSubmitted: (v) => _lookup(v, tiles),
                       ),
                     ),
@@ -287,7 +289,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
             crossAxisSpacing: 10,
             childAspectRatio: 0.95,
             children: [
-              for (final p in shown)
+              for (final p in shown.take(_visible))
                 _Tile(
                   key: ValueKey('till-tile-${p.id}'),
                   product: p,
@@ -296,6 +298,14 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
             ],
           ),
         const SizedBox(height: 16),
+        if (shown.length > _visible)
+          Center(
+            child: TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () => setState(() => _visible += _batch),
+              child: Text('Show more ($_visible of ${shown.length})'),
+            ),
+          ),
         _Basket(
           cart: cart,
           onChange: ref

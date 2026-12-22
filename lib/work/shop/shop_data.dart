@@ -384,11 +384,47 @@ class TillService {
   }
 
   Future<List<TillProduct>> shelf(String bizId) async {
-    final res = await _api.get('/business/$bizId/products?limit=100');
-    return [
-      for (final p in (_map(res.body)['products'] as List? ?? const []))
-        if (p is Map) TillProduct.fromJson(Map<String, dynamic>.from(p)),
-    ];
+    // The public catalogue caps each page at fifty products. A partial list
+    // would make a barcode look unknown and hide dishes from menu searches.
+    final products = <String, TillProduct>{};
+    final cursors = <String>{};
+    String? cursor;
+    while (true) {
+      final path = Uri(
+        pathSegments: ['', 'business', bizId, 'products'],
+        queryParameters: {'limit': '50', if (cursor != null) 'cursor': cursor},
+      );
+      final res = await _api.get(path.toString());
+      final page = _map(res.body);
+      final rows = page['products'];
+      if (res.statusCode != 200 ||
+          page['success'] == false ||
+          rows is! List ||
+          (page.containsKey('hasMore') && page['hasMore'] is! bool)) {
+        throw const FormatException('The catalogue could not be read.');
+      }
+      final before = products.length;
+      for (final row in rows) {
+        if (row is! Map<String, dynamic> ||
+            row['id'] is! String ||
+            (row['id'] as String).trim().isEmpty) {
+          throw const FormatException('Missing product identifier.');
+        }
+        final item = TillProduct.fromJson(row);
+        products[item.id] = item;
+      }
+      if (page['hasMore'] != true)
+        return products.values.toList(growable: false);
+      final next = page['nextCursor'];
+      if (next is! String ||
+          next.trim().isEmpty ||
+          next.length > 200 ||
+          !cursors.add(next) ||
+          before == products.length) {
+        throw const FormatException('The catalogue page did not advance.');
+      }
+      cursor = next;
+    }
   }
 
   Future<bool> canRecordCash() async {
