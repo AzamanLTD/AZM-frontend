@@ -266,6 +266,36 @@ void main() {
   });
 
   group('reading', () {
+    for (final manage in [false, true]) {
+      test(
+        'fresh overnight read includes yesterday separately, manage=$manage',
+        () async {
+          final server = _Server((r) {
+            if (_private(r)) return _ok([_row()]);
+            expect(r.url.queryParameters['includePreviousDay'], '1');
+            return _ok([
+              _publicRow(
+                extra: {
+                  'previousHoursException': {
+                    'date': '2026-12-31',
+                    'isClosed': false,
+                    'openTime': '21:00',
+                    'closeTime': '02:00',
+                  },
+                },
+              ),
+            ]);
+          });
+          final station = (await StationReader(
+            server.api,
+          ).read((businessId: 'b1', bizId: 'AZB-b1', manage: manage))).single;
+          expect(station.specialDays, isEmpty);
+          expect(station.statusAt(DateTime.utc(2027, 1, 1, 1)).open, true);
+          expect(station.statusAt(DateTime.utc(2027, 1, 1, 2)).open, false);
+          expect(station.statusAt(DateTime.utc(2027, 1, 2, 1)).open, false);
+        },
+      );
+    }
     test('a member without the right reads the public list only', () async {
       final server = _Server((_) => _ok([_publicRow()]));
       final got = await StationReader(

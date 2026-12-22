@@ -92,6 +92,24 @@ void main() {
   final noon = DateTime.utc(now.year, now.month, now.day, 12);
   final weekday = kStationDays[now.weekday - 1];
 
+  test('an overnight opening survives a fresh read after midnight', () async {
+    for (final manage in [false, true]) {
+      final station = (await stations(
+        manage ? _stationOwner : _attendant,
+        manage: manage,
+      )).first;
+      expect(station.specialDays, isEmpty);
+      expect(
+        station.statusAt(DateTime.utc(now.year, now.month, now.day, 1)).open,
+        true,
+      );
+      expect(
+        station.statusAt(DateTime.utc(now.year, now.month, now.day, 2)).open,
+        false,
+      );
+    }
+  }, skip: !_lab || _step != 'overnight');
+
   test('the driver sees the journey the portal assigned', () async {
     final journey = (await journeys(_driver, 'ride-lab')).single;
     expect(journey.route, 'Accra - Kumasi');
