@@ -142,7 +142,10 @@ class StationSpecialDay {
 typedef StationStatus = ({bool? open, String text});
 
 class StationDetails {
-  const StationDetails(this.place, this.specialDays);
+  const StationDetails(this.place, this.specialDays, {this.previous});
+
+  /// Used only to resolve an opening across midnight, never listed as upcoming.
+  final StationSpecialDay? previous;
 
   final BusinessLocation place;
 
@@ -196,10 +199,14 @@ class StationDetails {
     final today = special ?? usual(kStationDays[t.weekday - 1]);
     final minute = t.hour * 60 + t.minute;
 
-    // Last night's opening can run into this morning. The server sends holiday
-    // hours from today on, so last night's are known only when these details
-    // were loaded before midnight; otherwise its opening is just the usual one.
-    final lastSpecial = _specialOn(t.subtract(const Duration(days: 1)));
+    // A page opened before midnight already has yesterday in its calendar.
+    // A fresh page gets that exception separately from the public endpoint.
+    final yesterday = t.subtract(const Duration(days: 1));
+    final lastSpecial =
+        _specialOn(yesterday) ??
+        (previous?.date == yesterday.toIso8601String().substring(0, 10)
+            ? previous?.hours
+            : null);
     final last = lastSpecial ?? usual(kStationDays[(t.weekday + 5) % 7]);
     if (last.overnight && minute < last.close!) {
       final until = stationTime(last.close!);
@@ -264,17 +271,21 @@ class StationReader {
         // The stations still show; their holiday hours read as not known.
       }
     }
-    final special = {for (final s in open) s.place.id: s.specialDays};
+    final special = {for (final s in open) s.place.id: s};
     return [
       for (final r in rows)
-        StationDetails(BusinessLocation.fromJson(r), special['${r['id']}']),
+        StationDetails(
+          BusinessLocation.fromJson(r),
+          special[r['id']]?.specialDays,
+          previous: special[r['id']]?.previous,
+        ),
     ];
   }
 
   Future<List<StationDetails>> _public(String bizId) async {
     if (bizId.isEmpty) throw const FormatException('No business ID');
     final res = await _api.get(
-      '/business/${Uri.encodeComponent(bizId)}/locations',
+      '/business/${Uri.encodeComponent(bizId)}/locations?includePreviousDay=1',
       requireAuth: false,
     );
     return [
@@ -282,6 +293,7 @@ class StationReader {
         StationDetails(
           BusinessLocation.fromJson(r),
           _specialDays(r['upcomingHoursExceptions']),
+          previous: StationSpecialDay.tryParse(r['previousHoursException']),
         ),
     ];
   }
