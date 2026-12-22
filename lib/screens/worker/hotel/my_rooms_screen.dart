@@ -11,6 +11,8 @@
 //   • Done today.
 //   • Any room: "Problem" reports what is wrong, with a photo, as a repair
 //     task on the same board.
+//   • "Tell us what you finished": typed words open the same finish sheet for
+//     one of my started tasks (room_finish_request.dart).
 //   • Inside Work mode ([RoomAssignments.workTone]) the same tasks lead with
 //     one big room: sent back first, then a guest's urgent request, then the
 //     rest of mine, then the ones to take. Everything else is a compact row.
@@ -27,6 +29,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/worker/hotel/hotel_work_pieces.dart';
+import 'package:azaman/screens/worker/hotel/room_finish_request.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -72,7 +75,7 @@ class MyRoomsScreen extends ConsumerWidget {
   }
 }
 
-class RoomAssignments extends StatelessWidget {
+class RoomAssignments extends ConsumerWidget {
   const RoomAssignments({
     super.key,
     required this.rooms,
@@ -87,11 +90,28 @@ class RoomAssignments extends StatelessWidget {
   final WorkTone? workTone;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final work = workTone;
-    return work == null
-        ? _standalone()
-        : _WorkRooms(rooms: rooms, tone: tone, work: work);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Outside the list's own states, so a reload never closes the way
+        // from the question to the finish sheet.
+        if (rooms.valueOrNull?.mine.isNotEmpty ?? false)
+          RoomFinishEntry(
+            ink: work == null
+                ? tone.lower.textPrimary
+                : _workInk(work, ref.watch(themeProvider).colors.isDark),
+            accent: work?.seed,
+            onTask: (context, ref, task) =>
+                _finishTask(context, ref, task, work),
+          ),
+        if (work == null)
+          _standalone()
+        else
+          _WorkRooms(rooms: rooms, tone: tone, work: work),
+      ],
+    );
   }
 
   Widget _standalone() => rooms.when(
@@ -264,6 +284,39 @@ class _WorkRooms extends ConsumerWidget {
   }
 }
 
+/// Opens the finish sheet for [task]. Only its "Mark done" finishes anything.
+Future<void> _finishTask(
+  BuildContext context,
+  WidgetRef ref,
+  HousekeepingTask task,
+  WorkTone? work,
+) async {
+  final service = ref.read(hotelStaffServiceProvider);
+  final finished = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    shape: const ContinuousRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
+    ),
+    builder: (ctx) => stayActionSheet(
+      ctx,
+      work?.seed,
+      _DoneSheet(task: task, service: service),
+    ),
+  );
+  if (finished == true &&
+      context.mounted &&
+      identical(service, ref.read(hotelStaffServiceProvider))) {
+    ref.invalidate(frontDeskDayProvider);
+    showStaffNote(
+      context,
+      'Done. Room ${task.room?.number ?? ''} is off your list.',
+      aboveWorkNav: work != null,
+    );
+    ref.invalidate(myRoomsProvider);
+  }
+}
+
 class _TaskCard extends ConsumerStatefulWidget {
   const _TaskCard({
     super.key,
@@ -316,29 +369,7 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
     }
   }
 
-  Future<void> _done() async {
-    final finished = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      shape: const ContinuousRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
-      ),
-      builder: (ctx) => stayActionSheet(
-        ctx,
-        widget.work?.seed,
-        _DoneSheet(task: widget.task),
-      ),
-    );
-    if (finished == true && mounted) {
-      ref.invalidate(frontDeskDayProvider);
-      showStaffNote(
-        context,
-        'Done. Room ${_room()} is off your list.',
-        aboveWorkNav: widget.work != null,
-      );
-      ref.invalidate(myRoomsProvider);
-    }
-  }
+  Future<void> _done() => _finishTask(context, ref, widget.task, widget.work);
 
   Future<void> _problem() async {
     final room = widget.task.room;
@@ -916,7 +947,8 @@ class _Tag extends StatelessWidget {
 /// Finishing a task: a note (added to what the task says) and an "after"
 /// photo, both optional.
 class _DoneSheet extends ConsumerStatefulWidget {
-  const _DoneSheet({required this.task});
+  const _DoneSheet({required this.task, required this.service});
+  final HotelStaffService service;
   final HousekeepingTask task;
 
   @override
@@ -949,11 +981,36 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
       _busy = true;
       _error = null;
     });
-    final service = ref.read(hotelStaffServiceProvider);
+    final service = widget.service;
+    bool sameJob() {
+      if (!mounted) return false;
+      if (identical(service, ref.read(hotelStaffServiceProvider))) return true;
+      setState(() {
+        _busy = false;
+        _error = 'Your workplace changed. Reopen your room list.';
+      });
+      return false;
+    }
+
+    if (!sameJob()) return;
     try {
       String? url;
       if (_photo != null) url = await service.uploadPhoto(_photo!);
-      await service.finish(widget.task.id, note: _note.text, photoUrl: url);
+      if (!sameJob()) return;
+      final saved = await service.finish(
+        widget.task.id,
+        note: _note.text,
+        photoUrl: url,
+      );
+      if (saved.id != widget.task.id || saved.status != 'COMPLETED') {
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            _error = 'Completion could not be confirmed. Check your room list.';
+          });
+        }
+        return;
+      }
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) {
