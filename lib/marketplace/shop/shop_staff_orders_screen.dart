@@ -13,6 +13,7 @@
 /// is down.
 library;
 
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -819,7 +820,7 @@ class _PickupScanPage extends StatefulWidget {
   State<_PickupScanPage> createState() => _PickupScanPageState();
 }
 
-class _PickupScanPageState extends State<_PickupScanPage> {
+class _PickupScanPageState extends State<_PickupScanPage> with HideAssistant<_PickupScanPage> {
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     formats: const [BarcodeFormat.qrCode],

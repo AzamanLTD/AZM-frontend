@@ -38,6 +38,7 @@ import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:azaman/router/pending_deep_link.dart';
 import 'package:azaman/screens/presence/nearby_preferences_screen.dart';
 import 'package:azaman/screens/presence/nearby_presence_screen.dart';
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:azaman/screens/presence/worker_presence_test_screen.dart';
 import 'package:azaman/screens/story_camera_screen.dart';
 
@@ -186,7 +187,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
   restorationScopeId: 'azm-router',
   // NEW-C: the top-route kind signal for the contextual nav band — is the
   // current topmost route a router-owned page, or an imperative overlay?
-  observers: [topRouteObserver],
+  observers: [topRouteObserver, assistantRoutes],
   redirect: (context, state) {
     // NEW-A (Step 5): normalize azaman:// deep links into app paths BEFORE
     // any other check, so a cold-start or runtime deep link resolves

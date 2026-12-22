@@ -16,6 +16,7 @@
 // edit.
 // =============================================================================
 
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -117,7 +118,7 @@ class PhotoStudioScreen extends StatefulWidget {
   State<PhotoStudioScreen> createState() => _PhotoStudioScreenState();
 }
 
-class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
+class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistant<PhotoStudioScreen> {
   late final PhotoStudioController _controller;
   late final bool _ownsController;
   late final StudioBackdropStore _backdropStore;

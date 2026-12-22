@@ -43,6 +43,16 @@ GoRouter _testRouter({
     observers: [topRouteObserver],
     routes: [
       GoRoute(
+        path: '/worker',
+        name: AzRouteNames.workerHub,
+        builder: (_, __) => const Scaffold(body: Text('Work shell')),
+      ),
+      GoRoute(
+        path: '/worker/shifts',
+        name: AzRouteNames.workerShifts,
+        builder: (_, __) => const Scaffold(body: Text('Shift details')),
+      ),
+      GoRoute(
         path: '/',
         name: AzRouteNames.home,
         builder: (_, __) => const Scaffold(body: Center(child: Text('ROOT'))),
@@ -160,6 +170,21 @@ void main() {
     navScrollCompression.value = 0;
   });
   tearDown(appShellBus.debugReset);
+
+  testWidgets(
+    'Work owns the dock but its pushed shifts page keeps the app back button',
+    (tester) async {
+      appShellBus.engage(onTabRequest: (_) {});
+      await _pumpApp(tester);
+      final router = _routerOf(tester);
+      router.push('/worker');
+      await tester.pumpAndSettle();
+      expect(_bandOpacity(tester), 0);
+      router.push('/worker/shifts');
+      await tester.pumpAndSettle();
+      expect(_bandOpacity(tester), 1);
+    },
+  );
 
   testWidgets('invisible at depth 0 while the shell is engaged', (
     tester,
