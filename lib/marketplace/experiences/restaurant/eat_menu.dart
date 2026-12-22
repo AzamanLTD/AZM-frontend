@@ -346,6 +346,7 @@ class _RailChip extends StatelessWidget {
 /// The page below the rail: the serving line, the order switch, the table
 /// or saved basket when there is one, then every section.
 List<Widget> eatMenuSlivers({
+  Widget? presentation,
   required EatPageConfig config,
   required EatMenuController controller,
   required AzamanColors colors,
@@ -360,23 +361,35 @@ List<Widget> eatMenuSlivers({
           AzSpace.lg,
           0,
         ),
-        child: _TopBlock(config: config, colors: colors),
-      ),
-    ),
-    for (final section in config.data.sections)
-      SliverToBoxAdapter(
-        child: EatSectionBlock(
-          key: controller.keyFor(section.id),
-          section: section,
+        child: _TopBlock(
           config: config,
           colors: colors,
+          showEntry: presentation == null,
         ),
       ),
+    ),
+    if (presentation != null)
+      SliverToBoxAdapter(child: presentation)
+    else
+      for (final section in config.data.sections)
+        SliverToBoxAdapter(
+          child: EatSectionBlock(
+            key: controller.keyFor(section.id),
+            section: section,
+            config: config,
+            colors: colors,
+          ),
+        ),
   ];
 }
 
 class _TopBlock extends ConsumerWidget {
-  const _TopBlock({required this.config, required this.colors});
+  const _TopBlock({
+    required this.config,
+    required this.colors,
+    required this.showEntry,
+  });
+  final bool showEntry;
 
   final EatPageConfig config;
   final AzamanColors colors;
@@ -441,7 +454,7 @@ class _TopBlock extends ConsumerWidget {
           colors: colors,
           onChanged: config.onMode,
         ),
-        if (!config.data.isEmpty) ...[
+        if (showEntry && !config.data.isEmpty) ...[
           const SizedBox(height: AzSpace.md),
           EatServeEntry(config: config, colors: colors),
         ],

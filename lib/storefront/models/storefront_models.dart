@@ -1,3 +1,5 @@
+import 'store_presentation.dart';
+
 // =============================================================================
 // Storefront SDUI Models
 //
@@ -483,6 +485,7 @@ class AzmStake {
 // ── Render Response ──────────────────────────────────────────────────────────
 
 class StorefrontRenderResponse {
+  final StorePresentation? presentation;
   final StorefrontBusinessInfo business;
   final StorefrontThemeInfo theme;
   final RenderLayout layout;
@@ -492,12 +495,18 @@ class StorefrontRenderResponse {
     required this.business,
     required this.theme,
     required this.layout,
+    this.presentation,
     this.publishedAt,
   });
 
   factory StorefrontRenderResponse.fromJson(Map<String, dynamic> json) {
+    final business = StorefrontBusinessInfo.fromJson(json['business'] ?? {});
     return StorefrontRenderResponse(
-      business: StorefrontBusinessInfo.fromJson(json['business'] ?? {}),
+      business: business,
+      presentation: StorePresentation.fromExperience(
+        json['experience'],
+        business.category,
+      ),
       theme: StorefrontThemeInfo.fromJson(json['theme'] ?? {}),
       layout: RenderLayout.fromJson(json['layout'] ?? {}),
       publishedAt: json['publishedAt'] != null
@@ -508,6 +517,7 @@ class StorefrontRenderResponse {
 }
 
 class StorefrontBusinessInfo {
+  final String? bizId;
   final String name;
   final String? category;
   final String? logoUrl;
@@ -517,6 +527,7 @@ class StorefrontBusinessInfo {
   final bool escrowProtectionAvailable;
 
   StorefrontBusinessInfo({
+    this.bizId,
     required this.name,
     this.category,
     this.logoUrl,
@@ -528,6 +539,7 @@ class StorefrontBusinessInfo {
 
   factory StorefrontBusinessInfo.fromJson(Map<String, dynamic> json) {
     return StorefrontBusinessInfo(
+      bizId: json['bizId'] is String ? json['bizId'] : null,
       name: json['name'] ?? '',
       category: json['category'],
       logoUrl: json['logoUrl'],

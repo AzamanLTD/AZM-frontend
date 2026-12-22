@@ -51,6 +51,7 @@ import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
+import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_serve_yourself.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_book.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_controller.dart';
@@ -64,6 +65,10 @@ import 'package:azaman/marketplace/menu/menu_document.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
+import 'package:azaman/storefront/models/store_presentation.dart';
+import 'package:azaman/storefront/widgets/shop_presentation.dart';
+import 'package:azaman/storefront/widgets/eat_presentation.dart';
+import 'package:azaman/storefront/widgets/fuel_presentation.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
@@ -76,6 +81,7 @@ import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/work/fuel/fuel_station_data.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/featured_products_section.dart';
@@ -91,6 +97,8 @@ import 'package:azaman/providers/server_bookmarks_provider.dart'
 
 class BusinessProfileScreen extends ConsumerStatefulWidget {
   final String bizId;
+  final StorePresentation? publishedDesign;
+  final VoidCallback? onOpenSections;
   final String? initialProductId;
   final String? initialRoomId;
 
@@ -102,6 +110,8 @@ class BusinessProfileScreen extends ConsumerStatefulWidget {
   const BusinessProfileScreen({
     super.key,
     required this.bizId,
+    this.publishedDesign,
+    this.onOpenSections,
     this.initialProductId,
     this.initialRoomId,
     this.service,
@@ -123,6 +133,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   bool _loading = true;
   String? _error;
   BusinessProfile? _business;
+  List<StationDetails> _stations = const [];
   List<BusinessLocation> _locations = const [];
 
   /// The server's answer on which experience this store opens into, or
@@ -215,7 +226,16 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       // Locations are non-critical — failure shouldn't blank the page.
       List<BusinessLocation> locations = const [];
       try {
-        locations = await service.getPublicLocations(widget.bizId);
+        if (business.category.toUpperCase() == 'FUEL' &&
+            widget.service == null) {
+          _stations = await StationReader(
+            ref.read(apiClientProvider),
+          ).read((businessId: business.id, bizId: widget.bizId, manage: false));
+          locations = [for (final s in _stations) s.place];
+        } else {
+          locations = await service.getPublicLocations(widget.bizId);
+          _stations = [for (final l in locations) StationDetails(l, null)];
+        }
       } catch (_) {}
       if (!mounted) return;
       setState(() {
@@ -942,12 +962,18 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   /// Coach operators open into their departure board: the days ahead, each
   /// day's departures with seats left and the cedi fare; a departure opens
   /// its seat map. A coach company sells seats on departures, not items.
-  Widget _rideBody(BuildContext context, AzamanColors colors) {
+  Widget _rideBody(
+    BuildContext context,
+    AzamanColors colors,
+    StorePresentation? design,
+  ) {
     final business = _business!;
     final route = storePrimaryRoute(business);
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: RideStoreBoard(
+        brand: business.storefrontAccent ?? colors.accent,
+        presentation: design,
         businessProfileId: business.id,
         colors: colors,
         onOpen: (d) => context.push('/marketplace/transit/${d.id}/seats'),
@@ -1086,6 +1112,12 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   List<StorefrontAction> _headerActions(BusinessProfile business) {
     final route = storePrimaryRoute(business);
     return [
+      if (widget.onOpenSections case final open?)
+        StorefrontAction(
+          label: 'Store sections',
+          icon: HugeIconsStroke.store01,
+          onTap: open,
+        ),
       if (route != null)
         StorefrontAction(
           label: business.category == 'HOSPITALITY'
@@ -1813,6 +1845,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     }
 
     return StayHotelPage(
+      publishedDesign: widget.publishedDesign,
+      onOpenSections: widget.onOpenSections,
       initialRoomId: widget.initialRoomId,
       business: business,
       photos: _stayPhotos(business),
@@ -1973,15 +2007,119 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     if (experience == StorefrontExperience.hotel) {
       return _stayPage(business, colors);
     }
+    final category = _experienceBusiness.category.toUpperCase();
+    final published = widget.publishedDesign;
+    final design =
+        published != null &&
+            (StorePresentation.templates[category]?.contains(
+                  published.template,
+                ) ??
+                false)
+        ? published
+        : StorePresentation.templates.containsKey(category)
+        ? StorePresentation.fromExperience(
+            ref.watch(storefrontExperienceProvider(business.id)).valueOrNull,
+            category,
+          )
+        : null;
+    final brand = business.storefrontAccent ?? colors.accent;
+    final items = [
+      for (final section in _menuSections)
+        if (section.isActive) ...section.products,
+      ..._uncategorisedProducts,
+    ].where((p) => p.isActive && p.businessProfileId == business.id).toList();
+    Widget? restaurantDesign(EatPageConfig page, AzamanColors palette) {
+      if (design == null) return null;
+      final menu = {
+        for (final section in page.data.sections)
+          for (final item in section.items)
+            if (item.product.isActive &&
+                item.product.businessProfileId == business.id)
+              item.product.id: (section, item),
+      };
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceEvenly,
+            children: [
+              if (!page.data.isEmpty)
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: () => openEatServeYourself(context, page),
+                  child: const Text('Serve yourself'),
+                ),
+              TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                onPressed: _openMenuBook,
+                child: const Text('Full menu book'),
+              ),
+            ],
+          ),
+          EatPresentation(
+            actionFor: (dish) => Consumer(
+              builder: (context, ref, _) {
+                final order = page.ordering;
+                final count = ref.watch(
+                  cartProvider.select(
+                    (cart) => order.countInBasket(cart, dish.id),
+                  ),
+                );
+                final price = double.tryParse(dish.priceGhs ?? '');
+                if (order.atTable ||
+                    order.hasOptions(dish) ||
+                    dish.hasOptions ||
+                    price == null ||
+                    !price.isFinite ||
+                    price <= 0) {
+                  return count == 0
+                      ? const SizedBox.shrink()
+                      : Text('$count in basket');
+                }
+                return TextButton(
+                  onPressed: () => eatTap(order, context, dish),
+                  child: Text(
+                    'Add ${dish.name}${count == 0 ? '' : ' ($count in basket)'}',
+                  ),
+                );
+              },
+            ),
+            sections: {
+              for (final entry in menu.entries) entry.key: entry.value.$1.title,
+            },
+            unavailable: {
+              for (final entry in menu.entries)
+                if (entry.value.$1.unavailableReason(entry.value.$2)
+                    case final reason?)
+                  entry.key: reason,
+            },
+            key: ValueKey((business.id, design.template)),
+            presentation: design,
+            brand: brand,
+            storeName: business.businessName,
+            products: [for (final entry in menu.values) entry.$2.product],
+            onOpen: (p) {
+              final entry = menu[p.id];
+              if (entry != null) {
+                showEatDish(context, entry.$2, entry.$1, page, palette);
+              }
+            },
+          ),
+        ],
+      );
+    }
+
     final frame = StorefrontFrame(
+      compactCover: design != null,
       sliverBodyBuilder: isEat
           ? (context, colors) => eatMenuSlivers(
+              presentation: restaurantDesign(eatConfig(colors), colors),
               config: eatConfig(colors),
               controller: _eatMenu,
               colors: colors,
             )
           : null,
-      pinnedBuilder: isEat
+      pinnedBuilder: isEat && design == null
           ? (context, colors) => EatSectionRail(
               sections: eatConfig(colors).data.sections,
               controller: _eatMenu,
@@ -2011,9 +2149,45 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           context,
           lowerColors,
         ),
+        StorefrontExperience.retail when design != null && items.isNotEmpty =>
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ShopPresentation(
+                key: ValueKey((business.id, design.template)),
+                presentation: design,
+                brand: brand,
+                storeName: business.businessName,
+                products: items,
+                sectionNames: {for (final s in _menuSections) s.id: s.name},
+                onOpen: (p) => _openOrderSheet(product: p),
+              ),
+              _fullCatalogCard(business, lowerColors),
+              _unpaidInvoicesSection(business, lowerColors),
+            ],
+          ),
         StorefrontExperience.retail => _retailBody(context, lowerColors),
         StorefrontExperience.hotel => _hotelBody(context, lowerColors),
-        StorefrontExperience.ride => _rideBody(context, lowerColors),
+        StorefrontExperience.ride => _rideBody(context, lowerColors, design),
+        StorefrontExperience.generic
+            when category == 'FUEL' && design != null =>
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FuelPresentation(
+                key: ValueKey((business.id, design.template)),
+                presentation: design,
+                brand: brand,
+                stations: _stations,
+                products: items,
+                launch: _launch,
+              ),
+              if (_hasCatalog)
+                _catalogContent(business, lowerColors)
+              else
+                _unpaidInvoicesSection(business, lowerColors),
+            ],
+          ),
         StorefrontExperience.generic => _genericBody(context, lowerColors),
       },
       actions: _headerActions(business),
