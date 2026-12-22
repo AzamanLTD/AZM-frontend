@@ -17,6 +17,10 @@
 // from the ground floor up. Until the answer arrives no window is lit, and a
 // failed check says so: a room is never called free on a guess.
 //
+// A manager can also publish a designed storefront (by floor, independent stays
+// or a retreat). Those are in stay_presentation.dart and use the same dates,
+// quote, prices and room view as the two layouts here.
+//
 // Nothing here books, holds or prices a stay. The floors and rooms are the
 // hotel's inventory, the total is the quote's own, and "Continue" hands the
 // picked room to the existing booking flow. Prices are cedi only; a room with
@@ -46,7 +50,10 @@ import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart'
-    show HotelRoomTypeSummary, hotelRoomTypes;
+    show HotelRoomTypeSummary, hotelRoomTypes, storefrontHotelRoomsProvider;
+import 'package:azaman/screens/marketplace/storefront_frame.dart'
+    show StorefrontFrame;
+import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -56,6 +63,8 @@ import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/hotel_building_picker.dart'
     show HotelFloor, hotelFloors;
+
+part 'stay_presentation.dart';
 
 // ── How the property is walked ─────────────────────────────────────────────
 
@@ -221,6 +230,181 @@ int stayMaxGuests(List<HotelRoom> rooms) => rooms.isEmpty
 
 String? _cedi(StayPrice? p) => p != null && p.isCedi ? p.label : null;
 
+/// The amount for [room] and what it is for. Once the server has priced the
+/// dates it is the quote's own total, else the property's nightly rate; never
+/// nights times rate.
+(String, String) stayPriceWords(
+  HotelRoom room, {
+  required StayRoomLight light,
+  required RoomQuote? quote,
+  required int nights,
+  required StayLayout layout,
+}) {
+  final gallery = layout == StayLayout.gallery;
+  if (light == StayRoomLight.free) {
+    final total = _cedi(quote?.total);
+    return total == null
+        ? ('—', 'No cedi price for these dates')
+        : (
+            total,
+            '${gallery ? 'Total' : 'Room total'} for $nights '
+                '${nights == 1 ? 'night' : 'nights'}',
+          );
+  }
+  final nightly = _cedi(room.nightly);
+  if (nightly == null) {
+    return (
+      'Price unavailable',
+      gallery
+          ? 'No cedi rate has been set'
+          : 'The hotel has not set a cedi rate',
+    );
+  }
+  final weekend = _cedi(room.weekendNightly);
+  return (
+    nightly,
+    weekend == null ? 'a night' : 'a night · $weekend at the weekend',
+  );
+}
+
+/// "Thu 3 Dec to Sat 5 Dec · 2 nights", or the invitation to choose.
+String _datesText(StayDecision d) {
+  if (!d.datesChosen) return 'Add your dates';
+  final day = DateFormat('EEE d MMM');
+  final n = d.nights!;
+  return '${day.format(d.checkIn!)} to ${day.format(d.checkOut!)} · '
+      '$n ${n == 1 ? 'night' : 'nights'}';
+}
+
+/// A room of the same type the guest can have when [room] cannot be had.
+HotelRoom? _alternativeTo(
+  HotelRoom room,
+  List<HotelRoom> rooms,
+  Map<String, StayRoomStatus> status,
+) => status[room.id]!.light.isLit
+    ? null
+    : rooms
+          .where(
+            (r) =>
+                r.displayType == room.displayType && status[r.id]!.light.isLit,
+          )
+          .firstOrNull;
+
+MarketplaceShare? _shareOf(BusinessProfile? b, HotelRoom room) {
+  if (b == null ||
+      b.isSuspended ||
+      room.businessProfileId != b.id ||
+      room.id.isEmpty) {
+    return null;
+  }
+  return MarketplaceShare.deal(
+    bizId: b.bizId,
+    businessName: b.businessName,
+    title: room.displayType,
+    roomId: room.id,
+    detail: 'Check dates for current rates and availability',
+    imageUrl: room.imageUrls.firstOrNull,
+  );
+}
+
+/// The guest's dates and group, and the server's answer for every room.
+class _StayPlan {
+  const _StayPlan({
+    required this.decision,
+    required this.guests,
+    required this.maxGuests,
+    required this.quote,
+    required this.status,
+    required this.retry,
+  });
+
+  final StayDecision decision;
+  final int guests;
+  final int maxGuests;
+
+  /// Null while no dates are chosen.
+  final AsyncValue<StayQuote>? quote;
+  final Map<String, StayRoomStatus> status;
+  final VoidCallback retry;
+
+  bool get dated => decision.datesChosen;
+  int get nights => decision.nights ?? 0;
+  RoomQuote? quoteOf(HotelRoom r) => quote?.valueOrNull?.rooms[r.id];
+}
+
+/// Choosing dates and guests, shared by every way of showing a property.
+mixin _StayPlanning<T extends ConsumerStatefulWidget> on ConsumerState<T> {
+  String get _planBizId;
+
+  StateController<StayDecision> get _decision =>
+      ref.read(stayDecisionProvider(_planBizId).notifier);
+
+  Future<void> _pickDates() async {
+    AzamanHaptics.selection();
+    final now = DateTime.now();
+    final today = DateUtils.dateOnly(now);
+    final d = _decision.state;
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: today,
+      lastDate: DateTime(now.year + 1, now.month, now.day),
+      initialDateRange: d.datesChosen && !d.checkIn!.isBefore(today)
+          ? DateTimeRange(start: d.checkIn!, end: d.checkOut!)
+          : null,
+      helpText: 'Check-in and check-out',
+    );
+    if (!mounted || picked == null) return;
+    final from = DateUtils.dateOnly(picked.start);
+    final to = DateUtils.dateOnly(picked.end);
+    if (!to.isAfter(from)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Pick a check-out day after check-in.')),
+      );
+      return;
+    }
+    _decision.state = _decision.state.copyWith(checkIn: from, checkOut: to);
+  }
+
+  void _setGuests(int n) {
+    AzamanHaptics.selection();
+    _decision.state = _decision.state.copyWith(guests: n);
+  }
+
+  void _clearDates() {
+    AzamanHaptics.selection();
+    _decision.state = _decision.state.copyWith(clearDates: true);
+  }
+
+  /// Watches the choice and its quote. Call from build only.
+  _StayPlan _plan(List<HotelRoom> rooms) {
+    final decision = ref.watch(stayDecisionProvider(_planBizId));
+    final maxGuests = stayMaxGuests(rooms);
+    final guests = decision.guests.clamp(1, maxGuests);
+    final key = decision.datesChosen
+        ? stayQuoteKey(
+            _planBizId,
+            decision.checkIn!,
+            decision.checkOut!,
+            guests,
+          )
+        : null;
+    final quote = key == null ? null : ref.watch(stayQuoteProvider(key));
+    return _StayPlan(
+      decision: decision,
+      guests: guests,
+      maxGuests: maxGuests,
+      quote: quote,
+      status: {
+        for (final r in rooms)
+          r.id: stayRoomStatus(r, guests: guests, quote: quote),
+      },
+      retry: () {
+        if (key != null) ref.invalidate(stayQuoteProvider(key));
+      },
+    );
+  }
+}
+
 // ── Colours of the building ────────────────────────────────────────────────
 
 const Color _wall = Color(0xFF0B3F48);
@@ -229,6 +413,10 @@ const Color _lamp = Color(0xFFFFD27A);
 const Color _pane = Color(0xFF17545E);
 const Color _wallInk = Colors.white;
 const Color _wallMuted = Color(0xFFC4DDE0);
+
+/// The wall around a row of windows, a dark pane, and the lines on it.
+typedef StayWallColors = ({Color wall, Color pane, Color line});
+const StayWallColors _facadeWall = (wall: _wall, pane: _pane, line: _wallMuted);
 
 /// Floors shown at once; a taller hotel gets lift buttons.
 const int _floorsShown = 5;
@@ -268,7 +456,11 @@ class StayRoomExplorer extends ConsumerStatefulWidget {
   ConsumerState<StayRoomExplorer> createState() => _StayRoomExplorerState();
 }
 
-class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer> {
+class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer>
+    with _StayPlanning {
+  @override
+  String get _planBizId => widget.bizId;
+
   final _roomKey = GlobalKey();
   late List<HotelFloor> _floors = hotelFloors(widget.rooms);
 
@@ -304,24 +496,6 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer> {
       }
       _lookIn(room);
     });
-  }
-
-  MarketplaceShare? _share(HotelRoom room) {
-    final b = widget.business;
-    if (b == null ||
-        b.isSuspended ||
-        room.businessProfileId != b.id ||
-        room.id.isEmpty) {
-      return null;
-    }
-    return MarketplaceShare.deal(
-      bizId: b.bizId,
-      businessName: b.businessName,
-      title: room.displayType,
-      roomId: room.id,
-      detail: 'Check dates for current rates and availability',
-      imageUrl: room.imageUrls.firstOrNull,
-    );
   }
 
   static String _idOf(HotelFloor f) => '${f.floor ?? 'other'}';
@@ -401,71 +575,14 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer> {
     });
   }
 
-  StateController<StayDecision> get _decision =>
-      ref.read(stayDecisionProvider(widget.bizId).notifier);
-
-  Future<void> _pickDates() async {
-    AzamanHaptics.selection();
-    final now = DateTime.now();
-    final today = DateUtils.dateOnly(now);
-    final d = _decision.state;
-    final picked = await showDateRangePicker(
-      context: context,
-      firstDate: today,
-      lastDate: DateTime(now.year + 1, now.month, now.day),
-      initialDateRange: d.datesChosen && !d.checkIn!.isBefore(today)
-          ? DateTimeRange(start: d.checkIn!, end: d.checkOut!)
-          : null,
-      helpText: 'Check-in and check-out',
-    );
-    if (!mounted || picked == null) return;
-    final from = DateUtils.dateOnly(picked.start);
-    final to = DateUtils.dateOnly(picked.end);
-    if (!to.isAfter(from)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pick a check-out day after check-in.')),
-      );
-      return;
-    }
-    _decision.state = _decision.state.copyWith(checkIn: from, checkOut: to);
-  }
-
-  void _setGuests(int n) {
-    AzamanHaptics.selection();
-    _decision.state = _decision.state.copyWith(guests: n);
-  }
-
-  void _clearDates() {
-    AzamanHaptics.selection();
-    _decision.state = _decision.state.copyWith(clearDates: true);
-  }
-
   @override
   Widget build(BuildContext context) {
     final colors = widget.colors;
     final tier = azTierOf(context, ref);
-    final decision = ref.watch(stayDecisionProvider(widget.bizId));
-    final maxGuests = stayMaxGuests(widget.rooms);
-    final guests = decision.guests.clamp(1, maxGuests);
-    final dated = decision.datesChosen;
-    final quoteKey = dated
-        ? stayQuoteKey(
-            widget.bizId,
-            decision.checkIn!,
-            decision.checkOut!,
-            guests,
-          )
-        : null;
-    final quote = quoteKey == null
-        ? null
-        : ref.watch(stayQuoteProvider(quoteKey));
-    final status = {
-      for (final r in widget.rooms)
-        r.id: stayRoomStatus(r, guests: guests, quote: quote),
-    };
-    void retry() {
-      if (quoteKey != null) ref.invalidate(stayQuoteProvider(quoteKey));
-    }
+    final plan = _plan(widget.rooms);
+    final _StayPlan(:decision, :guests, :maxGuests, :quote, :status, :retry) =
+        plan;
+    final dated = plan.dated;
 
     return Column(
       key: const Key('stay-explorer'),
@@ -796,19 +913,11 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer> {
     final room = rooms[at];
 
     // A room that cannot be had points to one of the same type that can.
-    final alternative = status[room.id]!.light.isLit
-        ? null
-        : widget.rooms
-              .where(
-                (r) =>
-                    r.displayType == room.displayType &&
-                    status[r.id]!.light.isLit,
-              )
-              .firstOrNull;
+    final alternative = _alternativeTo(room, widget.rooms, status);
     return KeyedSubtree(
       key: _roomKey,
       child: _RoomView(
-        share: _share(room),
+        share: _shareOf(widget.business, room),
         key: ValueKey('stay-look-${room.id}'),
         room: room,
         layout: widget.layout,
@@ -861,13 +970,7 @@ class _StayInputs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final day = DateFormat('EEE d MMM');
-    final n = decision.nights ?? 0;
-    final dates = decision.datesChosen
-        ? '${day.format(decision.checkIn!)} to '
-              '${day.format(decision.checkOut!)} · '
-              '$n ${n == 1 ? 'night' : 'nights'}'
-        : 'Add your dates';
+    final dates = _datesText(decision);
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
       decoration: BoxDecoration(
@@ -1075,8 +1178,10 @@ class _LiftButton extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onTap,
+    this.fill = _wallDeep,
   });
 
+  final Color fill;
   final String label;
   final IconData icon;
   final VoidCallback? onTap;
@@ -1087,7 +1192,7 @@ class _LiftButton extends StatelessWidget {
     style: TextButton.styleFrom(
       foregroundColor: _wallInk,
       disabledForegroundColor: _wallMuted.withValues(alpha: 0.5),
-      backgroundColor: _wallDeep,
+      backgroundColor: fill,
       minimumSize: const Size.fromHeight(48),
       shape: const RoundedRectangleBorder(),
     ),
@@ -1264,7 +1369,10 @@ class _FloorWindows extends StatefulWidget {
     required this.alignEnd,
     required this.step,
     required this.tier,
+    this.wall = _facadeWall,
   });
+
+  final StayWallColors wall;
 
   final List<StayRoomLight> lights;
   final int selected;
@@ -1349,6 +1457,7 @@ class _FloorWindowsState extends State<_FloorWindows>
             progress: [for (var i = 0; i < n; i++) _progressOf(i)],
             selected: widget.selected,
             alignEnd: widget.alignEnd,
+            wall: widget.wall,
           ),
         ),
       ),
@@ -1366,7 +1475,10 @@ class StayWindowPainter extends CustomPainter {
     required this.progress,
     this.selected = -1,
     this.alignEnd = true,
+    this.wall = _facadeWall,
   });
+
+  final StayWallColors wall;
 
   final List<StayRoomLight> from;
   final List<StayRoomLight> to;
@@ -1374,10 +1486,10 @@ class StayWindowPainter extends CustomPainter {
   final int selected;
   final bool alignEnd;
 
-  static Color _fill(StayRoomLight l) => switch (l) {
+  Color _fill(StayRoomLight l) => switch (l) {
     StayRoomLight.open || StayRoomLight.free => _lamp,
-    StayRoomLight.checking || StayRoomLight.unknown => _wall,
-    _ => _pane,
+    StayRoomLight.checking || StayRoomLight.unknown => wall.wall,
+    _ => wall.pane,
   };
 
   @override
@@ -1394,11 +1506,11 @@ class StayWindowPainter extends CustomPainter {
     final left = alignEnd ? size.width - edge - (w * n + gap * (n - 1)) : edge;
     final top = (size.height - h - sill) / 2;
     final line = Paint()
-      ..color = _wallMuted
+      ..color = wall.line
       ..strokeWidth = 1.4
       ..style = PaintingStyle.stroke;
     final mullion = Paint()
-      ..color = _wall
+      ..color = wall.wall
       ..strokeWidth = 1.2;
     for (var i = 0; i < n; i++) {
       final rect = Rect.fromLTWH(left + i * (w + gap), top, w, h);
@@ -1441,7 +1553,7 @@ class StayWindowPainter extends CustomPainter {
       if (!shown.isLit) canvas.drawRRect(frame.deflate(0.7), line);
       canvas.drawRect(
         Rect.fromLTWH(rect.left - 1, rect.bottom + 1, w + 2, sill - 2),
-        Paint()..color = shown.isLit ? _lamp : _wallMuted,
+        Paint()..color = shown.isLit ? _lamp : wall.line,
       );
       if (i == selected) {
         canvas.drawRRect(
@@ -1467,6 +1579,7 @@ class StayWindowPainter extends CustomPainter {
   bool shouldRepaint(StayWindowPainter old) =>
       old.selected != selected ||
       old.alignEnd != alignEnd ||
+      old.wall != wall ||
       !listEquals(old.progress, progress) ||
       !listEquals(old.to, to) ||
       !listEquals(old.from, from);
@@ -1718,7 +1831,17 @@ class _Door extends StatelessWidget {
 /// The picture on a gallery tile: the property's first photo of the place, or
 /// an illustration that says it is one.
 class _PlaceThumb extends StatelessWidget {
-  const _PlaceThumb({required this.room, required this.colors});
+  const _PlaceThumb({
+    super.key,
+    required this.room,
+    required this.colors,
+    this.ratio = 16 / 10,
+    this.markAt = Alignment.bottomLeft,
+  });
+  final double ratio;
+
+  /// Where a drawn picture says it is one.
+  final Alignment markAt;
   final HotelRoom room;
   final AzamanColors colors;
 
@@ -1730,7 +1853,7 @@ class _PlaceThumb extends StatelessWidget {
         .firstOrNull;
     final drawn = _tagged(StayRoomThumb(roomType: room.roomType));
     return AspectRatio(
-      aspectRatio: 16 / 10,
+      aspectRatio: ratio,
       child: url == null
           ? drawn
           : isArtUrl(url)
@@ -1748,7 +1871,7 @@ class _PlaceThumb extends StatelessWidget {
     children: [
       picture,
       Align(
-        alignment: Alignment.bottomLeft,
+        alignment: markAt,
         child: Container(
           margin: const EdgeInsets.all(6),
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
@@ -1774,6 +1897,7 @@ class _RoomView extends StatelessWidget {
   final MarketplaceShare? share;
   const _RoomView({
     this.share,
+    this.planner,
     super.key,
     required this.room,
     required this.layout,
@@ -1794,6 +1918,8 @@ class _RoomView extends StatelessWidget {
     required this.onAboutType,
   });
 
+  /// Dates and guests, where the page around the room does not carry them.
+  final Widget? planner;
   final HotelRoom room;
   final StayLayout layout;
 
@@ -1823,35 +1949,6 @@ class _RoomView extends StatelessWidget {
       ? stayRoomName(r, layout)
       : 'room ${r.roomNumber.isEmpty ? '—' : r.roomNumber}';
 
-  /// The amount and what it is for. Once the server has priced the dates it
-  /// is the quote's own total, else the hotel's nightly rate; never nights
-  /// times rate.
-  (String, String) get _price {
-    if (status.light == StayRoomLight.free) {
-      final total = _cedi(quote?.total);
-      return total == null
-          ? ('—', 'No cedi price for these dates')
-          : (
-              total,
-              '${_gallery ? 'Total' : 'Room total'} for $nights ${nights == 1 ? 'night' : 'nights'}',
-            );
-    }
-    final nightly = _cedi(room.nightly);
-    if (nightly == null) {
-      return (
-        'Price unavailable',
-        _gallery
-            ? 'No cedi rate has been set'
-            : 'The hotel has not set a cedi rate',
-      );
-    }
-    final weekend = _cedi(room.weekendNightly);
-    return (
-      nightly,
-      weekend == null ? 'a night' : 'a night · $weekend at the weekend',
-    );
-  }
-
   (String, VoidCallback?) get _action => switch (status.light) {
     StayRoomLight.open => ('Add dates for this ${layout.noun}', onDates),
     StayRoomLight.free => ('Continue with ${_inline(room)}', onContinue),
@@ -1880,7 +1977,13 @@ class _RoomView extends StatelessWidget {
       for (final a in r.amenities)
         if (a.trim().isNotEmpty && !access.contains(a.trim())) a.trim(),
     ];
-    final (amount, per) = _price;
+    final (amount, per) = stayPriceWords(
+      r,
+      light: status.light,
+      quote: quote,
+      nights: nights,
+      layout: layout,
+    );
     final (cta, act) = _action;
     final other = alternative;
     final picture = photos.isEmpty
@@ -1988,6 +2091,10 @@ class _RoomView extends StatelessWidget {
             style: AzText.body.copyWith(color: colors.textPrimary),
           ),
         ],
+        if (planner case final dates?) ...[
+          const SizedBox(height: AzSpace.lg),
+          dates,
+        ],
         const SizedBox(height: AzSpace.md),
         Text(
           amount,
@@ -2067,7 +2174,7 @@ class _RoomView extends StatelessWidget {
 /// A gallery place coming into view. Full slides it in, Lite fades it, Still
 /// shows it at once.
 class _PlaceEnter extends StatelessWidget {
-  const _PlaceEnter({required this.tier, required this.child});
+  const _PlaceEnter({super.key, required this.tier, required this.child});
   final AzTier tier;
   final Widget child;
 

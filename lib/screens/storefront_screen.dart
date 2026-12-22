@@ -21,6 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../storefront/providers/storefront_provider.dart';
+import 'marketplace/business_profile_screen.dart';
 import '../storefront/core/storefront_renderer.dart';
 import '../storefront/services/storefront_tracking_service.dart';
 import 'storefront_order_sheet.dart';
@@ -44,8 +45,10 @@ class StorefrontScreen extends ConsumerStatefulWidget {
   final String? businessName;
 
   final bool external;
+  final bool sectionsOnly;
   const StorefrontScreen({
     this.external = false,
+    this.sectionsOnly = false,
     super.key,
     required this.businessProfileId,
     this.businessName,
@@ -89,9 +92,12 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
       {'widgetType': 'app_bar'},
     );
     final shareUrl = '$kAzamanLinkBase/storefront/${widget.businessProfileId}';
-    Share.share(
-      'Check out ${widget.businessName ?? 'this business'} on AZAMAN! $shareUrl',
-      subject: '${widget.businessName ?? 'Storefront'} on AZAMAN',
+    SharePlus.instance.share(
+      ShareParams(
+        text:
+            'Check out ${widget.businessName ?? 'this business'} on AZAMAN! $shareUrl',
+        subject: '${widget.businessName ?? 'Storefront'} on AZAMAN',
+      ),
     );
   }
 
@@ -252,6 +258,33 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     final renderAsync = ref.watch(
       storefrontRenderProvider(widget.businessProfileId),
     );
+    // The marketplace page opens AzRoutes.cart, which is wired to
+    // CartScreen.external. Shared stores keep their unpaid checkout.
+    final rendered = renderAsync.asData?.value;
+    final code = rendered?.business.bizId;
+    if (!widget.sectionsOnly &&
+        rendered != null &&
+        rendered.presentation != null &&
+        code != null &&
+        code.trim().isNotEmpty) {
+      return BusinessProfileScreen(
+        key: ValueKey(code),
+        bizId: code,
+        publishedDesign: rendered.presentation,
+        onOpenSections: rendered.layout.tiles.isEmpty
+            ? null
+            : () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => StorefrontScreen(
+                    businessProfileId: widget.businessProfileId,
+                    businessName: rendered.business.name,
+                    external: widget.external,
+                    sectionsOnly: true,
+                  ),
+                ),
+              ),
+      );
+    }
     final productsAsync = ref.watch(
       storefrontProductsProvider(widget.businessProfileId),
     );

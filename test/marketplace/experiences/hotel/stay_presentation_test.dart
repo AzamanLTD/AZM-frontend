@@ -1,0 +1,665 @@
+// The Stay storefront designs a property can publish:
+//
+//   * by floor, independent stays and a retreat each work in their own way;
+//   * the published colour, heading, order, picture shape, spacing and
+//     description switch all show;
+//   * an absent or invalid design keeps the page as it was;
+//   * rates are the live cedi ones, a total is the quote's own, and nothing is
+//     called free until the server says so;
+//   * Continue books the room that was opened;
+//   * everything is spoken, has a 48 dp target and fits a narrow phone at
+//     double text size.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/marketplace/experiences/hotel/stay_decision.dart';
+import 'package:azaman/marketplace/experiences/hotel/stay_hotel_page.dart';
+import 'package:azaman/marketplace/experiences/hotel/stay_room_explorer.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/hotel_models.dart';
+import 'package:azaman/providers/hotel_marketplace_provider.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
+import 'package:azaman/services/hotel_marketplace_service.dart';
+import 'package:azaman/storefront/models/store_presentation.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart';
+
+const _biz = 'BIZ-STAY01';
+
+HotelRoom _room(
+  String number, {
+  int? floor = 1,
+  String type = 'DELUXE',
+  String? ghs = '450.00',
+  double usdc = 0,
+  int capacity = 2,
+  String status = 'AVAILABLE',
+}) => HotelRoom(
+  id: "r${number.replaceAll(' ', '-')}",
+  businessProfileId: 'biz-1',
+  roomNumber: number,
+  roomType: type,
+  floor: floor,
+  capacity: capacity,
+  bedConfig: 'King bed',
+  status: status,
+  basePriceUsdc: usdc,
+  priceGhs: ghs,
+  amenities: const ['Wi-Fi'],
+  imageUrls: const [],
+);
+
+final _building = [
+  _room('101'),
+  _room('102'),
+  _room('201', floor: 2, ghs: '900.00'),
+  _room('202', floor: 2, ghs: null, usdc: 60),
+];
+
+BusinessProfile _business({String? accent}) => BusinessProfile.fromJson({
+  'id': 'biz-1',
+  'bizId': _biz,
+  'businessName': 'Palm House',
+  'category': 'HOSPITALITY',
+  'brandAccentColor': ?accent,
+});
+
+Map<String, dynamic> _design(
+  String template, {
+  String palette = 'forest',
+  String heading = '',
+  List<String> selection = const [],
+  String media = 'square',
+  String density = 'airy',
+  bool showDescription = true,
+  int version = 1,
+}) => {
+  'presentation': {
+    'version': version,
+    'template': template,
+    'palette': palette,
+    'heading': heading,
+    'selection': selection,
+    'media': media,
+    'density': density,
+    'showDescription': showDescription,
+  },
+};
+
+class _Hotel extends HotelMarketplaceService {
+  _Hotel(this.rooms, {this.answer});
+  List<HotelRoom> rooms;
+  Future<StayQuote> Function()? answer;
+
+  @override
+  Future<HotelBusinessDetail> fetchHotel(String bizId) async =>
+      HotelBusinessDetail(business: _business(), rooms: rooms);
+
+  @override
+  Future<StayQuote> stayQuote({
+    required String bizId,
+    required DateTime checkIn,
+    required DateTime checkOut,
+    required int guests,
+    String? roomType,
+  }) => answer!();
+}
+
+StayQuote _quote({required String free, String? total, String? taken}) =>
+    StayQuote(
+      nights: 2,
+      guests: 1,
+      rooms: {
+        free: RoomQuote(
+          roomId: free,
+          bookable: true,
+          totalUsdc: 0,
+          totalGhs: total,
+        ),
+        if (taken != null)
+          taken: RoomQuote(
+            roomId: taken,
+            bookable: false,
+            reason: 'BOOKED',
+            totalUsdc: 0,
+          ),
+      },
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<void> settle(WidgetTester t) async {
+    for (var i = 0; i < 20; i++) {
+      await t.pump(const Duration(milliseconds: 60));
+    }
+  }
+
+  Future<ProviderContainer> pump(
+    WidgetTester t,
+    _Hotel hotel,
+    Map<String, dynamic>? experience, {
+    VoidCallback? onBook,
+    String? initialRoomId,
+    String? accent,
+    String tier = 'still',
+  }) async {
+    SharedPreferences.setMockInitialValues({
+      'azaman_visual_tier_override': tier,
+    });
+    // Tall enough that the whole page is laid out without scrolling.
+    await t.binding.setSurfaceSize(const Size(390, 6000));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hotelMarketplaceServiceProvider.overrideWithValue(hotel),
+          storefrontExperienceProvider(
+            'biz-1',
+          ).overrideWith((ref) async => experience),
+        ],
+        child: MaterialApp(
+          home: StayHotelPage(
+            initialRoomId: initialRoomId,
+            business: _business(accent: accent),
+            photos: const [],
+            locations: const [],
+            isBookmarked: false,
+            onBack: () {},
+            onShare: () {},
+            onToggleBookmark: () {},
+            onBook: onBook ?? () {},
+            onBookRoomType: (_) {},
+            onOpenReviews: () {},
+            onLaunch: (_) {},
+            loadReviews: () async => const [],
+          ),
+        ),
+      ),
+    );
+    await settle(t);
+    return ProviderScope.containerOf(
+      t.element(find.byType(StayHotelPage, skipOffstage: false)),
+      listen: false,
+    );
+  }
+
+  /// The storefront alone, on a narrow phone with large text.
+  Future<void> pumpNarrow(
+    WidgetTester t,
+    List<HotelRoom> rooms,
+    Map<String, dynamic> experience,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'azaman_visual_tier_override': 'still',
+    });
+    await t.binding.setSurfaceSize(const Size(320, 6000));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hotelMarketplaceServiceProvider.overrideWithValue(_Hotel(rooms)),
+        ],
+        child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: Consumer(
+                builder: (_, ref, _) => StayStorefront(
+                  presentation: StorePresentation.fromExperience(
+                    experience,
+                    'HOSPITALITY',
+                  )!,
+                  business: _business(),
+                  rooms: rooms,
+                  colors: ref.watch(themeProvider).colors,
+                  onContinue: (_) {},
+                  onAboutType: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await settle(t);
+  }
+
+  void chooseDates(ProviderContainer c) {
+    final from = DateUtils.dateOnly(
+      DateTime.now(),
+    ).add(const Duration(days: 3));
+    final n = c.read(stayDecisionProvider(_biz).notifier);
+    n.state = n.state.copyWith(
+      checkIn: from,
+      checkOut: DateTime(from.year, from.month, from.day + 2),
+    );
+  }
+
+  // The app's own keys are Key('…') and ValueKey('…'), which are equal.
+  Finder key(String k) => find.byKey(ValueKey(k));
+  Finder tile(String id) => key("stay-design-room-r${id.replaceAll(' ', '-')}");
+  Finder inTile(String id, String text) =>
+      find.descendant(of: tile(id), matching: find.textContaining(text));
+
+  Future<void> tap(WidgetTester t, String k) async {
+    await t.ensureVisible(key(k));
+    await t.pump();
+    await t.tap(key(k));
+    await settle(t);
+  }
+
+  String textOf(WidgetTester t, String k) => t.widget<Text>(key(k)).data!;
+
+  Color ground(WidgetTester t) => switch (t.widget(key('stay-design-ground'))) {
+    final Material m => m.color!,
+    final ColoredBox b => b.color,
+    final other => throw StateError('$other'),
+  };
+
+  group('which page is shown', () {
+    testWidgets('no design, or one that is not valid, keeps the page', (
+      t,
+    ) async {
+      for (final experience in <Map<String, dynamic>?>[
+        null,
+        {},
+        _design('lookbook'),
+        _design('tower', version: 2),
+        _design('tower', palette: 'neon'),
+      ]) {
+        await t.pumpWidget(const SizedBox());
+        await pump(t, _Hotel(_building), experience);
+        expect(find.byType(StayStorefront), findsNothing);
+        expect(find.byType(StayRoomExplorer), findsOneWidget);
+        expect(key('stay-gallery'), findsOneWidget);
+        expect(key('stay-rooms'), findsOneWidget);
+      }
+    });
+
+    testWidgets('a design takes the place of the explorer, once', (t) async {
+      for (final template in ['tower', 'villas', 'retreat']) {
+        await t.pumpWidget(const SizedBox());
+        await pump(t, _Hotel(_building), _design(template));
+        expect(key('stay-design-$template'), findsOneWidget);
+        expect(find.byType(StayRoomExplorer), findsNothing);
+        expect(key('stay-rooms'), findsNothing);
+        // The rest of the page is still there.
+        expect(key('stay-host'), findsOneWidget);
+        expect(key('stay-where'), findsOneWidget);
+        expect(key('stay-sticky-bar'), findsOneWidget);
+      }
+    });
+
+    testWidgets('a design with no rooms says so', (t) async {
+      await pump(t, _Hotel([]), _design('retreat'));
+      expect(find.byType(StayStorefront), findsNothing);
+      expect(find.textContaining('hasn\'t put its rooms'), findsOneWidget);
+    });
+  });
+
+  group('by floor', () {
+    testWidgets('a floor lists its own rooms with their own rates', (t) async {
+      await pump(t, _Hotel(_building), _design('tower'));
+      expect(textOf(t, 'stay-design-heading'), 'Find your floor');
+      expect(textOf(t, 'stay-design-floor-name'), 'Floor 1');
+      expect(inTile('101', '450.00'), findsOneWidget);
+      expect(tile('201'), findsNothing);
+
+      await tap(t, 'stay-design-floor-2');
+      expect(textOf(t, 'stay-design-floor-name'), 'Floor 2');
+      expect(tile('101'), findsNothing);
+      expect(inTile('201', '900.00'), findsOneWidget);
+      // No cedi rate: never a USDC one, never a conversion.
+      expect(inTile('202', 'Price unavailable'), findsOneWidget);
+      expect(find.textContaining('USDC'), findsNothing);
+    });
+
+    testWidgets('the lead room chooses the floor and comes first', (t) async {
+      await pump(
+        t,
+        _Hotel(_building),
+        _design('tower', selection: ['gone', 'r202']),
+      );
+      expect(textOf(t, 'stay-design-floor-name'), 'Floor 2');
+      expect(
+        t.getTopLeft(tile('202')).dy,
+        lessThan(t.getTopLeft(tile('201')).dy),
+      );
+    });
+
+    testWidgets('a tall building has a lift and opens on the lead floor', (
+      t,
+    ) async {
+      await pump(
+        t,
+        _Hotel([for (var f = 1; f <= 9; f++) _room('${f}01', floor: f)]),
+        _design('tower', selection: ['r101']),
+      );
+      expect(key('stay-design-floor-1'), findsOneWidget);
+      expect(key('stay-design-floor-9'), findsNothing);
+      await tap(t, 'stay-design-lift-up');
+      expect(key('stay-design-floor-9'), findsOneWidget);
+      // Riding the lift does not change the floor being read.
+      expect(textOf(t, 'stay-design-floor-name'), 'Floor 1');
+    });
+
+    testWidgets('a long floor can show every room', (t) async {
+      await pump(
+        t,
+        _Hotel([for (var i = 1; i <= 15; i++) _room('${100 + i}')]),
+        _design('tower'),
+      );
+      expect(tile('115'), findsNothing);
+      await tap(t, 'stay-design-all');
+      expect(tile('115'), findsOneWidget);
+    });
+
+    testWidgets('previous and next stay on the floor', (t) async {
+      await pump(t, _Hotel(_building), _design('tower'));
+      await tap(t, 'stay-design-room-r101');
+      expect(key('stay-place-page'), findsOneWidget);
+      expect(textOf(t, 'stay-look-title'), 'Room 101');
+      expect(textOf(t, 'stay-look-position'), '1 of 2 on this floor');
+      await tap(t, 'stay-look-next');
+      expect(textOf(t, 'stay-look-title'), 'Room 102');
+      expect(
+        t
+            .widget<IconButton>(
+              find.descendant(
+                of: key('stay-look-next'),
+                matching: find.byType(IconButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      await tap(t, 'stay-place-back');
+      expect(key('stay-place-page'), findsNothing);
+      expect(key('stay-design-tower'), findsOneWidget);
+    });
+  });
+
+  final villas = [
+    _room('Pool villa', floor: null, type: 'VILLA', ghs: '980.00'),
+    _room('Garden flat', floor: null, type: 'FLAT', ghs: '480.00'),
+    _room('Hill house', floor: null, type: 'HOUSE', ghs: '850.50'),
+  ];
+
+  group('independent stays', () {
+    testWidgets('stays sit side by side, each with its own rate', (t) async {
+      await pump(t, _Hotel(villas), _design('villas'));
+      expect(textOf(t, 'stay-design-heading'), 'Pick your stay');
+      final a = t.getTopLeft(tile('Pool villa'));
+      final b = t.getTopLeft(tile('Garden flat'));
+      expect(a.dy, b.dy);
+      expect(a.dx, lessThan(b.dx));
+      expect(inTile('Pool villa', '980.00'), findsOneWidget);
+      expect(inTile('Hill house', '850.50'), findsOneWidget);
+      // Nothing is called free without dates.
+      expect(find.text('Free'), findsNothing);
+    });
+
+    testWidgets('dates bring the quote\'s own total, then booking on it', (
+      t,
+    ) async {
+      var booked = 0;
+      final gate = Completer<StayQuote>();
+      final hotel = _Hotel(villas, answer: () => gate.future);
+      final c = await pump(t, hotel, _design('villas'), onBook: () => booked++);
+      chooseDates(c);
+      await settle(t);
+      expect(inTile('Pool villa', 'Checking'), findsOneWidget);
+      expect(find.text('Free'), findsNothing);
+
+      gate.complete(
+        _quote(free: 'rPool-villa', total: '2100.00', taken: 'rGarden-flat'),
+      );
+      await settle(t);
+      // Not two nights at 980.
+      expect(inTile('Pool villa', '2,100.00'), findsOneWidget);
+      expect(inTile('Pool villa', 'Total for 2 nights'), findsOneWidget);
+      expect(inTile('Garden flat', 'Taken'), findsOneWidget);
+      // The server left this one out.
+      expect(inTile('Hill house', 'Not confirmed'), findsOneWidget);
+
+      await tap(t, 'stay-design-room-rGarden-flat');
+      expect(t.widget<FilledButton>(key('stay-look-action')).onPressed, isNull);
+      await tap(t, 'stay-place-back');
+      await tap(t, 'stay-design-room-rPool-villa');
+      expect(textOf(t, 'stay-look-price'), contains('2,100.00'));
+      await tap(t, 'stay-look-action');
+      expect(booked, 1);
+      expect(c.read(stayDecisionProvider(_biz)).roomId, 'rPool-villa');
+    });
+
+    testWidgets('a free stay with no cedi total shows a dash, not a sum', (
+      t,
+    ) async {
+      final c = await pump(
+        t,
+        _Hotel(villas, answer: () async => _quote(free: 'rPool-villa')),
+        _design('villas'),
+      );
+      chooseDates(c);
+      await settle(t);
+      expect(inTile('Pool villa', '—'), findsOneWidget);
+      expect(inTile('Pool villa', 'No cedi price'), findsOneWidget);
+      expect(inTile('Pool villa', '980'), findsNothing);
+    });
+
+    testWidgets('a failed check calls nothing free and can be retried', (
+      t,
+    ) async {
+      final hotel = _Hotel(villas, answer: () async => throw Exception('off'));
+      final c = await pump(t, hotel, _design('villas'));
+      chooseDates(c);
+      await settle(t);
+      expect(textOf(t, 'stay-explorer-status'), contains('Could not check'));
+      expect(find.text('Free'), findsNothing);
+      hotel.answer = () async => _quote(free: 'rPool-villa', total: '2100.00');
+      await tap(t, 'stay-explorer-retry');
+      expect(inTile('Pool villa', 'Free'), findsOneWidget);
+    });
+
+    testWidgets('a stay taken off the list while open says so', (t) async {
+      final hotel = _Hotel(villas);
+      final c = await pump(t, hotel, _design('villas'));
+      await tap(t, 'stay-design-room-rGarden-flat');
+      hotel.rooms = [villas.first];
+      c.invalidate(storefrontHotelRoomsProvider(_biz));
+      await settle(t);
+      expect(key('stay-place-gone'), findsOneWidget);
+      expect(key('stay-look-action'), findsNothing);
+    });
+  });
+
+  group('retreat', () {
+    testWidgets('one stay at a time, changed with buttons or a swipe', (
+      t,
+    ) async {
+      await pump(
+        t,
+        _Hotel(villas),
+        _design('retreat', selection: ['rHill-house']),
+      );
+      expect(textOf(t, 'stay-design-heading'), 'A quieter place');
+      expect(textOf(t, 'stay-design-lead'), 'Hill house');
+      expect(textOf(t, 'stay-design-price'), contains('850.50'));
+      expect(textOf(t, 'stay-design-position'), '1 of 3');
+
+      await tap(t, 'stay-design-next');
+      expect(textOf(t, 'stay-design-lead'), 'Pool villa');
+      expect(textOf(t, 'stay-design-price'), contains('980.00'));
+      await t.fling(key('stay-design-hero'), const Offset(-250, 0), 1200);
+      await settle(t);
+      expect(textOf(t, 'stay-design-lead'), 'Garden flat');
+      expect(key('stay-place-page'), findsNothing);
+      await tap(t, 'stay-design-previous');
+      expect(textOf(t, 'stay-design-lead'), 'Pool villa');
+
+      await tap(t, 'stay-design-explore');
+      expect(textOf(t, 'stay-look-title'), 'Pool villa');
+    });
+
+    testWidgets('a single stay has nothing to step through', (t) async {
+      await pump(t, _Hotel([villas.first]), _design('retreat'));
+      expect(key('stay-design-next'), findsNothing);
+      expect(key('stay-design-position'), findsNothing);
+      expect(key('stay-design-explore'), findsOneWidget);
+    });
+  });
+
+  testWidgets('guests can be changed on a stay\'s page', (t) async {
+    await pump(
+      t,
+      _Hotel([...villas, _room('Lodge', capacity: 6)]),
+      _design('villas'),
+    );
+    await tap(t, 'stay-design-room-rPool-villa');
+    await tap(t, 'stay-explorer-more');
+    await tap(t, 'stay-explorer-more');
+    expect(textOf(t, 'stay-look-status'), 'Too small for your group');
+  });
+
+  testWidgets('a shared room opens on its own page without booking', (t) async {
+    var booked = 0;
+    await pump(
+      t,
+      _Hotel(_building),
+      _design('tower'),
+      initialRoomId: 'r201',
+      onBook: () => booked++,
+    );
+    expect(textOf(t, 'stay-look-title'), 'Room 201');
+    expect(booked, 0);
+  });
+
+  group('design controls', () {
+    testWidgets('heading and description', (t) async {
+      await pump(
+        t,
+        _Hotel(villas),
+        _design('villas', heading: 'Homes by the sea', showDescription: false),
+      );
+      expect(textOf(t, 'stay-design-heading'), 'Homes by the sea');
+      expect(inTile('Pool villa', 'Sleeps'), findsNothing);
+      // The rate is never part of the description.
+      expect(inTile('Pool villa', '980.00'), findsOneWidget);
+
+      await t.pumpWidget(const SizedBox());
+      await pump(t, _Hotel(villas), _design('villas'));
+      expect(inTile('Pool villa', 'Sleeps 2'), findsOneWidget);
+    });
+
+    testWidgets('colour', (t) async {
+      await pump(t, _Hotel(_building), _design('tower', palette: 'plum'));
+      expect(ground(t), const Color(0xFF64234D));
+    });
+
+    testWidgets('a pale brand colour is darkened to carry white words', (
+      t,
+    ) async {
+      await pump(
+        t,
+        _Hotel(_building),
+        _design('tower', palette: 'brand'),
+        accent: '#FFE27A',
+      );
+      final l = ground(t).computeLuminance();
+      expect(1.05 / (l + 0.05), greaterThanOrEqualTo(4.5));
+    });
+
+    testWidgets('picture shape and spacing', (t) async {
+      final heights = <String, double>{};
+      for (final media in ['portrait', 'square', 'landscape']) {
+        await t.pumpWidget(const SizedBox());
+        await pump(t, _Hotel(villas), _design('villas', media: media));
+        heights[media] = t.getSize(tile('Pool villa')).height;
+      }
+      expect(heights['portrait'], greaterThan(heights['square']!));
+      expect(heights['square'], greaterThan(heights['landscape']!));
+
+      double gap() =>
+          t.getTopLeft(tile('Garden flat')).dx -
+          t.getTopRight(tile('Pool villa')).dx;
+      final airy = gap();
+      await t.pumpWidget(const SizedBox());
+      await pump(t, _Hotel(villas), _design('villas', density: 'compact'));
+      expect(gap(), lessThan(airy));
+    });
+  });
+
+  group('access', () {
+    testWidgets('floors and stays say what they are', (t) async {
+      final handle = t.ensureSemantics();
+      await pump(t, _Hotel(_building), _design('tower'));
+      expect(find.bySemanticsLabel('Floor 2, 2 of 2 open'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(
+          RegExp(r'^Room 101, Deluxe · Sleeps 2.*450\.00 a night, Open for'),
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
+    });
+
+    for (final template in ['tower', 'villas', 'retreat']) {
+      testWidgets('$template fits a 320 phone at double text size', (t) async {
+        final rooms = [
+          _room('Pool villa with the long name', ghs: '12450.50'),
+          _room('2', floor: 2),
+          _room('3', floor: null, ghs: null),
+        ];
+        await pumpNarrow(
+          t,
+          rooms,
+          _design(
+            template,
+            heading: 'A long heading that a manager typed for their house',
+          ),
+        );
+        expect(t.takeException(), isNull);
+        for (final k in switch (template) {
+          'tower' => ['stay-design-floor-1', 'stay-design-dates'],
+          'villas' => ['stay-design-room-r2', 'stay-design-dates'],
+          _ => ['stay-design-previous', 'stay-design-next'],
+        }) {
+          final size = t.getSize(key(k));
+          expect(size.width, greaterThanOrEqualTo(48), reason: k);
+          expect(size.height, greaterThanOrEqualTo(48), reason: k);
+        }
+        await tap(
+          t,
+          template == 'retreat'
+              ? 'stay-design-explore'
+              : 'stay-design-room-${rooms.first.id}',
+        );
+        expect(key('stay-place-page'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    }
+
+    testWidgets('Full and Lite reach the same end state', (t) async {
+      for (final tier in ['full', 'lite']) {
+        await t.pumpWidget(const SizedBox());
+        await pump(t, _Hotel(_building), _design('tower'), tier: tier);
+        await tap(t, 'stay-design-floor-2');
+        expect(inTile('201', '900.00'), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+        await pump(t, _Hotel(villas), _design('retreat'), tier: tier);
+        await tap(t, 'stay-design-next');
+        expect(textOf(t, 'stay-design-lead'), 'Garden flat');
+      }
+    });
+  });
+}

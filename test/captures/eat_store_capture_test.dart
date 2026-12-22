@@ -13,6 +13,9 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
+import 'package:azaman/storefront/widgets/eat_presentation.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -255,6 +258,9 @@ Future<void> _capturePage(
   await tester.runAsync(() async {
     await loadGoldenFonts();
     for (final (family, path) in const [
+      ('serif', kGoldenFontPath),
+      ('Georgia', kGoldenFontPath),
+      ('Inter', kGoldenFontPath),
       ('MaterialIcons', 'test/goldens/fonts/MaterialIcons-Regular.otf'),
       (
         'packages/hugeicons_pro/HugeIconsSolid',
@@ -278,6 +284,21 @@ Future<void> _capturePage(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (templates.contains(shot))
+          storefrontExperienceProvider('biz-1').overrideWith(
+            (_) async => {
+              'presentation': {
+                'version': 1,
+                'template': shot,
+                'heading': 'The weekly edit',
+                'palette': 'forest',
+                'density': 'airy',
+                'media': 'square',
+                'selection': [],
+                'showDescription': true,
+              },
+            },
+          ),
         apiClientProvider.overrideWithValue(client),
         storefrontServiceProvider.overrideWithValue(
           StorefrontService(apiClient: client),
@@ -317,6 +338,34 @@ Future<void> _capturePage(
     await tester.tap(header);
     await settle();
   }
+  if (templates.contains(shot)) {
+    expect(find.byType(EatPresentation), findsOneWidget);
+    expect(
+      find
+              .textContaining('weekly edit', findRichText: true)
+              .evaluate()
+              .isNotEmpty ||
+          find
+              .textContaining('WEEKLY EDIT', findRichText: true)
+              .evaluate()
+              .isNotEmpty,
+      isTrue,
+    );
+    if (const bool.fromEnvironment('STORE_CAPTURE')) {
+      final b = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(const Key('capture-root')),
+      );
+      await tester.runAsync(() async {
+        final img = await b.toImage();
+        final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+        final file = File('.screenshots/templates/page-$shot.png');
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(bytes!.buffer.asUint8List());
+        img.dispose();
+      });
+    }
+    return;
+  }
   await expectLater(
     find.byKey(const Key('capture-root')),
     matchesGoldenFile(
@@ -325,7 +374,21 @@ Future<void> _capturePage(
   );
 }
 
+const templates = [
+  'dishbook',
+  'counter',
+  'tasting',
+  'market',
+  'combos',
+  'cafe',
+];
 void main() {
+  for (final design in templates) {
+    testWidgets(
+      'customer profile loads $design',
+      (tester) => _capturePage(tester, dark: false, shot: design),
+    );
+  }
   for (final shot in ['top', 'scrolled', 'section', 'table']) {
     for (final dark in [false, true]) {
       testWidgets(

@@ -104,6 +104,7 @@ class StorefrontAction {
 }
 
 class StorefrontFrame extends ConsumerWidget {
+  final bool compactCover;
   final BusinessProfile business;
 
   /// Banner priority is resolved by the caller (showcase → cover → logo →
@@ -157,6 +158,7 @@ class StorefrontFrame extends ConsumerWidget {
   final void Function(String url)? onLaunch;
 
   const StorefrontFrame({
+    this.compactCover = false,
     super.key,
     required this.business,
     required this.bannerUrl,
@@ -311,8 +313,8 @@ class _Header extends ConsumerWidget {
   /// The cover runs edge to edge and under the status bar, about 4:3 on a
   /// phone: the place leads the page, like the leading delivery and travel
   /// apps. (Height below the status bar.)
-  static const double _coverHeight = 252;
-  static const double _logoSize = 76;
+  double get _coverHeight => frame.compactCover ? 96 : 252;
+  double get _logoSize => frame.compactCover ? 56 : 76;
 
   BusinessProfile get business => frame.business;
 
@@ -391,8 +393,8 @@ class _Header extends ConsumerWidget {
                   ),
                 ),
                 Positioned(
-                  left: AzSpace.md,
-                  bottom: 0,
+                  left: frame.compactCover ? 88 : AzSpace.md,
+                  bottom: frame.compactCover ? 32 : 0,
                   child: _logo(context, ref, colors),
                 ),
               ],
@@ -408,7 +410,7 @@ class _Header extends ConsumerWidget {
           ),
           const SizedBox(height: AzSpace.md),
           SizedBox(
-            height: 36,
+            height: frame.compactCover ? 48 : 36,
             child: ListView.separated(
               key: const Key('storefront-actions'),
               scrollDirection: Axis.horizontal,
@@ -462,7 +464,9 @@ class _Header extends ConsumerWidget {
   }
 
   Widget _logo(BuildContext context, WidgetRef ref, AzamanColors colors) {
-    const shape = CircleBorder();
+    final OutlinedBorder shape = frame.compactCover
+        ? ContinuousRectangleBorder(borderRadius: BorderRadius.circular(24))
+        : const CircleBorder();
     final logoUrl = business.logoUrl;
     final surface = business.storefrontNeutral ?? colors.accentSurface;
     final ink =
@@ -474,7 +478,7 @@ class _Header extends ConsumerWidget {
       // No under-shadow and no thick ring: a hairline cut-out in the page
       // colour separates the logo from the cover where they overlap.
       decoration: ShapeDecoration(
-        shape: CircleBorder(
+        shape: shape.copyWith(
           side: BorderSide(
             color: tones.upperFill,
             width: StorefrontFrame.logoHairline,
@@ -483,7 +487,7 @@ class _Header extends ConsumerWidget {
         color: colors.card,
       ),
       child: ClipPath(
-        clipper: const ShapeBorderClipper(shape: shape),
+        clipper: ShapeBorderClipper(shape: shape),
         child: logoUrl != null && logoUrl.isNotEmpty
             ? AzamanNetworkImage(imageUrl: logoUrl, fit: BoxFit.cover)
             : ColoredBox(

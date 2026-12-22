@@ -36,6 +36,8 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_vehicle_image.dart';
+import 'package:azaman/storefront/models/store_presentation.dart';
+import 'ride_presentation.dart';
 import 'ride_vehicle.dart';
 import 'package:azaman/widgets/az_crate.dart';
 
@@ -502,45 +504,57 @@ class RideDepartureRow extends StatelessWidget {
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Container(height: 1.2, color: soft),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
+                        // Keep both lines the same length. Only scale the vehicle
+                        // and duration when the clocks leave too little room.
+                        child: LayoutBuilder(
+                          builder: (context, space) => Row(
+                            children: [
+                              Expanded(
+                                child: Container(height: 1.2, color: soft),
                               ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  RideVehicle(
-                                    type: d.vehicleType,
-                                    make: d.vehicleMake,
-                                    model: d.vehicleModel,
-                                    photo: d.vehiclePhoto,
-                                    accent: d.operatorAccent,
-                                    name: d.operatorName,
-                                    shortName: d.operatorLiveryName,
-                                    ink: soft,
-                                  ),
-                                  if (duration != null)
-                                    Text(
-                                      duration,
-                                      style: TextStyle(
-                                        color: soft,
-                                        fontSize: AzText.sizeCaption,
-                                        fontWeight: FontWeight.w600,
-                                        fontFeatures: AzText.tabular,
-                                      ),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: space.maxWidth,
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
                                     ),
-                                ],
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        RideVehicle(
+                                          type: d.vehicleType,
+                                          make: d.vehicleMake,
+                                          model: d.vehicleModel,
+                                          photo: d.vehiclePhoto,
+                                          accent: d.operatorAccent,
+                                          name: d.operatorName,
+                                          shortName: d.operatorLiveryName,
+                                          ink: soft,
+                                        ),
+                                        if (duration != null)
+                                          Text(
+                                            duration,
+                                            style: TextStyle(
+                                              color: soft,
+                                              fontSize: AzText.sizeCaption,
+                                              fontWeight: FontWeight.w600,
+                                              fontFeatures: AzText.tabular,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
-                            Expanded(
-                              child: Container(height: 1.2, color: soft),
-                            ),
-                          ],
+                              Expanded(
+                                child: Container(height: 1.2, color: soft),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -787,6 +801,10 @@ class RideDepartureList extends ConsumerWidget {
   final DateTime? nextDayWithDepartures;
   final ValueChanged<DateTime>? onJumpToDay;
 
+  /// Arranges the loaded departures (never empty) in place of the crate.
+  /// Loading, failure and empty days stay with this list.
+  final Widget Function(List<RideDeparture> departures)? listBuilder;
+
   const RideDepartureList({
     super.key,
     required this.query,
@@ -795,6 +813,7 @@ class RideDepartureList extends ConsumerWidget {
     this.showOperator = true,
     this.nextDayWithDepartures,
     this.onJumpToDay,
+    this.listBuilder,
   });
 
   @override
@@ -876,6 +895,12 @@ class RideDepartureList extends ConsumerWidget {
                   ],
                 ],
               ),
+            );
+          }
+          if (listBuilder != null) {
+            return KeyedSubtree(
+              key: ValueKey('ride-list-${rideDayKey(query.day)}'),
+              child: listBuilder!(list),
             );
           }
           if (list.length == 1) {
@@ -1299,6 +1324,13 @@ class RideStoreBoard extends ConsumerStatefulWidget {
   /// The day the board opens on; today when null (tests pin it).
   final DateTime? initialDay;
 
+  /// The layout the operator published, or null for the standard board.
+  final StorePresentation? presentation;
+
+  /// The operator's colour for the `brand` palette; [colors]' accent when
+  /// null.
+  final Color? brand;
+
   const RideStoreBoard({
     super.key,
     required this.businessProfileId,
@@ -1306,6 +1338,8 @@ class RideStoreBoard extends ConsumerStatefulWidget {
     required this.onOpen,
     required this.onSeeAll,
     this.initialDay,
+    this.presentation,
+    this.brand,
   });
 
   @override
@@ -1314,6 +1348,12 @@ class RideStoreBoard extends ConsumerStatefulWidget {
 
 class _RideStoreBoardState extends ConsumerState<RideStoreBoard> {
   late RideQuery _query;
+
+  /// The route chosen in the route layout, kept while the day changes.
+  String? _route;
+
+  void _selectDay(DateTime day) =>
+      setState(() => _query = _query.copyWith(day: day));
 
   @override
   void initState() {
@@ -1337,6 +1377,44 @@ class _RideStoreBoardState extends ConsumerState<RideStoreBoard> {
         )
         .map((d) => d.date)
         .firstOrNull;
+    final design = widget.presentation;
+    if (design != null) {
+      final look = RideLook.of(
+        context,
+        design,
+        brand: widget.brand ?? colors.accent,
+        base: colors,
+      );
+      return RidePresentationFrame(
+        key: const Key('ride-store-board'),
+        look: look,
+        dayLabel: rideDayLabel(_query.day),
+        onSeeAll: widget.onSeeAll,
+        dateStrip: days == null || days.isEmpty
+            ? null
+            : RideDateStrip(
+                days: days,
+                selected: _query.day,
+                colors: look.bandColors,
+                onSelect: _selectDay,
+              ),
+        departures: RideDepartureList(
+          query: _query,
+          colors: look.colors,
+          onOpen: widget.onOpen,
+          showOperator: false,
+          nextDayWithDepartures: next,
+          onJumpToDay: _selectDay,
+          listBuilder: (list) => RidePresentationBody(
+            look: look,
+            departures: list,
+            onOpen: widget.onOpen,
+            selectedRoute: _route,
+            onRoute: (route) => setState(() => _route = route),
+          ),
+        ),
+      );
+    }
     return Column(
       key: const Key('ride-store-board'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1374,7 +1452,7 @@ class _RideStoreBoardState extends ConsumerState<RideStoreBoard> {
             days: days,
             selected: _query.day,
             colors: colors,
-            onSelect: (d) => setState(() => _query = _query.copyWith(day: d)),
+            onSelect: _selectDay,
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
@@ -1384,8 +1462,7 @@ class _RideStoreBoardState extends ConsumerState<RideStoreBoard> {
             onOpen: widget.onOpen,
             showOperator: false,
             nextDayWithDepartures: next,
-            onJumpToDay: (d) =>
-                setState(() => _query = _query.copyWith(day: d)),
+            onJumpToDay: _selectDay,
           ),
         ),
       ],

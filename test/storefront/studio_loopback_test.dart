@@ -97,6 +97,13 @@ void main() {
         addTearDown(customer.dispose);
         final publicPage = storefrontRenderProvider(shop);
         final before = await customer.read(publicPage.future);
+        expect(before?.business.bizId, 'BIZ-PUBLISHING-LAB');
+        expect(before?.presentation?.template, 'lookbook');
+        expect(before?.presentation?.heading, 'Morning edit');
+        final experience = await customer.read(
+          storefrontExperienceProvider(shop).future,
+        );
+        expect(experience?['presentation']?['palette'], 'forest');
         final container = ProviderContainer(
           overrides: [storefrontServiceProvider.overrideWithValue(owner)],
         );
