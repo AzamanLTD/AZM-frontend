@@ -116,10 +116,12 @@ class PlusLauncherTrigger extends ConsumerStatefulWidget {
   const PlusLauncherTrigger({
     super.key,
     required this.controller,
+    this.onAssist,
     this.size = 54,
   });
 
   final PlusLauncherController controller;
+  final VoidCallback? onAssist;
   final double size;
 
   @override
@@ -349,68 +351,77 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
         // After an unlock the same fill plays as the access signal, so the mark
         // reads the same way for "unlocked" as it does for "open".
         final t = open ? 1.0 : _fill.value;
+        Future<void> handleTap() async {
+          // THE LOCK (owner brief §4): while money is locked this trigger
+          // is the unlock affordance. The tap verifies the member, opens
+          // the lock and resolves back to the Azaman mark — it does NOT
+          // open the actions menu. The next tap does.
+          final access = ref.read(moneyAccessProvider);
+          if (!access.canViewMoney) {
+            if (access.isAuthenticating) return; // one challenge at a time
+            final attempt = access.beginUnlock();
+            // ONE flow decides the challenge: the member's chosen method
+            // for this account, else device auth, else whatever the
+            // backend says the account configured. A refusal is never
+            // reported as an unlock.
+            final result = await runMoneyUnlockFlow(context, ref);
+            if (!mounted) return;
+            if (result.isSuccess) {
+              access.finishUnlock(attempt);
+              AzamanHaptics.confirm();
+            } else {
+              access.cancelUnlock(attempt);
+              AzamanHaptics.selection();
+            }
+            return;
+          }
+          if (widget.controller.isOpen) {
+            // Dismissal is silent (the liquid-launcher haptic
+            // convention).
+            widget.controller.close();
+            return;
+          }
+          // The unlock choreography owns this window: a tap here is
+          // swallowed, not queued. Starting the menu-opening fill under it
+          // would interleave two animations meant to be read in order.
+          if (_unlockChoreographyRunning) return;
+          if (_celebrating) {
+            _interruptCelebration();
+          } else if (_filling) {
+            return; // rapid duplicate taps never stack
+          }
+          AzamanHaptics.nav();
+          if (_reduceMotion) {
+            // Reduced motion: same semantics and final state, no
+            // travel animation.
+            _openFromTrigger();
+            return;
+          }
+          await _playLogoFill();
+          if (!mounted) return;
+          if (widget.controller.isOpen) return;
+          // Only after the FINAL segment completes does the menu open.
+          _openFromTrigger();
+        }
+
+        final assist = moneyAuthenticating ? null : widget.onAssist;
         return Semantics(
+          onTap: handleTap,
+          onLongPress: assist,
+          hint: assist == null ? null : 'Hold for assistance',
           button: true,
           excludeSemantics: true,
           // The trigger is icon-only — the semantic label is the entire
           // affordance. It announces the CURRENT state honestly.
           label: !moneyUnlocked
-              ? (moneyAuthenticating ? 'Unlocking' : 'Money locked, tap to unlock')
+              ? (moneyAuthenticating
+                    ? 'Unlocking'
+                    : 'Money locked, tap to unlock')
               : (open ? 'Close actions' : 'Open actions'),
           child: GestureDetector(
             key: const ValueKey('plus-launcher-trigger'),
-            onTap: () async {
-              // THE LOCK (owner brief §4): while money is locked this trigger
-              // is the unlock affordance. The tap verifies the member, opens
-              // the lock and resolves back to the Azaman mark — it does NOT
-              // open the actions menu. The next tap does.
-              final access = ref.read(moneyAccessProvider);
-              if (!access.canViewMoney) {
-                if (access.isAuthenticating) return; // one challenge at a time
-                final attempt = access.beginUnlock();
-                // ONE flow decides the challenge: the member's chosen method
-                // for this account, else device auth, else whatever the
-                // backend says the account configured. A refusal is never
-                // reported as an unlock.
-                final result = await runMoneyUnlockFlow(context, ref);
-                if (!mounted) return;
-                if (result.isSuccess) {
-                  access.finishUnlock(attempt);
-                  AzamanHaptics.confirm();
-                } else {
-                  access.cancelUnlock(attempt);
-                  AzamanHaptics.selection();
-                }
-                return;
-              }
-              if (widget.controller.isOpen) {
-                // Dismissal is silent (the liquid-launcher haptic
-                // convention).
-                widget.controller.close();
-                return;
-              }
-              // The unlock choreography owns this window: a tap here is
-              // swallowed, not queued. Starting the menu-opening fill under it
-              // would interleave two animations meant to be read in order.
-              if (_unlockChoreographyRunning) return;
-              if (_celebrating) {
-                _interruptCelebration();
-              } else if (_filling) {
-                return; // rapid duplicate taps never stack
-              }
-              AzamanHaptics.nav();
-              if (_reduceMotion) {
-                // Reduced motion: same semantics and final state, no
-                // travel animation.
-                _openFromTrigger();
-                return;
-              }
-              await _playLogoFill();
-              if (!mounted) return;
-              if (widget.controller.isOpen) return;
-              // Only after the FINAL segment completes does the menu open.
-              _openFromTrigger();
-            },
+            onTap: handleTap,
+            onLongPress: assist,
             // Phase 3 glass: the trigger is an AzGlassIconButton made of
             // the same glass as the nav pill beside it (blur, rim, sheen,
             // short shadow), in the theme accent (`vivid`) so it still reads
@@ -442,7 +453,8 @@ class _PlusLauncherTriggerState extends ConsumerState<PlusLauncherTrigger>
                       size: widget.size * 0.5,
                       color: colors.onAccent,
                       logo: Transform.rotate(
-                        angle: math.pi / 4, // fixed 45° clockwise — no animation
+                        angle:
+                            math.pi / 4, // fixed 45° clockwise — no animation
                         child: AzLogoMark(
                           size: Size.square(widget.size * 0.5),
                           outlineColor: colors.onAccent,

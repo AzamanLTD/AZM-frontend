@@ -12,6 +12,7 @@
 // workplace (owner decisions, 16 Dec 2026).
 // =============================================================================
 
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:azaman/work/eat/service_scene.dart';
 import 'team_chat.dart';
@@ -140,6 +141,8 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
+    final route = ModalRoute.of(context);
+    assistantRoutes.setWorkStation(route, null);
     final w = ref.watch(workShellWorkplaceProvider);
     final session = ref.watch(workSessionProvider);
     final dashAsync = ref.watch(workerDashboardProvider);
@@ -297,6 +300,9 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     final canSwitch =
         (ref.watch(myWorkplacesProvider).valueOrNull?.length ?? 0) > 1;
     final covering = _tab == 2 && _coverJob == w.id;
+    if (!covering && (_tab != 1 || access?.business.id == w.id)) {
+      assistantRoutes.setWorkStation(route, tabs[_tab].label);
+    }
     void closeCover() => setState(() => _coverJob = null);
     return PopScope(
       canPop: !covering,

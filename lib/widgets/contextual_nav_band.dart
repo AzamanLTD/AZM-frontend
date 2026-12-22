@@ -160,24 +160,35 @@ class AppShellBus extends ChangeNotifier {
   /// The shell's currently active tab (Home 0 · Chat 1 · Marketplace 2).
   int get activeTab => _activeTab;
 
+  // Mounting and disposing the shell can happen mid-build. The other
+  // chrome lives beside the navigator and cannot rebuild in that phase.
+  void _publish() {
+    final binding = SchedulerBinding.instance;
+    if (binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      binding.addPostFrameCallback((_) => notifyListeners());
+    } else {
+      notifyListeners();
+    }
+  }
+
   void engage({required void Function(int) onTabRequest, int initialTab = 0}) {
     _onTabRequest = onTabRequest;
     _activeTab = initialTab;
     _engaged = true;
-    notifyListeners();
+    _publish();
   }
 
   void disengage() {
     _onTabRequest = null;
     _engaged = false;
-    notifyListeners();
+    _publish();
   }
 
   /// The shell publishes its tab on every switch.
   void setActiveTab(int tab) {
     if (tab == _activeTab || !_engaged) return;
     _activeTab = tab;
-    notifyListeners();
+    _publish();
   }
 
   /// The band asks the shell to switch tabs (same-index is a no-op in the

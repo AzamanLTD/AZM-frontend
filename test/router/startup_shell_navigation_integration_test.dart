@@ -44,10 +44,16 @@ import 'package:azaman/experience/launch/azaman_intro.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/config.dart';
+import 'package:azaman/router/route_depth.dart';
+import 'package:azaman/widgets/contextual_nav_band.dart';
+import 'package:azaman/assistant/assistant_host.dart';
+import 'package:azaman/assistant/assistant_sheet.dart' show AssistantPanel;
+
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/main.dart' show MainWrapper;
 import 'package:go_router/go_router.dart';
-import 'package:azaman/router/app_router.dart' show createAppRouter;
+import 'package:azaman/router/app_router.dart'
+    show createAppRouter, appRouter, routeDepthTracker;
 import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/providers/auth_provider.dart' as auth_pkg;
 import 'package:azaman/providers/business_provider.dart';
@@ -97,10 +103,13 @@ class _InertSearchNotifier extends BusinessSearchNotifier {
 /// handoff, with no singleton state leaking between tests.
 late GoRouter router;
 
-Future<void> _pumpRealApp(WidgetTester tester) async {
+Future<void> _pumpRealApp(
+  WidgetTester tester, {
+  bool withAssistant = false,
+}) async {
   AuthGuard.isAuthenticated = false;
   AppConfig.enableDemoMode();
-  router = createAppRouter(externalRecords: false);
+  router = withAssistant ? appRouter : createAppRouter(externalRecords: false);
   SharedPreferences.setMockInitialValues({
     'has_seen_flippable_card_hint': true,
   });
@@ -127,7 +136,18 @@ Future<void> _pumpRealApp(WidgetTester tester) async {
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp.router(routerConfig: router),
+      child: MaterialApp.router(
+        routerConfig: router,
+        builder: withAssistant
+            ? (_, child) => RouteDepthTrackerHost(
+                tracker: routeDepthTracker,
+                child: NavBandChrome(
+                  overlays: const [AssistantHost()],
+                  child: child!,
+                ),
+              )
+            : null,
+      ),
     ),
   );
 }
@@ -139,9 +159,12 @@ String topMatch(GoRouter router) =>
     router.routerDelegate.currentConfiguration.matches.last.matchedLocation;
 
 /// Boot the REAL splash waterfall in demo mode and land on the shell.
-Future<void> _bootDemoShell(WidgetTester tester) async {
+Future<void> _bootDemoShell(
+  WidgetTester tester, {
+  bool withAssistant = false,
+}) async {
   AppConfig.enableDemoMode();
-  await _pumpRealApp(tester);
+  await _pumpRealApp(tester, withAssistant: withAssistant);
   // First frame: the real splash.
   await tester.pump();
   expect(find.byType(SplashScreen), findsOneWidget);
@@ -215,6 +238,58 @@ void main() {
   // edition's redirect of those addresses is covered in test/launch.
   setUp(() => LaunchEdition.active = false);
   tearDown(() => LaunchEdition.active = LaunchEdition.buildDefault);
+
+  testWidgets(
+    'a hold opens assistance, Settings gets one raised button, back restores Home',
+    (tester) async {
+      await _bootDemoShell(tester, withAssistant: true);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(AssistantButton), findsNothing);
+      await tester.longPress(
+        find.byKey(const ValueKey('plus-launcher-trigger')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(AssistantPanel), findsOneWidget);
+      await tester.enterText(find.byType(TextField).last, 'open settings');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.widgetWithText(ListTile, 'Settings'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(topMatch(router), '/settings');
+      expect(find.byType(AssistantButton), findsOneWidget);
+      final title = tester.getRect(
+        find.byKey(const Key('contextual-nav-title')),
+      );
+      expect(
+        tester.getRect(find.byType(AssistantButton)).overlaps(title),
+        isFalse,
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+      expect(find.byType(AssistantButton), findsNothing);
+      tester.view.resetViewInsets();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byType(AssistantButton));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.textContaining('Assistant - Settings'), findsOneWidget);
+      expect(find.byType(AssistantButton), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(topMatch(router), '/settings');
+      router.pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(topMatch(router), '/home');
+      expect(find.byType(AssistantButton), findsNothing);
+    },
+  );
 
   testWidgets('demo boot: the shell is reached exactly once', (tester) async {
     await _bootDemoShell(tester);

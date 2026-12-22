@@ -44,6 +44,7 @@ import 'package:azaman/work/work_shell_screen.dart' show openWorkMode;
 import 'package:azaman/widgets/shell_swipe_detector.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/widgets/contextual_nav_band.dart';
+import 'package:azaman/assistant/assistant_host.dart';
 import 'package:azaman/router/app_router.dart';
 import 'package:azaman/widgets/security/second_factor.dart'
     show installSecondFactorPrompt;
@@ -347,6 +348,7 @@ class AzamanApp extends ConsumerWidget {
                   // imperative route covers the top router page.
                   child: NavBandChrome(
                     overlays: const [
+                      AssistantHost(),
                       // App-wide money privacy gate: relocks when the app
                       // leaves the foreground. Paints nothing itself.
                       MoneyLockLifecycleGuard(child: SizedBox.shrink()),
@@ -940,6 +942,11 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // user's stored continuation for the EXACT event reference no matter
     // which surface is on screen (or none of them).
     ref.watch(depositSettlementMonitorProvider);
+    void assist() {
+      _plus.close();
+      openAssistant();
+    }
+
     final plusActions = buildHomePlusActions(
       context,
       externalRecords: LaunchEdition.externalRecords,
@@ -974,11 +981,10 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
             // NEW-HOME §8/§10 (audit): the + action trigger sits STRUCTURALLY
             // BESIDE the nav pill — [navigation] [+] — themed by the AZM
             // accent identity, sharing the pill's band and safe-area handling.
-            // Launch edition: with every action waiting there is nothing for
-            // the + to open, so it is not built.
+            // Assistance remains available when money actions are hidden.
             trailing: plusActions.isEmpty
-                ? null
-                : PlusLauncherTrigger(controller: _plus),
+                ? AssistantButton(onOpen: assist)
+                : PlusLauncherTrigger(controller: _plus, onAssist: assist),
             selectedIndex: _selectedIndex,
             onItemSelected: _onNavItemSelected,
             // NEW-C (§2.3): tap on the already-active tab springs the page to

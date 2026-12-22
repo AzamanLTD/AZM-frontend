@@ -13,6 +13,7 @@
 // Two-tone: the pairing card on the upper panel, the actions below.
 // =============================================================================
 
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -416,7 +417,7 @@ class _CameraPage extends StatefulWidget {
   State<_CameraPage> createState() => _CameraPageState();
 }
 
-class _CameraPageState extends State<_CameraPage> {
+class _CameraPageState extends State<_CameraPage> with HideAssistant<_CameraPage> {
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.normal,
     facing: CameraFacing.back,

@@ -17,6 +17,7 @@
 // providers/ride_crew_controller.dart for how the queue is sent.
 // =============================================================================
 
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -1230,7 +1231,7 @@ class _CrewScannerPage extends StatefulWidget {
   State<_CrewScannerPage> createState() => _CrewScannerPageState();
 }
 
-class _CrewScannerPageState extends State<_CrewScannerPage> {
+class _CrewScannerPageState extends State<_CrewScannerPage> with HideAssistant<_CrewScannerPage> {
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     facing: CameraFacing.back,

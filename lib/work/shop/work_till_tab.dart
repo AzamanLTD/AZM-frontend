@@ -12,6 +12,7 @@
 // shows as waiting, in amber, until the customer approves it.
 // =============================================================================
 
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -1297,7 +1298,7 @@ class _BarcodeScanPage extends StatefulWidget {
   State<_BarcodeScanPage> createState() => _BarcodeScanPageState();
 }
 
-class _BarcodeScanPageState extends State<_BarcodeScanPage> {
+class _BarcodeScanPageState extends State<_BarcodeScanPage> with HideAssistant<_BarcodeScanPage> {
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     formats: const [
