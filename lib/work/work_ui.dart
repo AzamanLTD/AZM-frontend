@@ -119,7 +119,13 @@ String workTabLabel(Workplace? w, {StaffAccess? access}) {
     case 'ride':
       return 'Trips';
     case 'fuel':
-      return 'Pumps';
+      if (access?.permissions.contains('fuel.pumps.attend') == true) {
+        return 'Pumps';
+      }
+      if (access?.permissions.contains('fuel.shifts.manage') == true) {
+        return 'Shift';
+      }
+      return 'Station';
     default:
       return 'Work';
   }

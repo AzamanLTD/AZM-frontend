@@ -29,6 +29,7 @@ import 'package:azaman/work/eat/kitchen_data.dart';
 import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
 import 'package:azaman/work/fuel/work_fuel_tab.dart';
+import 'package:azaman/work/fuel/fuel_station_data.dart';
 import 'package:azaman/work/ride/work_ride_tab.dart';
 import 'package:azaman/work/ride/ride_live_section.dart'
     show rideStationProvider;
@@ -660,9 +661,7 @@ class WorkToolsTab extends ConsumerWidget {
         access != null &&
         shopViewsFor(access).isNotEmpty;
     final fuelTools =
-        workplace.vertical.toLowerCase() == 'fuel' &&
-        access != null &&
-        fuelViewsFor(access).isNotEmpty;
+        workplace.vertical.toLowerCase() == 'fuel' && access != null;
     final rideTools =
         workplace.vertical.toLowerCase() == 'ride' &&
         access != null &&
@@ -688,6 +687,22 @@ class WorkToolsTab extends ConsumerWidget {
       bottomInset: bottomInset,
       onRefresh: shopTools || (eatTools && showingTakeaway(access, ref))
           ? () => refreshShopWork(context, access)
+          : fuelTools &&
+                !access.permissions.contains('fuel.pumps.attend') &&
+                !access.permissions.contains('fuel.shifts.manage')
+          ? () async {
+              try {
+                final _ = await ref.refresh(
+                  stationsProvider((
+                    businessId: access.business.id,
+                    bizId: access.business.bizId,
+                    manage: access.can('locations.manage'),
+                  )).future,
+                );
+              } catch (_) {
+                // The station shows the failed refresh and preserves the last read.
+              }
+            }
           : stayTools
           ? () async {
               final now = DateTime.now();
