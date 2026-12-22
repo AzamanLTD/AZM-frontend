@@ -180,4 +180,59 @@ void main() {
     expect(find.textContaining('Could not check'), findsOneWidget);
     expect(find.textContaining('No matching'), findsNothing);
   });
+
+  testWidgets('open results follow sold out, failed refresh and restoration', (
+    t,
+  ) async {
+    int reads = 0;
+    await panel(t, () async {
+      reads++;
+      if (reads == 3) throw const FormatException();
+      return target().decodeMenu(body(dish(sold: reads == 2)));
+    });
+    Future<void> tick() async {
+      await t.pump(const Duration(seconds: 30));
+      await t.pump();
+    }
+
+    expect(find.textContaining('Review dish'), findsOneWidget);
+    await tick();
+    expect(find.textContaining('Sold out'), findsOneWidget);
+    await tick();
+    expect(find.textContaining('Could not refresh'), findsOneWidget);
+    expect(find.textContaining('Sold out'), findsNothing);
+    await tick();
+    expect(find.textContaining('Review dish'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'soup');
+    await tick();
+    expect(reads, 4);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'background pauses and resume rechecks without overlapping requests',
+    (t) async {
+      final pending = Completer<List<MenuHit>>();
+      int reads = 0;
+      await panel(t, () async {
+        if (++reads > 1) return pending.future;
+        return target().decodeMenu(body(dish()));
+      });
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await t.pump(const Duration(seconds: 60));
+      expect(reads, 1);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump(const Duration(seconds: 60));
+      expect(reads, 2);
+      await t.enterText(find.byType(TextField), 'tea');
+      pending.complete(target().decodeMenu(body(dish(sold: true))));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Sold out'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
 }

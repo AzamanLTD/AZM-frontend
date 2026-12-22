@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'menu_lookup.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/providers/worker_provider.dart';
@@ -163,7 +164,80 @@ class AssistantPanel extends StatefulWidget {
   State<AssistantPanel> createState() => _AssistantPanelState();
 }
 
-class _AssistantPanelState extends State<AssistantPanel> {
+class _AssistantPanelState extends State<AssistantPanel>
+    with WidgetsBindingObserver {
+  Timer? _menuTimer;
+  bool _refreshing = false;
+  bool _foreground = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final wasActive = _foreground;
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground && !wasActive && _menuTimer != null) {
+      _refreshMenu();
+    }
+  }
+
+  void _stopMenu() {
+    _menuTimer?.cancel();
+    _menuTimer = null;
+    term = null;
+  }
+
+  Future<void> _refreshMenu() async {
+    final query = term;
+    final load = widget.loadMenu;
+    if (!_foreground ||
+        checking ||
+        leaving ||
+        _refreshing ||
+        query == null ||
+        load == null ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final current = revision;
+    _refreshing = true;
+    try {
+      final hits = searchDishes(await load(), query);
+      if (!mounted || leaving || current != revision) return;
+      final old = dishes;
+      if (old != null &&
+          old.length == hits.length &&
+          Iterable<int>.generate(hits.length).every(
+            (i) =>
+                old[i].item.id == hits[i].item.id &&
+                old[i].item.name == hits[i].item.name &&
+                old[i].details == hits[i].details,
+          )) {
+        return;
+      }
+      setState(() {
+        dishes = hits;
+        note = hits.isEmpty
+            ? 'No matching dish listed here. Try another name.'
+            : 'Menu updated. Review the latest details before ordering.';
+      });
+    } catch (_) {
+      if (!mounted || leaving || current != revision) return;
+      setState(() {
+        dishes = null;
+        note = 'Could not refresh this menu. Try again.';
+      });
+    } finally {
+      _refreshing = false;
+    }
+  }
+
   final question = TextEditingController();
   AssistantAction? match;
   bool counting = false;
@@ -171,6 +245,8 @@ class _AssistantPanelState extends State<AssistantPanel> {
   bool leaving = false;
   @override
   void dispose() {
+    _stopMenu();
+    WidgetsBinding.instance.removeObserver(this);
     question.dispose();
     super.dispose();
   }
@@ -183,6 +259,7 @@ class _AssistantPanelState extends State<AssistantPanel> {
 
   Future<void> checkMenu(String query, int current, {MenuHit? selected}) async {
     setState(() {
+      _stopMenu();
       term = query;
       searched = true;
       checking = true;
@@ -200,6 +277,10 @@ class _AssistantPanelState extends State<AssistantPanel> {
         Navigator.pop(context, selected);
         return;
       }
+      _menuTimer = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => _refreshMenu(),
+      );
       setState(() {
         dishes = hits;
         note = selected != null
@@ -218,6 +299,7 @@ class _AssistantPanelState extends State<AssistantPanel> {
 
   Future<void> find() async {
     if (checking) return;
+    _stopMenu();
     final current = ++revision;
     final input = question.text;
     final result = matchAssistantAction(input, widget.page);
@@ -405,6 +487,7 @@ class _AssistantPanelState extends State<AssistantPanel> {
                   onChanged: (_) {
                     if (searched) {
                       setState(() {
+                        _stopMenu();
                         revision++;
                         dishes = null;
                         checking = false;
@@ -465,12 +548,14 @@ class _AssistantPanelState extends State<AssistantPanel> {
                       onTap: !dish.canReview
                           ? null
                           : () {
-                              if (!checking && !leaving) {
+                              if (!checking &&
+                                  !leaving &&
+                                  dishes?.contains(dish) == true) {
                                 checkMenu(term!, ++revision, selected: dish);
                               }
                             },
                     ),
-                if (!checking && dishes == null)
+                if (!checking && dishes == null && _menuTimer == null)
                   for (final action in actions)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
