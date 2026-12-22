@@ -39,6 +39,7 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 
@@ -362,8 +363,8 @@ class _ReadyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Only public https photos belong in the swipe (local `art:` artwork and
-    // other schemes are never fetched here).
+    // Only public https photos and our own locally drawn art belong in the
+    // swipe; other schemes are never fetched here.
     final photos = _photos(product.imageUrls);
     final priceExact = AzMoney.ghsExact(product.priceGhs);
 
@@ -522,6 +523,7 @@ class _PhotoSwiperState extends State<_PhotoSwiper> {
     );
 
     return Stack(
+      alignment: Alignment.center,
       children: [
         shape,
         if (widget.soldOut)

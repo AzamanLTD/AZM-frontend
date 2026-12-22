@@ -644,11 +644,27 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                           .sendTextMessage(
                             text,
                             replyToId: _replyToMessage?.id,
-                            replyToText: _replyToMessage?.text,
+                            replyToText: _replyToMessage?.quoteText,
                             replyToSenderName: _replyToMessage?.senderUsername,
                           );
                       setState(() => _replyToMessage = null);
                     },
+                    onSendSticker: !params.allowsStickers
+                        ? null
+                        : (assetPath) {
+                            final replyTo = _replyToMessage;
+                            final sent = ref
+                                .read(premiumChatProvider(params).notifier)
+                                .sendSticker(
+                                  assetPath,
+                                  replyToId: replyTo?.id,
+                                  replyToText: replyTo?.quoteText,
+                                  replyToSenderName: replyTo?.senderUsername,
+                                );
+                            if (sent && replyTo != null) {
+                              setState(() => _replyToMessage = null);
+                            }
+                          },
                     onSendMedia:
                         ({
                           required mediaUrl,

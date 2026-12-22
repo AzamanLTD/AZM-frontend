@@ -12,8 +12,47 @@
 // 2 savings goals, 1 active vault, 1 active susu.
 // =============================================================================
 
+import 'package:azaman/data/demo_seed_marketplace.dart';
+import 'package:azaman/demo/demo_pricing.dart';
+import 'package:azaman/marketplace/share/marketplace_share.dart';
+import 'package:azaman/models/business_models.dart';
+
 class DemoSeedData {
   DemoSeedData._();
+
+  /// A store or product shared into a demo chat, as the message fields a real
+  /// share sends. It is read from the demo catalogue, so the card, the preview
+  /// it opens and the shop always show the same item at the same price.
+  static Map<String, dynamic> _sharedListing(
+    String bizId, {
+    String? productId,
+  }) {
+    Map<String, dynamic> priced(Object? json) =>
+        addDemoCediPrices(json) as Map<String, dynamic>;
+    final business = BusinessProfile.fromJson(
+      priced(DemoMarketplaceSeed.getBusinessByBizId(bizId)['business']),
+    );
+    final product = productId == null
+        ? null
+        : BusinessProduct.fromJson(
+            priced(DemoMarketplaceSeed.getProductById(productId)['product']),
+          );
+    final share = product == null
+        ? MarketplaceShare.store(business)!
+        : MarketplaceShare.product(business, product)!;
+    // Demo pictures are drawn on the phone; a real share only ever carries a
+    // public photo. The card opens the link in `content`, never the picture.
+    final picture = product == null
+        ? business.coverImageUrl
+        : product.imageUrls.first;
+    return {
+      'content': share.link,
+      'messageType': 'LINK',
+      'mediaUrl': picture,
+      'mediaType': 'LINK',
+      'linkPreview': {...share.preview.toJson(), 'image': picture},
+    };
+  }
 
   // ── Demo User ─────────────────────────────────────────────────────────
   static const String demoUserId = '1';
@@ -140,10 +179,9 @@ class DemoSeedData {
         'profilePictureUrl': 'art:person:glasses:4',
       },
       'latestMessage': {
-        'content': '',
-        'createdAt': _hoursAgo(28),
-        'messageType': 'IMAGE',
-        'mediaUrl': 'art:stay:1',
+        'content': 'Booked for Saturday. We could all wear these tees!',
+        'createdAt': _hoursAgo(25, 50),
+        'messageType': 'TEXT',
       },
       'unreadCount': 1,
     },
@@ -190,7 +228,20 @@ class DemoSeedData {
       (f) => '${f['friendshipId']}' == friendshipId,
     );
     final friend = match.isEmpty ? null : match.first['friend'];
-    return {..._friendMessagesBody(friendshipId), 'friend': ?friend};
+    final body = _friendMessagesBody(friendshipId);
+    return {
+      ...body,
+      // Each message carries its sender's picture, so a money card shows a
+      // face and not an initial.
+      'messages': [
+        for (final m in body['messages'] as List)
+          {
+            ...m as Map<String, dynamic>,
+            'senderAvatar': avatarFor('${m['senderUsername']}'),
+          },
+      ],
+      'friend': ?friend,
+    };
   }
 
   static Map<String, dynamic> _friendMessagesBody(String friendshipId) {
@@ -234,8 +285,10 @@ class DemoSeedData {
               'id': 'm101-0d',
               'senderId': 2,
               'senderUsername': 'Bella',
-              'content': 'https://azaman.app/demo-event',
-              'messageType': 'LINK',
+              ..._sharedListing(
+                DemoMarketplaceSeed.restaurantBizId,
+                productId: 'dish-jollof',
+              ),
               'createdAt': _hoursAgo(27),
               'status': 'READ',
             },
@@ -275,7 +328,9 @@ class DemoSeedData {
               'metadata': {
                 'amount': 150.00,
                 'currency': 'GHS',
-                'type': 'sent',
+                'type': 'received',
+                'status': 'COMPLETED',
+                'memo': 'For the speaker rental',
                 'reference': 'AZM-TXN-001',
               },
               'createdAt': _hoursAgo(1, 45),
@@ -361,7 +416,7 @@ class DemoSeedData {
               'metadata': {
                 'financeMoment': 'request',
                 'transferId': 'demo-transfer-1',
-                'title': 'Your share of the speaker rental',
+                'title': 'Your share of the table deposit',
                 'amountGhs': '150.00',
                 'status': 'PENDING',
               },
@@ -381,7 +436,9 @@ class DemoSeedData {
                 'amount': 40.00,
                 'currency': 'GHS',
                 'type': 'sent',
-                'reference': 'AZM-TXN-002',
+                'status': 'COMPLETED',
+                'memo': 'Taxi share',
+                'reference': 'AZM-TXN-004',
               },
               'createdAt': _hoursAgo(1, 5),
               'status': 'DELIVERED',
@@ -397,6 +454,7 @@ class DemoSeedData {
                 'currency': 'GHS',
                 'status': 'pending',
                 'transferId': 'demo-transfer-2',
+                'memo': 'Lunch last week',
               },
               'createdAt': _hoursAgo(1, 2),
               'status': 'DELIVERED',
@@ -465,6 +523,8 @@ class DemoSeedData {
                 'amount': 200.00,
                 'currency': 'GHS',
                 'type': 'received',
+                'status': 'COMPLETED',
+                'memo': 'Susu contribution - August',
                 'reference': 'AZM-TXN-002',
               },
               'createdAt': _hoursAgo(4, 55),
@@ -510,12 +570,25 @@ class DemoSeedData {
               'id': 'm103-2',
               'senderId': 4,
               'senderUsername': 'Ibrah',
-              'content': '',
-              'messageType': 'IMAGE',
-              'mediaUrl': 'art:ride:3',
+              ..._sharedListing(DemoMarketplaceSeed.hotelBizId),
               'createdAt': _hoursAgo(27, 55),
               'status': 'DELIVERED',
             },
+            // Two photos of that same place.
+            for (final (i, photo) in const [
+              DemoMedia.hAlt,
+              DemoMedia.hThird,
+            ].indexed)
+              {
+                'id': 'm103-2-photo-${i + 1}',
+                'senderId': 4,
+                'senderUsername': 'Ibrah',
+                'content': '',
+                'messageType': 'IMAGE',
+                'mediaUrl': photo,
+                'createdAt': _hoursAgo(27, 54 - i),
+                'status': 'DELIVERED',
+              },
             {
               'id': 'm103-3',
               'senderId': 1,
@@ -526,6 +599,8 @@ class DemoSeedData {
                 'amount': 75.00,
                 'currency': 'GHS',
                 'type': 'sent',
+                'status': 'COMPLETED',
+                'memo': 'Team meetup deposit',
                 'reference': 'AZM-TXN-003',
               },
               'createdAt': _hoursAgo(27),
@@ -544,9 +619,10 @@ class DemoSeedData {
               'id': 'm103-5',
               'senderId': 4,
               'senderUsername': 'Ibrah',
-              'content': '',
-              'messageType': 'IMAGE',
-              'mediaUrl': 'art:shop:4',
+              ..._sharedListing(
+                DemoMarketplaceSeed.retailBizId,
+                productId: 'prod-tshirt',
+              ),
               'createdAt': _hoursAgo(26),
               'status': 'DELIVERED',
             },
@@ -554,7 +630,7 @@ class DemoSeedData {
               'id': 'm103-6',
               'senderId': 4,
               'senderUsername': 'Ibrah',
-              'content': 'Booked it for Saturday.',
+              'content': 'Booked for Saturday. We could all wear these tees!',
               'messageType': 'TEXT',
               'createdAt': _hoursAgo(25, 50),
               'status': 'DELIVERED',

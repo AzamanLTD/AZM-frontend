@@ -20,6 +20,7 @@ import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/azaman_send_button.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
+import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 class PremiumChatInput extends ConsumerStatefulWidget {
@@ -38,6 +39,10 @@ class PremiumChatInput extends ConsumerStatefulWidget {
     String? caption,
   })
   onSendMedia;
+
+  /// Sends the chosen sticker. Null hides the sticker button: only personal
+  /// friend and group chats take stickers.
+  final void Function(String assetPath)? onSendSticker;
   final void Function(bool isTyping) onTypingChanged;
   final TextEditingController? controller;
   final FocusNode? focusNode;
@@ -52,6 +57,7 @@ class PremiumChatInput extends ConsumerStatefulWidget {
     this.onClearReply,
     required this.onSendText,
     required this.onSendMedia,
+    this.onSendSticker,
     required this.onTypingChanged,
     this.controller,
     this.focusNode,
@@ -114,6 +120,31 @@ class _State extends ConsumerState<PremiumChatInput> {
     _ctrl.clear();
     _typingTimer?.cancel();
     widget.onTypingChanged(false);
+  }
+
+  bool _choosingSticker = false;
+
+  /// One sticker per opening of the sheet, sent once the sheet has closed.
+  Future<void> _pickSticker() async {
+    if (_choosingSticker) return;
+    _choosingSticker = true;
+    String? picked;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: false,
+        clipBehavior: Clip.antiAlias,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        builder: (_) =>
+            StickerSheet(onStickerSelected: (path, _) => picked ??= path),
+      );
+    } finally {
+      _choosingSticker = false;
+    }
+    final path = picked;
+    if (path != null && mounted) widget.onSendSticker?.call(path);
   }
 
   bool _choosing = false;
@@ -211,6 +242,38 @@ class _State extends ConsumerState<PremiumChatInput> {
     }
   }
 
+  /// The sticker button sits inside the field, at its end, so the composer
+  /// keeps its three shapes. It has its own 48 dp target.
+  Widget _withStickerButton(AzamanColors c, Widget field) {
+    if (widget.onSendSticker == null) return field;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          // One line of text stays centred in the resting height.
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: _kShape),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              heightFactor: 1,
+              child: field,
+            ),
+          ),
+        ),
+        SizedBox.square(
+          key: const ValueKey('chat_composer_sticker'),
+          dimension: _kShape,
+          child: IconButton(
+            tooltip: 'Stickers',
+            padding: EdgeInsets.zero,
+            onPressed: _pickSticker,
+            icon: Icon(HugeIconsStroke.smile, size: 22, color: c.textSecondary),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = ref.watch(themeProvider);
@@ -230,7 +293,7 @@ class _State extends ConsumerState<PremiumChatInput> {
             child: ChatReplyPreview(
               key: const ValueKey('chat_reply_preview'),
               senderName: widget.replyTo!.senderUsername ?? 'Message',
-              text: widget.replyTo!.text,
+              text: widget.replyTo!.quoteText,
               tone: tone,
               onClose: widget.onClearReply,
             ),
@@ -348,32 +411,40 @@ class _State extends ConsumerState<PremiumChatInput> {
                               child: Align(
                                 alignment: Alignment.centerLeft,
                                 heightFactor: 1,
-                                child: TextField(
-                                  controller: _ctrl,
-                                  focusNode: _focus,
-                                  maxLines: null,
-                                  textInputAction: TextInputAction.newline,
-                                  keyboardType: TextInputType.multiline,
-                                  style: TextStyle(
-                                    color: c.textPrimary,
-                                    fontSize: 15,
-                                    height: 1.35,
-                                  ),
-                                  decoration: InputDecoration(
-                                    hintText: 'Message',
-                                    hintStyle: TextStyle(
-                                      color: c.textTertiary,
+                                child: _withStickerButton(
+                                  c,
+                                  TextField(
+                                    controller: _ctrl,
+                                    focusNode: _focus,
+                                    maxLines: null,
+                                    textInputAction: TextInputAction.newline,
+                                    keyboardType: TextInputType.multiline,
+                                    style: TextStyle(
+                                      color: c.textPrimary,
                                       fontSize: 15,
+                                      height: 1.35,
                                     ),
-                                    isDense: true,
-                                    filled: false,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 18,
-                                      vertical: 12,
+                                    decoration: InputDecoration(
+                                      hintText: 'Message',
+                                      hintMaxLines: 1,
+                                      hintStyle: TextStyle(
+                                        color: c.textTertiary,
+                                        fontSize: 15,
+                                      ),
+                                      isDense: true,
+                                      filled: false,
+                                      // The sticker button's own margin takes
+                                      // the place of the right inset.
+                                      contentPadding: EdgeInsets.fromLTRB(
+                                        18,
+                                        12,
+                                        widget.onSendSticker == null ? 18 : 2,
+                                        12,
+                                      ),
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
                                     ),
-                                    border: InputBorder.none,
-                                    enabledBorder: InputBorder.none,
-                                    focusedBorder: InputBorder.none,
                                   ),
                                 ),
                               ),

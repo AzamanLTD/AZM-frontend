@@ -27,6 +27,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'cutout_engine.dart';
+import 'garment_alignment.dart';
 import 'cutout_engine_subject.dart';
 import 'studio_backdrops.dart';
 import 'studio_canvas.dart';
@@ -1250,6 +1251,44 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
 
   // ── Frame ─────────────────────────────────────────────────────────────────
 
+  bool _checkingShirt = false;
+  String? _shirtHint;
+
+  Future<void> _straightenShirt() async {
+    if (_checkingShirt || _saving || _controller.busy) return;
+    setState(() {
+      _checkingShirt = true;
+      _shirtHint = null;
+    });
+    try {
+      await _controller.settle();
+      if (!mounted || _saving) return;
+      final scene = _controller.scene;
+      if (scene == null) return;
+      final placement = await alignShirt(scene);
+      if (!mounted ||
+          _saving ||
+          _controller.busy ||
+          !identical(_controller.scene?.mask, scene.mask) ||
+          !identical(_controller.doc, scene.doc)) {
+        return;
+      }
+      if (placement == null) {
+        _shirtHint =
+            'Lay the shirt flat with both sleeves visible. Leave space around the edges and check the cutout.';
+        return;
+      }
+      _controller.apply((d) => d.copyWith(placement: placement));
+      _shirtHint =
+          'Check the fit against the original. Folds and fabric are unchanged.';
+    } catch (_) {
+      _shirtHint =
+          'Could not check the cutout. Try turning the shirt manually.';
+    } finally {
+      if (mounted) setState(() => _checkingShirt = false);
+    }
+  }
+
   Widget _framePanel() {
     final doc = _controller.doc;
     final moved = doc.placement != const SubjectPlacement();
@@ -1306,12 +1345,26 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen>
           ],
         ),
         const SizedBox(height: 8),
-        const Text(
-          'Drag the product to move it. Pinch to resize or turn it.',
-          style: TextStyle(
-            color: StudioPalette.textDim,
-            fontSize: 12,
-            height: 1.35,
+        if (_controller.scene?.cover == false)
+          _Choice(
+            key: const ValueKey('studio-align-shirt'),
+            label: _checkingShirt ? 'Checking shirt?' : 'Straighten shirt',
+            icon: Icons.straighten_rounded,
+            selected: false,
+            enabled: !_checkingShirt,
+            accent: widget.accent,
+            onTap: _straightenShirt,
+          ),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            _shirtHint ??
+                'Drag the product to move it. Pinch to resize or turn it.',
+            style: const TextStyle(
+              color: StudioPalette.textDim,
+              fontSize: 12,
+              height: 1.35,
+            ),
           ),
         ),
       ],
