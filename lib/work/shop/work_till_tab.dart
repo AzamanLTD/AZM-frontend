@@ -40,10 +40,12 @@ class WorkTillTab extends ConsumerStatefulWidget {
     this.workplaceId,
     this.demo = false,
     this.scanner,
+    this.takeaway = false,
     this.poll = const Duration(seconds: 2),
   });
 
   final bool demo;
+  final bool takeaway;
   final WorkTone tone;
 
   /// The store's public id (BIZ-…), for the shelf read.
@@ -202,47 +204,52 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
                           fontSize: 15,
                         ),
                         decoration: InputDecoration(
-                          hintText: 'Search or type a barcode',
+                          hintText: widget.takeaway
+                              ? 'Search the menu'
+                              : 'Search or type a barcode',
                           hintStyle: TextStyle(color: colors.textSecondary),
                           border: InputBorder.none,
                           isDense: true,
                         ),
                         onChanged: (_) => setState(() {}),
-                        onSubmitted: (v) => _lookup(v, tiles),
+                        onSubmitted: widget.takeaway
+                            ? null
+                            : (v) => _lookup(v, tiles),
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            if (!widget.takeaway) const SizedBox(width: 10),
             // Icon-only, so it carries its own spoken name and a tooltip.
-            Semantics(
-              button: true,
-              label: 'Scan a barcode',
-              excludeSemantics: true,
-              onTap: () => _scan(tiles),
-              child: Tooltip(
-                message: 'Scan a barcode',
-                child: SizedBox(
-                  width: 52,
-                  height: 52,
-                  child: Material(
-                    color: widget.tone.seed,
-                    borderRadius: BorderRadius.circular(16),
-                    child: InkWell(
-                      key: const ValueKey('till-scan'),
+            if (!widget.takeaway)
+              Semantics(
+                button: true,
+                label: 'Scan a barcode',
+                excludeSemantics: true,
+                onTap: () => _scan(tiles),
+                child: Tooltip(
+                  message: 'Scan a barcode',
+                  child: SizedBox(
+                    width: 52,
+                    height: 52,
+                    child: Material(
+                      color: widget.tone.seed,
                       borderRadius: BorderRadius.circular(16),
-                      onTap: () => _scan(tiles),
-                      child: const Icon(
-                        HugeIconsStroke.qrCode,
-                        color: Colors.white,
+                      child: InkWell(
+                        key: const ValueKey('till-scan'),
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => _scan(tiles),
+                        child: const Icon(
+                          HugeIconsStroke.qrCode,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
         if (_note != null) ...[
@@ -271,7 +278,11 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
             padding: const EdgeInsets.symmetric(vertical: 24),
             child: Center(
               child: Text(
-                words.isEmpty
+                widget.takeaway
+                    ? (words.isEmpty
+                          ? 'No dishes on the menu yet'
+                          : 'No matching dishes')
+                    : words.isEmpty
                     ? 'No products on the shelf yet'
                     : 'No product matches “$words”',
                 style: TextStyle(color: colors.textSecondary),

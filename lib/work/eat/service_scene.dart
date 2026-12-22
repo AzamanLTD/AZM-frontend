@@ -6,6 +6,23 @@ import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/work/eat/kitchen_data.dart';
 
+// Match the portal's cash till gate. A menu viewer cannot record sales.
+bool canTakeaway(StaffAccess a) =>
+    a.canUseTill &&
+    a.canAny(const [
+      'restaurant.menu.view',
+      'restaurant.menu.manage',
+      'retail.view',
+      'retail.manage',
+    ]);
+final takeawayChoice = StateProvider.autoDispose.family<bool, String>(
+  (_, _) => false,
+);
+bool showingTakeaway(StaffAccess a, WidgetRef ref) =>
+    canTakeaway(a) &&
+    ((!a.canWaitTables && !a.canViewKitchen) ||
+        ref.watch(takeawayChoice(a.business.id)));
+
 final floorChoice = StateProvider.autoDispose.family<bool, String>(
   (_, _) => true,
 );

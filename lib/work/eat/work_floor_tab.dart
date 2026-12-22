@@ -1098,6 +1098,7 @@ class _SeatSheetState extends ConsumerState<_SeatSheet> {
             ),
             IconButton(
               key: const ValueKey('seat-minus'),
+              tooltip: 'Remove one guest',
               onPressed: _guests > 1 ? () => setState(() => _guests--) : null,
               icon: const Icon(Icons.remove_circle_outline),
               iconSize: 32,
@@ -1107,6 +1108,7 @@ class _SeatSheetState extends ConsumerState<_SeatSheet> {
               child: Text(
                 '$_guests',
                 key: const ValueKey('seat-count'),
+                semanticsLabel: _guests == 1 ? '1 guest' : '$_guests guests',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: colors.textPrimary,
@@ -1117,6 +1119,7 @@ class _SeatSheetState extends ConsumerState<_SeatSheet> {
             ),
             IconButton(
               key: const ValueKey('seat-plus'),
+              tooltip: 'Add one guest',
               onPressed: _guests < 20 ? () => setState(() => _guests++) : null,
               icon: const Icon(Icons.add_circle_outline),
               iconSize: 32,

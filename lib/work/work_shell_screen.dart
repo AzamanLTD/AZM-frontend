@@ -173,7 +173,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     final eat =
         w.vertical.toLowerCase() == 'eat' &&
         access != null &&
-        (access.canWaitTables || access.canViewKitchen);
+        (access.canWaitTables || access.canViewKitchen || canTakeaway(access));
     final hotel = w.vertical.toLowerCase() == 'stay';
     final stay = hotel && access != null && liveStayViewsFor(access).isNotEmpty;
     final shop =
@@ -191,10 +191,11 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         !business) {
       _tab = 1;
     }
-    final service = eat && _tab == 1;
+    final takeaway = eat && showingTakeaway(access, ref);
+    final service = eat && _tab == 1 && !takeaway;
     final floor = eat && showingFloor(access, ref);
     final restaurant = w.vertical.toLowerCase() == 'eat';
-    final kitchen = eat && !floor;
+    final kitchen = eat && !floor && !takeaway;
     final members = _tab == 2
         ? ref.watch(colleaguesProvider(w.id)).asData?.value
         : null;
@@ -229,12 +230,16 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
       WorkTabItem(
         stay
             ? (rooms ? 'Rooms' : 'Front desk')
-            : eat && !floor
+            : takeaway
+            ? 'Till'
+            : kitchen
             ? 'Kitchen'
             : workTabLabel(w, access: access),
         stay
             ? (rooms ? HugeIconsStroke.bedSingle01 : HugeIconsStroke.key01)
-            : eat && !floor
+            : takeaway
+            ? HugeIconsStroke.cashier
+            : kitchen
             ? HugeIconsStroke.chefHat
             : workTabIcon(w, access: access),
       ),
@@ -287,7 +292,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                           'shop' => 'Shop floor',
                           'ride' => 'Departures',
                           'fuel' => 'Forecourt',
-                          'eat' => 'Service',
+                          'eat' => takeaway ? 'Takeaway till' : 'Service',
                           'stay' => 'Hotel service',
                           _ => 'Work',
                         },
@@ -353,6 +358,14 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                                 ? StayView.rooms
                                 : StayView.arrivals;
                           } else if (station != WorkStation.tools) {
+                            ref
+                                    .read(
+                                      takeawayChoice(
+                                        access.business.id,
+                                      ).notifier,
+                                    )
+                                    .state =
+                                false;
                             ref
                                     .read(
                                       floorChoice(access.business.id).notifier,

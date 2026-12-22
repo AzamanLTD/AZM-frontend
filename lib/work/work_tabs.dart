@@ -24,6 +24,7 @@ import 'package:azaman/screens/worker/worker_hub_screen.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/work/eat/work_eat_tab.dart';
+import 'package:azaman/work/eat/service_scene.dart';
 import 'package:azaman/work/eat/kitchen_data.dart';
 import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
@@ -653,7 +654,7 @@ class WorkToolsTab extends ConsumerWidget {
     final eatTools =
         workplace.vertical.toLowerCase() == 'eat' &&
         access != null &&
-        (access.canWaitTables || access.canViewKitchen);
+        (access.canWaitTables || access.canViewKitchen || canTakeaway(access));
     final shopTools =
         workplace.vertical.toLowerCase() == 'shop' &&
         access != null &&
@@ -685,7 +686,7 @@ class WorkToolsTab extends ConsumerWidget {
         false;
     return _Page(
       bottomInset: bottomInset,
-      onRefresh: shopTools
+      onRefresh: shopTools || (eatTools && showingTakeaway(access, ref))
           ? () => refreshShopWork(context, access)
           : stayTools
           ? () async {
