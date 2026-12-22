@@ -1130,13 +1130,34 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                         // amount or its status.
                         replyToText: replyTo == null
                             ? null
-                            : ChatMoneyEvent.of(replyTo)?.label ?? replyTo.text,
+                            : ChatMoneyEvent.of(replyTo)?.label ??
+                                  replyTo.quoteText,
                         replyToSenderName: replyTo == null
                             ? null
                             : _senderNameOf(replyTo),
                       );
                   setState(() => _replyTo = null);
                 },
+                onSendSticker: !params.allowsStickers
+                    ? null
+                    : (assetPath) {
+                        final sent = ref
+                            .read(premiumChatProvider(params).notifier)
+                            .sendSticker(
+                              assetPath,
+                              replyToId: replyTo?.id,
+                              replyToText: replyTo == null
+                                  ? null
+                                  : ChatMoneyEvent.of(replyTo)?.label ??
+                                        replyTo.quoteText,
+                              replyToSenderName: replyTo == null
+                                  ? null
+                                  : _senderNameOf(replyTo),
+                            );
+                        if (sent && replyTo != null) {
+                          setState(() => _replyTo = null);
+                        }
+                      },
                 onSendMedia:
                     ({
                       required mediaUrl,
@@ -1165,7 +1186,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                             replyToText: replyTo == null
                                 ? null
                                 : ChatMoneyEvent.of(replyTo)?.label ??
-                                      replyTo.text,
+                                      replyTo.quoteText,
                             replyToSenderName: replyTo == null
                                 ? null
                                 : _senderNameOf(replyTo),

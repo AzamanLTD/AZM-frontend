@@ -1,3 +1,4 @@
+import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:azaman/azaman_id/chat_identity.dart';
 // lib/widgets/premium_message_bubble.dart
 import 'package:flutter/material.dart';
@@ -682,23 +683,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                             ),
                                           ),
                                         if (msg.kind == MessageKind.sticker &&
-                                            msg.mediaUrl == null &&
-                                            !msg.isDeleted &&
-                                            (msg.stickerAssetPath ?? '')
-                                                .startsWith('assets/') &&
-                                            !msg.stickerAssetPath!.contains(
-                                              '..',
-                                            ))
-                                          Image.asset(
-                                            msg.stickerAssetPath!,
-                                            width: 120,
-                                            height: 120,
-                                            fit: BoxFit.contain,
-                                            errorBuilder: (_, __, ___) =>
-                                                const Text(
-                                                  'Sticker unavailable',
-                                                ),
-                                          ),
+                                            (msg.mediaUrl ?? '').isEmpty &&
+                                            !msg.isDeleted)
+                                          PersonalSticker(msg.stickerAssetPath),
                                         // Media bubble
                                         if (msg.mediaUrl != null &&
                                             msg.mediaUrl!.isNotEmpty) ...[

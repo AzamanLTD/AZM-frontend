@@ -109,6 +109,11 @@ class ChatMessage {
   /// before the server sweep catches up.
   bool get isExpired => expiresAt != null && DateTime.now().isAfter(expiresAt!);
 
+  /// What a reply quotes of this message. A sticker carries no text, so it is
+  /// named instead of quoted as an empty line.
+  String get quoteText =>
+      kind == MessageKind.sticker && text.trim().isEmpty ? 'Sticker' : text;
+
   /// Remaining seconds until expiry (0 if already expired or no timer).
   int get remainingSeconds {
     if (expiresAt == null) return 0;
@@ -339,6 +344,8 @@ class ChatMessage {
     String? replyToText,
     String? replyToSenderName,
     int? disappearAfterSeconds,
+    String? stickerAssetPath,
+    bool isAnimatedSticker = false,
   }) {
     return ChatMessage(
       id: '',
@@ -361,6 +368,8 @@ class ChatMessage {
       replyToId: replyToId,
       replyToText: replyToText,
       replyToSenderName: replyToSenderName,
+      stickerAssetPath: stickerAssetPath,
+      isAnimatedSticker: isAnimatedSticker,
     );
   }
 

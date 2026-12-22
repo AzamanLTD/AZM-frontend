@@ -1283,15 +1283,6 @@ class _PremiumChatInputState extends State<_PremiumChatInput> {
                   label: 'Document',
                   onTap: () {},
                 ),
-                LiquidDropdownItem(
-                  icon: Icons.emoji_emotions_outlined,
-                  label: 'Sticker',
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Stickers coming soon')),
-                    );
-                  },
-                ),
               ],
             ),
 
