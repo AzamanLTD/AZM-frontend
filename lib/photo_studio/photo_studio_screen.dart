@@ -118,7 +118,8 @@ class PhotoStudioScreen extends StatefulWidget {
   State<PhotoStudioScreen> createState() => _PhotoStudioScreenState();
 }
 
-class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistant<PhotoStudioScreen> {
+class _PhotoStudioScreenState extends State<PhotoStudioScreen>
+    with HideAssistant<PhotoStudioScreen> {
   late final PhotoStudioController _controller;
   late final bool _ownsController;
   late final StudioBackdropStore _backdropStore;
@@ -132,6 +133,15 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
   bool _brushZoomed = false;
   bool _comparing = false;
   bool _saving = false;
+
+  /// Counts tries at saving, so one that was stopped cannot close the editor
+  /// or report an error when it answers late.
+  int _saveAttempt = 0;
+  bool _picking = false;
+
+  /// True while a background just picked is being kept on this phone. Done
+  /// and the tools wait for it, or the picture could be saved without it.
+  bool _addingBackdrop = false;
   String? _saveError;
   List<StudioBackdrop> _backdrops = const [];
   bool _customColour = false;
@@ -167,7 +177,11 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
   // ── Leaving and saving ────────────────────────────────────────────────────
 
   Future<void> _close() async {
-    if (_saving) return;
+    if (_saving) {
+      _stopSaving();
+      return;
+    }
+    _controller.finishLive();
     if (!_controller.isDirty) {
       // pop, not maybePop: this screen's PopScope sends every "maybe" back
       // here, and asking again would go round for ever.
@@ -204,57 +218,94 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
     if (leave == true && mounted) Navigator.of(context).pop();
   }
 
+  /// Gives the editor back while a save is still going, on a connection that
+  /// has stalled for example. Whatever that save answers later is ignored.
+  void _stopSaving() {
+    if (!_saving) return;
+    setState(() {
+      _saveAttempt++;
+      _saving = false;
+      _saveError = 'Saving was stopped. Your edit is still here.';
+    });
+  }
+
   Future<void> _finish() async {
-    if (_saving || _controller.busy) return;
-    final scene = _controller.scene, snapshot = _controller.snapshot;
-    if (scene == null || snapshot == null) return;
-    if (snapshot.isEmpty) {
-      setState(() {
-        _saveError =
-            'Nothing is left of the product. Paint it back with Restore, or tap Undo.';
-      });
+    if (_saving ||
+        _addingBackdrop ||
+        _controller.busy ||
+        !_controller.hasPhoto) {
       return;
     }
+    final attempt = ++_saveAttempt;
+    bool current() => mounted && attempt == _saveAttempt;
+    void fail(String message) {
+      if (!current()) return;
+      setState(() {
+        _saving = false;
+        _saveError = message;
+      });
+    }
+
     setState(() {
       _saving = true;
+      _comparing = false;
       _saveError = null;
     });
+    // A stroke just finished may not have been measured yet, and what is left
+    // of the product decides whether and how it is saved.
+    _controller.finishLive();
+    if (_controller.isSettling) await _controller.settle();
+    if (!current()) return;
+    final scene = _controller.scene, snapshot = _controller.snapshot;
+    if (scene == null || snapshot == null || snapshot.isEmpty) {
+      fail(
+        'Nothing is left of the product. Paint it back with Restore, or tap Undo.',
+      );
+      return;
+    }
+    final StudioOutput output;
     try {
       final directory =
           widget.exportDirectory ??
           Directory(
             '${(await getTemporaryDirectory()).path}${Platform.pathSeparator}photo_studio',
           );
-      final output = await exportStudio(
+      output = await exportStudio(
         scene,
         directory: directory,
-        engineId: _controller.engineId,
+        engineId: snapshot.engineId,
       );
+    } catch (_) {
+      fail(
+        'The picture could not be made on this phone. Free some space and tap Done again. Your edit is still here.',
+      );
+      return;
+    }
+    if (!current()) {
+      unawaited(output.deleteFiles());
+      return;
+    }
+    try {
       final save = widget.onSave;
       final result = save == null ? output : await save(output);
-      if (!mounted) return;
+      if (!mounted || attempt != _saveAttempt) return;
       Navigator.of(context).pop(result);
     } on StudioSaveFailure catch (e) {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _saveError = e.message;
-        });
-      }
+      fail(e.message);
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _saveError =
-              'Your photo could not be saved. Check your connection and tap Done again. Your edit is still here.';
-        });
-      }
+      fail(
+        'Your photo could not be saved. Check your connection and tap Done again. Your edit is still here.',
+      );
     }
   }
 
   // ── Backgrounds ───────────────────────────────────────────────────────────
 
   Future<void> _addBackdrop(ImageSource source) async {
+    // A second tap while the camera or gallery is opening would be refused by
+    // the phone and read as "not allowed".
+    if (_picking) return;
+    _picking = true;
     final String? path;
     try {
       path = await widget.pickPhoto(source);
@@ -267,16 +318,25 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
         });
       }
       return;
+    } finally {
+      _picking = false;
     }
     if (path == null || !mounted) return;
-    StudioBackdrop backdrop;
+    setState(() => _addingBackdrop = true);
+    final bool ok;
     try {
-      backdrop = await _backdropStore.add(path);
-    } catch (_) {
-      // The store could not keep it; it can still be used for this photo.
-      backdrop = StudioBackdrop(path);
+      StudioBackdrop backdrop;
+      try {
+        backdrop = await _backdropStore.add(path);
+      } catch (_) {
+        // The store could not keep it; it can still be used for this photo.
+        backdrop = StudioBackdrop(path);
+      }
+      if (!mounted) return;
+      ok = await _controller.useBackgroundFile(backdrop.path);
+    } finally {
+      if (mounted) setState(() => _addingBackdrop = false);
     }
-    final ok = await _controller.useBackgroundFile(backdrop.path);
     if (!mounted) return;
     if (!ok) {
       setState(
@@ -350,7 +410,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
       color: StudioPalette.text,
       disabledColor: StudioPalette.textFaint,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 44, height: 48),
+      constraints: const BoxConstraints.tightFor(width: 48, height: 48),
     );
     return SizedBox(
       height: 52,
@@ -395,22 +455,34 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
             message: 'Hold to see the photo as taken',
             // A Listener, not a tap: the original shows the moment the
             // finger lands, with no wait to rule out other gestures.
-            child: Listener(
-              key: const ValueKey('studio-compare'),
-              behavior: HitTestBehavior.opaque,
-              onPointerDown: ready
-                  ? (_) => setState(() => _comparing = true)
+            excludeFromSemantics: true,
+            // A screen reader cannot hold, so for it the eye is a switch.
+            child: Semantics(
+              container: true,
+              button: true,
+              enabled: ready,
+              toggled: _comparing,
+              label: 'Show the photo as taken',
+              onTap: ready
+                  ? () => setState(() => _comparing = !_comparing)
                   : null,
-              onPointerUp: (_) => setState(() => _comparing = false),
-              onPointerCancel: (_) => setState(() => _comparing = false),
-              child: SizedBox(
-                width: 44,
-                height: 48,
-                child: Icon(
-                  _comparing
-                      ? Icons.visibility_rounded
-                      : Icons.visibility_outlined,
-                  color: ready ? StudioPalette.text : StudioPalette.textFaint,
+              child: Listener(
+                key: const ValueKey('studio-compare'),
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: ready
+                    ? (_) => setState(() => _comparing = true)
+                    : null,
+                onPointerUp: (_) => setState(() => _comparing = false),
+                onPointerCancel: (_) => setState(() => _comparing = false),
+                child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Icon(
+                    _comparing
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_outlined,
+                    color: ready ? StudioPalette.text : StudioPalette.textFaint,
+                  ),
                 ),
               ),
             ),
@@ -419,7 +491,9 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
             padding: const EdgeInsets.only(left: 4, right: 12),
             child: FilledButton(
               key: const ValueKey('studio-done'),
-              onPressed: ready && !_controller.busy ? _finish : null,
+              onPressed: ready && !_addingBackdrop && !_controller.busy
+                  ? _finish
+                  : null,
               style: FilledButton.styleFrom(
                 backgroundColor: widget.accent,
                 foregroundColor: const Color(0xFF06140E),
@@ -467,9 +541,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
       );
     }
     final Widget canvas;
-    if (_comparing) {
-      canvas = StudioOriginalView(photo: photo);
-    } else if (_tool == StudioTool.brush) {
+    if (_tool == StudioTool.brush) {
       canvas = StudioBrushView(
         key: _brushKey,
         controller: _controller,
@@ -490,6 +562,12 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
       fit: StackFit.expand,
       children: [
         canvas,
+        // Over the canvas, not instead of it: the brush keeps its zoom.
+        if (_comparing)
+          ColoredBox(
+            color: StudioPalette.surround,
+            child: StudioOriginalView(photo: photo),
+          ),
         if (notice != null && !_comparing)
           Positioned(
             left: 12,
@@ -530,11 +608,26 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
             child: ColoredBox(
               color: const Color(0xB30D0E11),
               child: Center(
-                child: _Busy(
-                  label: _saving
-                      ? 'Saving your photo'
-                      : (_controller.busyLabel ?? 'Working'),
-                  accent: widget.accent,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _Busy(
+                      label: _saving
+                          ? 'Saving your photo'
+                          : (_controller.busyLabel ?? 'Working'),
+                      accent: widget.accent,
+                    ),
+                    if (_saving)
+                      TextButton(
+                        key: const ValueKey('studio-stop-saving'),
+                        onPressed: _stopSaving,
+                        style: TextButton.styleFrom(
+                          foregroundColor: StudioPalette.text,
+                          minimumSize: const Size(88, 48),
+                        ),
+                        child: const Text('Stop and keep editing'),
+                      ),
+                  ],
                 ),
               ),
             ),
@@ -554,48 +647,51 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
         children: [
           for (final tool in StudioTool.values)
             Expanded(
-              child: InkWell(
-                key: ValueKey('studio-tool-${tool.name}'),
-                borderRadius: BorderRadius.circular(12),
-                onTap: _saving
-                    ? null
-                    : () {
-                        _controller.commitPreview();
-                        setState(() {
-                          _tool = tool;
-                          _brushZoomed = false;
-                        });
-                      },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        tool.icon,
-                        size: 22,
-                        color: tool == _tool
-                            ? widget.accent
-                            : StudioPalette.textDim,
-                      ),
-                      const SizedBox(height: 3),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          tool.label,
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: tool == _tool
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: tool == _tool
-                                ? widget.accent
-                                : StudioPalette.textDim,
+              child: _Selectable(
+                selected: tool == _tool,
+                child: InkWell(
+                  key: ValueKey('studio-tool-${tool.name}'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: _saving
+                      ? null
+                      : () {
+                          _controller.finishLive();
+                          setState(() {
+                            _tool = tool;
+                            _brushZoomed = false;
+                          });
+                        },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          tool.icon,
+                          size: 22,
+                          color: tool == _tool
+                              ? widget.accent
+                              : StudioPalette.textDim,
+                        ),
+                        const SizedBox(height: 3),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            tool.label,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: tool == _tool
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: tool == _tool
+                                  ? widget.accent
+                                  : StudioPalette.textDim,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -614,24 +710,26 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
       StudioTool.adjust => _adjustPanel(),
       StudioTool.frame => _framePanel(),
     };
+    final panel = Container(
+      width: double.infinity,
+      constraints: BoxConstraints(
+        maxHeight: math.min(276, MediaQuery.sizeOf(context).height * 0.36),
+      ),
+      color: StudioPalette.panel,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+        child: IgnorePointer(
+          ignoring: _saving || _addingBackdrop || _controller.busy,
+          child: body,
+        ),
+      ),
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return panel;
     return AnimatedSize(
       duration: const Duration(milliseconds: 180),
       curve: Curves.easeOutCubic,
       alignment: Alignment.bottomCenter,
-      child: Container(
-        width: double.infinity,
-        constraints: BoxConstraints(
-          maxHeight: math.min(250, MediaQuery.sizeOf(context).height * 0.36),
-        ),
-        color: StudioPalette.panel,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-          child: IgnorePointer(
-            ignoring: _saving || _controller.busy,
-            child: body,
-          ),
-        ),
-      ),
+      child: panel,
     );
   }
 
@@ -791,7 +889,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          height: 46,
+          height: 50,
           child: ListView(
             scrollDirection: Axis.horizontal,
             children: [
@@ -909,16 +1007,19 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
                 key: const ValueKey('studio-bg-camera'),
                 icon: Icons.photo_camera_rounded,
                 label: 'Take',
+                spoken: 'Take a photo for a background',
                 onTap: () => unawaited(_addBackdrop(ImageSource.camera)),
               ),
               _AddTile(
                 key: const ValueKey('studio-bg-gallery'),
                 icon: Icons.photo_library_rounded,
                 label: 'Choose',
+                spoken: 'Choose a photo for a background',
                 onTap: () => unawaited(_addBackdrop(ImageSource.gallery)),
               ),
-              for (final backdrop in _backdrops)
+              for (final (i, backdrop) in _backdrops.indexed)
                 _BackdropTile(
+                  number: i + 1,
                   backdrop: backdrop,
                   selected:
                       bg.kind == StudioBackgroundKind.photo &&
@@ -1220,6 +1321,20 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> with HideAssistan
 
 // ── Small parts ─────────────────────────────────────────────────────────────
 
+/// One control of a set, read out as one thing with whether it is chosen.
+class _Selectable extends StatelessWidget {
+  const _Selectable({required this.selected, required this.child});
+
+  /// Null for a control that does something rather than being chosen.
+  final bool? selected;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(button: true, selected: selected, child: child),
+  );
+}
+
 class _Busy extends StatelessWidget {
   const _Busy({required this.label, required this.accent});
   final String label;
@@ -1237,13 +1352,17 @@ class _Busy extends StatelessWidget {
           child: CircularProgressIndicator(strokeWidth: 2.6, color: accent),
         ),
         const SizedBox(height: 14),
-        Text(
-          label,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: StudioPalette.text,
-            fontSize: 14,
-            height: 1.35,
+        Semantics(
+          container: true,
+          liveRegion: true,
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: StudioPalette.text,
+              fontSize: 14,
+              height: 1.35,
+            ),
           ),
         ),
       ],
@@ -1267,43 +1386,40 @@ class _Notice extends StatelessWidget {
     elevation: 6,
     borderRadius: BorderRadius.circular(14),
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+      padding: const EdgeInsets.fromLTRB(12, 4, 0, 4),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 1),
-            child: Icon(
-              isError
-                  ? Icons.error_outline_rounded
-                  : Icons.info_outline_rounded,
-              size: 18,
-              color: isError ? StudioPalette.erase : StudioPalette.textDim,
-            ),
+          Icon(
+            isError ? Icons.error_outline_rounded : Icons.info_outline_rounded,
+            size: 18,
+            color: isError ? StudioPalette.erase : StudioPalette.textDim,
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              text,
-              key: const ValueKey('studio-notice'),
-              style: const TextStyle(
-                color: StudioPalette.text,
-                fontSize: 13,
-                height: 1.35,
+            // Read out when it appears: it covers why Done did not work.
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              child: Text(
+                text,
+                key: const ValueKey('studio-notice'),
+                style: const TextStyle(
+                  color: StudioPalette.text,
+                  fontSize: 13,
+                  height: 1.35,
+                ),
               ),
             ),
           ),
-          InkResponse(
+          IconButton(
             key: const ValueKey('studio-notice-close'),
-            onTap: onClose,
-            radius: 18,
-            child: const Padding(
-              padding: EdgeInsets.all(6),
-              child: Icon(
-                Icons.close_rounded,
-                size: 18,
-                color: StudioPalette.textDim,
-              ),
+            tooltip: 'Dismiss',
+            onPressed: onClose,
+            constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+            icon: const Icon(
+              Icons.close_rounded,
+              size: 18,
+              color: StudioPalette.textDim,
             ),
           ),
         ],
@@ -1344,24 +1460,30 @@ class _Pill extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: const Color(0xE616181D),
-    shape: const StadiumBorder(side: BorderSide(color: StudioPalette.line)),
-    child: InkWell(
-      customBorder: const StadiumBorder(),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 16, color: StudioPalette.text),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: const TextStyle(color: StudioPalette.text, fontSize: 12.5),
-            ),
-          ],
+  Widget build(BuildContext context) => _Selectable(
+    selected: null,
+    child: Material(
+      color: const Color(0xE616181D),
+      shape: const StadiumBorder(side: BorderSide(color: StudioPalette.line)),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: StudioPalette.text),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: StudioPalette.text,
+                  fontSize: 12.5,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -1411,32 +1533,36 @@ class _Choice extends StatelessWidget {
         : selected
         ? const Color(0xFF06140E)
         : StudioPalette.text;
-    return Material(
-      color: selected ? accent : StudioPalette.raised,
-      shape: StadiumBorder(
-        side: BorderSide(color: selected ? accent : StudioPalette.line),
-      ),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: enabled ? onTap : null,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (icon != null) ...[
-                Icon(icon, size: 16, color: fg),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                label,
-                style: TextStyle(
-                  color: fg,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+    return _Selectable(
+      selected: icon == null ? selected : null,
+      child: Material(
+        color: selected ? accent : StudioPalette.raised,
+        shape: StadiumBorder(
+          side: BorderSide(color: selected ? accent : StudioPalette.line),
+        ),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: enabled ? onTap : null,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 16, color: fg),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1471,46 +1597,50 @@ class _Segmented<T> extends StatelessWidget {
       children: [
         for (final (option, label, icon) in options)
           Expanded(
-            child: Material(
-              color: option == value ? accent : Colors.transparent,
-              borderRadius: BorderRadius.circular(9),
-              child: InkWell(
-                key: ValueKey(
-                  '$keyPrefix-${option is Enum ? option.name : option}',
-                ),
+            child: _Selectable(
+              selected: option == value,
+              child: Material(
+                color: option == value ? accent : Colors.transparent,
                 borderRadius: BorderRadius.circular(9),
-                onTap: () => onChanged(option),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 9,
-                    horizontal: 4,
+                child: InkWell(
+                  key: ValueKey(
+                    '$keyPrefix-${option is Enum ? option.name : option}',
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        icon,
-                        size: 16,
-                        color: option == value
-                            ? const Color(0xFF06140E)
-                            : StudioPalette.textDim,
-                      ),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: option == value
-                                ? const Color(0xFF06140E)
-                                : StudioPalette.text,
+                  borderRadius: BorderRadius.circular(9),
+                  onTap: () => onChanged(option),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 9,
+                      horizontal: 4,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          icon,
+                          size: 16,
+                          color: option == value
+                              ? const Color(0xFF06140E)
+                              : StudioPalette.textDim,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: option == value
+                                  ? const Color(0xFF06140E)
+                                  : StudioPalette.text,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1548,25 +1678,29 @@ class _StudioSlider extends StatelessWidget {
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onChangeEnd;
 
-  String get _shown {
+  String _shown(double v) {
     final d = display;
-    if (d != null) return d(value);
-    final pct = (value * 100).round();
+    if (d != null) return d(v);
+    final pct = (v * 100).round();
     return centred && pct > 0 ? '+$pct' : '$pct';
   }
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: 40,
+    height: 48,
     child: Row(
       children: [
         SizedBox(
           width: 92,
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: StudioPalette.text, fontSize: 13),
+          // The slider carries its name and value: these two texts would
+          // only make a screen reader stop three times for one control.
+          child: ExcludeSemantics(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: StudioPalette.text, fontSize: 13),
+            ),
           ),
         ),
         Expanded(
@@ -1580,26 +1714,34 @@ class _StudioSlider extends StatelessWidget {
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
             ),
-            child: Slider(
-              key: sliderKey,
-              value: value.clamp(min, max).toDouble(),
-              min: min,
-              max: max,
-              onChanged: onChanged,
-              onChangeEnd: onChangeEnd,
-              semanticFormatterCallback: (_) => '$label $_shown',
+            // One control to a screen reader, with a name and a value.
+            child: MergeSemantics(
+              child: Semantics(
+                label: label,
+                child: Slider(
+                  key: sliderKey,
+                  value: value.clamp(min, max).toDouble(),
+                  min: min,
+                  max: max,
+                  onChanged: onChanged,
+                  onChangeEnd: onChangeEnd,
+                  semanticFormatterCallback: _shown,
+                ),
+              ),
             ),
           ),
         ),
         SizedBox(
           width: 50,
-          child: Text(
-            _shown,
-            textAlign: TextAlign.right,
-            style: const TextStyle(
-              color: StudioPalette.textDim,
-              fontSize: 12,
-              fontFeatures: [FontFeature.tabularFigures()],
+          child: ExcludeSemantics(
+            child: Text(
+              _shown(value),
+              textAlign: TextAlign.right,
+              style: const TextStyle(
+                color: StudioPalette.textDim,
+                fontSize: 12,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ),
@@ -1629,6 +1771,8 @@ class _Swatch extends StatelessWidget {
     padding: const EdgeInsets.only(right: 10),
     child: Tooltip(
       message: tooltip,
+      // The label below already says it.
+      excludeFromSemantics: true,
       child: Semantics(
         button: true,
         selected: selected,
@@ -1636,8 +1780,8 @@ class _Swatch extends StatelessWidget {
         child: GestureDetector(
           onTap: onTap,
           child: Container(
-            width: 44,
-            height: 44,
+            width: 48,
+            height: 48,
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
@@ -1676,39 +1820,50 @@ class _AddTile extends StatelessWidget {
     super.key,
     required this.icon,
     required this.label,
+    required this.spoken,
     required this.onTap,
   });
   final IconData icon;
   final String label;
+
+  /// What a screen reader says: [label] alone does not say what is taken.
+  final String spoken;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(right: 10),
-    child: Material(
-      color: StudioPalette.raised,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: StudioPalette.line),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: SizedBox(
-          width: 62,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 20, color: StudioPalette.text),
-              const SizedBox(height: 3),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: StudioPalette.textDim,
-                  fontSize: 11,
+    child: Semantics(
+      container: true,
+      button: true,
+      label: spoken,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Material(
+        color: StudioPalette.raised,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: StudioPalette.line),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: SizedBox(
+            width: 62,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 20, color: StudioPalette.text),
+                const SizedBox(height: 3),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: StudioPalette.textDim,
+                    fontSize: 11,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1718,6 +1873,7 @@ class _AddTile extends StatelessWidget {
 
 class _BackdropTile extends StatelessWidget {
   const _BackdropTile({
+    required this.number,
     required this.backdrop,
     required this.selected,
     required this.accent,
@@ -1725,6 +1881,8 @@ class _BackdropTile extends StatelessWidget {
     required this.onRemove,
   });
 
+  /// Its place in the row, to tell one from another when read out.
+  final int number;
   final StudioBackdrop backdrop;
   final bool selected;
   final Color accent;
@@ -1771,7 +1929,7 @@ class _BackdropTile extends StatelessWidget {
     child: Semantics(
       button: true,
       selected: selected,
-      label: 'Your background. Hold to remove.',
+      label: 'Your background $number. Hold to remove.',
       child: GestureDetector(
         onTap: onTap,
         onLongPress: () => unawaited(_askRemove(context)),
