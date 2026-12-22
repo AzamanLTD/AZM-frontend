@@ -3,18 +3,22 @@
 // sheet. Nothing is taken, started or finished by the words themselves.
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/screens/worker/hotel/hotel_work_pieces.dart';
 import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
 import 'package:azaman/screens/worker/hotel/room_finish_request.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -50,7 +54,28 @@ class _Fake extends HotelStaffService {
   final taken = <String>[];
   final finished = <String>[];
   bool offline = false;
+  final problems = <String>[];
   Completer<void>? hold;
+  Completer<void>? holdTake;
+  Completer<void>? holdUpload;
+  Completer<void>? holdFinish;
+  ApiException? refusal;
+
+  @override
+  Future<String> uploadPhoto(File file) async {
+    await holdUpload?.future;
+    return 'https://example.test/room.jpg';
+  }
+
+  @override
+  Future<HousekeepingTask> reportProblem(
+    String roomId, {
+    required String note,
+    String? photoUrl,
+  }) async {
+    problems.add(roomId);
+    return HousekeepingTask.fromJson(_task('p1', '204', type: 'MAINTENANCE'));
+  }
 
   @override
   Future<MyRooms> myRooms() async {
@@ -63,6 +88,7 @@ class _Fake extends HotelStaffService {
   @override
   Future<HousekeepingTask> take(String taskId) async {
     taken.add(taskId);
+    await holdTake?.future;
     return HousekeepingTask.fromJson(
       tasks.firstWhere((t) => t['id'] == taskId),
     );
@@ -75,10 +101,52 @@ class _Fake extends HotelStaffService {
     String? photoUrl,
   }) async {
     finished.add(taskId);
+    await holdFinish?.future;
+    if (refusal != null) throw refusal!;
     final t = tasks.firstWhere((t) => t['id'] == taskId);
     t['status'] = 'COMPLETED';
     return HousekeepingTask.fromJson(t);
   }
+}
+
+/// The server's answer about rights: a [StaffAccess], null for none, or an
+/// error to throw.
+final _rights = StateProvider<Object?>((ref) => _access(_keepRooms));
+const _keepRooms = 'hotel.housekeeping.manage';
+
+StaffAccess _access(String right) => StaffAccess(
+  business: BusinessProfile.fromJson({
+    'id': 'hotel-a',
+    'bizId': 'AZB-STAY01',
+    'businessName': 'Test Hotel',
+    'category': 'HOSPITALITY',
+  }),
+  permissions: {right},
+);
+
+ProviderContainer _scope(WidgetTester tester) => ProviderScope.containerOf(
+  tester.element(find.byType(MaterialApp)),
+  listen: false,
+);
+
+/// Keeps the rights read, as the Work screen under a sheet does.
+Future<void> _watchRights(WidgetTester tester) async {
+  final sub = _scope(tester).listen(staffAccessProvider, (_, _) {});
+  addTearDown(sub.close);
+  await _settle(tester);
+}
+
+Future<void> _tapKey(WidgetTester tester, Key key) async {
+  await tester.ensureVisible(find.byKey(key));
+  await tester.tap(find.byKey(key));
+  await _settle(tester);
+}
+
+/// Taps outside the sheet and stops while it is still sliding away.
+Future<void> _dismissPartWay(WidgetTester tester) async {
+  await tester.tapAt(const Offset(10, 10));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 50));
 }
 
 const _entry = ValueKey('rooms-finish-ask');
@@ -112,6 +180,14 @@ Future<void> _pump(
                   otherWorkplace != null
               ? otherWorkplace
               : fake,
+        ),
+        staffAccessProvider.overrideWith((ref) async {
+          final answer = ref.watch(_rights);
+          if (answer is Exception) throw answer;
+          return answer as StaffAccess?;
+        }),
+        staffPhotoPickerProvider.overrideWithValue(
+          () async => File('room.jpg'),
         ),
       ],
       child: MaterialApp(
@@ -265,6 +341,200 @@ void main() {
       find.text('Your workplace changed. Reopen your room list.'),
       findsOneWidget,
     );
+  });
+
+  for (final (name, answer) in [
+    ('the right to keep rooms', _access('hotel.front_desk.manage')),
+    ('the job', null),
+  ]) {
+    testWidgets('losing $name with proof open blocks submission', (
+      tester,
+    ) async {
+      final fake = _Fake([_task('t1', '204')]);
+      await _pump(tester, fake);
+      await _watchRights(tester);
+      await _tapKey(tester, const ValueKey('task-done-t1'));
+      _scope(tester).read(_rights.notifier).state = answer;
+      await _settle(tester);
+      await _tapKey(tester, const Key('done-send'));
+      expect(fake.finished, isEmpty);
+      expect(
+        find.text('Your access changed. Reopen your room list.'),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets('rights that cannot be read leave the answer to the server', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204')]);
+    await _pump(tester, fake);
+    await _watchRights(tester);
+    await _tapKey(tester, const ValueKey('task-done-t1'));
+    _scope(tester).read(_rights.notifier).state = Exception('offline');
+    await _settle(tester);
+    await _tapKey(tester, const Key('done-send'));
+    expect(fake.finished, ['t1']);
+    expect(find.text('Done. Room 204 is off your list.'), findsOneWidget);
+  });
+
+  testWidgets('changing workplace during the photo upload finishes nothing', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204')]);
+    final other = _Fake([_task('b1', '501')]);
+    await _pump(tester, fake, otherWorkplace: other);
+    await _tapKey(tester, const ValueKey('task-done-t1'));
+    await _tapKey(tester, const Key('done-photo'));
+    final hold = fake.holdUpload = Completer<void>();
+    await _tapKey(tester, const Key('done-send'));
+    _scope(tester).read(activeWorkplaceProvider.notifier).state = 'other';
+    hold.complete();
+    await _settle(tester);
+    expect(fake.finished, isEmpty);
+    expect(other.finished, isEmpty);
+    expect(
+      find.text('Your workplace changed. Reopen your room list.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a finish confirmed after changing workplace is not claimed on '
+      'the new list', (tester) async {
+    final fake = _Fake([_task('t1', '204')]);
+    final other = _Fake([_task('b1', '501')]);
+    await _pump(tester, fake, otherWorkplace: other);
+    await _tapKey(tester, const ValueKey('task-done-t1'));
+    final hold = fake.holdFinish = Completer<void>();
+    await _tapKey(tester, const Key('done-send'));
+    _scope(tester).read(activeWorkplaceProvider.notifier).state = 'other';
+    await _settle(tester);
+    hold.complete();
+    await _settle(tester);
+    expect(fake.finished, ['t1']);
+    expect(other.finished, isEmpty);
+    expect(find.byKey(_note), findsNothing);
+    expect(find.textContaining('is off your list'), findsNothing);
+    expect(find.byKey(const ValueKey('task-b1')), findsOneWidget);
+  });
+
+  testWidgets('closing the sheet while it saves keeps the page and reads the '
+      'list again', (tester) async {
+    final fake = _Fake([_task('t1', '204')]);
+    await _pump(tester, fake, standalone: true);
+    await _tapKey(tester, const ValueKey('task-done-t1'));
+    final hold = fake.holdFinish = Completer<void>();
+    await _tapKey(tester, const Key('done-send'));
+    await _dismissPartWay(tester);
+    hold.complete();
+    await _settle(tester);
+    expect(find.byType(MyRoomsScreen), findsOneWidget);
+    expect(find.byKey(_note), findsNothing);
+    expect(find.text('Done today'), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-done-t1')), findsNothing);
+  });
+
+  testWidgets('closing the sheet during the photo upload finishes nothing', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204')]);
+    await _pump(tester, fake, standalone: true);
+    await _tapKey(tester, const ValueKey('task-done-t1'));
+    await _tapKey(tester, const Key('done-photo'));
+    final hold = fake.holdUpload = Completer<void>();
+    await _tapKey(tester, const Key('done-send'));
+    await _dismissPartWay(tester);
+    hold.complete();
+    await _settle(tester);
+    expect(fake.finished, isEmpty);
+    expect(find.byType(MyRoomsScreen), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-done-t1')), findsOneWidget);
+  });
+
+  testWidgets('closing the question while it reads keeps the page', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204')]);
+    await _pump(tester, fake, standalone: true);
+    await _open(tester);
+    final hold = fake.hold = Completer<void>();
+    await _say(tester, 'done cleaning');
+    await _dismissPartWay(tester);
+    hold.complete();
+    await _settle(tester);
+    expect(find.byType(MyRoomsScreen), findsOneWidget);
+    expect(find.byKey(_note), findsNothing);
+  });
+
+  testWidgets('a refused finish reads the list again', (tester) async {
+    final fake = _Fake([_task('t1', '204')]);
+    await _pump(tester, fake);
+    await _tapKey(tester, const ValueKey('task-done-t1'));
+    fake
+      ..refusal = ApiException(message: 'Not yours now.', statusCode: 409)
+      ..tasks = [_task('t2', '305')];
+    await _tapKey(tester, const Key('done-send'));
+    expect(find.text('Not yours now.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-t1')), findsNothing);
+    expect(find.byKey(const ValueKey('task-t2')), findsOneWidget);
+  });
+
+  testWidgets('a problem is never sent to a workplace chosen meanwhile', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204')]);
+    final other = _Fake([_task('b1', '501')]);
+    await _pump(tester, fake, otherWorkplace: other);
+    await _tapKey(tester, const ValueKey('task-problem-t1'));
+    await tester.enterText(find.byKey(const Key('problem-note')), 'AC leaks');
+    _scope(tester).read(activeWorkplaceProvider.notifier).state = 'other';
+    await _settle(tester);
+    await _tapKey(tester, const Key('problem-send'));
+    expect(fake.problems, isEmpty);
+    expect(other.problems, isEmpty);
+    expect(
+      find.text('Your workplace changed. Reopen the room to report this.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a start names its own room when the list moves meanwhile', (
+    tester,
+  ) async {
+    final first = _task('t1', '204', status: 'PENDING');
+    final second = _task('t2', '305', status: 'PENDING');
+    final fake = _Fake([first, second]);
+    await _pump(tester, fake, standalone: true);
+    final hold = fake.holdTake = Completer<void>();
+    // Not settled: the button spins until the server answers.
+    await tester.tap(find.byKey(const ValueKey('task-start-t2')));
+    await tester.pump();
+    fake.tasks = [second, first];
+    _scope(tester).invalidate(myRoomsProvider);
+    await _settle(tester);
+    hold.complete();
+    await _settle(tester);
+    expect(fake.taken, ['t2']);
+    expect(find.text('Room 305 is yours.'), findsOneWidget);
+    expect(find.text('Room 204 is yours.'), findsNothing);
+  });
+
+  testWidgets('the summary never shows the last workplace while loading', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204')]);
+    final other = _Fake([_task('b1', '501'), _task('b2', '502')]);
+    final hold = other.hold = Completer<void>();
+    await _pump(tester, fake, standalone: true, otherWorkplace: other);
+    expect(find.text('1 for you'), findsOneWidget);
+    _scope(tester).read(activeWorkplaceProvider.notifier).state = 'other';
+    await _settle(tester);
+    expect(find.text('1 for you'), findsNothing);
+    expect(find.text('Your rooms for today.'), findsOneWidget);
+    hold.complete();
+    await _settle(tester);
+    expect(find.text('2 for you'), findsOneWidget);
   });
 
   testWidgets('two cleans in progress: the person picks the room', (

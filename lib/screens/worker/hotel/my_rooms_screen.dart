@@ -30,6 +30,7 @@ import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/worker/hotel/hotel_work_pieces.dart';
 import 'package:azaman/screens/worker/hotel/room_finish_request.dart';
+import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -42,7 +43,8 @@ class MyRoomsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final rooms = ref.watch(myRoomsProvider);
-    final data = rooms.valueOrNull;
+    // Not the last workplace's figures while another one's rooms load.
+    final data = rooms.asData?.value;
     return AzTwoToneFrame(
       title: 'My rooms',
       titleKey: const ValueKey('my-rooms-title'),
@@ -114,6 +116,11 @@ class RoomAssignments extends ConsumerWidget {
     );
   }
 
+  /// Keyed by task, so a card's progress never moves to the next task when the
+  /// list is read again.
+  Widget _card(HousekeepingTask t) =>
+      _TaskCard(key: ValueKey('room-task-${t.id}'), task: t, tone: tone);
+
   Widget _standalone() => rooms.when(
     loading: () => const Padding(
       padding: EdgeInsets.all(AzSpace.xxl),
@@ -132,7 +139,7 @@ class RoomAssignments extends ConsumerWidget {
             tone: tone,
             count: d.sentBack.length,
           ),
-          for (final t in d.sentBack) _TaskCard(task: t, tone: tone),
+          for (final t in d.sentBack) _card(t),
         ],
         StaffHeading(title: 'Yours', tone: tone, count: d.assigned.length),
         if (d.assigned.isEmpty)
@@ -142,7 +149,7 @@ class RoomAssignments extends ConsumerWidget {
                 ? 'Nothing given to you right now.'
                 : 'Nothing else given to you right now.',
           ),
-        for (final t in d.assigned) _TaskCard(task: t, tone: tone),
+        for (final t in d.assigned) _card(t),
         StaffHeading(
           title: 'Nobody has these yet',
           tone: tone,
@@ -150,14 +157,14 @@ class RoomAssignments extends ConsumerWidget {
         ),
         if (d.open.isEmpty)
           StaffEmpty(tone: tone, text: 'Every task has someone.'),
-        for (final t in d.open) _TaskCard(task: t, tone: tone),
+        for (final t in d.open) _card(t),
         if (d.doneToday.isNotEmpty) ...[
           StaffHeading(
             title: 'Done today',
             tone: tone,
             count: d.doneToday.length,
           ),
-          for (final t in d.doneToday) _TaskCard(task: t, tone: tone),
+          for (final t in d.doneToday) _card(t),
         ],
       ],
     ),
@@ -291,29 +298,23 @@ Future<void> _finishTask(
   HousekeepingTask task,
   WorkTone? work,
 ) async {
-  final service = ref.read(hotelStaffServiceProvider);
+  final job = RoomJob.of(context, may: (a) => a.canKeepRooms);
   final finished = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     shape: const ContinuousRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
     ),
-    builder: (ctx) => stayActionSheet(
-      ctx,
-      work?.seed,
-      _DoneSheet(task: task, service: service),
-    ),
+    builder: (ctx) =>
+        stayActionSheet(ctx, work?.seed, _DoneSheet(task: task, job: job)),
   );
-  if (finished == true &&
-      context.mounted &&
-      identical(service, ref.read(hotelStaffServiceProvider))) {
-    ref.invalidate(frontDeskDayProvider);
+  // The sheet has already asked for the lists again.
+  if (finished == true && context.mounted && job.changed == null) {
     showStaffNote(
       context,
       'Done. Room ${task.room?.number ?? ''} is off your list.',
       aboveWorkNav: work != null,
     );
-    ref.invalidate(myRoomsProvider);
   }
 }
 
@@ -343,18 +344,21 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
   bool _busy = false;
 
   Future<void> _take() async {
+    if (_busy) return;
+    final task = widget.task;
+    final job = RoomJob.of(context, may: (a) => a.canKeepRooms);
     setState(() => _busy = true);
     try {
-      await ref.read(hotelStaffServiceProvider).take(widget.task.id);
-      if (mounted) {
+      await job.service.take(task.id);
+      if (mounted && job.changed == null) {
         showStaffNote(
           context,
-          'Room ${_room()} is yours.',
+          'Room ${task.room?.number ?? ''} is yours.',
           aboveWorkNav: widget.work != null,
         );
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && job.changed == null) {
         showStaffNote(
           context,
           staffSaid(e, 'It did not go through.'),
@@ -374,12 +378,10 @@ class _TaskCardState extends ConsumerState<_TaskCard> {
   Future<void> _problem() async {
     final room = widget.task.room;
     if (room == null) return;
-    if (await showRoomProblemSheet(context, room)) {
+    if (await showRoomProblemSheet(context, room) && mounted) {
       ref.invalidate(myRoomsProvider);
     }
   }
-
-  String _room() => widget.task.room?.number ?? '';
 
   bool get _finished =>
       !(widget.task.status == 'PENDING' || widget.task.status == 'IN_PROGRESS');
@@ -947,8 +949,8 @@ class _Tag extends StatelessWidget {
 /// Finishing a task: a note (added to what the task says) and an "after"
 /// photo, both optional.
 class _DoneSheet extends ConsumerStatefulWidget {
-  const _DoneSheet({required this.task, required this.service});
-  final HotelStaffService service;
+  const _DoneSheet({required this.task, required this.job});
+  final RoomJob job;
   final HousekeepingTask task;
 
   @override
@@ -977,32 +979,39 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
   }
 
   Future<void> _finish() async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
     });
-    final service = widget.service;
-    bool sameJob() {
-      if (!mounted) return false;
-      if (identical(service, ref.read(hotelStaffServiceProvider))) return true;
+    final job = widget.job;
+    final route = ModalRoute.of(context);
+    bool ready() {
+      // Closing the sheet before anything was sent cancels it.
+      if (!mounted || route?.isActive == false) return false;
+      final changed = job.changed;
+      if (changed == null) return true;
       setState(() {
         _busy = false;
-        _error = 'Your workplace changed. Reopen your room list.';
+        _error = '$changed Reopen your room list.';
       });
       return false;
     }
 
-    if (!sameJob()) return;
+    if (!ready()) return;
+    final task = widget.task;
     try {
       String? url;
-      if (_photo != null) url = await service.uploadPhoto(_photo!);
-      if (!sameJob()) return;
-      final saved = await service.finish(
-        widget.task.id,
+      if (_photo != null) url = await job.service.uploadPhoto(_photo!);
+      if (!ready()) return;
+      final saved = await job.service.finish(
+        task.id,
         note: _note.text,
         photoUrl: url,
       );
-      if (saved.id != widget.task.id || saved.status != 'COMPLETED') {
+      // Also when the sheet was closed meanwhile: the list must say so.
+      job.reload();
+      if (saved.id != task.id || saved.status != 'COMPLETED') {
         if (mounted) {
           setState(() {
             _busy = false;
@@ -1011,8 +1020,12 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
         }
         return;
       }
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) closeStaffSheet(context, true);
     } catch (e) {
+      // Refused: the list shown is out of date.
+      if (e is ApiException && const {403, 404, 409}.contains(e.statusCode)) {
+        job.reload();
+      }
       if (mounted) {
         setState(() {
           _busy = false;

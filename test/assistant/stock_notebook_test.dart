@@ -19,9 +19,13 @@ class _Till implements TillService {
   final answer = Completer<StockItem>();
   int writes = 0;
   int reads = 0;
+  Completer<void>? hold;
+  Object? readError;
   @override
   Future<List<StockItem>> lowStock() async {
     reads++;
+    await hold?.future;
+    if (readError != null) throw readError!;
     return [milk, rice];
   }
 
@@ -86,17 +90,16 @@ void main() {
     await t.pump();
   }
 
-  Future<void> stageMilk(WidgetTester t) async {
-    allowed = true;
-    refreshed = 0;
-    till = _Till();
+  /// Shows the notebook for [service]; again with another one, the shop
+  /// changes under the same page.
+  Future<void> show(WidgetTester t, TillService service) async {
     await t.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
             child: StockNotebook(
               store: 'Main shop',
-              service: till,
+              service: service,
               authorized: () => allowed,
               refresh: () => refreshed++,
             ),
@@ -104,6 +107,13 @@ void main() {
         ),
       ),
     );
+  }
+
+  Future<void> stageMilk(WidgetTester t) async {
+    allowed = true;
+    refreshed = 0;
+    till = _Till();
+    await show(t, till);
     await t.enterText(
       find.byType(TextField),
       'Milk down by one, three cartons left',
@@ -148,6 +158,85 @@ void main() {
     allowed = false;
     await tap(t, 'Confirm 18 units');
     expect(till.writes, 0);
+    expect(find.text('Check access and try again.'), findsOneWidget);
+    // Nothing was sent, so the count is still there to confirm.
+    allowed = true;
+    await tap(t, 'Confirm 18 units');
+    expect(till.writes, 1);
+    till.answer.complete(const StockItem(id: 'm', name: 'Milk', stock: 18));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('rights lost during a stock read offer nothing to count', (
+    t,
+  ) async {
+    await stageMilk(t);
+    final hold = till.hold = Completer<void>();
+    await t.enterText(find.byType(TextField), 'Rice 2');
+    await tap(t, 'Check stock');
+    allowed = false;
+    hold.complete();
+    await t.pumpAndSettle();
+    expect(find.text('Check access and try again.'), findsOneWidget);
+    expect(find.text('Rice'), findsNothing);
+    expect(till.writes, 0);
+  });
+
+  testWidgets('a refused stock read is not called a connection problem', (
+    t,
+  ) async {
+    await stageMilk(t);
+    till.readError = ApiException(statusCode: 403, message: 'no');
+    await t.enterText(find.byType(TextField), 'Rice 2');
+    await tap(t, 'Check stock');
+    await t.pumpAndSettle();
+    expect(find.text('Access refused. Ask a stock manager.'), findsOneWidget);
+    expect(find.textContaining('Try again online'), findsNothing);
+  });
+
+  testWidgets('counts never follow the person to another shop', (t) async {
+    await stageMilk(t);
+    final other = _Till();
+    await show(t, other);
+    await t.pumpAndSettle();
+    expect(find.text('Review counts'), findsNothing);
+    expect(find.text('Confirm 18 units'), findsNothing);
+    expect(find.textContaining('Check stock again.'), findsOneWidget);
+    expect(till.writes, 0);
+    expect(other.writes, 0);
+  });
+
+  testWidgets('a stock read for the shop just left is not used', (t) async {
+    await stageMilk(t);
+    final hold = till.hold = Completer<void>();
+    await t.enterText(find.byType(TextField), 'Rice 2');
+    await tap(t, 'Check stock');
+    final other = _Till();
+    await show(t, other);
+    hold.complete();
+    await t.pumpAndSettle();
+    expect(find.text('Rice'), findsNothing);
+    await tap(t, 'Check stock');
+    await t.pumpAndSettle();
+    expect(other.reads, 1);
+    expect(find.text('Rice'), findsOneWidget);
+  });
+
+  testWidgets('a count saved at the shop just left is not listed here', (
+    t,
+  ) async {
+    await stageMilk(t);
+    await tap(t, 'Confirm 18 units');
+    final other = _Till();
+    await show(t, other);
+    till.answer.complete(const StockItem(id: 'm', name: 'Milk', stock: 18));
+    await t.pumpAndSettle();
+    expect(find.textContaining('18 saved'), findsNothing);
+    expect(find.text('Count confirmed by the shop.'), findsNothing);
+    expect(till.writes, 1);
+    expect(other.writes, 0);
+    // The shop that was counted still reads its list again.
+    expect(refreshed, 1);
   });
   testWidgets(
     'lost reply removes the pending write and asks for verification',
