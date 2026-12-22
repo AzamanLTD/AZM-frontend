@@ -1,7 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -33,13 +34,12 @@ class GroupChatScreen extends ConsumerStatefulWidget {
   ConsumerState<GroupChatScreen> createState() => _GroupChatScreenState();
 }
 
-class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
+class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _input = TextEditingController();
   final FocusNode _focusNode = FocusNode();
-  final ImagePicker _imagePicker = ImagePicker();
   final ScrollController _scrollController = ScrollController();
 
-  final bool _sending = false;
   String? _myUserId;
   bool _inputHasText = false;
 
@@ -51,12 +51,21 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
   ChatMessage? _replyToMessage;
 
   // Plus menu & typing
-  final bool _plusMenuOpen = false;
-  final bool _isTyping = false;
+
+  // Read mark: the message list, the end of the newest stored message in it,
+  // and that message's id.
+  final GlobalKey _listKey = GlobalKey();
+  final GlobalKey _newestEndKey = GlobalKey();
+  String? _newestId;
+  bool _readCheckQueued = false;
+  Animation<double>? _entrance;
+  Animation<double>? _covering;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_queueReadCheck);
     _input.addListener(_onInputChanged);
     _input.addListener(() {
       final has = _input.text.trim().isNotEmpty;
@@ -84,24 +93,87 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (_entrance != route?.animation) {
+      _entrance?.removeStatusListener(_onRouteMotion);
+      _entrance = route?.animation?..addStatusListener(_onRouteMotion);
+    }
+    if (_covering != route?.secondaryAnimation) {
+      _covering?.removeStatusListener(_onRouteMotion);
+      _covering = route?.secondaryAnimation?..addStatusListener(_onRouteMotion);
+    }
+    _queueReadCheck();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _queueReadCheck();
+  }
+
+  @override
+  void didChangeMetrics() => _queueReadCheck();
+
+  void _onRouteMotion(AnimationStatus _) => _queueReadCheck();
+
+  /// Check the read mark once the coming frame is laid out.
+  void _queueReadCheck() {
+    if (_readCheckQueued) return;
+    _readCheckQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _readCheckQueued = false;
+      if (!mounted || !_newestIsSeen()) return;
+      ref
+          .read(
+            premiumChatProvider(
+              ChatContextParams(
+                context: ChatContext.group,
+                contextId: widget.groupId,
+              ),
+            ).notifier,
+          )
+          .markGroupReadUpTo(_newestId!);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// Whether the member can see the newest stored message now: the app is in
+  /// front, nothing covers this chat, and the end of that message is on screen.
+  bool _newestIsSeen() {
+    if (_newestId == null ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        _entrance?.isCompleted == false ||
+        _covering?.isDismissed == false) {
+      return false;
+    }
+    final end = _newestEndKey.currentContext?.findRenderObject();
+    final list = _listKey.currentContext?.findRenderObject();
+    if (end is! RenderBox ||
+        list is! RenderBox ||
+        !end.hasSize ||
+        !list.hasSize) {
+      return false;
+    }
+    final endY = end.localToGlobal(Offset.zero, ancestor: list).dy;
+    // The list may rest a few pixels off its end, so allow a little under the
+    // fold, but ask for a readable strip above it. A row kept alive off screen
+    // has no position (NaN) and fails both comparisons.
+    return endY <= list.size.height + 12 &&
+        math.min(endY, list.size.height) >= 16;
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _entrance?.removeStatusListener(_onRouteMotion);
+    _covering?.removeStatusListener(_onRouteMotion);
     _input.removeListener(_onInputChanged);
     _input.dispose();
     _focusNode.dispose();
     _scrollController.dispose();
     super.dispose();
-  }
-
-  void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
-    });
   }
 
   void _onInputChanged() {
@@ -151,11 +223,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
       );
     }
     setState(() => _showMentionPicker = false);
-  }
-
-  void _triggerReply(ChatMessage msg) {
-    HapticFeedback.lightImpact();
-    setState(() => _replyToMessage = msg);
   }
 
   /// Opens the forward picker for [m]. Called after the menu has closed, so
@@ -282,6 +349,16 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                             premiumChatProvider(params),
                           );
 
+                          // A message still being sent has no server id, so
+                          // the mark goes to the newest stored one.
+                          final newest = chatState.messages.indexWhere(
+                            (m) => m.id.isNotEmpty,
+                          );
+                          _newestId = newest < 0
+                              ? null
+                              : chatState.messages[newest].id;
+                          _queueReadCheck();
+
                           if (chatState.isLoading &&
                               chatState.messages.isEmpty) {
                             return Center(
@@ -305,6 +382,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                           }
 
                           return ListView.builder(
+                            key: _listKey,
                             controller: _scrollController,
                             reverse: true,
                             physics: const BouncingScrollPhysics(),
@@ -326,10 +404,19 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                                 );
                               }
                               final msg = chatState.messages[i];
+                              // Marks where this message ends; no size.
+                              final end = SizedBox.shrink(
+                                key: i == newest ? _newestEndKey : null,
+                              );
                               if (msg.kind == MessageKind.susuEvent) {
-                                return _SusuEventCard(
-                                  message: msg,
-                                  colors: colors,
+                                return Column(
+                                  children: [
+                                    _SusuEventCard(
+                                      message: msg,
+                                      colors: colors,
+                                    ),
+                                    end,
+                                  ],
                                 );
                               }
                               final msgDate = msg.timestamp;
@@ -393,6 +480,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                                           .retryMessage(msg.localId),
                                     ),
                                   ),
+                                  end,
                                 ],
                               );
                             },
@@ -434,8 +522,9 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                       ),
                     ),
                   );
-                  if (chatState.typingUserIds.isNotEmpty)
+                  if (chatState.typingUserIds.isNotEmpty) {
                     return TypingBubble(colors: colors);
+                  }
                   return const SizedBox();
                 },
               ),
