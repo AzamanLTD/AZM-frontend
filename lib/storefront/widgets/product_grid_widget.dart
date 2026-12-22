@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
+import '../core/collection_products.dart';
 import '../core/scroll_to_products_notification.dart';
 import '../core/storefront_tracking_scope.dart';
 import '../models/storefront_models.dart';
@@ -86,7 +87,7 @@ class ProductGridWidget extends StatelessWidget {
           ref
               .watch(source)
               .when(
-                data: (data) => _body(look, _rows(data['products'])),
+                data: (data) => _body(look, collectionProducts(data)),
                 loading: () => _Loading(look: look),
                 error: (_, _) => _Said(
                   look: look,

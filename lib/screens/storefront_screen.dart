@@ -24,6 +24,7 @@ import '../storefront/providers/storefront_provider.dart';
 import '../storefront/core/storefront_renderer.dart';
 import '../storefront/services/storefront_tracking_service.dart';
 import 'storefront_order_sheet.dart';
+import '../storefront/core/collection_products.dart';
 import '../storefront/core/scroll_to_products_notification.dart';
 import '../storefront/widgets/storefront_skeleton.dart';
 import '../providers/theme_provider.dart';
@@ -387,7 +388,7 @@ class _ProductsSection extends StatelessWidget {
       error: (_, __) =>
           const SizedBox.shrink(), // Silently hide on error — storefront still works
       data: (data) {
-        final products = (data['products'] as List?) ?? [];
+        final products = collectionProducts(data);
         if (products.isEmpty) return const SizedBox.shrink();
 
         return Column(
@@ -442,7 +443,7 @@ class _ProductsSection extends StatelessWidget {
               ),
               itemCount: products.length,
               itemBuilder: (ctx, i) {
-                final p = products[i] as Map<String, dynamic>;
+                final p = products[i];
                 return _ProductCard(
                   data: p,
                   colors: colors,
