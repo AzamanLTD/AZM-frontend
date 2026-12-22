@@ -3,7 +3,8 @@
 //
 // Photo first (a full-bleed swipe gallery that the marketplace card's cover
 // flies into), then the name and the facts, the host, what the place has, the
-// building to walk floor by floor and door by door (StayRoomExplorer), the
+// building to walk floor by floor and door by door, or each place in turn when
+// the manager published that instead (StayRoomExplorer), the
 // room types as large photo cards, how guests rated it, where it is, and a sticky
 // bar that always carries the price and the way to pick dates.
 //
@@ -39,6 +40,8 @@ import 'package:azaman/screens/marketplace/storefront_frame.dart'
         StorefrontFrame,
         storefrontCoverHeroTag;
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart'
+    show storefrontExperienceProvider;
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -201,6 +204,10 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
     final colors = ref.watch(themeProvider).colors;
     final b = widget.business;
     final rooms = ref.watch(storefrontHotelRoomsProvider(b.bizId));
+    // Nothing published, still loading or failed all keep the building.
+    final layout = stayLayoutFor(
+      ref.watch(storefrontExperienceProvider(b.id)).valueOrNull,
+    );
     final size = MediaQuery.sizeOf(context);
     final safeTop = MediaQuery.paddingOf(context).top;
     final galleryHeight = math.min(size.height * 0.5, size.width * 1.08);
@@ -290,6 +297,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                           StayRoomExplorer(
                             bizId: b.bizId,
                             business: b,
+                            layout: layout,
                             initialRoomId: widget.initialRoomId,
                             rooms: list,
                             colors: colors,
@@ -648,11 +656,13 @@ class _Facts extends StatelessWidget {
                 fontWeight: FontWeight.w700,
               ),
             ),
-            Text(
-              b.reviewCount > 0
-                  ? '  ·  ${b.reviewCount} review${b.reviewCount == 1 ? '' : 's'}'
-                  : '  ·  No reviews yet',
-              style: AzText.bodyL.copyWith(color: colors.textSecondary),
+            Flexible(
+              child: Text(
+                b.reviewCount > 0
+                    ? '  ·  ${b.reviewCount} review${b.reviewCount == 1 ? '' : 's'}'
+                    : '  ·  No reviews yet',
+                style: AzText.bodyL.copyWith(color: colors.textSecondary),
+              ),
             ),
           ],
         ),
