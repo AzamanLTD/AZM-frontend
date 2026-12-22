@@ -123,8 +123,9 @@ class StoreStyling {
       return null;
     }
     if (photo == 'whole' &&
-        !StorePresentation.templates['RETAIL']!.contains(template))
+        !StorePresentation.templates['RETAIL']!.contains(template)) {
       return null;
+    }
     if (photo != 'original' &&
         const [
           'tasting',
