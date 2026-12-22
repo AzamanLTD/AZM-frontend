@@ -17,6 +17,8 @@ import 'package:azaman/work/eat/service_scene.dart';
 import 'team_chat.dart';
 import 'package:azaman/screens/worker/worker_swaps_screen.dart';
 import 'package:azaman/work/stay/work_stay_tab.dart';
+import 'package:azaman/work/ride/ride_live_section.dart'
+    show RideLiveView, rideStationProvider;
 import 'package:azaman/work/ride/work_ride_tab.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
 import 'package:azaman/widgets/glass/az_glass_controls.dart';
@@ -28,6 +30,7 @@ import 'package:go_router/go_router.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/services/business_service.dart' show StaffAccess;
 import 'package:azaman/widgets/worker/workplace_switcher.dart';
 import 'package:azaman/work/work_clock_screen.dart';
 import 'package:azaman/work/work_session.dart';
@@ -84,6 +87,39 @@ String _verticalOfCategory(String? c) {
 String _roleName(EmployeeRole r) {
   final n = r.name;
   return n.isEmpty ? 'Staff' : n[0].toUpperCase() + n.substring(1);
+}
+
+/// The Shop station on screen: the picked one while the rights still open it,
+/// else the first. The same rule as the Shop section itself.
+WorkTabItem _shopTab(StaffAccess access, WidgetRef ref) {
+  final views = shopViewsFor(access);
+  final picked = ref.watch(shopStationProvider(access.business.id));
+  return switch (views.contains(picked) ? picked! : views.first) {
+    ShopView.till => const WorkTabItem('Till', HugeIconsStroke.cashier),
+    ShopView.stock => const WorkTabItem('Stock', HugeIconsStroke.package),
+    ShopView.pickups => const WorkTabItem(
+      'Pickups',
+      HugeIconsStroke.shoppingBag01,
+    ),
+  };
+}
+
+/// The Ride station on screen, by the same rule as the Ride section.
+WorkTabItem _rideTab(StaffAccess access, WidgetRef ref) {
+  final views = rideViewsFor(access).map(rideStationFor).toList();
+  final picked = ref.watch(rideStationProvider(access.business.id));
+  return switch (views.contains(picked) ? picked! : views.first) {
+    RideLiveView.trip => const WorkTabItem('Trips', HugeIconsStroke.bus01),
+    RideLiveView.seats => const WorkTabItem('Seats', HugeIconsStroke.ticket01),
+    RideLiveView.summary => const WorkTabItem(
+      'Summary',
+      HugeIconsStroke.invoice01,
+    ),
+    RideLiveView.vehicle => const WorkTabItem(
+      'Vehicles',
+      HugeIconsStroke.bus01,
+    ),
+  };
 }
 
 class WorkShellScreen extends ConsumerStatefulWidget {
@@ -227,27 +263,39 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         const WorkTabItem('Business', HugeIconsStroke.store01)
       else
         const WorkTabItem('Today', HugeIconsStroke.home01),
-      WorkTabItem(
-        stay
-            ? (rooms ? 'Rooms' : 'Front desk')
-            : takeaway
-            ? 'Till'
-            : kitchen
-            ? 'Kitchen'
-            : workTabLabel(w, access: access),
-        stay
-            ? (rooms ? HugeIconsStroke.bedSingle01 : HugeIconsStroke.key01)
-            : takeaway
-            ? HugeIconsStroke.cashier
-            : kitchen
-            ? HugeIconsStroke.chefHat
-            : workTabIcon(w, access: access),
-      ),
+      // Named for the station on screen, so the tab, the header and the page
+      // agree after a switch inside the page.
+      if (shop)
+        _shopTab(access, ref)
+      else if (ride)
+        _rideTab(access, ref)
+      else
+        WorkTabItem(
+          stay
+              ? (rooms ? 'Rooms' : 'Front desk')
+              : takeaway
+              ? 'Till'
+              : kitchen
+              ? 'Kitchen'
+              : workTabLabel(w, access: access),
+          stay
+              ? (rooms ? HugeIconsStroke.bedSingle01 : HugeIconsStroke.key01)
+              : takeaway
+              ? HugeIconsStroke.cashier
+              : kitchen
+              ? HugeIconsStroke.chefHat
+              : workTabIcon(w, access: access),
+        ),
       const WorkTabItem('Team', HugeIconsStroke.userGroup),
       const WorkTabItem('Me', HugeIconsStroke.user),
     ];
 
     final bottom = MediaQuery.of(context).padding.bottom;
+    // On a folded phone's cover screen the usual gutter would leave the four
+    // tabs under 48 points each.
+    final gutter = MediaQuery.sizeOf(context).width < 300 ? 8.0 : 16.0;
+    final canSwitch =
+        (ref.watch(myWorkplacesProvider).valueOrNull?.length ?? 0) > 1;
     final covering = _tab == 2 && _coverJob == w.id;
     void closeCover() => setState(() => _coverJob = null);
     return PopScope(
@@ -272,7 +320,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                       _tab = 0;
                     })
                   : null,
-              onSwitchWorkplace: () => _chooseWorkplace(w),
+              onSwitchWorkplace: canSwitch ? () => _chooseWorkplace(w) : null,
               hero: stay && _tab == 1
                   ? StayServiceHeader(access: access)
                   : service
@@ -288,14 +336,10 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                               : '@${dashboard!.employee!.username}',
                         0 when !business =>
                           session.isOnShift ? 'On shift' : 'Today',
-                        _ => switch (w.vertical.toLowerCase()) {
-                          'shop' => 'Shop floor',
-                          'ride' => 'Departures',
-                          'fuel' => 'Forecourt',
-                          'eat' => takeaway ? 'Takeaway till' : 'Service',
-                          'stay' => 'Hotel service',
-                          _ => 'Work',
-                        },
+                        0 => 'Business',
+                        // Rights not known yet: claim no station.
+                        _ when access == null => 'Work',
+                        _ => takeaway ? 'Takeaway till' : tabs[1].label,
                       },
                       caption: switch (_tab) {
                         2 => covering ? w.businessName : teamCaption,
@@ -416,7 +460,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
             ),
             Container(
               color: colors.background,
-              padding: EdgeInsets.fromLTRB(16, 6, 16, 12 + bottom),
+              padding: EdgeInsets.fromLTRB(gutter, 6, gutter, 12 + bottom),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 316),
@@ -549,7 +593,10 @@ class _Header extends StatelessWidget {
   final WorkSession session;
   final bool business;
   final ValueChanged<bool>? onSwitchMode;
-  final VoidCallback onSwitchWorkplace;
+
+  /// Null when there is no other workplace to pick; the header is then plain
+  /// text, not a button that does nothing.
+  final VoidCallback? onSwitchWorkplace;
 
   @override
   Widget build(BuildContext context) {
@@ -557,6 +604,11 @@ class _Header extends StatelessWidget {
     final eyebrow = business
         ? 'MY BUSINESS · ${workplace.businessName.toUpperCase()}'
         : '${onShift ? 'AT WORK' : 'WORK MODE'} · ${workplace.businessName.toUpperCase()}';
+    final mode = business
+        ? 'My Business'
+        : onShift
+        ? 'At work'
+        : 'Work mode';
     return SafeArea(
       bottom: false,
       child: Padding(
@@ -566,54 +618,72 @@ class _Header extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: InkWell(
-                    key: const ValueKey('work-header-workplace'),
-                    borderRadius: BorderRadius.circular(16),
+                  child: Semantics(
+                    container: true,
+                    excludeSemantics: true,
+                    button: onSwitchWorkplace != null,
+                    label:
+                        '$mode, ${workplace.businessName}, '
+                        '${workplace.roleLabel}',
+                    hint: onSwitchWorkplace == null ? null : 'Change workplace',
                     onTap: onSwitchWorkplace,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 52),
-                      child: Row(
-                        children: [
-                          WorkBadge(
-                            vertical: workplace.vertical,
-                            size: 44,
-                            fill: tone.upperSoft,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  eyebrow,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: tone.onUpperMuted,
-                                    fontSize: 10.5,
-                                    letterSpacing: 1.2,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    workplace.roleLabel,
+                    child: InkWell(
+                      key: const ValueKey('work-header-workplace'),
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: onSwitchWorkplace,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 52),
+                        child: Row(
+                          children: [
+                            WorkBadge(
+                              vertical: workplace.vertical,
+                              size: 44,
+                              fill: tone.upperSoft,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    eyebrow,
                                     maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: tone.onUpper,
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
+                                      color: tone.onUpperMuted,
+                                      fontSize: 10.5,
+                                      letterSpacing: 1.2,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(height: 2),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      workplace.roleLabel,
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        color: tone.onUpper,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                            if (onSwitchWorkplace != null) ...[
+                              const SizedBox(width: 6),
+                              Icon(
+                                HugeIconsStroke.arrowDown01,
+                                size: 18,
+                                color: tone.onUpperMuted,
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -650,49 +720,54 @@ class _TimerPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final on = session.isOnShift;
-    return Container(
-      constraints: const BoxConstraints(minHeight: 36),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: tone.upperSoft,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: on ? const Color(0xFF34C77B) : const Color(0xFF8FA3C7),
+    // Shift state is otherwise only the dot's colour once the timer runs.
+    return Semantics(
+      container: true,
+      label: on ? 'On shift' : null,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 36),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: tone.upperSoft,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: on ? const Color(0xFF34C77B) : const Color(0xFF8FA3C7),
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          if (on && session.confirmedAt != null)
-            WorkTicker(
-              builder: (_, now) => Text(
-                workElapsed(now.difference(session.confirmedAt!)),
+            const SizedBox(width: 8),
+            if (on && session.confirmedAt != null)
+              WorkTicker(
+                builder: (_, now) => Text(
+                  workElapsed(now.difference(session.confirmedAt!)),
+                  key: const ValueKey('work-timer'),
+                  style: TextStyle(
+                    color: tone.onUpper,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              )
+            else
+              Text(
+                on ? '—' : 'Off shift',
                 key: const ValueKey('work-timer'),
                 style: TextStyle(
                   color: tone.onUpper,
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
-                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-            )
-          else
-            Text(
-              on ? '—' : 'Off shift',
-              key: const ValueKey('work-timer'),
-              style: TextStyle(
-                color: tone.onUpper,
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -714,38 +789,43 @@ class _ModeSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget seg(String label, IconData icon, bool selected, bool target) {
       return Expanded(
-        child: InkWell(
-          key: ValueKey('work-mode-${target ? 'business' : 'shift'}'),
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => onChanged(target),
-          child: Container(
-            height: 44,
-            decoration: BoxDecoration(
-              color: selected ? Colors.white : Colors.transparent,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  icon,
-                  size: 18,
-                  color: selected ? tone.upper : tone.onUpperMuted,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: selected ? tone.upper : tone.onUpperMuted,
+        child: Semantics(
+          container: true,
+          button: true,
+          selected: selected,
+          child: InkWell(
+            key: ValueKey('work-mode-${target ? 'business' : 'shift'}'),
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => onChanged(target),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              decoration: BoxDecoration(
+                color: selected ? Colors.white : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    icon,
+                    size: 18,
+                    color: selected ? tone.upper : tone.onUpperMuted,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? tone.upper : tone.onUpperMuted,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
