@@ -333,6 +333,42 @@ void main() {
       await _frames(tester, 6);
     }
 
+    testWidgets('till: search finds an item outside the rendered tiles', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        ProviderScope(
+          overrides: [
+            workShelfProvider.overrideWith(
+              (ref, key) async => [
+                for (var i = 1; i <= 51; i++)
+                  TillProduct(
+                    id: 'item$i',
+                    name: 'Food $i',
+                    pesewas: 1500,
+                    soldOut: false,
+                  ),
+              ],
+            ),
+          ],
+          child: WorkTillTab(tone: WorkTone.of(null), bizId: _biz),
+        ),
+      );
+      expect(find.text('Show more (24 of 51)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('till-tile-item51')), findsNothing);
+      await tester.tap(find.text('Show more (24 of 51)'));
+      await tester.pump();
+      expect(find.text('Show more (48 of 51)'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('till-search')),
+        'Food 51',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('till-tile-item51')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('till-line-item51')), findsOneWidget);
+    });
     testWidgets(
       'till: tiles add to the basket and cash records a sale with change',
       (tester) async {
