@@ -21,9 +21,12 @@ Future<bool> openChatListing(BuildContext context, Uri url) async {
   return true;
 }
 
+/// Public https photos, or our own art ("art:goods:home:2"), which is drawn on
+/// the phone and never fetched. Anything else is dropped.
 List<String> _photos(Iterable<String?> urls) => urls
     .whereType<String>()
     .where((url) {
+      if (isArtUrl(url)) return true;
       final u = Uri.tryParse(url);
       return u != null &&
           u.scheme == 'https' &&
