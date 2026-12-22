@@ -1,0 +1,391 @@
+// "TELL US WHAT YOU FINISHED" on My rooms: typed words are matched against my
+// own started tasks, read again from the server, and open the usual finish
+// sheet. Nothing is taken, started or finished by the words themselves.
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/screens/worker/hotel/my_rooms_screen.dart';
+import 'package:azaman/screens/worker/hotel/room_finish_request.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/hotel_staff_service.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/work/work_ui.dart';
+
+Map<String, dynamic> _task(
+  String id,
+  String room, {
+  String type = 'CHECKOUT_CLEAN',
+  String status = 'IN_PROGRESS',
+  bool mine = true,
+}) => {
+  'id': id,
+  'taskType': type,
+  'status': status,
+  'mine': mine,
+  'room': {'id': 'room-$room', 'roomNumber': room},
+};
+
+MyRooms _rooms(List<Map<String, dynamic>> tasks) {
+  bool open(Map t) => t['status'] == 'PENDING' || t['status'] == 'IN_PROGRESS';
+  return MyRooms.fromJson({
+    'mine': tasks.where((t) => t['mine'] == true && open(t)).toList(),
+    'open': tasks.where((t) => t['mine'] != true && open(t)).toList(),
+    'doneToday': tasks.where((t) => !open(t)).toList(),
+  });
+}
+
+class _Fake extends HotelStaffService {
+  _Fake(this.tasks) : super(ApiClient());
+
+  List<Map<String, dynamic>> tasks;
+  int reads = 0;
+  final taken = <String>[];
+  final finished = <String>[];
+  bool offline = false;
+  Completer<void>? hold;
+
+  @override
+  Future<MyRooms> myRooms() async {
+    reads += 1;
+    await hold?.future;
+    if (offline) throw Exception('offline');
+    return _rooms(tasks);
+  }
+
+  @override
+  Future<HousekeepingTask> take(String taskId) async {
+    taken.add(taskId);
+    return HousekeepingTask.fromJson(
+      tasks.firstWhere((t) => t['id'] == taskId),
+    );
+  }
+
+  @override
+  Future<HousekeepingTask> finish(
+    String taskId, {
+    String? note,
+    String? photoUrl,
+  }) async {
+    finished.add(taskId);
+    final t = tasks.firstWhere((t) => t['id'] == taskId);
+    t['status'] = 'COMPLETED';
+    return HousekeepingTask.fromJson(t);
+  }
+}
+
+const _entry = ValueKey('rooms-finish-ask');
+const _field = Key('rooms-finish-words');
+const _look = Key('rooms-finish-look');
+const _note = Key('done-note');
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  _Fake fake, {
+  bool standalone = false,
+  _Fake? otherWorkplace,
+  Size size = const Size(390, 1600),
+  double textScale = 1,
+}) async {
+  SharedPreferences.setMockInitialValues({});
+  await tester.binding.setSurfaceSize(size);
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        hotelStaffServiceProvider.overrideWith(
+          (ref) =>
+              ref.watch(activeWorkplaceProvider) == 'other' &&
+                  otherWorkplace != null
+              ? otherWorkplace
+              : fake,
+        ),
+      ],
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: standalone
+            ? const MyRoomsScreen()
+            : Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Consumer(
+                    builder: (context, ref, _) => RoomAssignments(
+                      rooms: ref.watch(myRoomsProvider),
+                      tone: AzTwoTone.of(ref.watch(themeProvider)),
+                      workTone: WorkTone.of(null),
+                    ),
+                  ),
+                ),
+              ),
+      ),
+    ),
+  );
+  await _settle(tester);
+}
+
+Future<void> _open(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(_entry));
+  await tester.tap(find.byKey(_entry));
+  await _settle(tester);
+}
+
+Future<void> _say(WidgetTester tester, String words) async {
+  await tester.enterText(find.byKey(_field), words);
+  await tester.ensureVisible(find.byKey(_look));
+  await tester.tap(find.byKey(_look));
+  await _settle(tester);
+}
+
+void main() {
+  group('matching', () {
+    final rooms = _rooms([
+      _task('clean', '204'),
+      _task('towels', '12', type: 'GUEST_TOWELS'),
+      _task('waiting', '305', status: 'PENDING'),
+      _task('open', '400', mine: false, status: 'PENDING'),
+    ]);
+
+    void sure(String words, String id) => test('"$words" is $id', () {
+      final a = roomFinishRequest(words, rooms);
+      expect(a.sure, isTrue);
+      expect(a.tasks.single.id, id);
+    });
+
+    sure('done cleaning', 'clean');
+    sure('I’ve finished cleaning the room', 'clean');
+    sure('Room 204 done.', 'clean');
+    sure('204', 'clean');
+    sure('finished the towels', 'towels');
+    sure('12 is done', 'towels');
+
+    void asks(String words, List<String> ids) => test('"$words" asks', () {
+      final a = roomFinishRequest(words, rooms);
+      expect(a.sure, isFalse);
+      expect(a.say, isNotEmpty);
+      expect(a.tasks.map((t) => t.id), ids);
+    });
+
+    asks('done', ['clean', 'towels']);
+    asks('204 and 12 done', ['clean', 'towels']);
+    // The named room has no such task in progress.
+    asks('done cleaning 12', ['towels']);
+    // Words it does not know, and rooms that are not in progress for me.
+    asks('204 done except the bathroom', ['clean']);
+    asks('done cleaning 999', ['clean', 'towels']);
+    asks('done cleaning 400', ['clean', 'towels']);
+    asks('done cleaning A-12', ['clean', 'towels']);
+    asks('done cleaning 2045', ['clean', 'towels']);
+    // Not finished, not started, or not a finish at all.
+    asks('not done with 204', []);
+    asks("204 isn't done", []);
+    asks('still cleaning 204', []);
+    asks('done 305', []);
+    asks('hello', []);
+
+    test('a room not started says to start it', () {
+      expect(
+        roomFinishRequest('done 305', rooms).say,
+        'Room 305 is not started. Start it on your list first.',
+      );
+    });
+
+    test('a longer room number is not read as a shorter one', () {
+      final a = roomFinishRequest(
+        'a-12 done',
+        _rooms([_task('short', '12'), _task('long', 'A-12')]),
+      );
+      expect(a.sure, isTrue);
+      expect(a.tasks.single.id, 'long');
+    });
+  });
+
+  for (final standalone in [true, false]) {
+    testWidgets(
+      '${standalone ? 'My rooms' : 'Work mode'}: done cleaning opens the '
+      'finish sheet, and only Mark done finishes',
+      (tester) async {
+        final fake = _Fake([
+          _task('t1', '204'),
+          _task('t2', '305', status: 'PENDING'),
+        ]);
+        await _pump(tester, fake, standalone: standalone);
+        await _open(tester);
+        await _say(tester, 'Done cleaning');
+        expect(find.byKey(_field), findsNothing);
+        expect(find.byKey(_note), findsOneWidget);
+        expect(find.byKey(const Key('done-photo')), findsOneWidget);
+        expect(find.text('Finish checkout clean in room 204'), findsOneWidget);
+        expect(fake.finished, isEmpty);
+        expect(fake.taken, isEmpty);
+
+        await tester.tap(find.byKey(const Key('done-send')));
+        await _settle(tester);
+        expect(fake.finished, ['t1']);
+        expect(find.text('Done. Room 204 is off your list.'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets('changing workplace with proof open blocks submission', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204')]);
+    final other = _Fake([_task('b1', '501')]);
+    await _pump(tester, fake, otherWorkplace: other);
+    await _open(tester);
+    await _say(tester, 'done cleaning');
+    ProviderScope.containerOf(
+      tester.element(find.byKey(_note)),
+      listen: false,
+    ).read(activeWorkplaceProvider.notifier).state = 'other';
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('done-send')));
+    await _settle(tester);
+    expect(fake.finished, isEmpty);
+    expect(other.finished, isEmpty);
+    expect(
+      find.text('Your workplace changed. Reopen your room list.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('two cleans in progress: the person picks the room', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204'), _task('t2', '305')]);
+    await _pump(tester, fake);
+    await _open(tester);
+    await _say(tester, 'done cleaning');
+    expect(find.text('Which one did you finish?'), findsOneWidget);
+    expect(find.byKey(_note), findsNothing);
+    final pick = find.byKey(const ValueKey('rooms-finish-pick-t2'));
+    expect(tester.getSize(pick).height, greaterThanOrEqualTo(48));
+    await tester.tap(pick);
+    await _settle(tester);
+    expect(find.text('Finish checkout clean in room 305'), findsOneWidget);
+    expect(fake.finished, isEmpty);
+  });
+
+  testWidgets('a pick given to someone else meanwhile does not open', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204'), _task('t2', '305')]);
+    await _pump(tester, fake);
+    await _open(tester);
+    await _say(tester, 'done cleaning');
+    fake.tasks = [_task('t1', '204')];
+    await tester.tap(find.byKey(const ValueKey('rooms-finish-pick-t2')));
+    await _settle(tester);
+    expect(
+      find.text('That task is no longer in progress for you.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(_note), findsNothing);
+  });
+
+  testWidgets('the words are matched against a new read, not the list shown', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204')]);
+    await _pump(tester, fake);
+    await _open(tester);
+    fake.tasks = [_task('t9', '410')];
+    final before = fake.reads;
+    await _say(tester, 'done cleaning');
+    expect(fake.reads, greaterThan(before));
+    expect(find.text('Finish checkout clean in room 410'), findsOneWidget);
+  });
+
+  testWidgets('a failed read opens nothing, and trying again works', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204')]);
+    await _pump(tester, fake);
+    await _open(tester);
+    fake.offline = true;
+    await _say(tester, '204 done');
+    expect(
+      find.text('Your tasks did not load. Please try again.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(_note), findsNothing);
+    fake.offline = false;
+    await _say(tester, '204 done');
+    expect(find.byKey(_note), findsOneWidget);
+    expect(fake.finished, isEmpty);
+  });
+
+  testWidgets('an answer for the workplace just left is not used', (
+    tester,
+  ) async {
+    final fake = _Fake([_task('t1', '204')]);
+    final other = _Fake([_task('b1', '501')]);
+    await _pump(tester, fake, otherWorkplace: other);
+    await _open(tester);
+    final hold = fake.hold = Completer<void>();
+    await _say(tester, 'done cleaning');
+    expect(find.text('Checking your tasks…'), findsOneWidget);
+    ProviderScope.containerOf(
+      tester.element(find.byKey(_field)),
+      listen: false,
+    ).read(activeWorkplaceProvider.notifier).state = 'other';
+    hold.complete();
+    await _settle(tester);
+    expect(
+      find.text('Your workplace changed. Please try again.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(_note), findsNothing);
+    await _say(tester, 'done cleaning');
+    expect(find.text('Finish checkout clean in room 501'), findsOneWidget);
+  });
+
+  testWidgets('with nothing of mine there is nothing to ask', (tester) async {
+    await _pump(
+      tester,
+      _Fake([_task('t1', '204', mine: false, status: 'PENDING')]),
+    );
+    expect(find.byKey(_entry), findsNothing);
+  });
+
+  testWidgets('labelled, 48 points, spoken, and fits large text', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(
+      tester,
+      _Fake([_task('t1', '204'), _task('t2', '305')]),
+      size: const Size(320, 640),
+      textScale: 2,
+    );
+    expect(tester.getSize(find.byKey(_entry)).height, greaterThanOrEqualTo(48));
+    expect(find.bySemanticsLabel('Tell us what you finished'), findsOneWidget);
+    await _open(tester);
+    expect(find.text('Your task or room'), findsOneWidget);
+    await _say(tester, 'done cleaning');
+    expect(
+      tester.getSemantics(find.byKey(const Key('rooms-finish-say'))),
+      isSemantics(label: 'Which one did you finish?', isLiveRegion: true),
+    );
+    expect(tester.takeException(), isNull);
+    semantics.dispose();
+  });
+}
