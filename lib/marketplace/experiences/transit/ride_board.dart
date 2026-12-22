@@ -1071,6 +1071,26 @@ class _DepartureStub extends StatelessWidget {
 
 // ── THE TOWN PICKER ──────────────────────────────────────────────────────────
 
+/// Recognize only a pair of advertised places. Never send the sentence to
+/// search or treat an unrecognized place as a verified destination.
+({String from, String to})? rideRouteRequest(
+  String input,
+  List<RidePlace> places,
+) {
+  final text = input.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  final match = RegExp(
+    r'^(?:(?:find (?:me )?)?(?:(?:the |a )?(?:next |nearest )?(?:bus|coach) )?from )?(.+?) to (.+?)\??$',
+  ).firstMatch(text);
+  if (match == null) return null;
+  final names = {
+    for (final p in places) p.name.trim().toLowerCase(): p.name.trim(),
+  };
+  final from = names[match[1]];
+  final to = names[match[2]];
+  if (from == null || to == null || from == to) return null;
+  return (from: from, to: to);
+}
+
 /// A sheet listing the towns with departures; typing narrows it, and any
 /// typed name can be used. Returns the town, '' for "Any town", or null
 /// when dismissed.
@@ -1078,6 +1098,7 @@ Future<String?> showRideTownPicker(
   BuildContext context, {
   required String title,
   required AzamanColors colors,
+  void Function(String, String)? onRoute,
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -1086,14 +1107,16 @@ Future<String?> showRideTownPicker(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (ctx) => _TownPicker(title: title, colors: colors),
+    builder: (ctx) =>
+        _TownPicker(title: title, colors: colors, onRoute: onRoute),
   );
 }
 
 class _TownPicker extends ConsumerStatefulWidget {
   final String title;
   final AzamanColors colors;
-  const _TownPicker({required this.title, required this.colors});
+  final void Function(String, String)? onRoute;
+  const _TownPicker({required this.title, required this.colors, this.onRoute});
 
   @override
   ConsumerState<_TownPicker> createState() => _TownPickerState();
@@ -1113,6 +1136,18 @@ class _TownPickerState extends ConsumerState<_TownPicker> {
     final colors = widget.colors;
     final places = ref.watch(ridePlacesProvider).valueOrNull ?? const [];
     final q = _text.text.trim().toLowerCase();
+    final pair = widget.onRoute == null ? null : rideRouteRequest(q, places);
+    bool looksLikeRoute(String value) =>
+        widget.onRoute != null &&
+        RegExp(r'\s+to\s+', caseSensitive: false).hasMatch(value);
+    final isRoute = looksLikeRoute(q);
+    void applyRoute() {
+      final current = rideRouteRequest(_text.text, places);
+      if (current == null) return;
+      Navigator.pop(context);
+      widget.onRoute!(current.from, current.to);
+    }
+
     final shown = q.isEmpty
         ? places
         : places.where((p) => p.name.toLowerCase().contains(q)).toList();
@@ -1148,10 +1183,14 @@ class _TownPickerState extends ConsumerState<_TownPicker> {
                 textCapitalization: TextCapitalization.words,
                 onChanged: (_) => setState(() {}),
                 onSubmitted: (v) {
+                  if (looksLikeRoute(v)) {
+                    applyRoute();
+                    return;
+                  }
                   if (v.trim().length >= 2) Navigator.pop(context, v.trim());
                 },
                 decoration: InputDecoration(
-                  hintText: 'Town or station',
+                  hintText: 'Town or Tamale to Accra',
                   filled: true,
                   fillColor: colors.surface,
                   prefixIcon: Icon(
@@ -1170,6 +1209,19 @@ class _TownPickerState extends ConsumerState<_TownPicker> {
                 child: ListView(
                   shrinkWrap: true,
                   children: [
+                    if (pair != null)
+                      ListTile(
+                        title: Text(
+                          'Find trips from ${pair.from} to ${pair.to}',
+                        ),
+                        onTap: applyRoute,
+                      )
+                    else if (isRoute)
+                      const ListTile(
+                        title: Text(
+                          'Choose two different towns from the departure board.',
+                        ),
+                      ),
                     ListTile(
                       key: const Key('ride-town-any'),
                       title: Text(

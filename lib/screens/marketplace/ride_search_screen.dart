@@ -101,6 +101,12 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
       context,
       title: from ? 'Leaving from' : 'Going to',
       colors: colors,
+      onRoute: (origin, destination) {
+        if (!mounted) return;
+        setState(() {
+          _query = _query.copyWith(from: origin, to: destination);
+        });
+      },
     );
     if (picked == null || !mounted) return;
     final value = picked.isEmpty ? null : picked;
