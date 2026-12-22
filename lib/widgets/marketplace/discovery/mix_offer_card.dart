@@ -1,3 +1,4 @@
+import 'package:azaman/theme/merchant_identity.dart';
 // =============================================================================
 // AZAMAN — MIX OFFER CARD (product-gallery tile)
 //
@@ -226,7 +227,8 @@ class MixOfferCard extends ConsumerWidget {
       SizedBox(
         width: kMixStoreLogoSize,
         height: kMixStoreLogoSize,
-        child: ClipOval(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(kMixStoreLogoSize * .32),
           // No logo URL → the glyph directly (AzamanNetworkImage's
           // null-URL path would render its generic image glyph, not
           // the storefront identity). A URL that FAILS to load falls
@@ -286,11 +288,13 @@ class MixOfferCard extends ConsumerWidget {
 
   Widget _logoFallback(AzamanColors colors) => Container(
     key: const ValueKey('mix_store_logo_fallback'),
-    color: colors.card,
+    color: offer.businessAccentColor ?? colors.card,
     child: Icon(
       Icons.storefront_outlined,
       size: 10,
-      color: colors.textTertiary,
+      color: offer.businessAccentColor == null
+          ? colors.textTertiary
+          : merchantInk(offer.businessAccentColor!),
     ),
   );
 }

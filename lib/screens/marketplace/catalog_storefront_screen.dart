@@ -121,7 +121,7 @@ class _CatalogStorefrontScreenState extends State<CatalogStorefrontScreen> {
               subtitle: widget.catalogLabel,
               minExtent: heroMinExtent,
               maxExtent: _kHeroMaxExtent,
-              accentColor: business.adAccentColorValue,
+              accentColor: business.storefrontAccent,
             ),
           ),
           if (_categoryNames.length > 1)

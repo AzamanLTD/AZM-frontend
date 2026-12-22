@@ -1,3 +1,5 @@
+import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/theme/merchant_identity.dart';
 // =============================================================================
 // RIDE: THE DEPARTURE BOARD
 //
@@ -593,6 +595,8 @@ class RideDepartureRow extends StatelessWidget {
                   children: [
                     if (showOperator) ...[
                       _OperatorMark(
+                        logo: d.operatorLogoUrl,
+                        accent: d.operatorAccent,
                         name: d.operatorName ?? d.routeName,
                         colors: colors,
                       ),
@@ -710,23 +714,24 @@ class RideDepartureRow extends StatelessWidget {
 class _OperatorMark extends StatelessWidget {
   final String name;
   final AzamanColors colors;
-  const _OperatorMark({required this.name, required this.colors});
+  final Color? accent;
+  final String? logo;
+  const _OperatorMark({
+    required this.name,
+    required this.colors,
+    this.accent,
+    this.logo,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final words = name
-        .split(RegExp(r'\s+'))
-        .where((w) => w.isNotEmpty && RegExp(r'[A-Za-z0-9]').hasMatch(w[0]))
-        .toList();
-    final initials = words.isEmpty
-        ? '·'
-        : words.take(2).map((w) => w[0].toUpperCase()).join();
-    return Container(
+    final initials = merchantInitials(name);
+    final fallback = Container(
       width: 36,
       height: 36,
       alignment: Alignment.center,
       decoration: ShapeDecoration(
-        color: colors.textPrimary,
+        color: accent ?? colors.textPrimary,
         shape: ContinuousRectangleBorder(
           borderRadius: BorderRadius.circular(22),
         ),
@@ -734,9 +739,30 @@ class _OperatorMark extends StatelessWidget {
       child: Text(
         initials,
         style: TextStyle(
-          color: colors.background,
+          color: accent == null ? colors.background : merchantInk(accent!),
           fontSize: AzText.sizeBodyS,
           fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+    final uri = Uri.tryParse(logo ?? '');
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return fallback;
+    }
+    return ExcludeSemantics(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox.square(
+          dimension: 36,
+          child: AzamanNetworkImage(
+            imageUrl: uri.toString(),
+            fit: BoxFit.cover,
+            placeholder: (_, __) => fallback,
+            errorWidget: (_, __, ___) => fallback,
+          ),
         ),
       ),
     );

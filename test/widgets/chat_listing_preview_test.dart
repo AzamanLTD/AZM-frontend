@@ -21,6 +21,7 @@ final business = BusinessProfile.fromJson({
   'id': 'biz',
   'bizId': 'BIZ-WEST',
   'businessName': 'West Lodge',
+  'adAccentColor': '#002040',
   'category': 'HOSPITALITY',
 });
 
@@ -229,6 +230,7 @@ void main() {
     await t.pumpAndSettle();
     expect(service.reads, 2);
     expect(find.text('West Lodge'), findsOneWidget);
+    expect(find.text('WL'), findsOneWidget);
     await t.tap(find.text('Not now'));
     await t.pumpAndSettle();
     expect(find.text('Shared listing'), findsOneWidget);

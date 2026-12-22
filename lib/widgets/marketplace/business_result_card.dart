@@ -1,3 +1,4 @@
+import 'package:azaman/theme/merchant_identity.dart';
 // =============================================================================
 // AZAMAN — BUSINESS RESULT CARD (Workstream D, 2026-10-21)
 //
@@ -163,14 +164,33 @@ class BusinessResultCard extends ConsumerWidget {
   }
 
   // Opaque, so the placeholder reads the same on every card tone.
-  Widget _avatarPlaceholder(BusinessCategory cat, bool isDark) => Container(
-    color: Color.alphaBlend(
-      cat.color.withValues(alpha: 0.14),
-      isDark ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF),
-    ),
-    alignment: Alignment.center,
-    child: Icon(cat.icon, size: 26, color: cat.color.withValues(alpha: 0.55)),
-  );
+  Widget _avatarPlaceholder(BusinessCategory cat, bool isDark) {
+    final accent = business.storefrontAccent;
+    if (accent != null) {
+      return ColoredBox(
+        color: accent,
+        child: Center(
+          child: ExcludeSemantics(
+            child: Text(
+              merchantInitials(business.businessName),
+              style: TextStyle(
+                color: merchantInk(accent),
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return Container(
+      color: Color.alphaBlend(
+        cat.color.withValues(alpha: 0.14),
+        isDark ? const Color(0xFF1C1C1E) : const Color(0xFFFFFFFF),
+      ),
+      alignment: Alignment.center,
+      child: Icon(cat.icon, size: 26, color: cat.color.withValues(alpha: 0.55)),
+    );
+  }
 
   // ── Joystick delegates (Workstream A) — real seams only ──────────────────
 

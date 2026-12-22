@@ -22,6 +22,23 @@ void main() {
     'pricing': {'currency': 'GHS', 'amount': '45.00'},
   };
 
+  test('uses only an opaque merchant colour from discovery', () {
+    for (final invalid in [null, 42, '#ff001122', 'blue', '#fff']) {
+      expect(
+        MixOffer.fromDiscoveryDto(
+          row()..['businessAccentColor'] = invalid,
+        ).businessAccentColor,
+        isNull,
+      );
+    }
+    expect(
+      MixOffer.fromDiscoveryDto(
+        row()..['businessAccentColor'] = '#FFcc00',
+      ).businessAccentColor?.toARGB32(),
+      0xffffcc00,
+    );
+  });
+
   group('MixOffer.fromDiscoveryDto businessLogoUrl strict parse', () {
     test('accepts a valid https URL', () {
       final offer = MixOffer.fromDiscoveryDto(
