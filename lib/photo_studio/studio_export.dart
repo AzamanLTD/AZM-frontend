@@ -50,6 +50,22 @@ class StudioOutput {
 
   /// Which engine made the cut-out.
   final String engineId;
+
+  /// Removes the files from this phone, once nothing needs them.
+  Future<void> deleteFiles() async {
+    for (final file in [picture, ?cutout]) {
+      await _deleteQuietly(file);
+    }
+  }
+}
+
+Future<void> _deleteQuietly(File file) async {
+  try {
+    await file.delete();
+  } catch (_) {
+    // Already gone, or still held open: the system clears its temporary
+    // folder in time.
+  }
 }
 
 /// The encoded bytes of one edit.
@@ -69,7 +85,9 @@ class StudioEncoded {
   final Uint8List? cutout;
 }
 
-Uint8List _encodeJpeg((Uint8List rgba, int width, int height, int quality) job) {
+Uint8List _encodeJpeg(
+  (Uint8List rgba, int width, int height, int quality) job,
+) {
   final image = img.Image.fromBytes(
     width: job.$2,
     height: job.$3,
@@ -142,18 +160,31 @@ Future<StudioOutput> exportStudio(
   int longSide = kStudioExportLongSide,
   int jpegQuality = 88,
 }) async {
-  final encoded = await encodeStudio(scene, longSide: longSide, jpegQuality: jpegQuality);
+  final encoded = await encodeStudio(
+    scene,
+    longSide: longSide,
+    jpegQuality: jpegQuality,
+  );
   await directory.create(recursive: true);
   final stamp = DateTime.now().microsecondsSinceEpoch;
   final picture = File(
     '${directory.path}${Platform.pathSeparator}studio-$stamp.${encoded.pictureIsPng ? 'png' : 'jpg'}',
   );
-  await picture.writeAsBytes(encoded.picture, flush: true);
   File? cutout;
-  final cutoutBytes = encoded.cutout;
-  if (cutoutBytes != null) {
-    cutout = File('${directory.path}${Platform.pathSeparator}studio-$stamp-cutout.png');
-    await cutout.writeAsBytes(cutoutBytes, flush: true);
+  try {
+    await picture.writeAsBytes(encoded.picture, flush: true);
+    final cutoutBytes = encoded.cutout;
+    if (cutoutBytes != null) {
+      cutout = File(
+        '${directory.path}${Platform.pathSeparator}studio-$stamp-cutout.png',
+      );
+      await cutout.writeAsBytes(cutoutBytes, flush: true);
+    }
+  } catch (_) {
+    // A full phone must not be filled further by half an export.
+    await _deleteQuietly(picture);
+    if (cutout != null) await _deleteQuietly(cutout);
+    rethrow;
   }
   return StudioOutput(
     picture: picture,
@@ -167,8 +198,18 @@ Future<StudioOutput> exportStudio(
 
 /// The edit as saved with the product: the settings, without the brush
 /// strokes' points (they only mean something over the original photo, which
-/// is not uploaded).
-Map<String, dynamic> studioEditRecord(StudioDocument doc, {required String engineId}) {
+/// is not uploaded) and without a background photo's id, which is a file path
+/// on this phone and nobody else's business.
+Map<String, dynamic> studioEditRecord(
+  StudioDocument doc, {
+  required String engineId,
+}) {
   final json = doc.toJson()..remove('strokes');
-  return {...json, 'engine': engineId, 'brushStrokes': doc.strokes.length};
+  final background = doc.background.toJson()..remove('photoId');
+  return {
+    ...json,
+    'background': background,
+    'engine': engineId,
+    'brushStrokes': doc.strokes.length,
+  };
 }

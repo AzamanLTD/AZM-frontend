@@ -1,6 +1,7 @@
 // From the studio to the product: uploading what the editor made, saving it
 // on the product, and the staff screen for the photo job.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -54,6 +55,7 @@ class FakeApi extends ApiClient {
   /// What PATCH …/photos answers: 200, 403, or 404 (a backend without it).
   final int photosRoute;
   final int listStatus;
+  Map<String, dynamic>? replyOverride;
   final List<(String, Map<String, dynamic>?)> patches = [];
 
   @override
@@ -93,7 +95,7 @@ class FakeApi extends ApiClient {
     return http.Response(
       jsonEncode({
         'success': true,
-        'product': {...existing, ...?body},
+        'product': {...existing, ...?body, ...?replyOverride},
       }),
       200,
     );
@@ -106,6 +108,38 @@ class RecoveringApi extends FakeApi {
   int status = 500;
   @override
   int get photosRoute => status;
+}
+
+/// A server whose product list can stop answering.
+class FlakyListApi extends FakeApi {
+  FlakyListApi(super.products);
+  int status = 200;
+  @override
+  int get listStatus => status;
+}
+
+/// A server whose product list can be slow: it is read when asked for, and
+/// answers when [gate] opens.
+class SlowListApi extends FakeApi {
+  SlowListApi(super.products);
+  Completer<void>? gate;
+  int lists = 0;
+
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    lists++;
+    final answer = await super.get(
+      endpoint,
+      headers: headers,
+      requireAuth: requireAuth,
+    );
+    await gate?.future;
+    return answer;
+  }
 }
 
 void main() {
@@ -439,6 +473,35 @@ void main() {
       expect(find.text('No photo yet'), findsOneWidget);
     });
 
+    for (final mismatch in <String, dynamic>{
+      'id': 'other',
+      'businessProfileId': 'other-shop',
+      'imageUrls': ['https://cdn.example/old.jpg'],
+    }.entries) {
+      testWidgets(
+        'unconfirmed ${mismatch.key} keeps the edited photo for retry',
+        (tester) async {
+          final api = FakeApi([product('p2', 'Kelewele')])
+            ..replyOverride = {mismatch.key: mismatch.value};
+          await pump(
+            tester,
+            api,
+            makePhoto: (_, _) async =>
+                const ProductPhoto(imageUrl: 'https://cdn.example/new.jpg'),
+          );
+          await tester.tap(find.byKey(const ValueKey('product-photo-p2')));
+          await tester.pumpAndSettle();
+          expect(find.text('Kelewele has its new photo.'), findsNothing);
+          expect(find.text('No photo yet'), findsOneWidget);
+          api.replyOverride = null;
+          await tester.tap(find.text('Try again'));
+          await tester.pumpAndSettle();
+          expect(api.patches, hasLength(2));
+          expect(find.text('Kelewele has its new photo.'), findsOneWidget);
+        },
+      );
+    }
+
     testWidgets('a save that failed can be tried again without a new photo', (
       tester,
     ) async {
@@ -468,6 +531,43 @@ void main() {
       ]);
       expect(find.text('Kelewele has its new photo.'), findsOneWidget);
     });
+
+    testWidgets(
+      'a slow refresh does not put back the picture a save has just replaced',
+      (tester) async {
+        final api = SlowListApi([product('p2', 'Kelewele')]);
+        var shoots = 0;
+        await pump(
+          tester,
+          api,
+          makePhoto: (context, product) async =>
+              ProductPhoto(imageUrl: 'https://cdn.example/${++shoots}.jpg'),
+        );
+        final card = find.byKey(const ValueKey('product-photo-p2'));
+        api.gate = Completer<void>();
+        await tester.fling(card, const Offset(0, 400), 1200);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+        expect(api.lists, 2, reason: 'refreshing');
+
+        await tester.tap(card);
+        await tester.pump();
+        await tester.pump();
+        expect(api.patches, hasLength(1));
+        api.gate!.complete();
+        await tester.pumpAndSettle();
+        expect(find.text('No photo yet'), findsNothing);
+
+        // The next save still knows about the photo before it.
+        await tester.tap(card);
+        await tester.pumpAndSettle();
+        expect(api.patches.last.$2!['imageUrls'], [
+          'https://cdn.example/2.jpg',
+          'https://cdn.example/1.jpg',
+        ]);
+      },
+    );
 
     testWidgets('someone without the right is told who to ask', (tester) async {
       await pump(tester, FakeApi([], listStatus: 403));
@@ -538,6 +638,160 @@ void main() {
       expect(asked, isTrue);
       expect(result, isNull);
       expect(find.byType(PhotoStudioScreen), findsNothing);
+    });
+  });
+
+  group('after the upload', () {
+    late Directory dir;
+    setUp(
+      () async =>
+          dir = await Directory.systemTemp.createTemp('studio-upload-test'),
+    );
+    tearDown(() => dir.delete(recursive: true));
+
+    StudioOutput onDisk() => StudioOutput(
+      picture: File('${dir.path}/a.jpg')..writeAsStringSync('a'),
+      pictureWidth: 1600,
+      pictureHeight: 1600,
+      cutout: File('${dir.path}/a-cutout.png')..writeAsStringSync('b'),
+      edit: const {},
+      engineId: 'manual',
+    );
+
+    test('the files are removed from the phone, uploaded or not', () async {
+      await uploadStudioOutput(onDisk(), (file) async {
+        expect(file.existsSync(), isTrue);
+        return 'https://cdn.example/a.jpg';
+      });
+      expect(dir.listSync(), isEmpty);
+
+      await expectLater(
+        uploadStudioOutput(
+          onDisk(),
+          (file) async => throw const SocketException('offline'),
+        ),
+        throwsA(isA<StudioSaveFailure>()),
+      );
+      expect(dir.listSync(), isEmpty);
+    });
+
+    test(
+      'an answer without an address is a failed upload, not a photo',
+      () async {
+        for (final answer in ['null', '', 'uploads/a.jpg']) {
+          await expectLater(
+            uploadStudioOutput(output(), (file) async => answer),
+            throwsA(isA<StudioSaveFailure>()),
+            reason: '"$answer"',
+          );
+        }
+        final photo = await uploadStudioOutput(
+          output(),
+          (file) async => file.path.contains('cutout')
+              ? 'null'
+              : 'https://cdn.example/a.jpg',
+        );
+        expect(photo.cutoutUrl, isNull);
+      },
+    );
+  });
+
+  group('photos that are not saved yet', () {
+    Future<void> pump(WidgetTester tester, FakeApi api) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ProductPhotosScreen(
+                      service: BusinessService(apiClient: api),
+                      makePhoto: (context, product) async => ProductPhoto(
+                        imageUrl: 'https://cdn.example/${product.id}.jpg',
+                      ),
+                    ),
+                  ),
+                ),
+                child: const Text('open photos'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open photos'));
+      await tester.pumpAndSettle();
+    }
+
+    Finder card(String id) => find.byKey(ValueKey('product-photo-$id'));
+
+    testWidgets(
+      'a second failure does not lose the first photo: both wait on their products',
+      (tester) async {
+        final api = RecoveringApi([
+          product('p1', 'Banku'),
+          product('p2', 'Kelewele'),
+        ]);
+        await pump(tester, api);
+        await tester.tap(card('p1'));
+        await tester.pumpAndSettle();
+        await tester.tap(card('p2'));
+        await tester.pumpAndSettle();
+        expect(find.text('New photo not saved'), findsNWidgets(2));
+
+        api.status = 200;
+        // The first photo's message has been replaced by the second's.
+        await tester.tap(card('p1'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('product-photo-save-waiting')),
+        );
+        await tester.pumpAndSettle();
+        expect(api.patches.last.$1, '/business/products/p1/photos');
+        expect(api.patches.last.$2!['imageUrls'], [
+          'https://cdn.example/p1.jpg',
+        ]);
+        expect(find.text('New photo not saved'), findsOneWidget);
+      },
+    );
+
+    testWidgets('leaving with a photo waiting asks first', (tester) async {
+      await pump(tester, RecoveringApi([product('p1', 'Banku')]));
+      await tester.tap(card('p1'));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Leave before the photos are saved?'), findsOneWidget);
+      await tester.tap(find.text('Stay'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProductPhotosScreen), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Leave'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProductPhotosScreen), findsNothing);
+    });
+
+    testWidgets('a refresh that fails keeps the list already here', (
+      tester,
+    ) async {
+      final api = FlakyListApi([product('p1', 'Banku')]);
+      await pump(tester, api);
+      api.status = 500;
+      await tester.fling(card('p1'), const Offset(0, 400), 1200);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('could not be refreshed'), findsOneWidget);
+      expect(card('p1'), findsOneWidget);
+    });
+
+    testWidgets('a card is read out once, with what a tap does', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pump(tester, FakeApi([product('p1', 'Banku')]));
+      expect(find.semantics.byLabel('Banku. No photo yet.'), findsOneWidget);
+      expect(find.semantics.byLabel('No photo yet'), findsNothing);
+      semantics.dispose();
     });
   });
 }

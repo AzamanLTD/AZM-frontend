@@ -1,5 +1,6 @@
 // What the studio hands over: the picture and the cut-out, as real files.
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -26,26 +27,34 @@ Future<StudioScene> sceneWith(StudioDocument doc, {bool cover = false}) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('the picture is a JPEG at the frame size: product in the middle, background around it', () async {
-    final scene = await sceneWith(
-      const StudioDocument(
-        background: StudioBackground.solid(Color(0xFF1040C0)),
-        shadow: StudioShadow.none(),
-      ),
-    );
-    final out = await encodeStudio(scene, longSide: 400);
-    expect(out.pictureIsPng, isFalse);
-    expect(out.picture.sublist(0, 3), [0xFF, 0xD8, 0xFF], reason: 'JPEG signature');
-    expect((out.width, out.height), (400, 400));
+  test(
+    'the picture is a JPEG at the frame size: product in the middle, background around it',
+    () async {
+      final scene = await sceneWith(
+        const StudioDocument(
+          background: StudioBackground.solid(Color(0xFF1040C0)),
+          shadow: StudioShadow.none(),
+        ),
+      );
+      final out = await encodeStudio(scene, longSide: 400);
+      expect(out.pictureIsPng, isFalse);
+      expect(out.picture.sublist(0, 3), [
+        0xFF,
+        0xD8,
+        0xFF,
+      ], reason: 'JPEG signature');
+      expect((out.width, out.height), (400, 400));
 
-    final decoded = img.decodeJpg(out.picture)!;
-    expect((decoded.width, decoded.height), (400, 400));
-    final middle = decoded.getPixel(200, 200), corner = decoded.getPixel(8, 8);
-    expect(middle.r, greaterThan(190));
-    expect(middle.b, lessThan(70));
-    expect(corner.b, greaterThan(170));
-    expect(corner.r, lessThan(50));
-  });
+      final decoded = img.decodeJpg(out.picture)!;
+      expect((decoded.width, decoded.height), (400, 400));
+      final middle = decoded.getPixel(200, 200),
+          corner = decoded.getPixel(8, 8);
+      expect(middle.r, greaterThan(190));
+      expect(middle.b, lessThan(70));
+      expect(corner.b, greaterThan(170));
+      expect(corner.r, lessThan(50));
+    },
+  );
 
   test('each frame exports at its own shape', () async {
     for (final (frame, w, h) in [
@@ -61,17 +70,23 @@ void main() {
     }
   });
 
-  test('a transparent background exports as a PNG that is really transparent', () async {
-    final scene = await sceneWith(
-      const StudioDocument(background: StudioBackground.transparent(), shadow: StudioShadow.none()),
-    );
-    final out = await encodeStudio(scene, longSide: 300);
-    expect(out.pictureIsPng, isTrue);
-    expect(out.picture.sublist(1, 4), 'PNG'.codeUnits);
-    final decoded = img.decodePng(out.picture)!;
-    expect(decoded.getPixel(5, 5).a, 0);
-    expect(decoded.getPixel(150, 150).a, 255);
-  });
+  test(
+    'a transparent background exports as a PNG that is really transparent',
+    () async {
+      final scene = await sceneWith(
+        const StudioDocument(
+          background: StudioBackground.transparent(),
+          shadow: StudioShadow.none(),
+        ),
+      );
+      final out = await encodeStudio(scene, longSide: 300);
+      expect(out.pictureIsPng, isTrue);
+      expect(out.picture.sublist(1, 4), 'PNG'.codeUnits);
+      final decoded = img.decodePng(out.picture)!;
+      expect(decoded.getPixel(5, 5).a, 0);
+      expect(decoded.getPixel(150, 150).a, 255);
+    },
+  );
 
   test('the cut-out is the product alone, cropped to it, on nothing', () async {
     final scene = await sceneWith(const StudioDocument());
@@ -91,7 +106,12 @@ void main() {
     final scene = StudioScene(
       photo: s.photo,
       mask: s.mask,
-      subjectBounds: ui.Rect.fromLTWH(0, 0, s.photo.width.toDouble(), s.photo.height.toDouble()),
+      subjectBounds: ui.Rect.fromLTWH(
+        0,
+        0,
+        s.photo.width.toDouble(),
+        s.photo.height.toDouble(),
+      ),
       doc: const StudioDocument(),
       cover: true,
     );
@@ -99,29 +119,53 @@ void main() {
     expect(out.cutout, isNull);
   });
 
-  test('exporting writes the files and a record of the edit without the stroke points', () async {
-    final dir = await Directory.systemTemp.createTemp('studio-export-test');
-    addTearDown(() => dir.delete(recursive: true));
-    final scene = await sceneWith(
+  test(
+    'exporting writes the files and a record of the edit without the stroke points',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('studio-export-test');
+      addTearDown(() => dir.delete(recursive: true));
+      final scene = await sceneWith(
+        const StudioDocument(
+          frame: StudioFrame.landscape,
+          strokes: [
+            MaskStroke(
+              mode: MaskStrokeMode.erase,
+              points: [Offset(0.1, 0.1), Offset(0.2, 0.2)],
+              radius: 0.02,
+            ),
+          ],
+        ),
+      );
+      final out = await exportStudio(
+        scene,
+        directory: dir,
+        engineId: 'plain-background',
+        longSide: 320,
+      );
+      expect(out.picture.path, endsWith('.jpg'));
+      expect(await out.picture.length(), greaterThan(500));
+      expect(out.cutout!.path, endsWith('-cutout.png'));
+      expect(await out.cutout!.length(), greaterThan(100));
+      expect((out.pictureWidth, out.pictureHeight), (320, 240));
+      expect(out.engineId, 'plain-background');
+      expect(out.edit['engine'], 'plain-background');
+      expect(out.edit['frame'], 'landscape');
+      expect(out.edit['brushStrokes'], 1);
+      expect(out.edit.containsKey('strokes'), isFalse);
+      // The default export is the documented size.
+      expect(kStudioExportLongSide, 1600);
+    },
+  );
+
+  test('the record of the edit does not carry a file path from this phone', () {
+    const path = '/data/user/0/app/files/photo_studio/backdrops/counter.jpg';
+    final record = studioEditRecord(
       const StudioDocument(
-        frame: StudioFrame.landscape,
-        strokes: [
-          MaskStroke(mode: MaskStrokeMode.erase, points: [Offset(0.1, 0.1), Offset(0.2, 0.2)], radius: 0.02),
-        ],
+        background: StudioBackground.photo(path, blur: 0.2, dim: 0.1),
       ),
+      engineId: 'manual',
     );
-    final out = await exportStudio(scene, directory: dir, engineId: 'plain-background', longSide: 320);
-    expect(out.picture.path, endsWith('.jpg'));
-    expect(await out.picture.length(), greaterThan(500));
-    expect(out.cutout!.path, endsWith('-cutout.png'));
-    expect(await out.cutout!.length(), greaterThan(100));
-    expect((out.pictureWidth, out.pictureHeight), (320, 240));
-    expect(out.engineId, 'plain-background');
-    expect(out.edit['engine'], 'plain-background');
-    expect(out.edit['frame'], 'landscape');
-    expect(out.edit['brushStrokes'], 1);
-    expect(out.edit.containsKey('strokes'), isFalse);
-    // The default export is the documented size.
-    expect(kStudioExportLongSide, 1600);
+    expect(jsonEncode(record), isNot(contains('backdrops')));
+    expect(record['background'], {'kind': 'photo', 'blur': 0.2, 'dim': 0.1});
   });
 }
