@@ -35,6 +35,8 @@ import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_board.dart'
+    show rideGhanaTimeText;
 import 'package:azaman/marketplace/experiences/transit/ride_vehicle.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart'
     show RideDeparture;
@@ -949,6 +951,10 @@ class _JourneyStrip extends StatelessWidget {
         : '${trip!.origin} → ${trip!.destination}';
     final detail = trip == null
         ? '${availability.availableCount} of ${availability.totalSeats} open'
+        // The trip page is opened from the next departure, so it must name the
+        // same Ghana day and time, whatever time zone the phone is set to.
+        : previewOnly
+        ? '${trip!.vehicleLabel} · ${rideGhanaTimeText(trip!.departureAt)}'
         : '${trip!.vehicleLabel} · ${MaterialLocalizations.of(context).formatMediumDate(trip!.departureAt.toLocal())} · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(trip!.departureAt.toLocal()))}';
 
     return Container(

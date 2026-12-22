@@ -43,7 +43,8 @@ class FuelStationSection extends ConsumerStatefulWidget {
   ConsumerState<FuelStationSection> createState() => _FuelStationSectionState();
 }
 
-class _FuelStationSectionState extends ConsumerState<FuelStationSection> {
+class _FuelStationSectionState extends ConsumerState<FuelStationSection>
+    with WidgetsBindingObserver {
   /// Stations whose whole week is showing.
   final _expanded = <String>{};
 
@@ -54,6 +55,7 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Keeps "Open now" true while the screen stays up.
     _clockTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
@@ -62,8 +64,17 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _clockTimer?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The clock stops and the hours may change while the app is away.
+    if (state == AppLifecycleState.resumed) {
+      ref.invalidate(stationsProvider(_key));
+    }
   }
 
   bool get _manage => widget.access.can('locations.manage');
@@ -158,7 +169,7 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection> {
                   ? 'No station has been added. Add one in the business portal, under Fuel stations.'
                   : 'No station is listed yet. Your manager can add one in the business portal.',
             ),
-          for (final s in stations) _card(s, colors),
+          for (final s in stations) _card(s, colors, current: !read.hasError),
         ] else if (read.isLoading)
           Padding(
             key: const ValueKey('stations-loading'),
@@ -197,7 +208,7 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection> {
     );
   }
 
-  Widget _card(StationDetails s, AzamanColors colors) {
+  Widget _card(StationDetails s, AzamanColors colors, {required bool current}) {
     final place = s.place;
     final id = place.id;
     final shown = place.isActive;
@@ -277,7 +288,7 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection> {
               text: 'Deactivated. Customers do not see this station.',
             )
           else if (s.hasWeek || (s.specialDays?.isNotEmpty ?? false))
-            _status(s.statusAt(widget.clock()), id),
+            _status(s.statusAt(widget.clock(), current: current), id),
           _hours(s, colors),
           if (shown) ..._special(s, colors),
           if (directions == null)

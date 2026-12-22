@@ -191,6 +191,59 @@ void main() {
       expect(_statusOf(_row(), _tuesday, special: [shut]).open, isFalse);
     });
 
+    test('after midnight, last night follows its own holiday hours', () {
+      final sunday = DateTime.utc(2026, 12, 27, 1);
+      StationSpecialDay saturday(StationHours hours) =>
+          StationSpecialDay('2026-12-26', hours);
+      expect(
+        _statusOf(_row(), sunday, special: [saturday(StationHours.shut)]),
+        (open: false, text: 'Closed today'),
+      );
+      final late = saturday(StationHours.parse('18:00-03:00'));
+      expect(_statusOf(_row(), sunday, special: [late]), (
+        open: true,
+        text: 'Open now, closes 03:00',
+      ));
+      expect(
+        _statusOf(_row(), DateTime.utc(2026, 12, 27, 3), special: [late]).open,
+        isFalse,
+      );
+    });
+
+    test('unknown holidays do not hide last night\'s opening', () {
+      expect(_statusOf(_row(), DateTime.utc(2026, 12, 27, 1), special: null), (
+        open: null,
+        text: 'Usually open until 02:00',
+      ));
+    });
+
+    test('the day is Ghana\'s, whatever zone the time is given in', () {
+      for (final utc in [
+        DateTime.utc(2026, 12, 26, 23, 59),
+        DateTime.utc(2026, 12, 27),
+        DateTime.utc(2026, 12, 27, 2),
+      ]) {
+        expect(_statusOf(_row(), utc.toLocal()), _statusOf(_row(), utc));
+      }
+    });
+
+    test('a station abroad is given no "today"', () {
+      final abroad = _statusOf(_row(extra: {'country': 'NG'}), _tuesday);
+      expect(abroad.open, isNull);
+      expect(abroad.text, isNot(contains('today')));
+    });
+
+    test('details that failed to refresh claim nothing', () {
+      final station = StationDetails(
+        BusinessLocation.fromJson(_row()),
+        const [],
+      );
+      expect(station.statusAt(_tuesday, current: false), (
+        open: null,
+        text: 'Hours today: 06:00 to 22:00',
+      ));
+    });
+
     test('no claim when hours, holidays or the time zone are not known', () {
       expect(_statusOf(_row(), _tuesday, special: null).open, isNull);
       expect(
@@ -504,6 +557,57 @@ void main() {
       await tap(tester, 'stations-refresh');
       expect(find.text('Tema Road'), findsOneWidget);
       expect(find.byKey(const ValueKey('stations-stale')), findsOneWidget);
+      expect(find.textContaining('Open now'), findsNothing);
+      expect(find.text('Hours today: 06:00 to 22:00'), findsOneWidget);
+
+      server.answer = (_) => _ok([_publicRow()]);
+      await tap(tester, 'stations-refresh');
+      expect(find.text('Open now, closes 22:00'), findsOneWidget);
+    });
+
+    testWidgets('open turns to closed while the screen stays up', (
+      tester,
+    ) async {
+      var now = DateTime.utc(2026, 12, 22, 21, 59);
+      await show(
+        tester,
+        _Server((_) => _ok([_publicRow()])),
+        FuelStationSection(
+          access: _access({'shifts.view'}),
+          tone: WorkTone.of(null),
+          clock: () => now,
+        ),
+      );
+      expect(find.text('Open now, closes 22:00'), findsOneWidget);
+      now = DateTime.utc(2026, 12, 22, 22);
+      await tester.pump(const Duration(seconds: 30));
+      expect(find.text('Closed now'), findsOneWidget);
+    });
+
+    testWidgets('coming back to the app reads the hours again', (tester) async {
+      final server = _Server((_) => _ok([_publicRow()]));
+      await show(tester, server, station({'shifts.view'}));
+      expect(find.text('Open now, closes 22:00'), findsOneWidget);
+      server.answer = (_) => _ok([
+        _publicRow(
+          special: [
+            {'date': '2026-12-22', 'isClosed': true},
+          ],
+        ),
+      ]);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await settle(tester);
+      expect(server.requests, hasLength(2));
+      expect(find.text('Closed today'), findsOneWidget);
     });
 
     testWidgets('a new workplace never shows the old one\'s station', (

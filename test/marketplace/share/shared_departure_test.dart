@@ -1,3 +1,4 @@
+import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:azaman/marketplace/share/shared_departure.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/marketplace/share/marketplace_share.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 class _Ride extends MarketplaceBookingService {
   String status = 'SCHEDULED';
   int reads = 0;
+  DateTime? departureAt;
   @override
   Future<TransitTrip?> getTrip(String tripId) async {
     reads++;
@@ -26,7 +28,7 @@ class _Ride extends MarketplaceBookingService {
       routeName: 'Express',
       origin: 'Accra',
       destination: 'Kumasi',
-      departureAt: DateTime.now().add(const Duration(days: 2)),
+      departureAt: departureAt ?? DateTime.now().add(const Duration(days: 2)),
       fareUsdc: 9,
       availableSeats: 1,
       status: TripStatus.scheduled,
@@ -165,6 +167,50 @@ void main() {
       expect(card('SCHEDULED', hours: -1), isNull);
       PendingDeepLink.hold(Uri.parse(share.link));
       expect(PendingDeepLink.take(), '/ride/trip-1');
+    },
+  );
+
+  testWidgets(
+    'the trip page names the same Ghana time as the next departure, read again '
+    'on every opening',
+    (t) async {
+      // Only a departure still to come opens, so the year follows the clock.
+      final year = DateTime.now().toUtc().year + 1;
+      final service = _Ride();
+      final container = ProviderContainer(
+        overrides: [
+          marketplaceBookingServiceProvider.overrideWithValue(service),
+          seat3dCatalogueProvider.overrideWith(
+            (ref) async => Seat3dCatalogue.empty,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Either side of midnight: the operator moved it between two openings.
+      for (final (at, words) in [
+        (DateTime.utc(year, 12, 26, 23, 30), '26 Dec, 23:30 Ghana time'),
+        (DateTime.utc(year, 12, 27, 0, 15), '27 Dec, 00:15 Ghana time'),
+      ]) {
+        // The app holds trip times in the phone's own zone.
+        service.departureAt = at.toLocal();
+        await t.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const MaterialApp(home: SharedDeparture(tripId: 'trip-1')),
+          ),
+        );
+        for (int i = 0; i < 6; i++) {
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        expect(find.textContaining(words), findsOneWidget);
+        expect(
+          find.textContaining(rideGhanaTimeText(service.departureAt!)),
+          findsOneWidget,
+        );
+        await t.pumpWidget(const SizedBox());
+      }
+      expect(service.reads, 2);
     },
   );
 
