@@ -143,6 +143,33 @@ class TillCart extends StateNotifier<TillCartState> {
 final tillCartProvider = StateNotifierProvider.autoDispose
     .family<TillCart, TillCartState, String?>((ref, workplaceId) => TillCart());
 
+/// All applicable lines on the till's settlement response. The service rounds
+/// each line to eight decimal places, then to pesewas, both half up.
+int? tillTaxPesewas(int subtotal, Object? rules) {
+  if (subtotal < 0 || rules is! List) return null;
+  var total = BigInt.zero;
+  for (final rule in rules) {
+    if (rule is! Map || rule['value'] is! String) return null;
+    final m = RegExp(
+      r'^(\d{1,16})(?:\.(\d{1,8}))?$',
+    ).firstMatch(rule['value'] as String);
+    if (m == null) return null;
+    final value = BigInt.parse(m[1]! + (m[2] ?? '').padRight(8, '0'));
+    final scaled = switch (rule['type']) {
+      'FLAT' => value,
+      'PERCENTAGE' =>
+        (BigInt.from(subtotal) * value + BigInt.from(5000)) ~/
+            BigInt.from(10000),
+      _ => null,
+    };
+    if (scaled == null) return null;
+    total += (scaled + BigInt.from(500000)) ~/ BigInt.from(1000000);
+  }
+  if (total + BigInt.from(subtotal) > BigInt.from(9007199254740991))
+    return null;
+  return total.toInt();
+}
+
 class TillReceipt {
   const TillReceipt({
     required this.orderRef,
@@ -150,6 +177,7 @@ class TillReceipt {
     required this.method,
     required this.lines,
     this.cashGiven,
+    this.tax,
     this.change,
   });
   final String orderRef;
@@ -157,6 +185,7 @@ class TillReceipt {
   final String method;
   final List<TillLine> lines;
   final int? cashGiven;
+  final int? tax;
   final int? change;
 }
 
@@ -391,18 +420,23 @@ class TillService {
     ];
   }
 
-  Future<bool> canRecordCash() async {
+  Future<({bool available, int? tax})> cashTerms(int subtotal) async {
     final res = await _api.get(
-      '/business-os/pos/settlement',
+      '/business-os/pos/settlement?includeTax=1',
       headers: _headers,
     );
     final data = _map(res.body);
     final methods = data['methods'];
-    return data['success'] == true &&
+    final available =
+        data['success'] == true &&
         data['available'] == true &&
         data['currency'] == 'GHS' &&
         methods is List &&
         methods.contains('CASH');
+    return (
+      available: available,
+      tax: available ? tillTaxPesewas(subtotal, data['taxRules']) : null,
+    );
   }
 
   /// A barcode or SKU. Returns the product id, or null when none matches.
@@ -535,6 +569,7 @@ class TillService {
       method: 'CASH',
       lines: lines,
       cashGiven: total + change,
+      tax: pesewasOf(b['computedTax']?.toString()),
       change: change,
     );
   }

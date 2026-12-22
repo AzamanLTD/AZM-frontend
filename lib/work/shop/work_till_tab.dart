@@ -497,30 +497,13 @@ class _Basket extends ConsumerWidget {
                   ],
                 ),
               ],
-              if (!cart.isEmpty) ...[
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Discount (staff)',
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                    Text('—', style: TextStyle(color: colors.textSecondary)),
-                  ],
-                ),
-              ],
             ],
           ),
         ),
         const SizedBox(height: 12),
         WorkButton(
           key: const ValueKey('till-charge'),
-          label: cart.isEmpty ? 'Charge' : 'Charge ${ghsText(cart.pesewas)}',
+          label: cart.isEmpty ? 'Charge' : 'Review payment',
           tone: tone,
           onTap: cart.isEmpty ? null : onCharge,
         ),
@@ -554,7 +537,8 @@ class _TenderSheet extends ConsumerStatefulWidget {
 }
 
 class _TenderSheetState extends ConsumerState<_TenderSheet> {
-  late Future<bool> _cashAvailable = widget.service.canRecordCash();
+  late Future<({bool available, int? tax})> _cashAvailable = widget.service
+      .cashTerms(widget.cart.pesewas);
   _Stage _stage = _Stage.choose;
   final _given = TextEditingController();
   final _phone = TextEditingController();
@@ -565,7 +549,10 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
   Timer? _timer;
 
   late final String _saleKey = widget.cart.saleKey;
-  late final int _total = widget.cart.pesewas;
+  int? _tax;
+  int get _total =>
+      _receipt?.pesewas ??
+      (widget.cart.pesewas + (_stage == _Stage.cash ? _tax ?? 0 : 0));
 
   @override
   void dispose() {
@@ -578,13 +565,21 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
   int? get _givenPesewas {
     final t = _given.text.trim();
     if (t.isEmpty) return null;
-    final d = double.tryParse(t);
-    return d == null || d < 0 ? null : (d * 100).round();
+    final match = RegExp(r'^(\d{1,12})(?:\.(\d{0,2}))?$').firstMatch(t);
+    return match == null
+        ? null
+        : int.parse(match[1]! + (match[2] ?? '').padRight(2, '0'));
   }
 
   Future<void> _cash() async {
     final given = _givenPesewas;
-    if (given == null || given < _total) {
+    if (given == null) {
+      setState(
+        () => _problem = 'Enter cash in cedis with up to two decimal places.',
+      );
+      return;
+    }
+    if (given < _total) {
       setState(() => _problem = 'The cash given is less than the total.');
       return;
     }
@@ -771,13 +766,13 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
     switch (_stage) {
       case _Stage.choose:
         if (!widget.demo) {
-          body = FutureBuilder<bool>(
+          body = FutureBuilder<({bool available, int? tax})>(
             future: _cashAvailable,
             builder: (context, state) {
               if (state.connectionState != ConnectionState.done) {
                 return const Text('Checking this till...');
               }
-              if (state.data != true) {
+              if (state.data?.available != true) {
                 return Column(
                   children: [
                     Text(
@@ -787,7 +782,9 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
                     ),
                     TextButton(
                       onPressed: () => setState(() {
-                        _cashAvailable = widget.service.canRecordCash();
+                        _cashAvailable = widget.service.cashTerms(
+                          widget.cart.pesewas,
+                        );
                       }),
                       child: const Text('Check again'),
                     ),
@@ -804,6 +801,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
                         'Cash',
                         () => setState(() {
                           _problem = null;
+                          _tax = state.data!.tax;
                           _stage = _Stage.cash;
                         }),
                       ),
@@ -857,13 +855,22 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
         final given = _givenPesewas;
         final change = given == null ? null : given - _total;
         final chips = <(String, int)>[
-          ('Exact', _total),
+          if (widget.demo || _tax != null) ('Exact', _total),
           for (final n in const [10, 20, 50, 100, 200])
             if (n * 100 > _total) ('GH₵ $n', n * 100),
         ].take(4).toList();
         body = Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (!widget.demo)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  _tax == null
+                      ? 'Tax is unknown. The amount and change shown are before tax. Check the final change on the receipt.'
+                      : 'Subtotal ${ghsText(widget.cart.pesewas)} plus tax ${ghsText(_tax)}. The receipt confirms the final amount.',
+                ),
+              ),
             TextField(
               key: const ValueKey('cash-given'),
               controller: _given,
@@ -1125,6 +1132,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
                       ),
                     ],
                   ),
+                  if (r.tax != null) Text('Includes tax of ${ghsText(r.tax)}'),
                   if (r.cashGiven != null) ...[
                     const SizedBox(height: 4),
                     Text(
@@ -1151,8 +1159,13 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
     }
 
     final title = switch (_stage) {
-      _Stage.choose => 'Amount due',
-      _Stage.cash => 'Cash',
+      _Stage.choose => widget.demo ? 'Amount due' : 'Subtotal before tax',
+      _Stage.cash =>
+        widget.demo
+            ? 'Cash'
+            : _tax == null
+            ? 'Cash before tax'
+            : 'Estimated total with tax',
       _Stage.phone => 'Mobile Money',
       _Stage.waiting => 'Amount due',
       _Stage.receipt => 'Sale complete',
