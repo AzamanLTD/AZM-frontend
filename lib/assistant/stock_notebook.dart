@@ -83,6 +83,26 @@ class _StockNotebookState extends State<StockNotebook> {
       widget.authorized() &&
       ModalRoute.of(context)?.isCurrent == true;
 
+  /// Counts belong to the shop they were checked at. The fields are left
+  /// alone: they cannot be cleared while the page is being built.
+  @override
+  void didUpdateWidget(StockNotebook old) {
+    super.didUpdateWidget(old);
+    if (identical(old.service, widget.service)) return;
+    request = null;
+    choices = [];
+    drafts.clear();
+    saved.clear();
+    busy = false;
+    notice = 'Your workplace or access changed. Check stock again.';
+  }
+
+  bool blocked() {
+    if (allowed) return false;
+    if (mounted) setState(() => notice = 'Check access and try again.');
+    return true;
+  }
+
   @override
   void dispose() {
     input.dispose();
@@ -98,7 +118,7 @@ class _StockNotebookState extends State<StockNotebook> {
   }
 
   Future<void> lookup() async {
-    if (busy || !allowed) return;
+    if (busy || blocked()) return;
     final parsed = parseStockRequest(input.text);
     setState(() {
       reset();
@@ -113,14 +133,13 @@ class _StockNotebookState extends State<StockNotebook> {
       }
     });
     if (parsed == null || parsed.count == null) return;
+    final service = widget.service;
+    bool stale() => !mounted || !identical(service, widget.service);
     try {
-      final items = await widget.service.lowStock().timeout(
+      final items = await service.lowStock().timeout(
         const Duration(seconds: 10),
       );
-      if (!allowed) {
-        if (mounted) setState(() => notice = 'Check access and try again.');
-        return;
-      }
+      if (stale() || blocked()) return;
       setState(() {
         request = parsed;
         choices = items.where((p) => StockReview.matches(parsed, p)).toList();
@@ -132,17 +151,22 @@ class _StockNotebookState extends State<StockNotebook> {
             ? 'No exact match. Check the full product name and SKU below. Exclude reserved units.'
             : 'Choose the item you counted. Exclude stock set aside for orders.';
       });
-    } catch (_) {
-      if (mounted) {
-        setState(() => notice = 'Could not check stock. Try again online.');
-      }
+    } catch (error) {
+      if (stale()) return;
+      setState(
+        () => notice = switch (error) {
+          ApiException(statusCode: 403) =>
+            'Access refused. Ask a stock manager.',
+          _ => 'Could not check stock. Try again online.',
+        },
+      );
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (!stale()) setState(() => busy = false);
     }
   }
 
   void stage(StockItem item) {
-    if (busy || !allowed || request == null) return;
+    if (busy || request == null || blocked()) return;
     if (request!.unit != null &&
         !RegExp(r'^[1-9][0-9]{0,6}$').hasMatch(units.text)) {
       setState(
@@ -175,7 +199,7 @@ class _StockNotebookState extends State<StockNotebook> {
   }
 
   Future<void> save(StockReview review) async {
-    if (busy || !allowed || drafts[review.item.id] != review) return;
+    if (busy || drafts[review.item.id] != review || blocked()) return;
     FocusScope.of(context).unfocus();
     setState(() {
       busy = true;
@@ -183,15 +207,18 @@ class _StockNotebookState extends State<StockNotebook> {
       notice = 'Saving count…';
     });
     final refresh = widget.refresh;
+    final service = widget.service;
+    // An answer for a shop no longer shown is never listed under this one.
+    bool stale() => !mounted || !identical(service, widget.service);
     try {
-      final result = await review.confirm(widget.service);
-      if (!mounted) return;
+      final result = await review.confirm(service);
+      if (stale()) return;
       setState(() {
         saved.add('${review.item.name} · ${result.stock} saved');
         notice = 'Count confirmed by the shop.';
       });
     } catch (error) {
-      if (!mounted) return;
+      if (stale()) return;
       setState(() {
         notice = switch (error) {
           ApiException(statusCode: 409) =>
@@ -204,7 +231,7 @@ class _StockNotebookState extends State<StockNotebook> {
         };
       });
     } finally {
-      if (mounted) {
+      if (!stale()) {
         setState(() {
           drafts.remove(review.item.id);
           busy = false;

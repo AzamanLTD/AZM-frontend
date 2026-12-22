@@ -287,14 +287,17 @@ class _RoomFinishSheetState extends ConsumerState<_RoomFinishSheet> {
       return _answer('Type what you finished.');
     }
     setState(() => _busy = true);
-    final service = ref.read(hotelStaffServiceProvider);
+    final job = RoomJob.of(context, may: (a) => a.canKeepRooms);
+    final route = ModalRoute.of(context);
     try {
-      final rooms = await service.myRooms();
-      if (!mounted) return;
+      final rooms = await job.service.myRooms();
+      // Closed while it was reading: a pop now would close the page below.
+      if (!mounted || route?.isActive == false) return;
       // The service belongs to one workplace; another one's tasks are no use.
-      if (!identical(service, ref.read(hotelStaffServiceProvider))) {
-        return _answer('Your workplace changed. Please try again.');
-      }
+      final changed = job.changed;
+      if (changed != null) return _answer('$changed Please try again.');
+      // Something opened over the sheet: open nothing on top of it.
+      if (route?.isCurrent == false) return _answer(null);
       if (pickedId != null) {
         final task = rooms.mine
             .where((t) => t.id == pickedId && t.mine && t.underWay)

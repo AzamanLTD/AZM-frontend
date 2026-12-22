@@ -12,7 +12,9 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -21,6 +23,74 @@ import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 /// The server's own words when it gave some, else [fallback].
 String staffSaid(Object e, String fallback) =>
     e is ApiException && e.message.isNotEmpty ? e.message : fallback;
+
+/// The workplace and rights a room action was opened under. A sheet keeps it,
+/// so what it sends goes to the hotel whose room it names, or nowhere.
+class RoomJob {
+  RoomJob._(this._scope, this.service, this._access, this._may);
+
+  /// [may] is the right the action needs.
+  factory RoomJob.of(
+    BuildContext context, {
+    required bool Function(StaffAccess) may,
+  }) {
+    final scope = ProviderScope.containerOf(context, listen: false);
+    final service = scope.read(hotelStaffServiceProvider);
+    final access = scope.exists(staffAccessProvider)
+        ? scope.read(staffAccessProvider).asData?.value
+        : null;
+    final id = service.workplaceId;
+    // Rights at another business say nothing here, as when an owner opens
+    // their own hotel while a different job is selected.
+    final applies = access != null && (id == null || access.business.id == id);
+    return RoomJob._(scope, service, applies ? access : null, may);
+  }
+
+  final ProviderContainer _scope;
+  final HotelStaffService service;
+  final StaffAccess? _access;
+  final bool Function(StaffAccess) _may;
+
+  /// What changed since, in words; null when nothing is known to have. Rights
+  /// that are loading or failed to load are unknown, and the server decides.
+  String? get changed {
+    if (!identical(service, _scope.read(hotelStaffServiceProvider))) {
+      return 'Your workplace changed.';
+    }
+    final before = _access;
+    if (before == null ||
+        !_may(before) ||
+        !_scope.exists(staffAccessProvider)) {
+      return null;
+    }
+    final answer = _scope.read(staffAccessProvider).asData;
+    if (answer == null) return null;
+    final now = answer.value;
+    if (now != null && now.business.id != before.business.id) {
+      return 'Your workplace changed.';
+    }
+    return now == null || !_may(now) ? 'Your access changed.' : null;
+  }
+
+  /// Reads the lists again, unless they now belong to another workplace.
+  void reload() {
+    if (!identical(service, _scope.read(hotelStaffServiceProvider))) return;
+    _scope.invalidate(frontDeskDayProvider);
+    _scope.invalidate(myRoomsProvider);
+  }
+}
+
+/// Closes the sheet at [context] and nothing else. While a sheet slides away it
+/// is still mounted, and a plain pop would close the page under it.
+void closeStaffSheet<T>(BuildContext context, T result) {
+  final route = ModalRoute.of(context);
+  if (route == null || !route.isActive) return;
+  if (route.isCurrent) {
+    route.navigator!.pop(result);
+  } else {
+    route.navigator!.removeRoute(route, result);
+  }
+}
 
 /// Takes a photo with the camera; null when the person backs out. A provider
 /// so tests can hand over a file without a camera.
@@ -185,6 +255,11 @@ class StaffEmpty extends StatelessWidget {
 /// housekeeping board. Returns true when it was sent.
 Future<bool> showRoomProblemSheet(BuildContext context, StaffRoom room) async {
   final scope = ProviderScope.containerOf(context, listen: false);
+  // The server takes a report from housekeeping or the front desk.
+  final job = RoomJob.of(
+    context,
+    may: (a) => a.canKeepRooms || a.canRunFrontDesk,
+  );
   final sent = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
@@ -193,7 +268,7 @@ Future<bool> showRoomProblemSheet(BuildContext context, StaffRoom room) async {
     ),
     builder: (_) => UncontrolledProviderScope(
       container: scope,
-      child: _ProblemSheet(room: room),
+      child: _ProblemSheet(room: room, job: job),
     ),
   );
   if (sent == true && context.mounted) {
@@ -203,8 +278,9 @@ Future<bool> showRoomProblemSheet(BuildContext context, StaffRoom room) async {
 }
 
 class _ProblemSheet extends ConsumerStatefulWidget {
-  const _ProblemSheet({required this.room});
+  const _ProblemSheet({required this.room, required this.job});
   final StaffRoom room;
+  final RoomJob job;
 
   @override
   ConsumerState<_ProblemSheet> createState() => _ProblemSheetState();
@@ -232,6 +308,7 @@ class _ProblemSheetState extends ConsumerState<_ProblemSheet> {
   }
 
   Future<void> _send() async {
+    if (_busy) return;
     final words = _note.text.trim();
     if (words.isEmpty) {
       setState(() => _error = 'Say what is wrong.');
@@ -241,12 +318,31 @@ class _ProblemSheetState extends ConsumerState<_ProblemSheet> {
       _busy = true;
       _error = null;
     });
-    final service = ref.read(hotelStaffServiceProvider);
+    final job = widget.job;
+    final route = ModalRoute.of(context);
+    bool ready() {
+      // Closing the sheet before anything was sent cancels it.
+      if (!mounted || route?.isActive == false) return false;
+      final changed = job.changed;
+      if (changed == null) return true;
+      setState(() {
+        _busy = false;
+        _error = '$changed Reopen the room to report this.';
+      });
+      return false;
+    }
+
+    if (!ready()) return;
     try {
       String? url;
-      if (_photo != null) url = await service.uploadPhoto(_photo!);
-      await service.reportProblem(widget.room.id, note: words, photoUrl: url);
-      if (mounted) Navigator.of(context).pop(true);
+      if (_photo != null) url = await job.service.uploadPhoto(_photo!);
+      if (!ready()) return;
+      await job.service.reportProblem(
+        widget.room.id,
+        note: words,
+        photoUrl: url,
+      );
+      if (mounted) closeStaffSheet(context, true);
     } catch (e) {
       if (mounted) {
         setState(() {
