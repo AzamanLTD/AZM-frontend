@@ -230,6 +230,8 @@ class ContextualNavBand extends ConsumerStatefulWidget {
       !keyboardOpen &&
       appShellBus.engaged &&
       tracker.depth >= 1 &&
+      // Work has its own tab bar and back control, even on a router push.
+      tracker.routeNames.lastOrNull != AzRouteNames.workerHub &&
       topRouteObserver.topRouteIsRouterPage;
 
   /// The band's full height from the bottom edge of the screen, including the
