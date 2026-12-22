@@ -575,6 +575,10 @@ void main() {
       await pump(tester, 'drop');
       expect(item('bag'), findsOneWidget);
       expect(find.text('NO. 05'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('shop-drop-all'))).dy,
+        tester.getTopLeft(find.byKey(const Key('shop-drop-available'))).dy,
+      );
       await tap(tester, find.byKey(const Key('shop-drop-available')));
       expect(item('bag'), findsNothing);
       expect(item('denim'), findsOneWidget);

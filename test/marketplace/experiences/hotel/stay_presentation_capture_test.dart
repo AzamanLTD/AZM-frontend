@@ -221,6 +221,15 @@ Future<void> _shot(
     );
     await settle();
   }
+  // Pumping simulated frames cannot finish the engine's asset decoding.
+  // Resolve each visible illustration before recording the room tiles.
+  for (final element in find.byType(Image).evaluate().toList()) {
+    final provider = (element.widget as Image).image;
+    if (provider is AssetImage) {
+      await tester.runAsync(() => precacheImage(provider, element));
+    }
+  }
+  await tester.pump();
   final boundary = tester.renderObject<RenderRepaintBoundary>(
     find.byKey(const Key('capture-root')),
   );

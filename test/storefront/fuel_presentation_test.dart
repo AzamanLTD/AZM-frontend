@@ -188,6 +188,10 @@ void main() {
           heading: template == 'station' ? 'editorial' : 'clean',
           label: template == 'station' ? 'category' : 'numbered',
         );
+        // Use a phone viewport for evidence, keeping the taller test surface
+        // for interaction checks that need to reach every station.
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        await tester.pumpAndSettle();
         final boundary = tester.renderObject<RenderRepaintBoundary>(
           find
               .ancestor(

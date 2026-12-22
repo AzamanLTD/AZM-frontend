@@ -1345,22 +1345,27 @@ class _DropState extends State<_Drop> {
                   'More from the collection',
                   s.title(s.sans(18, weight: FontWeight.w900, spacing: -0.4)),
                 ),
-                if (filters) ...[
-                  _Pill(
-                    s,
-                    'All ${rest.length}',
-                    key: const Key('shop-drop-all'),
-                    selected: !_availableOnly,
-                    onTap: () => setState(() => _availableOnly = false),
+                if (filters)
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      _Pill(
+                        s,
+                        'All ${rest.length}',
+                        key: const Key('shop-drop-all'),
+                        selected: !_availableOnly,
+                        onTap: () => setState(() => _availableOnly = false),
+                      ),
+                      _Pill(
+                        s,
+                        'Available ${available.length}',
+                        key: const Key('shop-drop-available'),
+                        selected: _availableOnly,
+                        onTap: () => setState(() => _availableOnly = true),
+                      ),
+                    ],
                   ),
-                  _Pill(
-                    s,
-                    'Available ${available.length}',
-                    key: const Key('shop-drop-available'),
-                    selected: _availableOnly,
-                    onTap: () => setState(() => _availableOnly = true),
-                  ),
-                ],
               ],
             ),
           ),
