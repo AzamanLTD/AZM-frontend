@@ -49,14 +49,8 @@ final rideDeparturesProvider = FutureProvider.autoDispose
 /// always starts today).
 final rideDaysProvider = FutureProvider.autoDispose
     .family<List<RideDay>, RideQuery>((ref, query) {
-      final today = DateTime.now();
-      return ref
-          .watch(rideServiceProvider)
-          .days(
-            query,
-            start: DateTime(today.year, today.month, today.day),
-            days: 14,
-          );
+      final today = rideToday(DateTime.now());
+      return ref.watch(rideServiceProvider).days(query, start: today, days: 14);
     });
 
 /// Towns for the pickers.
@@ -455,7 +449,7 @@ class RideDepartureRow extends StatelessWidget {
     ];
 
     final label = [
-      'Leaves ${rideClock(d.departureAt)}',
+      'Leaves ${rideClock(d.departureAt)} Ghana time',
       if (d.arrivalAt != null) 'arrives ${rideClock(d.arrivalAt!)}',
       ?duration,
       '${d.origin} to ${d.destination}',
@@ -969,7 +963,7 @@ class _RideDepartureCrateState extends State<RideDepartureCrate> {
           clearOnSelect: false,
           isSelectable: (d) => d.bookable,
           semanticLabelOf: (d) =>
-              'Leaves ${rideClock(d.departureAt)}'
+              'Leaves ${rideClock(d.departureAt)} Ghana time'
               '${d.seats.soldOut ? ', sold out' : ''}',
           onFocusChanged: (i, _) => setState(() => _focused = i),
           onSelected: (_, d) => widget.onOpen(d),
@@ -1324,7 +1318,7 @@ class _RideStoreBoardState extends ConsumerState<RideStoreBoard> {
   @override
   void initState() {
     super.initState();
-    final now = widget.initialDay ?? DateTime.now();
+    final now = widget.initialDay ?? rideToday(DateTime.now());
     _query = RideQuery(
       day: DateTime(now.year, now.month, now.day),
       businessProfileId: widget.businessProfileId,

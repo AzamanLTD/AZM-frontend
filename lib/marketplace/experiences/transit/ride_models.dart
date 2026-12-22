@@ -291,8 +291,14 @@ String? rideDurationText(int? mins) {
   return m == 0 ? '${h}h' : '${h}h ${m}m';
 }
 
-/// "06:00" in the phone's own time.
+/// Ghana service dates use UTC even when the passenger is abroad.
+DateTime rideToday(DateTime instant) {
+  final g = instant.toUtc();
+  return DateTime.utc(g.year, g.month, g.day);
+}
+
+/// "06:00" on the Ghana timetable.
 String rideClock(DateTime t) {
-  final l = t.toLocal();
+  final l = t.toUtc();
   return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
 }
