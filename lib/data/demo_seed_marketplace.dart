@@ -1440,6 +1440,10 @@ class DemoMarketplaceSeed {
       ..._transitProducts('transit-002'),
       ..._retailShelf('retail-001'),
       ..._retailShelf('retail-002'),
+      // Dishes too, so a dish shared into a chat opens its preview.
+      for (final bizId in const [restaurantBizId, restaurant2BizId])
+        for (final section in publicMenu(bizId)['sections'] as List)
+          ...(section['products'] as List).cast<Map<String, dynamic>>(),
     ];
     final match = catalogue
         .where((p) => p['id'] == productId)
