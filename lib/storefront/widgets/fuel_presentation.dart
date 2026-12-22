@@ -50,13 +50,12 @@ class _FuelPresentationState extends State<FuelPresentation> {
             _ => 'Service stations',
           };
     final text = Theme.of(context).textTheme;
-    String areaOf(StationDetails s) =>
-        [s.place.city, s.place.region]
-            .whereType<String>()
-            .map((s) => s.trim())
-            .where((s) => s.isNotEmpty)
-            .firstOrNull ??
-        'Other locations';
+    String? recordedArea(StationDetails s) => [s.place.city, s.place.region]
+        .whereType<String>()
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .firstOrNull;
+    String areaOf(StationDetails s) => recordedArea(s) ?? 'Other locations';
     String name(StationDetails s) =>
         s.place.label.trim().isEmpty ? 'Station' : s.place.label;
     final areas = stations.map(areaOf).toSet();
@@ -73,11 +72,11 @@ class _FuelPresentationState extends State<FuelPresentation> {
           onPressed: press,
           child: Text(label),
         );
-    Widget label(int index, Color ink) => Align(
+    Widget label(StationDetails station, int index, Color ink) => Align(
       alignment: AlignmentDirectional.centerStart,
       child: storeLabel(
         styling: p.styling,
-        category: 'Station',
+        category: recordedArea(station) ?? '',
         index: index,
         ink: ink,
       ),
@@ -118,7 +117,7 @@ class _FuelPresentationState extends State<FuelPresentation> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            label(index, foreground),
+            label(s, index, foreground),
             ...switch (p.styling?.price) {
               'aligned' => [
                 Wrap(
@@ -219,11 +218,14 @@ class _FuelPresentationState extends State<FuelPresentation> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      label(i, Theme.of(context).colorScheme.onSurface),
+                      label(s, i, Theme.of(context).colorScheme.onSurface),
                       Text(name(s)),
                     ],
                   ),
-                  subtitle: Text(areaOf(s)),
+                  subtitle:
+                      p.styling?.label == 'category' && recordedArea(s) != null
+                      ? null
+                      : Text(areaOf(s)),
                   onTap: () => setState(() => selected = s.place.id),
                 ),
           ] else if (p.template == 'finder') ...[

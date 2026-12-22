@@ -157,7 +157,7 @@ void main() {
           scale: 2,
         );
         expect(tester.takeException(), isNull, reason: '$price $label');
-        expect(inOsu(label == 'numbered' ? '01' : 'Station'), findsOneWidget);
+        expect(inOsu(label == 'numbered' ? '01' : 'Accra'), findsOneWidget);
       }
     });
 
