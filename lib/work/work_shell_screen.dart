@@ -13,6 +13,8 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/config.dart';
+import 'package:azaman/work/eat/floor_attention.dart';
 import 'package:azaman/work/eat/service_scene.dart';
 import 'team_chat.dart';
 import 'package:azaman/screens/worker/worker_swaps_screen.dart';
@@ -232,6 +234,16 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     final floor = eat && showingFloor(access, ref);
     final restaurant = w.vertical.toLowerCase() == 'eat';
     final kitchen = eat && !floor && !takeaway;
+    // Table alerts: only for a confirmed shift at this restaurant, and only
+    // with the floor right there. The demo has no such feed.
+    final attending =
+        !AppConfig.demoMode &&
+        restaurant &&
+        access != null &&
+        access.canWaitTables &&
+        access.business.id == w.id &&
+        session.isOnShift &&
+        session.workplace?.id == w.id;
     final members = _tab == 2
         ? ref.watch(colleaguesProvider(w.id)).asData?.value
         : null;
@@ -457,6 +469,12 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                   ],
                 ),
               ),
+            ),
+            FloorAttentionBar(
+              workplaceId: w.id,
+              active: attending,
+              tone: tone,
+              gutter: gutter,
             ),
             Container(
               color: colors.background,

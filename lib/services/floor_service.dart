@@ -19,6 +19,71 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/workplace_headers.dart';
 
+/// Why a table wants someone from the floor.
+enum FloorAlertKind { arrival, bill, ready, order }
+
+class FloorAlert {
+  const FloorAlert({
+    required this.tabId,
+    required this.tableName,
+    required this.kind,
+    required this.mine,
+  });
+
+  final String tabId;
+
+  /// Null when the server has no table name for the tab.
+  final String? tableName;
+  final FloorAlertKind kind;
+  final bool mine;
+}
+
+/// GET /dine-in/floor/attention: the server picks the employee and the tables.
+class FloorAttention {
+  const FloorAttention({required this.onDuty, required this.alerts});
+
+  final bool onDuty;
+  final List<FloorAlert> alerts;
+
+  /// An answer that does not match the contract throws, so it is never read as
+  /// "nothing needs you". A kind this app does not know yet is left out.
+  factory FloorAttention.fromJson(Map<String, dynamic> json) {
+    const unreadable = FormatException('Table alerts could not be read.');
+    final onDuty = json['onDuty'];
+    final rows = json['alerts'];
+    if (json['success'] != true || onDuty is! bool || rows is! List) {
+      throw unreadable;
+    }
+    final alerts = <FloorAlert>[];
+    for (final row in rows) {
+      if (row is! Map) throw unreadable;
+      final tabId = row['tabId'];
+      final name = row['tableName'];
+      final kind = row['kind'];
+      final mine = row['mine'];
+      if (tabId is! String ||
+          tabId.isEmpty ||
+          name is! String? ||
+          kind is! String ||
+          mine is! bool) {
+        throw unreadable;
+      }
+      final known = switch (kind) {
+        'ARRIVAL' => FloorAlertKind.arrival,
+        'BILL' => FloorAlertKind.bill,
+        'READY' => FloorAlertKind.ready,
+        'ORDER' => FloorAlertKind.order,
+        _ => null,
+      };
+      if (known == null) continue;
+      alerts.add(
+        FloorAlert(tabId: tabId, tableName: name, kind: known, mine: mine),
+      );
+    }
+    return FloorAttention(onDuty: onDuty, alerts: alerts);
+  }
+}
+
 class FloorService {
   FloorService(this._api, {String? workplaceId})
     : _headers = workplaceHeaders(workplaceId);
@@ -36,6 +101,11 @@ class FloorService {
   Future<FloorSnapshot> floor() async {
     final res = await _api.get('/dine-in/floor', headers: _headers);
     return FloorSnapshot.fromJson(_map(_body(res.body)['floor']));
+  }
+
+  Future<FloorAttention> attention() async {
+    final res = await _api.get('/dine-in/floor/attention', headers: _headers);
+    return FloorAttention.fromJson(_body(res.body));
   }
 
   Future<FloorMenu> menu({String? locationId}) async {
