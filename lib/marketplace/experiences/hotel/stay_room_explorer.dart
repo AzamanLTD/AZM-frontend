@@ -8,6 +8,11 @@
 //   3. Tapping a door swings it open on that room: the hotel's photos (or a
 //      picture said to be an illustration), who it sleeps, the bed, the price.
 //
+// A property whose manager published "not by floor" in Experience Studio (flats,
+// villas, detached units) skips the building: its first place is shown at once,
+// with Previous, Next and a tile for every other one. Missing floor numbers
+// never switch the building off; only the manager's own choice does.
+//
 // Choosing dates or guests asks the server's stay quote and the windows change
 // from the ground floor up. Until the answer arrives no window is lit, and a
 // failed check says so: a room is never called free on a guess.
@@ -17,8 +22,8 @@
 // picked room to the existing booking flow. Prices are cedi only; a room with
 // no cedi rate says so.
 //
-// Tiers: Full tips the floor, swings the door and ripples the windows. Lite
-// grows and fades. Still (and reduced motion) goes straight to the end state.
+// Tiers: Full tips the floor, swings the door, ripples the windows and slides a
+// gallery place in. Lite grows and fades. Still (and reduced motion) goes straight to the end state.
 // Every step is a plain button with a spoken label; the one swipe (photos) has
 // buttons that do the same.
 // =============================================================================
@@ -36,6 +41,7 @@ import 'package:intl/intl.dart';
 
 import 'package:azaman/marketplace/experiences/hotel/stay_decision.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
+import 'package:azaman/marketplace/experiences/marketplace_experience_blueprint.dart';
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -50,6 +56,65 @@ import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/hotel_building_picker.dart'
     show HotelFloor, hotelFloors;
+
+// ── How the property is walked ─────────────────────────────────────────────
+
+enum StayLayout {
+  /// Floor by floor, door by door.
+  building('room'),
+
+  /// Straight to each place, with no floors to choose.
+  gallery('place');
+
+  const StayLayout(this.noun);
+
+  /// What one unit is called in a sentence.
+  final String noun;
+}
+
+/// The layout the manager published. Anything else (nothing published, not
+/// loaded, an unknown mode) is the building: a gap is never read as a choice.
+StayLayout stayLayoutFor(Map<String, dynamic>? experience) {
+  final mode = MarketplaceExperienceBlueprint.fromJson(
+    experience,
+    'HOSPITALITY',
+  ).navigationMode;
+  return mode == MarketplaceNavigationMode.contextual
+      ? StayLayout.gallery
+      : StayLayout.building;
+}
+
+/// "Ground floor", "Floor 2", or that the hotel has not said.
+String stayFloorLabel(HotelFloor f) =>
+    f.floor == null ? 'Floor not listed' : f.label;
+
+/// The short mark on a floor's plate.
+String stayFloorPlate(int? floor) => switch (floor) {
+  null => '—',
+  0 => 'G',
+  _ => '$floor',
+};
+
+/// What [room] is called: "Room 101" in a building. In the gallery it is the
+/// manager's own name ("Garden flat"), else the type with its number.
+String stayRoomName(HotelRoom room, StayLayout layout) {
+  final n = room.roomNumber.trim();
+  if (layout == StayLayout.building) return 'Room ${n.isEmpty ? '—' : n}';
+  if (n.isEmpty) return room.displayType;
+  final named = RegExp(r'\p{L}{3,}', unicode: true).hasMatch(n);
+  return named ? n : '${room.displayType} $n';
+}
+
+final _access = RegExp(
+  r'step.?free|wheelchair|accessib|\b(lift|elevator|ramp|grab (rail|bar)s?)\b',
+  caseSensitive: false,
+);
+
+/// The access facts the property listed for this room, in its own words.
+List<String> stayAccessFacts(HotelRoom room) => [
+  for (final a in room.amenities)
+    if (_access.hasMatch(a)) a.trim(),
+];
 
 // ── Room state ─────────────────────────────────────────────────────────────
 
@@ -184,7 +249,9 @@ class StayRoomExplorer extends ConsumerStatefulWidget {
     required this.onAboutType,
     this.business,
     this.initialRoomId,
+    this.layout = StayLayout.building,
   });
+  final StayLayout layout;
   final BusinessProfile? business;
   final String? initialRoomId;
   final String bizId;
@@ -211,6 +278,11 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer> {
   String? _roomId;
   int _top = 0;
   bool _allDoors = false;
+
+  /// The place on show in the gallery was taken off the list.
+  bool _gone = false;
+
+  bool get _isGallery => widget.layout == StayLayout.gallery;
 
   @override
   void initState() {
@@ -260,7 +332,11 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer> {
     if (old.rooms == widget.rooms) return;
     _floors = hotelFloors(widget.rooms);
     if (!_floors.any((f) => _idOf(f) == _openFloor)) _openFloor = null;
-    if (!widget.rooms.any((r) => r.id == _roomId)) _roomId = null;
+    // The gallery shows its first place unasked; keep that one too.
+    final looking = _roomId ?? (_isGallery ? old.rooms.firstOrNull?.id : null);
+    final listed = widget.rooms.any((r) => r.id == looking);
+    _gone = _isGallery && looking != null && !listed;
+    _roomId = listed ? looking : null;
     _top = _top.clamp(0, _maxTop);
   }
 
@@ -294,6 +370,7 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer> {
       if (id != _openFloor) _allDoors = false;
       _openFloor = id;
       _roomId = room.id;
+      _gone = false;
       if (_hasLift && (at < _top || at >= _top + _floorsShown)) {
         _top = at.clamp(0, _maxTop);
       }
@@ -390,9 +467,6 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer> {
       if (quoteKey != null) ref.invalidate(stayQuoteProvider(quoteKey));
     }
 
-    final shown = _hasLift
-        ? _floors.sublist(_top, _top + _floorsShown)
-        : _floors;
     return Column(
       key: const Key('stay-explorer'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -400,13 +474,15 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer> {
         Semantics(
           header: true,
           child: Text(
-            'Find your room',
+            _isGallery ? 'Choose your place' : 'Find your room',
             style: AzText.titleL.copyWith(color: colors.textPrimary),
           ),
         ),
         const SizedBox(height: AzSpace.xs),
         Text(
-          'Slide out a floor, then open a door to look inside.',
+          _isGallery
+              ? 'Look around each place, then add dates to see if it is free.'
+              : 'Choose a floor, then open a door to look inside.',
           style: AzText.body.copyWith(color: colors.textSecondary),
         ),
         const SizedBox(height: AzSpace.lg),
@@ -424,86 +500,186 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer> {
           lights: [for (final s in status.values) s.light],
           quote: quote,
           guests: guests,
+          noun: widget.layout.noun,
           colors: colors,
           onRetry: retry,
         ),
         const SizedBox(height: AzSpace.md),
-        // The parapet: the roof line above the top floor.
-        if (_top == 0)
-          Container(
-            height: 10,
-            margin: const EdgeInsets.symmetric(horizontal: 32),
-            decoration: const BoxDecoration(
-              color: _wallDeep,
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(AzRadius.sm),
-              ),
+        if (_isGallery)
+          _gallery(
+            status: status,
+            nights: decision.nights ?? 0,
+            quote: quote,
+            tier: tier,
+            retry: retry,
+          )
+        else
+          ..._building(
+            status: status,
+            dated: dated,
+            nights: decision.nights ?? 0,
+            quote: quote,
+            tier: tier,
+            retry: retry,
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _building({
+    required Map<String, StayRoomStatus> status,
+    required bool dated,
+    required int nights,
+    required AsyncValue<StayQuote>? quote,
+    required AzTier tier,
+    required VoidCallback retry,
+  }) {
+    final colors = widget.colors;
+    final shown = _hasLift
+        ? _floors.sublist(_top, _top + _floorsShown)
+        : _floors;
+    return [
+      // The parapet: the roof line above the top floor.
+      if (_top == 0)
+        Container(
+          height: 10,
+          margin: const EdgeInsets.symmetric(horizontal: 32),
+          decoration: const BoxDecoration(
+            color: _wallDeep,
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(AzRadius.sm),
             ),
           ),
-        Material(
-          key: const Key('stay-facade-floors'),
-          color: _wall,
-          borderRadius: AzRadius.brXl,
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_hasLift)
-                _LiftButton(
-                  key: const Key('stay-lift-up'),
-                  label: 'Higher floors',
-                  icon: HugeIconsStroke.arrowUp01,
-                  onTap: _top > 0 ? () => _lift(-_floorsShown) : null,
-                ),
-              for (var i = 0; i < shown.length; i++) ...[
-                if (i > 0)
-                  const ColoredBox(
-                    color: _wallDeep,
-                    child: SizedBox(height: 3),
-                  ),
-                _FloorBand(
-                  key: ValueKey('stay-floor-${_idOf(shown[i])}'),
-                  floor: shown[i],
-                  lights: [for (final r in shown[i].rooms) status[r.id]!.light],
-                  dated: dated,
-                  open: _idOf(shown[i]) == _openFloor,
-                  step: (shown.length - 1 - i) * 4,
+        ),
+      Material(
+        key: const Key('stay-facade-floors'),
+        color: _wall,
+        borderRadius: AzRadius.brXl,
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_hasLift)
+              _LiftButton(
+                key: const Key('stay-lift-up'),
+                label: 'Higher floors',
+                icon: HugeIconsStroke.arrowUp01,
+                onTap: _top > 0 ? () => _lift(-_floorsShown) : null,
+              ),
+            for (var i = 0; i < shown.length; i++) ...[
+              if (i > 0)
+                const ColoredBox(color: _wallDeep, child: SizedBox(height: 3)),
+              _FloorBand(
+                key: ValueKey('stay-floor-${_idOf(shown[i])}'),
+                floor: shown[i],
+                lights: [for (final r in shown[i].rooms) status[r.id]!.light],
+                dated: dated,
+                open: _idOf(shown[i]) == _openFloor,
+                selected: shown[i].rooms.indexWhere((r) => r.id == _roomId),
+                step: (shown.length - 1 - i) * 4,
+                tier: tier,
+                onTap: () => _toggleFloor(shown[i]),
+              ),
+              if (_idOf(shown[i]) == _openFloor)
+                _FloorDrawer(
+                  key: ValueKey('stay-drawer-${_idOf(shown[i])}'),
                   tier: tier,
-                  onTap: () => _toggleFloor(shown[i]),
-                ),
-                if (_idOf(shown[i]) == _openFloor)
-                  _FloorDrawer(
-                    key: ValueKey('stay-drawer-${_idOf(shown[i])}'),
+                  child: _corridor(
+                    floor: shown[i],
+                    status: status,
+                    nights: nights,
+                    quote: quote,
                     tier: tier,
-                    child: _corridor(
-                      floor: shown[i],
-                      status: status,
-                      nights: decision.nights ?? 0,
-                      quote: quote,
-                      tier: tier,
-                      retry: retry,
-                    ),
+                    retry: retry,
                   ),
-              ],
-              if (_hasLift)
-                _LiftButton(
-                  key: const Key('stay-lift-down'),
-                  label: 'Lower floors',
-                  icon: HugeIconsStroke.arrowDown01,
-                  onTap: _top < _maxTop ? () => _lift(_floorsShown) : null,
                 ),
             ],
-          ),
+            if (_hasLift)
+              _LiftButton(
+                key: const Key('stay-lift-down'),
+                label: 'Lower floors',
+                icon: HugeIconsStroke.arrowDown01,
+                onTap: _top < _maxTop ? () => _lift(_floorsShown) : null,
+              ),
+          ],
         ),
-        const SizedBox(height: AzSpace.md),
-        _Legend(dated: dated, colors: colors),
-        const SizedBox(height: AzSpace.sm),
-        Text(
-          'A diagram of the hotel\'s floors and room numbers, not a floor plan '
-          'to scale.',
-          style: AzText.bodyS.copyWith(color: colors.textSecondary),
+      ),
+      const SizedBox(height: AzSpace.md),
+      _Legend(dated: dated, colors: colors),
+      const SizedBox(height: AzSpace.sm),
+      Text(
+        '${dated ? '' : 'A lit window is open for booking; add dates to see if '
+                  'it is free. '}'
+        'A diagram of the hotel\'s floors and room numbers, not a floor plan '
+        'to scale.',
+        style: AzText.bodyS.copyWith(color: colors.textSecondary),
+      ),
+    ];
+  }
+
+  /// Every place in turn: the one on show, then a tile for each.
+  Widget _gallery({
+    required Map<String, StayRoomStatus> status,
+    required int nights,
+    required AsyncValue<StayQuote>? quote,
+    required AzTier tier,
+    required VoidCallback retry,
+  }) {
+    final colors = widget.colors;
+    final rooms = widget.rooms;
+    if (rooms.isEmpty) return const SizedBox.shrink();
+    final at = math.max(0, rooms.indexWhere((r) => r.id == _roomId));
+    final floor = rooms[at].floor;
+    return Material(
+      key: const Key('stay-gallery-places'),
+      color: colors.surface,
+      borderRadius: AzRadius.brXl,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_gone)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AzSpace.sm),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    'The place you were looking at is no longer listed.',
+                    key: const Key('stay-gallery-gone'),
+                    style: AzText.body.copyWith(color: colors.textPrimary),
+                  ),
+                ),
+              ),
+            _look(
+              rooms: rooms,
+              at: at,
+              position: '${at + 1} of ${rooms.length}',
+              floorLabel: floor == null
+                  ? null
+                  : HotelFloor(floor, const []).label,
+              status: status,
+              nights: nights,
+              quote: quote,
+              tier: tier,
+              retry: retry,
+            ),
+            if (rooms.length > 1) ...[
+              const SizedBox(height: AzSpace.lg),
+              Semantics(
+                header: true,
+                child: Text(
+                  'All ${rooms.length} places',
+                  style: AzText.title.copyWith(color: colors.textPrimary),
+                ),
+              ),
+              const SizedBox(height: AzSpace.sm),
+              ..._doors(rooms: rooms, at: at, status: status),
+            ],
+          ],
         ),
-      ],
+      ),
     );
   }
 
@@ -519,20 +695,6 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer> {
     final colors = widget.colors;
     final rooms = floor.rooms;
     final at = rooms.indexWhere((r) => r.id == _roomId);
-    final all = _allDoors || at >= _doorsShown || rooms.length <= _doorsShown;
-    final doors = all ? rooms : rooms.sublist(0, _doorsShown);
-    final room = at < 0 ? null : rooms[at];
-
-    // A room that cannot be had points to one of the same type that can.
-    final alternative = room == null || status[room.id]!.light.isLit
-        ? null
-        : widget.rooms
-              .where(
-                (r) =>
-                    r.displayType == room.displayType &&
-                    status[r.id]!.light.isLit,
-              )
-              .firstOrNull;
 
     return Material(
       color: colors.surface,
@@ -541,79 +703,135 @@ class _StayRoomExplorerState extends ConsumerState<StayRoomExplorer> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            LayoutBuilder(
-              builder: (context, box) {
-                final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
-                final columns = scale > 1.35 || box.maxWidth < 260
-                    ? 2
-                    : (box.maxWidth >= 440 ? 4 : 3);
-                const gap = 10.0;
-                final width = ((box.maxWidth - gap * (columns - 1)) / columns)
-                    .floorToDouble();
-                return Wrap(
-                  spacing: gap,
-                  runSpacing: gap,
-                  children: [
-                    for (final r in doors)
-                      SizedBox(
-                        width: width,
-                        child: _Door(
-                          key: ValueKey('stay-door-${r.id}'),
-                          room: r,
-                          status: status[r.id]!,
-                          selected: r.id == _roomId,
-                          colors: colors,
-                          onTap: () => _lookIn(r),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-            if (!all)
-              TextButton(
-                key: const Key('stay-doors-all'),
-                style: TextButton.styleFrom(
-                  foregroundColor: colors.textPrimary,
-                  minimumSize: const Size(48, 48),
-                ),
-                onPressed: () => setState(() => _allDoors = true),
-                child: Text('Show all ${rooms.length} rooms'),
-              ),
-            if (room != null) ...[
+            ..._doors(rooms: rooms, at: at, status: status),
+            if (at >= 0) ...[
               const SizedBox(height: AzSpace.lg),
-              KeyedSubtree(
-                key: _roomKey,
-                child: _RoomView(
-                  share: _share(room),
-                  key: ValueKey('stay-look-${room.id}'),
-                  room: room,
-                  floorLabel: floor.label,
-                  status: status[room.id]!,
-                  quote: quote?.valueOrNull?.rooms[room.id],
-                  nights: nights,
-                  tier: tier,
-                  colors: colors,
-                  onPrevious: at > 0
-                      ? () => _lookIn(rooms[at - 1], reveal: false)
-                      : null,
-                  onNext: at < rooms.length - 1
-                      ? () => _lookIn(rooms[at + 1], reveal: false)
-                      : null,
-                  onDates: _pickDates,
-                  onRetry: retry,
-                  onContinue: () => widget.onContinue(room),
-                  alternative: alternative,
-                  onAlternative: _lookIn,
-                  onAboutType: () => widget.onAboutType(
-                    hotelRoomTypes(
-                      widget.rooms,
-                    ).firstWhere((t) => t.type == room.displayType),
-                  ),
-                ),
+              _look(
+                rooms: rooms,
+                at: at,
+                position: floor.floor == null
+                    ? '${at + 1} of ${rooms.length}, floor not listed'
+                    : '${at + 1} of ${rooms.length} on this floor',
+                floorLabel: stayFloorLabel(floor),
+                status: status,
+                nights: nights,
+                quote: quote,
+                tier: tier,
+                retry: retry,
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+
+  /// A door (or a picture tile, in the gallery) for each of [rooms].
+  List<Widget> _doors({
+    required List<HotelRoom> rooms,
+    required int at,
+    required Map<String, StayRoomStatus> status,
+  }) {
+    final colors = widget.colors;
+    final all = _allDoors || at >= _doorsShown || rooms.length <= _doorsShown;
+    final doors = all ? rooms : rooms.sublist(0, _doorsShown);
+    return [
+      LayoutBuilder(
+        builder: (context, box) {
+          final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
+          final narrow = scale > 1.35 || box.maxWidth < 260;
+          final wide = box.maxWidth >= 440;
+          final columns = _isGallery
+              ? (narrow ? 1 : (wide ? 3 : 2))
+              : (narrow ? 2 : (wide ? 4 : 3));
+          const gap = 10.0;
+          final width = ((box.maxWidth - gap * (columns - 1)) / columns)
+              .floorToDouble();
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final r in doors)
+                SizedBox(
+                  width: width,
+                  child: _Door(
+                    key: ValueKey('stay-door-${r.id}'),
+                    room: r,
+                    layout: widget.layout,
+                    status: status[r.id]!,
+                    selected: at >= 0 && r.id == rooms[at].id,
+                    colors: colors,
+                    onTap: () => _lookIn(r),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+      if (!all)
+        TextButton(
+          key: const Key('stay-doors-all'),
+          style: TextButton.styleFrom(
+            foregroundColor: colors.textPrimary,
+            minimumSize: const Size(48, 48),
+          ),
+          onPressed: () => setState(() => _allDoors = true),
+          child: Text('Show all ${rooms.length} ${widget.layout.noun}s'),
+        ),
+    ];
+  }
+
+  /// The room at [at], with the ones either side of it in [rooms].
+  Widget _look({
+    required List<HotelRoom> rooms,
+    required int at,
+    required String position,
+    required String? floorLabel,
+    required Map<String, StayRoomStatus> status,
+    required int nights,
+    required AsyncValue<StayQuote>? quote,
+    required AzTier tier,
+    required VoidCallback retry,
+  }) {
+    final room = rooms[at];
+
+    // A room that cannot be had points to one of the same type that can.
+    final alternative = status[room.id]!.light.isLit
+        ? null
+        : widget.rooms
+              .where(
+                (r) =>
+                    r.displayType == room.displayType &&
+                    status[r.id]!.light.isLit,
+              )
+              .firstOrNull;
+    return KeyedSubtree(
+      key: _roomKey,
+      child: _RoomView(
+        share: _share(room),
+        key: ValueKey('stay-look-${room.id}'),
+        room: room,
+        layout: widget.layout,
+        position: position,
+        floorLabel: floorLabel,
+        status: status[room.id]!,
+        quote: quote?.valueOrNull?.rooms[room.id],
+        nights: nights,
+        tier: tier,
+        colors: widget.colors,
+        onPrevious: at > 0 ? () => _lookIn(rooms[at - 1], reveal: false) : null,
+        onNext: at < rooms.length - 1
+            ? () => _lookIn(rooms[at + 1], reveal: false)
+            : null,
+        onDates: _pickDates,
+        onRetry: retry,
+        onContinue: () => widget.onContinue(room),
+        alternative: alternative,
+        onAlternative: _lookIn,
+        onAboutType: () => widget.onAboutType(
+          hotelRoomTypes(
+            widget.rooms,
+          ).firstWhere((t) => t.type == room.displayType),
         ),
       ),
     );
@@ -785,6 +1003,7 @@ class _StatusLine extends StatelessWidget {
     required this.lights,
     required this.quote,
     required this.guests,
+    required this.noun,
     required this.colors,
     required this.onRetry,
   });
@@ -792,6 +1011,7 @@ class _StatusLine extends StatelessWidget {
   final List<StayRoomLight> lights;
   final AsyncValue<StayQuote>? quote;
   final int guests;
+  final String noun;
   final AzamanColors colors;
   final VoidCallback onRetry;
 
@@ -804,20 +1024,20 @@ class _StatusLine extends StatelessWidget {
     final String text;
     if (q == null) {
       text = lit == 0
-          ? 'No room is open for $party right now.'
-          : '$lit ${lit == 1 ? 'room' : 'rooms'} open for $party. Add dates '
+          ? 'No $noun is open for $party right now.'
+          : '$lit ${lit == 1 ? noun : '${noun}s'} open for $party. Add dates '
                 'to see which are free.';
     } else if (q.isLoading) {
-      text = 'Checking every room for your dates…';
+      text = 'Checking every $noun for your dates…';
     } else if (failed) {
-      text = 'Could not check these dates, so no room is shown as free.';
+      text = 'Could not check these dates, so no $noun is shown as free.';
     } else if (lit == 0) {
       text =
-          'No room is confirmed free for $party on these dates. Try other '
+          'No $noun is confirmed free for $party on these dates. Try other '
           'dates or a smaller group.';
     } else {
       text =
-          '$lit ${lit == 1 ? 'room is' : 'rooms are'} free for $party on your '
+          '$lit ${lit == 1 ? '$noun is' : '${noun}s are'} free for $party on your '
           'dates.';
     }
     return Row(
@@ -883,6 +1103,7 @@ class _FloorBand extends StatelessWidget {
     required this.lights,
     required this.dated,
     required this.open,
+    required this.selected,
     required this.step,
     required this.tier,
     required this.onTap,
@@ -893,6 +1114,9 @@ class _FloorBand extends StatelessWidget {
   final bool dated;
   final bool open;
 
+  /// The room being looked at on this floor, or -1.
+  final int selected;
+
   /// How many window-steps the ripple waits before reaching this floor.
   final int step;
   final AzTier tier;
@@ -901,10 +1125,16 @@ class _FloorBand extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final count = stayFloorCount(lights, dated: dated);
+    final label = stayFloorLabel(floor);
+    final extra = lights.length - _windowsShown;
+    final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
     return Semantics(
       button: true,
       expanded: open,
-      label: '${floor.label}, $count',
+      label: '$label, $count',
+      value: selected < 0
+          ? null
+          : 'Showing ${stayRoomName(floor.rooms[selected], StayLayout.building)}',
       onTap: onTap,
       excludeSemantics: true,
       child: InkWell(
@@ -913,42 +1143,82 @@ class _FloorBand extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 64),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              children: [
-                Expanded(
-                  flex: 5,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        floor.label,
-                        style: AzText.bodyL.copyWith(
-                          color: _wallInk,
-                          fontWeight: FontWeight.w800,
-                        ),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                // A long floor gives its windows the whole width.
+                final stacked =
+                    lights.length > 6 || scale > 1.3 || box.maxWidth < 270;
+                final windows = _FloorWindows(
+                  lights: lights,
+                  selected: selected,
+                  alignEnd: !stacked,
+                  step: step,
+                  tier: tier,
+                );
+                final head = Row(
+                  children: [
+                    _FloorPlate(floor: floor.floor, open: open),
+                    const SizedBox(width: AzSpace.md),
+                    Expanded(
+                      flex: 5,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            label,
+                            style: AzText.bodyL.copyWith(
+                              color: _wallInk,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            count,
+                            style: AzText.body.copyWith(
+                              color: _wallMuted,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: AzText.tabular,
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        count,
-                        style: AzText.bodyS.copyWith(color: _wallMuted),
-                      ),
+                    ),
+                    if (!stacked) ...[
+                      const SizedBox(width: AzSpace.sm),
+                      Expanded(flex: 6, child: windows),
                     ],
-                  ),
-                ),
-                const SizedBox(width: AzSpace.sm),
-                Expanded(
-                  flex: 7,
-                  child: _FloorWindows(lights: lights, step: step, tier: tier),
-                ),
-                const SizedBox(width: AzSpace.sm),
-                Icon(
-                  open
-                      ? HugeIconsStroke.arrowUp01
-                      : HugeIconsStroke.arrowDown01,
-                  size: 18,
-                  color: _wallInk,
-                ),
-              ],
+                    const SizedBox(width: AzSpace.sm),
+                    Icon(
+                      open
+                          ? HugeIconsStroke.arrowUp01
+                          : HugeIconsStroke.arrowDown01,
+                      size: 18,
+                      color: _wallInk,
+                    ),
+                  ],
+                );
+                if (!stacked) return head;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    head,
+                    const SizedBox(height: AzSpace.xs),
+                    Row(
+                      children: [
+                        Expanded(child: windows),
+                        if (extra > 0) ...[
+                          const SizedBox(width: AzSpace.sm),
+                          Text(
+                            '+$extra more',
+                            style: AzText.bodyS.copyWith(color: _wallMuted),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -957,14 +1227,48 @@ class _FloorBand extends StatelessWidget {
   }
 }
 
+/// The floor's mark, as by a lift: lamp-coloured while the floor is open.
+class _FloorPlate extends StatelessWidget {
+  const _FloorPlate({required this.floor, required this.open});
+  final int? floor;
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 40,
+    height: 40,
+    padding: const EdgeInsets.all(6),
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: open ? _lamp : _wallDeep,
+      borderRadius: AzRadius.brMd,
+    ),
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        stayFloorPlate(floor),
+        style: AzText.title.copyWith(
+          color: open ? _wallDeep : _wallInk,
+          fontWeight: FontWeight.w800,
+          fontFeatures: AzText.tabular,
+        ),
+      ),
+    ),
+  );
+}
+
 class _FloorWindows extends StatefulWidget {
   const _FloorWindows({
     required this.lights,
+    required this.selected,
+    required this.alignEnd,
     required this.step,
     required this.tier,
   });
 
   final List<StayRoomLight> lights;
+  final int selected;
+  final bool alignEnd;
   final int step;
   final AzTier tier;
 
@@ -1034,7 +1338,7 @@ class _FloorWindowsState extends State<_FloorWindows>
   Widget build(BuildContext context) {
     final n = math.min(widget.lights.length, _windowsShown);
     return SizedBox(
-      height: 34,
+      height: 40,
       child: AnimatedBuilder(
         animation: _c,
         builder: (_, __) => CustomPaint(
@@ -1043,6 +1347,8 @@ class _FloorWindowsState extends State<_FloorWindows>
             from: _from.take(n).toList(),
             to: widget.lights.take(n).toList(),
             progress: [for (var i = 0; i < n; i++) _progressOf(i)],
+            selected: widget.selected,
+            alignEnd: widget.alignEnd,
           ),
         ),
       ),
@@ -1052,17 +1358,21 @@ class _FloorWindowsState extends State<_FloorWindows>
 
 /// The windows of one floor. The state is drawn as a shape as well as a
 /// colour: curtains for taken, a shutter for closed, a bar for too small, an
-/// empty frame for not known.
+/// empty frame for not known. The room being looked at has a ring round it.
 class StayWindowPainter extends CustomPainter {
   const StayWindowPainter({
     required this.from,
     required this.to,
     required this.progress,
+    this.selected = -1,
+    this.alignEnd = true,
   });
 
   final List<StayRoomLight> from;
   final List<StayRoomLight> to;
   final List<double> progress;
+  final int selected;
+  final bool alignEnd;
 
   static Color _fill(StayRoomLight l) => switch (l) {
     StayRoomLight.open || StayRoomLight.free => _lamp,
@@ -1074,12 +1384,15 @@ class StayWindowPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final n = to.length;
     if (n == 0) return;
-    const gap = 5.0;
-    final w = math.min(18.0, (size.width - gap * (n - 1)) / n);
+    const gap = 7.0;
+    const sill = 4.0;
+    // Room at each end for the ring round the selected window.
+    const edge = 4.0;
+    final w = math.min(20.0, (size.width - edge * 2 - gap * (n - 1)) / n);
     if (w <= 0) return;
-    final h = math.min(28.0, size.height);
-    final left = size.width - (w * n + gap * (n - 1));
-    final top = (size.height - h) / 2;
+    final h = math.min(28.0, size.height - sill);
+    final left = alignEnd ? size.width - edge - (w * n + gap * (n - 1)) : edge;
+    final top = (size.height - h - sill) / 2;
     final line = Paint()
       ..color = _wallMuted
       ..strokeWidth = 1.4
@@ -1126,11 +1439,34 @@ class StayWindowPainter extends CustomPainter {
       }
       canvas.restore();
       if (!shown.isLit) canvas.drawRRect(frame.deflate(0.7), line);
+      canvas.drawRect(
+        Rect.fromLTWH(rect.left - 1, rect.bottom + 1, w + 2, sill - 2),
+        Paint()..color = shown.isLit ? _lamp : _wallMuted,
+      );
+      if (i == selected) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTRB(
+              rect.left - 2.5,
+              rect.top - 2.5,
+              rect.right + 2.5,
+              rect.bottom + sill,
+            ),
+            const Radius.circular(6),
+          ),
+          Paint()
+            ..color = _wallInk
+            ..strokeWidth = 2
+            ..style = PaintingStyle.stroke,
+        );
+      }
     }
   }
 
   @override
   bool shouldRepaint(StayWindowPainter old) =>
+      old.selected != selected ||
+      old.alignEnd != alignEnd ||
       !listEquals(old.progress, progress) ||
       !listEquals(old.to, to) ||
       !listEquals(old.from, from);
@@ -1158,8 +1494,8 @@ class _Legend extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       Container(
-        width: 22,
-        height: 26,
+        width: 28,
+        height: 32,
         padding: const EdgeInsets.all(3),
         decoration: const BoxDecoration(
           color: _wall,
@@ -1253,6 +1589,7 @@ class _Door extends StatelessWidget {
   const _Door({
     super.key,
     required this.room,
+    required this.layout,
     required this.status,
     required this.selected,
     required this.colors,
@@ -1260,6 +1597,7 @@ class _Door extends StatelessWidget {
   });
 
   final HotelRoom room;
+  final StayLayout layout;
   final StayRoomStatus status;
   final bool selected;
   final AzamanColors colors;
@@ -1270,19 +1608,28 @@ class _Door extends StatelessWidget {
     final lit = status.light.isLit;
     final price = room.nightly;
     final rate = price != null && price.isCedi ? price.short : null;
+    final gallery = layout == StayLayout.gallery;
+    final name = stayRoomName(room, layout);
     final number = room.roomNumber.isEmpty ? '—' : room.roomNumber;
+    // The one being looked at is filled in, so it stands out at a glance.
+    final ink = selected ? colors.background : colors.textPrimary;
+    final quiet = selected ? colors.background : colors.textSecondary;
     return Semantics(
       button: true,
       selected: selected,
       label:
-          'Room $number, ${room.displayType}, '
+          '$name, ${room.displayType}, '
           '${rate == null ? 'price unavailable' : '$rate a night'}, '
           '${status.label}',
-      hint: 'Opens the door to look inside',
+      hint: gallery
+          ? 'Shows this place above'
+          : 'Opens the door to look inside',
       onTap: onTap,
       excludeSemantics: true,
       child: Material(
-        color: lit ? colors.card : colors.softSurface,
+        color: selected
+            ? colors.textPrimary
+            : (lit ? colors.card : colors.softSurface),
         shape: RoundedRectangleBorder(
           borderRadius: AzRadius.brMd,
           side: BorderSide(
@@ -1293,65 +1640,132 @@ class _Door extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 88),
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (gallery) _PlaceThumb(room: room, colors: colors),
+              ConstrainedBox(
+                constraints: BoxConstraints(minHeight: gallery ? 72 : 88),
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              gallery ? name : number,
+                              maxLines: gallery ? 2 : 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: (gallery ? AzText.bodyL : AzText.title)
+                                  .copyWith(
+                                    color: ink,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures: AzText.tabular,
+                                  ),
+                            ),
+                          ),
+                          if (selected || !gallery)
+                            Icon(
+                              selected
+                                  ? HugeIconsStroke.tick02
+                                  : lit
+                                  ? HugeIconsStroke.door01
+                                  : HugeIconsStroke.doorLock,
+                              size: 16,
+                              color: quiet,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AzSpace.xs),
+                      Text(
+                        status.light.word,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AzText.bodyS.copyWith(
+                          color: lit ? ink : quiet,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      // A price is shrunk to fit, never cut short.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
                         child: Text(
-                          number,
+                          rate == null
+                              ? 'No price'
+                              : (gallery ? '$rate a night' : rate),
                           maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AzText.title.copyWith(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w800,
+                          style: AzText.bodyS.copyWith(
+                            color: quiet,
                             fontFeatures: AzText.tabular,
                           ),
                         ),
                       ),
-                      Icon(
-                        lit ? HugeIconsStroke.door01 : HugeIconsStroke.doorLock,
-                        size: 16,
-                        color: colors.textSecondary,
-                      ),
                     ],
                   ),
-                  const SizedBox(height: AzSpace.xs),
-                  Text(
-                    status.light.word,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AzText.bodyS.copyWith(
-                      color: lit ? colors.textPrimary : colors.textSecondary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  // A price is shrunk to fit, never cut short.
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      rate ?? 'No price',
-                      maxLines: 1,
-                      style: AzText.bodyS.copyWith(
-                        color: colors.textSecondary,
-                        fontFeatures: AzText.tabular,
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+/// The picture on a gallery tile: the property's first photo of the place, or
+/// an illustration that says it is one.
+class _PlaceThumb extends StatelessWidget {
+  const _PlaceThumb({required this.room, required this.colors});
+  final HotelRoom room;
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = room.imageUrls
+        .map((u) => u.trim())
+        .where((u) => u.isNotEmpty)
+        .firstOrNull;
+    final drawn = _tagged(StayRoomThumb(roomType: room.roomType));
+    return AspectRatio(
+      aspectRatio: 16 / 10,
+      child: url == null
+          ? drawn
+          : isArtUrl(url)
+          ? _tagged(AzamanNetworkImage(imageUrl: url, fit: BoxFit.cover))
+          : AzamanNetworkImage(
+              imageUrl: url,
+              fit: BoxFit.cover,
+              errorWidget: (_, __, ___) => drawn,
+            ),
+    );
+  }
+
+  Widget _tagged(Widget picture) => Stack(
+    fit: StackFit.expand,
+    children: [
+      picture,
+      Align(
+        alignment: Alignment.bottomLeft,
+        child: Container(
+          margin: const EdgeInsets.all(6),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(
+            color: colors.background,
+            borderRadius: AzRadius.brSm,
+          ),
+          child: Text(
+            'Illustration',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AzText.label.copyWith(color: colors.textPrimary),
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 // ── Door to room ───────────────────────────────────────────────────────────
@@ -1362,6 +1776,8 @@ class _RoomView extends StatelessWidget {
     this.share,
     super.key,
     required this.room,
+    required this.layout,
+    required this.position,
     required this.floorLabel,
     required this.status,
     required this.quote,
@@ -1379,7 +1795,13 @@ class _RoomView extends StatelessWidget {
   });
 
   final HotelRoom room;
-  final String floorLabel;
+  final StayLayout layout;
+
+  /// Where it stands among its neighbours: "2 of 6 on this floor".
+  final String position;
+
+  /// Null when a gallery place has no floor recorded.
+  final String? floorLabel;
   final StayRoomStatus status;
   final RoomQuote? quote;
   final int nights;
@@ -1394,6 +1816,13 @@ class _RoomView extends StatelessWidget {
   final ValueChanged<HotelRoom> onAlternative;
   final VoidCallback onAboutType;
 
+  bool get _gallery => layout == StayLayout.gallery;
+
+  /// The room's name inside a sentence.
+  String _inline(HotelRoom r) => _gallery
+      ? stayRoomName(r, layout)
+      : 'room ${r.roomNumber.isEmpty ? '—' : r.roomNumber}';
+
   /// The amount and what it is for. Once the server has priced the dates it
   /// is the quote's own total, else the hotel's nightly rate; never nights
   /// times rate.
@@ -1404,12 +1833,17 @@ class _RoomView extends StatelessWidget {
           ? ('—', 'No cedi price for these dates')
           : (
               total,
-              'Room total for $nights ${nights == 1 ? 'night' : 'nights'}',
+              '${_gallery ? 'Total' : 'Room total'} for $nights ${nights == 1 ? 'night' : 'nights'}',
             );
     }
     final nightly = _cedi(room.nightly);
     if (nightly == null) {
-      return ('Price unavailable', 'The hotel has not set a cedi rate');
+      return (
+        'Price unavailable',
+        _gallery
+            ? 'No cedi rate has been set'
+            : 'The hotel has not set a cedi rate',
+      );
     }
     final weekend = _cedi(room.weekendNightly);
     return (
@@ -1419,8 +1853,8 @@ class _RoomView extends StatelessWidget {
   }
 
   (String, VoidCallback?) get _action => switch (status.light) {
-    StayRoomLight.open => ('Add dates for this room', onDates),
-    StayRoomLight.free => ('Continue with room ${room.roomNumber}', onContinue),
+    StayRoomLight.open => ('Add dates for this ${layout.noun}', onDates),
+    StayRoomLight.free => ('Continue with ${_inline(room)}', onContinue),
     StayRoomLight.checking => ('Checking your dates…', null),
     StayRoomLight.unknown => ('Check again', onRetry),
     StayRoomLight.tooSmall ||
@@ -1437,17 +1871,35 @@ class _RoomView extends StatelessWidget {
     }.toList();
     final bed = r.bedConfig?.trim() ?? '';
     final facts = [
-      floorLabel,
+      ?floorLabel,
       r.capacity > 0 ? 'Sleeps ${r.capacity}' : 'Sleeps —',
       bed.isEmpty ? 'Bed —' : bed,
     ].join(' · ');
+    final access = stayAccessFacts(r);
     final amenities = [
       for (final a in r.amenities)
-        if (a.trim().isNotEmpty) a.trim(),
+        if (a.trim().isNotEmpty && !access.contains(a.trim())) a.trim(),
     ];
     final (amount, per) = _price;
     final (cta, act) = _action;
     final other = alternative;
+    final picture = photos.isEmpty
+        ? StayRoomPreview(
+            roomType: r.roomType,
+            bed: r.bedConfig,
+            textColor: colors.textPrimary,
+            mutedColor: colors.textSecondary,
+            note:
+                'An illustration, not this ${layout.noun}. No photo of it has '
+                'been added yet.',
+          )
+        : _RoomPhotos(
+            photos: photos,
+            room: r,
+            named: _inline(r),
+            tier: tier,
+            colors: colors,
+          );
     final quiet = TextButton.styleFrom(
       foregroundColor: colors.textPrimary,
       minimumSize: const Size(48, 48),
@@ -1460,29 +1912,42 @@ class _RoomView extends StatelessWidget {
           children: [
             _IconAction(
               key: const Key('stay-look-previous'),
-              label: 'Previous room',
+              label: 'Previous ${layout.noun}',
               icon: HugeIconsStroke.arrowLeft01,
               colors: colors,
               onTap: onPrevious,
             ),
             Expanded(
-              child: Semantics(
-                header: true,
-                liveRegion: true,
-                child: Text(
-                  'Room ${r.roomNumber.isEmpty ? '—' : r.roomNumber}',
-                  key: const Key('stay-look-title'),
-                  textAlign: TextAlign.center,
-                  style: AzText.titleL.copyWith(
-                    color: colors.textPrimary,
-                    fontWeight: FontWeight.w800,
+              child: Column(
+                children: [
+                  Semantics(
+                    header: true,
+                    liveRegion: true,
+                    child: Text(
+                      stayRoomName(r, layout),
+                      key: const Key('stay-look-title'),
+                      textAlign: TextAlign.center,
+                      style: AzText.titleL.copyWith(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
-                ),
+                  Text(
+                    position,
+                    key: const Key('stay-look-position'),
+                    textAlign: TextAlign.center,
+                    style: AzText.bodyS.copyWith(
+                      color: colors.textSecondary,
+                      fontFeatures: AzText.tabular,
+                    ),
+                  ),
+                ],
               ),
             ),
             _IconAction(
               key: const Key('stay-look-next'),
-              label: 'Next room',
+              label: 'Next ${layout.noun}',
               icon: HugeIconsStroke.arrowRight01,
               colors: colors,
               onTap: onNext,
@@ -1490,22 +1955,17 @@ class _RoomView extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AzSpace.sm),
-        Stack(
-          children: [
-            if (photos.isEmpty)
-              StayRoomPreview(
-                roomType: r.roomType,
-                bed: r.bedConfig,
-                textColor: colors.textPrimary,
-                mutedColor: colors.textSecondary,
-              )
-            else
-              _RoomPhotos(photos: photos, room: r, tier: tier, colors: colors),
-            Positioned.fill(
-              child: _DoorLeaf(number: r.roomNumber, tier: tier),
-            ),
-          ],
-        ),
+        if (_gallery)
+          _PlaceEnter(tier: tier, child: picture)
+        else
+          Stack(
+            children: [
+              picture,
+              Positioned.fill(
+                child: _DoorLeaf(number: r.roomNumber, tier: tier),
+              ),
+            ],
+          ),
         const SizedBox(height: AzSpace.md),
         Text(
           r.displayType,
@@ -1518,6 +1978,14 @@ class _RoomView extends StatelessWidget {
           Text(
             amenities.take(4).join(' · '),
             style: AzText.body.copyWith(color: colors.textSecondary),
+          ),
+        ],
+        if (access.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            'Access: ${access.join(' · ')}',
+            key: const Key('stay-look-access'),
+            style: AzText.body.copyWith(color: colors.textPrimary),
           ),
         ],
         const SizedBox(height: AzSpace.md),
@@ -1560,7 +2028,7 @@ class _RoomView extends StatelessWidget {
             style: quiet,
             onPressed: () => showMarketplaceShareSheet(context, listing),
             icon: const Icon(HugeIconsStroke.share01),
-            label: const Text('Share this room'),
+            label: Text('Share this ${layout.noun}'),
           ),
         if (status.light == StayRoomLight.free)
           Padding(
@@ -1577,7 +2045,7 @@ class _RoomView extends StatelessWidget {
             style: quiet,
             onPressed: () => onAlternative(other),
             child: Text(
-              'See room ${other.roomNumber}: same type, '
+              'See ${_inline(other)}: same type, '
               '${nights > 0 ? 'free for your dates' : 'open for booking'}',
               textAlign: TextAlign.center,
             ),
@@ -1596,17 +2064,47 @@ class _RoomView extends StatelessWidget {
   }
 }
 
+/// A gallery place coming into view. Full slides it in, Lite fades it, Still
+/// shows it at once.
+class _PlaceEnter extends StatelessWidget {
+  const _PlaceEnter({required this.tier, required this.child});
+  final AzTier tier;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final still = tier == AzTier.still;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: still ? 1.0 : 0.0, end: 1.0),
+      duration: Duration(milliseconds: tier == AzTier.full ? 360 : 200),
+      curve: Curves.easeOutCubic,
+      child: child,
+      builder: (_, t, child) => Opacity(
+        opacity: still ? 1 : t,
+        child: Transform.translate(
+          offset: Offset(tier == AzTier.full ? (1 - t) * 28 : 0, 0),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 /// The photos the hotel put on this room. Swipe, or use the buttons.
 class _RoomPhotos extends StatefulWidget {
   const _RoomPhotos({
     required this.photos,
     required this.room,
+    required this.named,
     required this.tier,
     required this.colors,
   });
 
   final List<String> photos;
   final HotelRoom room;
+
+  /// The room's name inside a sentence.
+  final String named;
   final AzTier tier;
   final AzamanColors colors;
 
@@ -1657,7 +2155,7 @@ class _RoomPhotosState extends State<_RoomPhotos> {
                 image: true,
                 label:
                     '${isArtUrl(photos[i]) ? 'Illustration' : 'Photo'} '
-                    '${i + 1} of $n of room ${widget.room.roomNumber}',
+                    '${i + 1} of $n of ${widget.named}',
                 child: AzamanNetworkImage(
                   imageUrl: photos[i],
                   fit: BoxFit.cover,
@@ -1674,9 +2172,8 @@ class _RoomPhotosState extends State<_RoomPhotos> {
             Expanded(
               child: Text(
                 isArtUrl(photos[at])
-                    ? 'An illustration, not a photo of the room.'
-                    : 'From the hotel\'s pictures of room '
-                          '${widget.room.roomNumber}.',
+                    ? 'An illustration, not a photo of ${widget.named}.'
+                    : 'From the property\'s pictures of ${widget.named}.',
                 key: const Key('stay-look-caption'),
                 style: AzText.bodyS.copyWith(color: colors.textSecondary),
               ),

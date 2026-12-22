@@ -6,7 +6,9 @@
 //   * loading, failed, taken and unanswered rooms are never shown as free;
 //   * the total is the quote's own, prices are cedi or said to be missing;
 //   * Full swings the door, Lite fades it, Still and reduced motion skip it;
-//   * every step has a spoken label, and it fits a narrow phone at large text.
+//   * every step has a spoken label, and it fits a narrow phone at large text;
+//   * only a published "not by floor" choice opens the gallery of places, where
+//     nothing is called free before dates and the picked place is the one booked.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -23,6 +25,7 @@ import 'package:azaman/providers/hotel_marketplace_provider.dart';
 import 'package:azaman/screens/marketplace/hotel_booking_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/hotel_marketplace_service.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/widgets/marketplace/stay_summary_bar.dart';
 
 const _biz = 'BIZ-STAY01';
@@ -36,6 +39,7 @@ HotelRoom _room(
   int capacity = 2,
   String status = 'AVAILABLE',
   List<String> images = const [],
+  List<String> amenities = const ['Wi-Fi'],
 }) => HotelRoom(
   id: 'r$number',
   businessProfileId: 'biz-1',
@@ -46,7 +50,7 @@ HotelRoom _room(
   status: status,
   basePriceUsdc: usdc,
   priceGhs: ghs,
-  amenities: const ['Wi-Fi'],
+  amenities: amenities,
   imageUrls: images,
 );
 
@@ -164,6 +168,7 @@ void main() {
     String? initialRoomId,
     String tier = 'full',
     bool reducedMotion = false,
+    Future<Map<String, dynamic>?> Function()? experience,
   }) async {
     SharedPreferences.setMockInitialValues({
       'azaman_visual_tier_override': tier,
@@ -173,7 +178,12 @@ void main() {
     addTearDown(() => t.binding.setSurfaceSize(null));
     await t.pumpWidget(
       ProviderScope(
-        overrides: [hotelMarketplaceServiceProvider.overrideWithValue(hotel)],
+        overrides: [
+          hotelMarketplaceServiceProvider.overrideWithValue(hotel),
+          storefrontExperienceProvider('biz-1').overrideWith(
+            (ref) async => experience == null ? null : await experience(),
+          ),
+        ],
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
@@ -567,5 +577,272 @@ void main() {
     );
     await settle(t);
     expect(hotel.asked, isEmpty);
+  });
+
+  // ── Floors, windows and the room on show ──────────────────────────────────
+
+  Finder says(String label, {bool? selected, String? value}) =>
+      find.byWidgetPredicate(
+        (w) =>
+            w is Semantics &&
+            (w.properties.label ?? '').startsWith(label) &&
+            (selected == null || w.properties.selected == selected) &&
+            (value == null || w.properties.value == value),
+      );
+
+  Future<void> pumpAlone(
+    WidgetTester t,
+    ValueNotifier<List<HotelRoom>> rooms, {
+    StayLayout layout = StayLayout.building,
+    double width = 390,
+    double scale = 1,
+  }) async {
+    SharedPreferences.setMockInitialValues({
+      'azaman_visual_tier_override': 'still',
+    });
+    await t.binding.setSurfaceSize(Size(width, 4200));
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    addTearDown(rooms.dispose);
+    await t.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, ref, _) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: Scaffold(
+                body: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: ValueListenableBuilder(
+                    valueListenable: rooms,
+                    builder: (_, list, _) => StayRoomExplorer(
+                      bizId: _biz,
+                      rooms: list,
+                      layout: layout,
+                      colors: ref.watch(themeProvider).colors,
+                      onContinue: (_) {},
+                      onAboutType: (_) {},
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await settle(t);
+  }
+
+  testWidgets('floors carry a plate, and the room on show is marked', (
+    t,
+  ) async {
+    await pump(
+      t,
+      _Hotel([
+        _room('001', floor: 0),
+        _room('101'),
+        _room('102'),
+        _room('A', floor: null),
+      ]),
+    );
+    expect(find.text('G'), findsOneWidget);
+    expect(find.text('Ground floor'), findsOneWidget);
+    expect(find.text('Floor 1'), findsOneWidget);
+    // A missing floor is said to be missing, never guessed.
+    expect(find.text('Floor not listed'), findsOneWidget);
+
+    await tapOn(t, 'stay-floor-1');
+    expect(says('Room 101', selected: true), findsNothing);
+    await tapOn(t, 'stay-door-r102');
+    expect(says('Room 102', selected: true), findsOneWidget);
+    expect(says('Room 101', selected: false), findsOneWidget);
+    expect(says('Floor 1', value: 'Showing Room 102'), findsOneWidget);
+    expect(textOf(t, 'stay-look-position'), '2 of 2 on this floor');
+  });
+
+  testWidgets('a long floor counts the windows it does not draw', (t) async {
+    await pump(t, _Hotel([for (var i = 1; i <= 15; i++) _room('${100 + i}')]));
+    // The open floor also repeats its count in the room details.
+    final floor = find.byKey(const ValueKey('stay-floor-1'));
+    expect(
+      find.descendant(of: floor, matching: find.text('15 of 15 open')),
+      findsOneWidget,
+    );
+    expect(find.text('15 of 15 open'), findsNWidgets(2));
+    expect(find.text('+3 more'), findsOneWidget);
+  });
+
+  // ── The gallery of places ─────────────────────────────────────────────────
+
+  const byPlace = {
+    'preset': 'BUILDING_WALK',
+    'navigation': {'mode': 'CONTEXTUAL'},
+  };
+  final flat = _room('Garden flat', floor: null, type: 'FLAT');
+  final villa = _room('Courtyard villa', floor: null, type: 'VILLA');
+
+  test('only a published choice opens the gallery', () {
+    expect(stayLayoutFor(byPlace), StayLayout.gallery);
+    for (final other in <Map<String, dynamic>?>[
+      null,
+      {},
+      {'navigation': 'CONTEXTUAL'},
+      {
+        'navigation': {'mode': 'FLOOR_TRAVERSE'},
+      },
+      {
+        'navigation': {'mode': 'SOMETHING_NEW'},
+      },
+    ]) {
+      expect(stayLayoutFor(other), StayLayout.building, reason: '$other');
+    }
+  });
+
+  test('a place goes by its own name, else its type and number', () {
+    String name(HotelRoom r) => stayRoomName(r, StayLayout.gallery);
+    expect(name(flat), 'Garden flat');
+    expect(name(_room('2', type: 'VILLA')), 'Villa 2');
+    expect(name(_room('', type: 'VILLA')), 'Villa');
+    expect(stayRoomName(_room('2'), StayLayout.building), 'Room 2');
+  });
+
+  test('access facts are the listed ones only', () {
+    expect(
+      stayAccessFacts(
+        _room('1', amenities: ['Wi-Fi', 'Step-free entrance', 'Lift']),
+      ),
+      ['Step-free entrance', 'Lift'],
+    );
+    expect(
+      stayAccessFacts(_room('1', amenities: ['Airport shuttle'])),
+      isEmpty,
+    );
+  });
+
+  testWidgets('missing floors, or a failed check, keep the building', (
+    t,
+  ) async {
+    await pump(
+      t,
+      _Hotel([flat, villa]),
+      experience: () async => throw Exception('offline'),
+    );
+    expect(find.byKey(const Key('stay-facade-floors')), findsOneWidget);
+    expect(find.byKey(const Key('stay-gallery-places')), findsNothing);
+  });
+
+  testWidgets('the gallery opens on a place and books the one picked', (
+    t,
+  ) async {
+    var booked = 0;
+    final hotel = _Hotel(
+      [flat, villa],
+      answer: () async => _quote({
+        flat.id: RoomQuote(
+          roomId: flat.id,
+          bookable: false,
+          reason: 'BOOKED',
+          totalUsdc: 0,
+        ),
+        villa.id: RoomQuote(
+          roomId: villa.id,
+          bookable: true,
+          totalUsdc: 0,
+          totalGhs: '990.00',
+        ),
+      }),
+    );
+    final c = await pump(
+      t,
+      hotel,
+      onBook: () => booked++,
+      experience: () async => byPlace,
+    );
+    expect(find.byKey(const Key('stay-facade-floors')), findsNothing);
+    expect(textOf(t, 'stay-look-title'), 'Garden flat');
+    expect(textOf(t, 'stay-look-position'), '1 of 2');
+    // No dates: nothing is called free, and nothing has been picked.
+    expect(find.text('Free'), findsNothing);
+    expect(textOf(t, 'stay-look-status'), contains('Add dates'));
+    expect(find.text('Add dates for this place'), findsOneWidget);
+    expect(hotel.asked, isEmpty);
+    expect(c.read(stayDecisionProvider(_biz)).roomId, isNull);
+
+    await tapKey(t, 'stay-look-next');
+    expect(textOf(t, 'stay-look-title'), 'Courtyard villa');
+    await tapOn(t, 'stay-door-${flat.id}');
+    expect(textOf(t, 'stay-look-title'), 'Garden flat');
+
+    chooseDates(c);
+    await settle(t);
+    expect(textOf(t, 'stay-look-status'), 'Taken for these dates');
+    expect(
+      t
+          .widget<FilledButton>(find.byKey(const Key('stay-look-action')))
+          .onPressed,
+      isNull,
+    );
+    await tapOn(t, 'stay-door-${villa.id}');
+    expect(textOf(t, 'stay-look-price'), contains('990.00'));
+    expect(find.text('Continue with Courtyard villa'), findsOneWidget);
+    await tapKey(t, 'stay-look-action');
+    expect(booked, 1);
+    expect(c.read(stayDecisionProvider(_biz)).roomId, villa.id);
+  });
+
+  testWidgets('a shared place opens in the gallery', (t) async {
+    await pump(
+      t,
+      _Hotel([flat, villa]),
+      initialRoomId: villa.id,
+      experience: () async => byPlace,
+    );
+    await settle(t);
+    expect(textOf(t, 'stay-look-title'), 'Courtyard villa');
+  });
+
+  testWidgets('a place taken off the list is said to be gone', (t) async {
+    final rooms = ValueNotifier([flat, villa]);
+    await pumpAlone(t, rooms, layout: StayLayout.gallery);
+    // Another place joining in front does not move the guest.
+    rooms.value = [_room('Pool house'), flat, villa];
+    await settle(t);
+    expect(textOf(t, 'stay-look-title'), 'Garden flat');
+    expect(find.byKey(const Key('stay-gallery-gone')), findsNothing);
+
+    rooms.value = [villa];
+    await settle(t);
+    expect(find.byKey(const Key('stay-gallery-gone')), findsOneWidget);
+    expect(textOf(t, 'stay-look-title'), 'Courtyard villa');
+  });
+
+  testWidgets('the gallery fits a 320 phone at double text size', (t) async {
+    await pumpAlone(
+      t,
+      ValueNotifier([
+        flat,
+        villa,
+        _room(
+          'Pool house',
+          floor: null,
+          ghs: '12450.50',
+          amenities: ['Step-free entrance'],
+        ),
+      ]),
+      layout: StayLayout.gallery,
+      width: 320,
+      scale: 2,
+    );
+    expect(t.takeException(), isNull);
+    for (final key in ['stay-look-previous', 'stay-look-next']) {
+      final size = t.getSize(find.byKey(Key(key)));
+      expect(size.width, greaterThanOrEqualTo(48));
+      expect(size.height, greaterThanOrEqualTo(48));
+    }
+    await tapOn(t, 'stay-door-rPool house');
+    expect(textOf(t, 'stay-look-access'), 'Access: Step-free entrance');
+    expect(t.takeException(), isNull);
   });
 }
