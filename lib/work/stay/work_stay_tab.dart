@@ -8,7 +8,8 @@
 // readiness, Booking.com approve or decline with the cost shown.
 //
 // Requests use a PROPOSED contract (see stay_requests_data.dart). Arrivals use
-// the front desk read that exists; check-in with the ID match, walk-ins and
+// the front desk read that exists, and a pending one is confirmed here
+// (stay_confirm.dart); check-in with the ID match, walk-ins and
 // moving a room happen on the existing Front desk screen, opened from here.
 // A reply is "sent" until the guest's app has shown it.
 // =============================================================================
@@ -28,6 +29,7 @@ export 'package:azaman/screens/worker/hotel/front_desk_screen.dart'
     show arrivalRoomLabel;
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
+import 'package:azaman/work/stay/stay_confirm.dart';
 import 'package:azaman/work/stay/stay_requests_data.dart';
 import 'package:azaman/work/work_ui.dart';
 
@@ -877,6 +879,8 @@ class _Arrivals extends ConsumerWidget {
       trailing: Icon(HugeIconsStroke.arrowRight01, color: ink),
       onTap: !leaving && ready(s)
           ? () => openStayCheckIn(context, s, reload, accent: tone.seed)
+          : !leaving && stayNeedsConfirming(s)
+          ? () => openStayConfirm(context, s, reload, tone: tone)
           : desk,
     );
     return Column(
@@ -982,12 +986,20 @@ class _Arrivals extends ConsumerWidget {
                       accent: tone.seed,
                     ),
                   )
+                else if (stayNeedsConfirming(first))
+                  WorkButton(
+                    key: ValueKey('arrival-confirm-${first.id}'),
+                    label: 'Confirm booking',
+                    tone: tone,
+                    onTap: () =>
+                        openStayConfirm(context, first, reload, tone: tone),
+                  )
                 else
                   openDesk(),
               ],
             ),
           ),
-        if (first == null || ready(first))
+        if (first == null || ready(first) || stayNeedsConfirming(first))
           TextButton(
             key: deskKey,
             style: TextButton.styleFrom(
