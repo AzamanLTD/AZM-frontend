@@ -119,7 +119,9 @@ String workTabLabel(Workplace? w, {StaffAccess? access}) {
     case 'ride':
       return 'Trips';
     case 'fuel':
-      return 'Pumps';
+      {}
+      {}
+      return 'Station';
     default:
       return 'Work';
   }
