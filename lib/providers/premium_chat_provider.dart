@@ -31,10 +31,10 @@ class ChatContextParams {
     _ => true,
   };
   @override
-  bool operator ==(Object o) =>
-      o is ChatContextParams &&
-      o.context == context &&
-      o.contextId == contextId;
+  bool operator ==(Object other) =>
+      other is ChatContextParams &&
+      other.context == context &&
+      other.contextId == contextId;
   @override
   int get hashCode => Object.hash(context, contextId);
 }
@@ -793,11 +793,23 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         final localId = incoming.localId;
         if (localId.isNotEmpty) _cancelAckTimer(localId);
         if (localId.isNotEmpty &&
-            state.messages.any((m) => m.localId == localId))
+            state.messages.any((m) => m.localId == localId)) {
           return;
+        }
         state = state.copyWith(messages: [incoming, ...state.messages]);
-        // Auto-mark as read if this is our own chat screen
-        _markRead();
+        // Auto-mark as read if this is our own chat screen. A group is
+        // marked by its screen instead (markGroupReadUpTo), which knows
+        // whether the message was really seen.
+        if (_params.context != ChatContext.group) _markRead();
+      });
+    }
+
+    // A mark sent just before the connection dropped may be lost. Forget it and
+    // refresh, so the group screen checks again what is on show.
+    if (_params.context == ChatContext.group) {
+      _onSocket('connect', (_) {
+        _groupReadUpTo = null;
+        state = state.copyWith(errorMessage: state.errorMessage);
       });
     }
 
@@ -926,6 +938,28 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       'contextId': _params.contextId,
       'userId': _myUserId,
       'upToMessageId': latestId,
+    });
+  }
+
+  /// The last message this connection reported as read in a group.
+  String? _groupReadUpTo;
+
+  /// Tell the server this member has read the group up to [messageId]. The
+  /// caller has checked that the message is on screen. Nothing is queued while
+  /// offline: the screen checks again when the connection returns. The server
+  /// checks membership and never moves a mark back.
+  void markGroupReadUpTo(String messageId) {
+    if (_params.context != ChatContext.group ||
+        messageId.isEmpty ||
+        messageId == _groupReadUpTo) {
+      return;
+    }
+    final socket = SocketService.instance.rawSocket;
+    if (socket == null || !socket.connected) return;
+    _groupReadUpTo = messageId;
+    socket.emit('group_mark_read', {
+      'groupId': _params.contextId,
+      'lastMessageId': messageId,
     });
   }
 
