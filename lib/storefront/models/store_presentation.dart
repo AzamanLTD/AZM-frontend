@@ -118,10 +118,13 @@ class StoreStyling {
         photo = raw['photo'];
     if (!const ['editorial', 'clean', 'bold'].contains(heading) ||
         !const ['plain', 'category', 'numbered'].contains(label) ||
-        !const ['original', 'soft', 'hidden'].contains(photo) ||
+        !const ['original', 'soft', 'whole', 'hidden'].contains(photo) ||
         !const ['aligned', 'below', 'tag', 'overlay'].contains(price)) {
       return null;
     }
+    if (photo == 'whole' &&
+        !StorePresentation.templates['RETAIL']!.contains(template))
+      return null;
     if (photo != 'original' &&
         const [
           'tasting',
@@ -135,6 +138,7 @@ class StoreStyling {
     }
     if ((price == 'tag' || price == 'overlay') &&
         (photo == 'hidden' ||
+            photo == 'whole' ||
             !const [
               'lookbook',
               'drop',

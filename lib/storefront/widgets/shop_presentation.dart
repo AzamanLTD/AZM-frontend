@@ -511,7 +511,9 @@ class _Photo extends StatelessWidget {
             color: s.wash,
             child: AzamanNetworkImage(
               imageUrl: url,
-              fit: useAlone ? BoxFit.contain : BoxFit.cover,
+              fit: useAlone || s.styling?.photo == 'whole'
+                  ? BoxFit.contain
+                  : BoxFit.cover,
               placeholder: (_, _) => ColoredBox(color: s.wash),
               errorWidget: (_, _, _) => blank,
             ),
@@ -998,7 +1000,10 @@ class _Lookbook extends StatelessWidget {
     );
     // A price on the photo needs the photo clear of words, so they move to a
     // band of the shop's colour below it. Without a photo the band is all.
-    if (styled && (s.hidesPhotos || at == _PriceAt.photo)) {
+    if (styled &&
+        (s.hidesPhotos ||
+            s.styling?.photo == 'whole' ||
+            at == _PriceAt.photo)) {
       return _Item(
         s,
         lead,
@@ -1014,7 +1019,7 @@ class _Lookbook extends StatelessWidget {
                 child: s.framed(
                   _Photo(s, lead),
                   on: s.paper,
-                  price: _priceOf(lead),
+                  price: at == _PriceAt.photo ? _priceOf(lead) : null,
                 ),
               ),
             Container(

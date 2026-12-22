@@ -123,11 +123,13 @@ Iterable<Map<String, dynamic>> _stylesOf(String template) sync* {
   const labels = ['plain', 'category', 'numbered'];
   const headings = ['editorial', 'clean', 'bold'];
   var i = 0;
-  for (final photo in ['original', 'soft', 'hidden']) {
+  for (final photo in ['original', 'soft', 'whole', 'hidden']) {
     for (final price in ['aligned', 'below', 'tag', 'overlay']) {
       final onPhoto = price == 'tag' || price == 'overlay';
       if (onPhoto &&
-          (photo == 'hidden' || !_pricesOnPhoto.contains(template))) {
+          (photo == 'hidden' ||
+              photo == 'whole' ||
+              !_pricesOnPhoto.contains(template))) {
         continue;
       }
       yield _style(
@@ -770,6 +772,20 @@ void main() {
     );
 
     for (final template in _templates) {
+      testWidgets('$template keeps the whole product in frame', (tester) async {
+        await pumpTee(tester, template, _style(photo: 'whole'));
+        expect(photos, findsWidgets);
+        for (final image in tester.widgetList<AzamanNetworkImage>(photos)) {
+          expect(image.fit, BoxFit.contain);
+        }
+        if (template == 'lookbook') {
+          expect(
+            tester.getTopLeft(find.text(teePrice).first).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(photos.first).dy),
+          );
+        }
+      });
+
       testWidgets('$template fits every style, and prints a price once', (
         tester,
       ) async {
