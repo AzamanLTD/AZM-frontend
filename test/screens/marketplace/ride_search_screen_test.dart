@@ -226,6 +226,21 @@ Future<void> _flipTo(WidgetTester tester, List<String> ids) async {
 }
 
 void main() {
+  testWidgets('journey duration stays centred between both clocks', (
+    tester,
+  ) async {
+    await _pump(tester);
+    final row = find.byKey(const Key('ride-departure-six'));
+    Finder part(String text) =>
+        find.descendant(of: row, matching: find.text(text));
+    final left = tester.getTopRight(part('06:00')).dx;
+    final right = tester.getTopLeft(part('10:30')).dx;
+    expect(
+      tester.getCenter(part('4h 30m')).dx,
+      closeTo((left + right) / 2, 0.01),
+    );
+  });
+
   testWidgets('the day reads like a timetable, in cedis', (tester) async {
     await _pump(tester);
     expect(find.text('Ride'), findsOneWidget);

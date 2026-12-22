@@ -504,51 +504,57 @@ class RideDepartureRow extends StatelessWidget {
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Container(height: 1.2, color: soft),
-                            ),
-                            Flexible(
-                              flex: 5,
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      RideVehicle(
-                                        type: d.vehicleType,
-                                        make: d.vehicleMake,
-                                        model: d.vehicleModel,
-                                        photo: d.vehiclePhoto,
-                                        accent: d.operatorAccent,
-                                        name: d.operatorName,
-                                        shortName: d.operatorLiveryName,
-                                        ink: soft,
-                                      ),
-                                      if (duration != null)
-                                        Text(
-                                          duration,
-                                          style: TextStyle(
-                                            color: soft,
-                                            fontSize: AzText.sizeCaption,
-                                            fontWeight: FontWeight.w600,
-                                            fontFeatures: AzText.tabular,
-                                          ),
+                        // Keep both lines the same length. Only scale the vehicle
+                        // and duration when the clocks leave too little room.
+                        child: LayoutBuilder(
+                          builder: (context, space) => Row(
+                            children: [
+                              Expanded(
+                                child: Container(height: 1.2, color: soft),
+                              ),
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: space.maxWidth,
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        RideVehicle(
+                                          type: d.vehicleType,
+                                          make: d.vehicleMake,
+                                          model: d.vehicleModel,
+                                          photo: d.vehiclePhoto,
+                                          accent: d.operatorAccent,
+                                          name: d.operatorName,
+                                          shortName: d.operatorLiveryName,
+                                          ink: soft,
                                         ),
-                                    ],
+                                        if (duration != null)
+                                          Text(
+                                            duration,
+                                            style: TextStyle(
+                                              color: soft,
+                                              fontSize: AzText.sizeCaption,
+                                              fontWeight: FontWeight.w600,
+                                              fontFeatures: AzText.tabular,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                            Expanded(
-                              child: Container(height: 1.2, color: soft),
-                            ),
-                          ],
+                              Expanded(
+                                child: Container(height: 1.2, color: soft),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
