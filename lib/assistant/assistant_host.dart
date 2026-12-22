@@ -1,3 +1,4 @@
+import 'menu_lookup.dart';
 import 'package:azaman/work/work_shell_screen.dart'
     show workShellWorkplaceProvider;
 import 'package:flutter/material.dart';
@@ -41,12 +42,13 @@ Future<void> openAssistant() async {
   final source = assistantRoutes.top;
   final path = _screen();
   final station = assistantRoutes.workStation;
+  final menu = assistantRoutes.menu;
   final store = station == 'Stock'
       ? container.read(workShellWorkplaceProvider)?.id
       : null;
   _presenting = true;
   try {
-    final action = await showModalBottomSheet<AssistantAction>(
+    final action = await showModalBottomSheet<Object>(
       context: nav.overlay!.context,
       useRootNavigator: true,
       isScrollControlled: true,
@@ -59,6 +61,7 @@ Future<void> openAssistant() async {
             : workAssistantPage(station),
         accountId: id,
         stockStore: store,
+        menu: menu,
       ),
     );
     if (action == null ||
@@ -70,6 +73,12 @@ Future<void> openAssistant() async {
         _screen() != path) {
       return;
     }
+    if (action is MenuHit) {
+      final current = assistantRoutes.menu;
+      if (current != null && current.samePlace(menu)) current.open(action);
+      return;
+    }
+    if (action is! AssistantAction) return;
     if (action.opensFuel) {
       if (path == '/fuel-directory') return;
       final context = nav.overlay!.context;

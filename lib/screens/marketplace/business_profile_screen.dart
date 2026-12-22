@@ -29,6 +29,8 @@
 // wired here as delegates.
 // =============================================================================
 
+import 'package:azaman/assistant/assistant_routes.dart';
+import 'package:azaman/assistant/menu_lookup.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -378,6 +380,44 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   }
 
   bool _openedSharedItem = false;
+
+  void _reviewDish(MenuHit hit) {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    final page = _eatPage;
+    final section = page?.data.sections
+        .where(
+          (s) => s.items.any(
+            (i) =>
+                i.product.id == hit.item.id &&
+                i.product.businessProfileId == hit.item.businessProfileId &&
+                i.product.priceGhs == hit.item.priceGhs &&
+                i.product.name == hit.item.name &&
+                i.product.locationId == hit.item.locationId &&
+                i.availableNow,
+          ),
+        )
+        .firstOrNull;
+    if (page == null || section == null || !hit.canReview) {
+      _loadMenu(_business!.bizId);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'The menu changed. Check the refreshed menu before ordering.',
+          ),
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => EatServeYourself(
+          config: page,
+          sectionId: section.id,
+          initialProductId: hit.item.id,
+        ),
+      ),
+    );
+  }
 
   void _showSharedItem() {
     final id = widget.initialProductId;
@@ -1799,6 +1839,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   // ── Build ─────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
+    final route = ModalRoute.of(context);
+    if (route != null) assistantRoutes.menus[route] = null;
     final colors = ref.watch(themeProvider).colors;
 
     if (_loading) {
@@ -1899,6 +1941,30 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     final experience = _experience;
     final loyalty = _loyaltyCard;
     final isEat = experience == StorefrontExperience.restaurant;
+    if (isEat && route != null && !_business!.isSuspended) {
+      final restaurant = _experienceBusiness;
+      final tab = eatTabAt(
+        restaurant,
+        ref.watch(myDineInTabsProvider).valueOrNull ?? const [],
+      );
+      final atTable = _eatMode != RestaurantOrderMode.takeaway ? tab : null;
+      final location = atTable?.locationId == null
+          ? _locations.where((l) => l.isPrimary).firstOrNull ??
+                _locations.firstOrNull
+          : _locations.where((l) => l.id == atTable!.locationId).firstOrNull;
+      final branch = atTable?.locationId ?? location?.id;
+      assistantRoutes.menus[route] = MenuTarget(
+        businessId: restaurant.id,
+        bizId: restaurant.bizId,
+        tableId: atTable?.id,
+        label: [
+          restaurant.businessName,
+          if (location != null) location.label,
+        ].join(' - '),
+        locationId: branch,
+        open: _reviewDish,
+      );
+    }
     final eatTones = StorefrontTones.of(ref.watch(themeProvider));
     _eatMenu.pinnedExtent =
         MediaQuery.paddingOf(context).top + 56 + EatSectionRail.height;

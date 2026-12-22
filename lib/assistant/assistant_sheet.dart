@@ -1,3 +1,5 @@
+import 'menu_lookup.dart';
+import 'package:azaman/services/api_client.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/work/work_shell_screen.dart'
     show workShellWorkplaceProvider;
@@ -68,10 +70,12 @@ class AssistantSheet extends ConsumerWidget {
     required this.page,
     required this.accountId,
     this.stockStore,
+    this.menu,
   });
   final AssistantPage page;
   final String accountId;
   final String? stockStore;
+  final MenuTarget? menu;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(authProvider.select((a) => a.user?.id));
@@ -125,6 +129,10 @@ class AssistantSheet extends ConsumerWidget {
               },
             )
           : null,
+      menuLabel: menu?.label,
+      loadMenu: menu == null
+          ? null
+          : () => menu!.read(ref.read(apiClientProvider)),
       page: page,
       tier: azTierOf(context, ref),
       loadPlaces: () async {
@@ -142,11 +150,15 @@ class AssistantPanel extends StatefulWidget {
     required this.tier,
     this.loadPlaces,
     this.notebook,
+    this.menuLabel,
+    this.loadMenu,
   });
   final Future<Iterable<String>> Function()? loadPlaces;
   final AssistantPage page;
   final AzTier tier;
   final Widget? notebook;
+  final String? menuLabel;
+  final Future<List<MenuHit>> Function()? loadMenu;
   @override
   State<AssistantPanel> createState() => _AssistantPanelState();
 }
@@ -166,6 +178,44 @@ class _AssistantPanelState extends State<AssistantPanel> {
   int revision = 0;
   bool checking = false;
   String? note;
+  List<MenuHit>? dishes;
+  String? term;
+
+  Future<void> checkMenu(String query, int current, {MenuHit? selected}) async {
+    setState(() {
+      term = query;
+      searched = true;
+      checking = true;
+      dishes = const [];
+      match = null;
+      note = null;
+    });
+    try {
+      final hits = searchDishes(await widget.loadMenu!(), query);
+      if (!mounted || current != revision) return;
+      if (selected != null &&
+          hits.any(selected.unchanged) &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        leaving = true;
+        Navigator.pop(context, selected);
+        return;
+      }
+      setState(() {
+        dishes = hits;
+        note = selected != null
+            ? 'The menu changed. Check the latest details below.'
+            : hits.isEmpty
+            ? 'No matching dish listed here. Try another name.'
+            : 'Menu checked. Review your choice before ordering.';
+      });
+    } catch (_) {
+      if (!mounted || current != revision) return;
+      setState(() => note = 'Could not check this menu. Try again.');
+    } finally {
+      if (mounted && current == revision) setState(() => checking = false);
+    }
+  }
+
   Future<void> find() async {
     if (checking) return;
     final current = ++revision;
@@ -173,6 +223,21 @@ class _AssistantPanelState extends State<AssistantPanel> {
     final result = matchAssistantAction(input, widget.page);
     final load = widget.loadPlaces;
     FocusScope.of(context).unfocus();
+    if (widget.loadMenu != null && dietaryQuestion(input)) {
+      setState(() {
+        dishes = const [];
+        searched = true;
+        checking = false;
+        note =
+            'Dish names cannot confirm ingredients or allergies. Check with the restaurant before ordering.';
+      });
+      return;
+    }
+    if (widget.loadMenu != null && result == null) {
+      final query = dishQuery(input, bare: true);
+      if (query != null) return checkMenu(query, current);
+    }
+    dishes = null;
     setState(() {
       searched = question.text.trim().isNotEmpty;
       checking =
@@ -314,7 +379,12 @@ class _AssistantPanelState extends State<AssistantPanel> {
                   ),
                 ],
               ),
-              Text(page.guidance),
+              Text(
+                widget.menuLabel == null
+                    ? page.guidance
+                    : 'Ask about a dish at ${widget.menuLabel}, or find a screen.',
+              ),
+
               if (widget.notebook != null && !counting)
                 OutlinedButton(
                   onPressed: () => setState(() => counting = true),
@@ -336,6 +406,7 @@ class _AssistantPanelState extends State<AssistantPanel> {
                     if (searched) {
                       setState(() {
                         revision++;
+                        dishes = null;
                         checking = false;
                         note = null;
                         searched = false;
@@ -344,12 +415,18 @@ class _AssistantPanelState extends State<AssistantPanel> {
                     }
                   },
                   decoration: InputDecoration(
-                    labelText: 'Where do you want to go?',
-                    helperText: 'Matched on this device',
+                    labelText: widget.loadMenu == null
+                        ? 'Where do you want to go?'
+                        : 'Do they have fried rice?',
+                    helperText: widget.loadMenu == null
+                        ? 'Matched on this device'
+                        : 'Dish names stay on this device',
                     counterText: '',
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
-                      tooltip: 'Find a screen',
+                      tooltip: widget.loadMenu == null
+                          ? 'Find a screen'
+                          : 'Check menu or find a screen',
                       onPressed: checking ? null : find,
                       icon: const Icon(HugeIconsStroke.search01),
                     ),
@@ -360,7 +437,9 @@ class _AssistantPanelState extends State<AssistantPanel> {
                   liveRegion: true,
                   child: Text(
                     checking
-                        ? 'Checking towns...'
+                        ? (dishes == null
+                              ? 'Checking towns...'
+                              : 'Checking the menu...')
                         : note ??
                               (searched
                                   ? match == null
@@ -370,7 +449,28 @@ class _AssistantPanelState extends State<AssistantPanel> {
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
-                if (!checking)
+                if (!checking && dishes != null)
+                  for (final dish in dishes!)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(dish.item.name),
+                      subtitle: Text(
+                        dish.canReview
+                            ? '${dish.details}\nReview dish'
+                            : dish.details,
+                      ),
+                      trailing: dish.canReview
+                          ? const Icon(HugeIconsStroke.arrowRight01)
+                          : null,
+                      onTap: !dish.canReview
+                          ? null
+                          : () {
+                              if (!checking && !leaving) {
+                                checkMenu(term!, ++revision, selected: dish);
+                              }
+                            },
+                    ),
+                if (!checking && dishes == null)
                   for (final action in actions)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
