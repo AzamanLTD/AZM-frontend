@@ -29,6 +29,7 @@ import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
 import 'package:azaman/work/fuel/work_fuel_tab.dart';
 import 'package:azaman/work/ride/work_ride_tab.dart';
+import 'package:azaman/work/ride/my_journeys.dart';
 import 'package:azaman/work/ride/ride_live_section.dart'
     show rideStationProvider;
 import 'package:azaman/work/stay/work_stay_tab.dart';
@@ -228,6 +229,13 @@ class WorkTodayTab extends ConsumerWidget {
     final colors = ref.watch(themeProvider).colors;
     final session = ref.watch(workSessionProvider);
     final today = ref.watch(workTodayProvider).valueOrNull ?? WorkToday.none;
+    final employee =
+        !AppConfig.demoMode && workplace.vertical.toLowerCase() == 'ride'
+        ? ref.watch(workerDashboardProvider).asData?.value?.employee
+        : null;
+    final job = employee != null && drivesAt(employee, workplace.id)
+        ? (businessId: workplace.id, employeeId: employee.id)
+        : null;
     final roster = ref.watch(myShiftsProvider);
     final shifts = roster.asData?.value ?? const <Shift>[];
     final schedule = ref.watch(workScheduleProvider);
@@ -247,7 +255,12 @@ class WorkTodayTab extends ConsumerWidget {
 
     return _Page(
       bottomInset: bottomInset,
-      onRefresh: () => _refresh(ref),
+      onRefresh: () {
+        if (job != null) {
+          ref.invalidate(driverJourneysProvider(job));
+        }
+        return _refresh(ref);
+      },
       children: [
         if (!session.isOnShift)
           _offShift(colors, schedule)
@@ -289,6 +302,10 @@ class WorkTodayTab extends ConsumerWidget {
         if (today.target != null) ...[
           _Section('My target', colors: colors),
           _Target(t: today.target!, colors: colors, tone: tone),
+        ],
+        if (job != null) ...[
+          const SizedBox(height: 14),
+          MyJourneys(key: ValueKey(job), job: job),
         ],
         _Section('My schedule', colors: colors),
         if (upcoming.isEmpty)
