@@ -78,6 +78,32 @@ Future<void> _pump(WidgetTester tester, _Fake fake) async {
 }
 
 void main() {
+  testWidgets(
+    'finish sheet shows recorded checks without guessing missing states',
+    (tester) async {
+      await _pump(
+        tester,
+        _Fake([
+          {
+            ..._task('t2', '204', needsRework: true),
+            'checklistItems': [
+              {'task': 'Replace towels', 'done': true},
+              {'task': 'Empty bins', 'done': false},
+              {'task': 'Dust shelves'},
+              null,
+              {'task': ' '},
+            ],
+          },
+        ]),
+      );
+      await tester.tap(find.byKey(const ValueKey('task-done-t2')));
+      await _settle(tester);
+      expect(find.text('Replace towels · Marked done'), findsOneWidget);
+      expect(find.text('Empty bins · Not checked'), findsOneWidget);
+      expect(find.text('Dust shelves · —'), findsOneWidget);
+    },
+  );
+
   test('an answer without the inspection fields is not sent back', () {
     final t = HousekeepingTask.fromJson({
       'id': 't1',

@@ -987,6 +987,19 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
             style: AzText.title,
           ),
           const SizedBox(height: AzSpace.sm),
+          if (widget.task.checklist.isNotEmpty) ...[
+            const Text('Check before finishing', style: AzText.bodyL),
+            for (final item in widget.task.checklist)
+              Padding(
+                padding: const EdgeInsets.only(top: AzSpace.xs),
+                child: Text(switch (item.done) {
+                  true => '${item.task} · Marked done',
+                  false => '${item.task} · Not checked',
+                  null => '${item.task} · —',
+                }, style: AzText.body),
+              ),
+            const SizedBox(height: AzSpace.sm),
+          ],
           TextField(
             key: const Key('done-note'),
             controller: _note,
