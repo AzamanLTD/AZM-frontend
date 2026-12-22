@@ -233,7 +233,7 @@ class StorefrontLayout {
       publishedAt: json['publishedAt'] != null
           ? DateTime.parse(json['publishedAt'])
           : null,
-      publishedBy: json['publishedBy'],
+      publishedBy: json['publishedBy']?.toString(),
       updatedAt: json['updatedAt'] != null
           ? DateTime.parse(json['updatedAt'])
           : null,
@@ -370,7 +370,7 @@ class StorefrontLayoutVersion {
       publishedAt: json['publishedAt'] != null
           ? DateTime.parse(json['publishedAt'])
           : null,
-      publishedBy: json['publishedBy'],
+      publishedBy: json['publishedBy']?.toString(),
     );
   }
 }
