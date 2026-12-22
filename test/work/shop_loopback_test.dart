@@ -1,6 +1,8 @@
 // Requires the disposable shop server and the preceding portal step.
 // SHOP_STEP is sell, correct or restocked.
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/assistant/stock_notebook.dart';
+import 'package:azaman/assistant/stock_request.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -128,7 +130,12 @@ void main() {
       refused(409, 'STOCK_COUNT_CHANGED'),
     );
     expect((await scan()).stock, 4);
-    final saved = await till.setCount(low.id, 3, expectedStockQty: low.stock);
+    final spoken = parseStockRequest('Shea butter down by one, three left')!;
+    final review = StockReview.prepare(spoken, low)!;
+    expect(review.after, 3);
+    expect((await scan()).stock, 4);
+    final saved = await review.confirm(till);
+    await expectLater(review.confirm(till), refused(409));
     expect(saved.stock, 3);
     final moved = (await till.stockMovements()).movements;
     expect(

@@ -1,3 +1,5 @@
+import 'package:azaman/work/work_shell_screen.dart'
+    show workShellWorkplaceProvider;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -39,6 +41,9 @@ Future<void> openAssistant() async {
   final source = assistantRoutes.top;
   final path = _screen();
   final station = assistantRoutes.workStation;
+  final store = station == 'Stock'
+      ? container.read(workShellWorkplaceProvider)?.id
+      : null;
   _presenting = true;
   try {
     final action = await showModalBottomSheet<AssistantAction>(
@@ -46,11 +51,14 @@ Future<void> openAssistant() async {
       useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
+      enableDrag: store == null,
+      isDismissible: store == null,
       builder: (_) => AssistantSheet(
         page: station == null
             ? assistantPageFor(path)
             : workAssistantPage(station),
         accountId: id,
+        stockStore: store,
       ),
     );
     if (action == null ||

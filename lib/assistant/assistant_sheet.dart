@@ -1,3 +1,10 @@
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/work/work_shell_screen.dart'
+    show workShellWorkplaceProvider;
+import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/shop/work_shop_tab.dart';
+import 'package:azaman/work/shop/work_stock_tab.dart' show lowStockProvider;
+import 'stock_notebook.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -60,9 +67,11 @@ class AssistantSheet extends ConsumerWidget {
     super.key,
     required this.page,
     required this.accountId,
+    this.stockStore,
   });
   final AssistantPage page;
   final String accountId;
+  final String? stockStore;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(authProvider.select((a) => a.user?.id));
@@ -75,7 +84,47 @@ class AssistantSheet extends ConsumerWidget {
       });
       return const SizedBox.shrink();
     }
+    final store = stockStore;
+    final scope = ProviderScope.containerOf(context, listen: false);
+    final job = store == null ? null : ref.watch(workShellWorkplaceProvider);
+    final access = store == null
+        ? null
+        : ref.watch(staffAccessProvider).valueOrNull;
+    bool authorized({bool display = false}) {
+      final staff = display
+          ? access
+          : ref.read(staffAccessProvider).asData?.value;
+      return !AppConfig.demoMode &&
+          store != null &&
+          RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(store) &&
+          ref.read(authProvider).user?.id == accountId &&
+          ref.read(workShellWorkplaceProvider)?.id == store &&
+          staff != null &&
+          staff.business.id == store &&
+          staff.canViewStock &&
+          staff.canCountStock;
+    }
+
     return AssistantPanel(
+      notebook:
+          job != null &&
+              job.vertical.toLowerCase() == 'shop' &&
+              access != null &&
+              authorized(display: true)
+          ? StockNotebook(
+              key: ValueKey(store),
+              store: job.businessName,
+              service: ref.watch(tillServiceProvider(store)),
+              authorized: authorized,
+              refresh: () {
+                if (context.mounted && authorized()) {
+                  refreshShopWork(context, access);
+                } else if (scope.exists(lowStockProvider(store))) {
+                  scope.invalidate(lowStockProvider(store));
+                }
+              },
+            )
+          : null,
       page: page,
       tier: azTierOf(context, ref),
       loadPlaces: () async {
@@ -92,10 +141,12 @@ class AssistantPanel extends StatefulWidget {
     required this.page,
     required this.tier,
     this.loadPlaces,
+    this.notebook,
   });
   final Future<Iterable<String>> Function()? loadPlaces;
   final AssistantPage page;
   final AzTier tier;
+  final Widget? notebook;
   @override
   State<AssistantPanel> createState() => _AssistantPanelState();
 }
@@ -103,6 +154,7 @@ class AssistantPanel extends StatefulWidget {
 class _AssistantPanelState extends State<AssistantPanel> {
   final question = TextEditingController();
   AssistantAction? match;
+  bool counting = false;
   bool searched = false;
   bool leaving = false;
   @override
@@ -257,13 +309,20 @@ class _AssistantPanelState extends State<AssistantPanel> {
                   ),
                   IconButton(
                     tooltip: 'Close assistant',
-                    onPressed: () => Navigator.pop(context),
+                    onPressed: () => Navigator.maybePop(context),
                     icon: const Icon(HugeIconsStroke.cancel01),
                   ),
                 ],
               ),
               Text(page.guidance),
-              if (page.actions.isNotEmpty) ...[
+              if (widget.notebook != null && !counting)
+                OutlinedButton(
+                  onPressed: () => setState(() => counting = true),
+                  child: const Text('Count low-stock items'),
+                ),
+              if (counting && widget.notebook != null)
+                widget.notebook!
+              else if (page.actions.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 TextField(
                   controller: question,
