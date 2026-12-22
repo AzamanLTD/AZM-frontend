@@ -165,8 +165,9 @@ int? tillTaxPesewas(int subtotal, Object? rules) {
     if (scaled == null) return null;
     total += (scaled + BigInt.from(500000)) ~/ BigInt.from(1000000);
   }
-  if (total + BigInt.from(subtotal) > BigInt.from(9007199254740991))
+  if (total + BigInt.from(subtotal) > BigInt.from(9007199254740991)) {
     return null;
+  }
   return total.toInt();
 }
 
