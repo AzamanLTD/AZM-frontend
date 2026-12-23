@@ -28,6 +28,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/ticket_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/services/escrow_subscription_registry.dart';
+import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/ticket_service.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
@@ -85,9 +86,22 @@ class _TicketWorkspaceScreenState extends ConsumerState<TicketWorkspaceScreen>
     });
   }
 
+  Route<dynamic>? _route;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+    OpenConversations.entered(
+      OpenConversations.ticket(widget.ticketId),
+      _route,
+    );
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    OpenConversations.left(OpenConversations.ticket(widget.ticketId), _route);
     _leaveRoom();
     _unsubscribeEscrow?.call();
     _messageCtrl.dispose();
