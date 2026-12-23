@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'menu_lookup.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/client_telemetry.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/work/work_shell_screen.dart'
     show workShellWorkplaceProvider;
@@ -110,7 +111,15 @@ class AssistantSheet extends ConsumerWidget {
           staff.canCountStock;
     }
 
+    void count(TelemetryCount what) {
+      if (assistantAccount(ref.read(authProvider).user?.id) == accountId) {
+        ref.read(clientTelemetryProvider)?.record(what);
+      }
+    }
+
     return AssistantPanel(
+      onSuggested: () => count(TelemetryCount.assistantSuggested),
+      onFailed: () => count(TelemetryCount.assistantFailed),
       notebook:
           job != null &&
               job.vertical.toLowerCase() == 'shop' &&
@@ -153,6 +162,8 @@ class AssistantPanel extends StatefulWidget {
     this.notebook,
     this.menuLabel,
     this.loadMenu,
+    this.onSuggested,
+    this.onFailed,
   });
   final Future<Iterable<String>> Function()? loadPlaces;
   final AssistantPage page;
@@ -160,6 +171,12 @@ class AssistantPanel extends StatefulWidget {
   final Widget? notebook;
   final String? menuLabel;
   final Future<List<MenuHit>> Function()? loadMenu;
+
+  /// A typed request was answered with a match. Carries no detail on purpose.
+  final VoidCallback? onSuggested;
+
+  /// A typed request had no match, or a lookup it needed failed.
+  final VoidCallback? onFailed;
   @override
   State<AssistantPanel> createState() => _AssistantPanelState();
 }
@@ -289,9 +306,14 @@ class _AssistantPanelState extends State<AssistantPanel>
             ? 'No matching dish listed here. Try another name.'
             : 'Menu checked. Review your choice before ordering.';
       });
+      // A re-check of a chosen dish belongs to the request already counted.
+      if (selected == null) {
+        (hits.isEmpty ? widget.onFailed : widget.onSuggested)?.call();
+      }
     } catch (_) {
       if (!mounted || current != revision) return;
       setState(() => note = 'Could not check this menu. Try again.');
+      widget.onFailed?.call();
     } finally {
       if (mounted && current == revision) setState(() => checking = false);
     }
@@ -329,9 +351,15 @@ class _AssistantPanelState extends State<AssistantPanel>
       match = checking ? null : result;
       note = null;
     });
-    if (!checking || load == null) return;
+    if (!checking || load == null) {
+      if (searched) {
+        (result == null ? widget.onFailed : widget.onSuggested)?.call();
+      }
+      return;
+    }
     AssistantAction? route;
     String? hint;
+    var lookupFailed = false;
     try {
       route = rideFromPlaces(
         input,
@@ -344,6 +372,7 @@ class _AssistantPanelState extends State<AssistantPanel>
       }
     } catch (_) {
       hint = 'Towns unavailable. Open Ride to try again.';
+      lookupFailed = true;
     }
     if (!mounted || revision != current) return;
     setState(() {
@@ -351,6 +380,9 @@ class _AssistantPanelState extends State<AssistantPanel>
       match = route ?? result;
       note = hint;
     });
+    // An unavailable town list still offers Ride: count both facts.
+    if (match != null) widget.onSuggested?.call();
+    if (lookupFailed || match == null) widget.onFailed?.call();
   }
 
   void choose(AssistantAction action) {
