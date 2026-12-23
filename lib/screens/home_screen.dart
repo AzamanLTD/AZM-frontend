@@ -755,7 +755,12 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
               // it STAYS when Recent opens, so Recent reads as an extension
               // of Home's lower part, never a blank page.
               Positioned.fill(
-                child: IgnorePointer(child: ColoredBox(color: lowerFill)),
+                child: IgnorePointer(
+                  child: ColoredBox(
+                    color: lowerFill,
+                    child: const PrintField(child: SizedBox.expand()),
+                  ),
+                ),
               ),
               // PR 1a — the panel colour continues under the status bar, and
               // leaves with the wallet composition during the handoff.
@@ -907,9 +912,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                             KeyedSubtree(
                                               key: _walletModulesKey,
                                               child: lower(
-                                                const PrintField(
-                                                  child: WalletModulesRow(),
-                                                ),
+                                                const WalletModulesRow(),
                                               ),
                                             ),
                                             reduceMotion,

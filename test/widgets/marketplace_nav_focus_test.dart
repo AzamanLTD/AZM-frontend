@@ -430,11 +430,11 @@ void main() {
     // a glow/translucent backdrop blob behind it.
     //
     // THE ACCENT IS THE APPLIED CARD IDENTITY (P2), so the reference is the
-    // brand accent of the card the app is wearing — the default Compass on a
+    // brand accent of the card the app is wearing — the default Night on a
     // fresh install — not the retired static gold `.accent`.
     final colors = ThemeProvider.getColors(
       AzamanTheme.light,
-    ).withBrand(brandAccentFor(BalanceCardVariant.compass, false));
+    ).withBrand(brandAccentFor(BalanceCardVariant.night, false));
     final selectedIcon = tester.widget<Icon>(
       find.byIcon(HugeIconsSolid.message01).first,
     );

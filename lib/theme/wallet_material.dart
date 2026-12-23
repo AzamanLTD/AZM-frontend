@@ -1,10 +1,7 @@
 // AZAMAN - WALLET MATERIALS
 //
-// Owner model (6 Dec 2026): the CARD is the one colour choice; it drives the
-// accent and the Home tones. The WALLET is a material. It changes only the
-// pouch the cards sit in, never the accent, the Home tones or any text, so
-// a material can never cost the app contrast.
-//
+// The card selects the colours. A wallet selects the finish independently.
+// Keep persisted material identifiers stable across visual revisions.
 // Carbon leather is the original pouch and stays the default, so every
 // existing member keeps exactly the wallet they have today.
 import 'package:flutter/foundation.dart' show immutable;
@@ -30,11 +27,11 @@ enum WalletGrain {
 
 enum WalletMaterial {
   carbonLeather('carbon_leather', 'Carbon leather'),
-  tanLeather('tan_leather', 'Tan leather'),
-  canvas('canvas', 'Canvas'),
-  denim('denim', 'Denim'),
-  brushedMetal('brushed_metal', 'Brushed metal'),
-  wovenPrint('woven_print', 'Woven print');
+  tanLeather('tan_leather', 'Matte'),
+  canvas('canvas', 'Stitched'),
+  denim('denim', 'Satin'),
+  brushedMetal('brushed_metal', 'Enamel'),
+  wovenPrint('woven_print', 'Translucent');
 
   const WalletMaterial(this.storageValue, this.label);
 
@@ -96,19 +93,19 @@ const Map<WalletMaterial, WalletMaterialSpec> kWalletMaterialSpecs = {
     grainAlpha: 0.028,
   ),
   WalletMaterial.tanLeather: WalletMaterialSpec(
-    top: Color(0xFFA8754A),
-    mid: Color(0xFF8A5C36),
-    bottom: Color(0xFF5E3D22),
-    stitch: Color(0xFFF0DDBF),
-    tack: Color(0xFF3B2614),
+    top: Color(0xFF596356),
+    mid: Color(0xFF525954),
+    bottom: Color(0xFF454D46),
+    stitch: Color(0xFFA4AD9E),
+    tack: Color(0xFF303834),
     grain: WalletGrain.speckle,
-    grainInk: Color(0xFF2A1A0C),
-    grainAlpha: 0.10,
+    grainInk: Color(0xFF39423C),
+    grainAlpha: 0.02,
   ),
   WalletMaterial.canvas: WalletMaterialSpec(
-    top: Color(0xFF8C8A78),
-    mid: Color(0xFF75735F),
-    bottom: Color(0xFF55543F),
+    top: Color(0xFF555F55),
+    mid: Color(0xFF424C43),
+    bottom: Color(0xFF333D35),
     stitch: Color(0xFFE9E4CF),
     tack: Color(0xFF34331F),
     grain: WalletGrain.twill,
@@ -116,19 +113,21 @@ const Map<WalletMaterial, WalletMaterialSpec> kWalletMaterialSpecs = {
     grainAlpha: 0.09,
   ),
   WalletMaterial.denim: WalletMaterialSpec(
-    top: Color(0xFF41608A),
-    mid: Color(0xFF304B70),
-    bottom: Color(0xFF1F324D),
-    stitch: Color(0xFFE3A64B),
-    tack: Color(0xFF8A6A3A),
+    top: Color(0xFF34394B),
+    mid: Color(0xFF817F90),
+    bottom: Color(0xFF353948),
+    stitch: Color(0xFFA2A6BF),
+    tack: Color(0xFF27283A),
     grain: WalletGrain.twill,
     grainInk: Color(0xFFFFFFFF),
-    grainAlpha: 0.07,
+    grainAlpha: 0.025,
+    stitched: false,
+    sheen: .08,
   ),
   WalletMaterial.brushedMetal: WalletMaterialSpec(
-    top: Color(0xFF9EA3AA),
-    mid: Color(0xFF7D828A),
-    bottom: Color(0xFF55595F),
+    top: Color(0xFF535B68),
+    mid: Color(0xFF343944),
+    bottom: Color(0xFF20252D),
     stitch: Color(0x00000000),
     tack: Color(0xFF3A3D42),
     grain: WalletGrain.brushed,
@@ -138,13 +137,15 @@ const Map<WalletMaterial, WalletMaterialSpec> kWalletMaterialSpecs = {
     sheen: 0.16,
   ),
   WalletMaterial.wovenPrint: WalletMaterialSpec(
-    top: Color(0xFF7A2E2A),
-    mid: Color(0xFF63231F),
-    bottom: Color(0xFF431613),
-    stitch: Color(0xFFE6B54A),
-    tack: Color(0xFF2A0D0B),
+    top: Color(0xFF687992),
+    mid: Color(0xFF445574),
+    bottom: Color(0xFF29344A),
+    stitch: Color(0xFFCADDED),
+    tack: Color(0xFF243246),
     grain: WalletGrain.weave,
-    grainInk: Color(0xFFE6B54A),
-    grainAlpha: 0.12,
+    grainInk: Color(0xFFCADDED),
+    grainAlpha: 0.025,
+    stitched: false,
+    sheen: .18,
   ),
 };

@@ -61,7 +61,7 @@ void main() {
   );
 
   group('appearance', () {
-    testWidgets('renders both appearance cards with Dark active by default', (
+    testWidgets('renders both appearance cards with Light active by default', (
       tester,
     ) async {
       tallView(tester);
@@ -69,12 +69,10 @@ void main() {
       await tester.pumpWidget(harness(p));
       await tester.pump(const Duration(milliseconds: 700));
 
-      expect(p.currentTheme, AzamanTheme.dark);
+      expect(p.currentTheme, AzamanTheme.light);
       expect(find.text('Light'), findsOneWidget);
       expect(find.text('Dark'), findsWidgets);
-      // The default stays dark (EXPERIENCE PASS §3) — merely opening the
-      // page must never flip it.
-      expect(p.currentTheme, AzamanTheme.dark);
+      expect(p.currentTheme, AzamanTheme.light);
     });
 
     testWidgets('tapping Light switches the theme and persists it', (
@@ -82,6 +80,7 @@ void main() {
     ) async {
       tallView(tester);
       final p = (await tester.runAsync(loadedProvider))!;
+      await p.setTheme(AzamanTheme.dark);
       await tester.pumpWidget(harness(p));
       await tester.pump(const Duration(milliseconds: 700));
 
@@ -107,7 +106,7 @@ void main() {
       final label = tester.widget<Text>(
         find.byKey(const ValueKey('themes_card_identity_label')),
       );
-      expect(label.data, contains('Compass Field card'));
+      expect(label.data, contains('Night card'));
       await p.setCardVariant(BalanceCardVariant.blue);
       await tester.pumpAndSettle();
       expect(find.text('Blue card \u00b7 your app accent'), findsOneWidget);
@@ -155,6 +154,7 @@ void main() {
     testWidgets('the active summary still tracks the theme', (tester) async {
       tallView(tester);
       final p = (await tester.runAsync(loadedProvider))!;
+      await p.setTheme(AzamanTheme.dark);
       await tester.pumpWidget(harness(p));
       await tester.pump(const Duration(milliseconds: 700));
 
@@ -162,11 +162,11 @@ void main() {
         find.byKey(const ValueKey('themes_active_summary')),
         findsOneWidget,
       );
-      expect(find.textContaining('Dark · Compass Field card'), findsOneWidget);
+      expect(find.textContaining('Dark · Night card'), findsOneWidget);
 
       await tapVisible(tester, find.text('Light').first);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Light · Compass Field card'), findsOneWidget);
+      expect(find.textContaining('Light · Night card'), findsOneWidget);
     });
 
     testWidgets('the context preview is still rendered', (tester) async {

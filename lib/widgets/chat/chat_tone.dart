@@ -15,6 +15,8 @@
 /// back to [ChatTone.of] for the current theme.
 library;
 
+import 'package:azaman/theme/print_field.dart';
+
 import 'package:flutter/material.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
@@ -140,7 +142,8 @@ class ChatTone {
 
 /// Publishes the conversation's [ChatTone] to the message area.
 class ChatToneScope extends InheritedWidget {
-  const ChatToneScope({super.key, required this.tone, required super.child});
+  ChatToneScope({super.key, required this.tone, required Widget child})
+    : super(child: PrintField(child: child));
 
   final ChatTone tone;
 

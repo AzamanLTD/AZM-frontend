@@ -32,6 +32,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'wallet_material.dart';
 
 /// Which balance-card face is applied. This is the app's brand identity.
 ///
@@ -233,10 +234,10 @@ const Map<BalanceCardVariant, AzamanCardPalette> kCardPalettes = {
   ),
   BalanceCardVariant.compass: AzamanCardPalette(
     bright: Color(0xFFC9715A),
-    mid: Color(0xFF87473A),
-    deep: Color(0xFF502D29),
-    inkPrimary: Color(0xFFF6F4EF),
-    inkAccent: Color(0xFFE5DBD2),
+    mid: Color(0xFFF6F4EF),
+    deep: Color(0xFFE5DBD2),
+    inkPrimary: Color(0xFF18191C),
+    inkAccent: Color(0xFF18191C),
     contourLight: Color(0x14FFFFFF),
     contourDark: Color(0x1A001A3D),
     chipHigh: Color(0xFFE9E7E4),
@@ -244,9 +245,9 @@ const Map<BalanceCardVariant, AzamanCardPalette> kCardPalettes = {
     chipLow: Color(0xFFA7A29C),
     chipLine: Color(0xFF8A857F),
 
-    inkSecondary: Color(0xB8EAF1FF),
-    inkTertiary: Color(0x85D3E2F8),
-    inkDivider: Color(0x33DCE9FF),
+    inkSecondary: Color(0xDD18191C),
+    inkTertiary: Color(0xBB18191C),
+    inkDivider: Color(0x3318191C),
   ),
   BalanceCardVariant.ember: AzamanCardPalette(
     bright: Color(0xFFAC340C),
@@ -401,7 +402,7 @@ BrandAccent brandAccentFor(BalanceCardVariant variant, bool isDark) {
               secondary: Color(0xFFF3ECE0),
             )
           : const BrandAccent(
-              accent: Color(0xFF963822),
+              accent: Color(0xFF1A2440),
               onAccent: Color(0xFFFFFFFF),
               secondary: Color(0xFF10172B),
             );
@@ -444,12 +445,12 @@ BrandAccent brandAccentFor(BalanceCardVariant variant, bool isDark) {
     case BalanceCardVariant.night:
       return isDark
           ? const BrandAccent(
-              accent: Color(0xFF92D9FF),
+              accent: Color(0xFF47C6FF),
               onAccent: Color(0xFF090B11),
               secondary: Color(0xFFD9FBFF),
             )
           : const BrandAccent(
-              accent: Color(0xFF1D37BE),
+              accent: Color(0xFF1936EF),
               onAccent: Color(0xFFFFFFFF),
               secondary: Color(0xFF08090C),
             );
@@ -558,8 +559,75 @@ BrandAccent verticalAccentFor(MarketplaceVertical vertical, bool isDark) {
   return brandAccentFor(variant, isDark);
 }
 
+class PrintInks {
+  const PrintInks(
+    this.paper,
+    this.ground,
+    this.highlight,
+    this.signal,
+    this.body,
+  );
+  final Color paper, ground, highlight, signal, body;
+}
+
+const printInks = {
+  BalanceCardVariant.cyan: PrintInks(
+    Color(0xffffffff),
+    Color(0xffeef6ff),
+    Color(0xffff5cae),
+    Color(0xff00a3d9),
+    Color(0xff0b3d91),
+  ),
+  BalanceCardVariant.night: PrintInks(
+    Color(0xffd9fbff),
+    Color(0xff47c6ff),
+    Color(0xff1f3fff),
+    Color(0xff0f1218),
+    Color(0xff08090c),
+  ),
+  BalanceCardVariant.riso: PrintInks(
+    Color(0xfff6f1e7),
+    Color(0xfff1e9da),
+    Color(0xffffb800),
+    Color(0xffff4f7b),
+    Color(0xff3a5bff),
+  ),
+  BalanceCardVariant.sun: PrintInks(
+    Color(0xfffff4e0),
+    Color(0xffffe9c4),
+    Color(0xffffd23f),
+    Color(0xffef6f26),
+    Color(0xffa32d0c),
+  ),
+  BalanceCardVariant.ember: PrintInks(
+    Color(0xffffe1b8),
+    Color(0xffff9b3d),
+    Color(0xffff5a1f),
+    Color(0xff1a0b07),
+    Color(0xff120806),
+  ),
+  BalanceCardVariant.tide: PrintInks(
+    Color(0xfff3ece0),
+    Color(0xffefe2cc),
+    Color(0xffffd23f),
+    Color(0xffe2452f),
+    Color(0xff1a2440),
+  ),
+  BalanceCardVariant.compass: PrintInks(
+    Color(0xfff6f4ef),
+    Color(0xfff5f1ec),
+    Color(0xffe5dbd2),
+    Color(0xffc1a294),
+    Color(0xffc9715a),
+  ),
+};
+
 class PrintTheme extends ThemeExtension<PrintTheme> {
-  const PrintTheme(this.variant);
+  const PrintTheme(
+    this.variant, [
+    this.material = WalletMaterial.carbonLeather,
+  ]);
+  final WalletMaterial material;
   final BalanceCardVariant? variant;
   AzamanCardPalette? get palette =>
       variant?.storageValue.startsWith('print-') == true
@@ -567,7 +635,7 @@ class PrintTheme extends ThemeExtension<PrintTheme> {
       : null;
   @override
   PrintTheme copyWith({BalanceCardVariant? variant}) =>
-      PrintTheme(variant ?? this.variant);
+      PrintTheme(variant ?? this.variant, material);
   @override
   PrintTheme lerp(PrintTheme? other, double t) => t < .5 ? this : other ?? this;
 }
