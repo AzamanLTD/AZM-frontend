@@ -79,7 +79,7 @@ const double _kHeadlineSize = AzText.sizeHero;
 
 /// Fixed slots for the two scale-dependent text rows. With these reserved, the
 /// front face's rows sum to a constant that always fits the measured safe area
-/// (20 + 2 + 40 + 2 + 44 + 13 = 121 of the 124px available at a 180px card),
+/// (20 + 2 + 40 + 1 + 44 + 13 = 120 of the 121px available at a 175px card),
 /// so the money block cannot overflow at ANY width or text scale — the content
 /// that would grow scales DOWN inside its own slot instead of pushing the
 /// column past the card edge.
@@ -545,7 +545,7 @@ class BalanceCardFx extends StatelessWidget {
     // and nothing here can influence the card's layout size.
     // CONTENT INSET — AzSpace.md (12), not lg (16): the equivalent line's
     // disclosure control carries the full 44 x 44 dp accessibility touch
-    // target, and the fixed 180px footprint must hold the headline, the
+    // target, and the fixed 175px footprint must hold the headline, the
     // 44px equivalent row and the pinned rate row at the pair's 1.25x
     // text-scale clamp on every supported width (320dp included). The
     // denser inset buys that target without shrinking any glyph.
@@ -598,7 +598,7 @@ class BalanceCardFx extends StatelessWidget {
             child: headline,
           ),
         ),
-        const SizedBox(height: AzSpace.xxs),
+        const SizedBox(height: 1),
         // PERMANENT SLOT, same doctrine as the headline: the USDC line
         // occupies ONE fixed-height region (the equivalent row's own
         // 44dp accessibility-target height) in EVERY state — equivalent,

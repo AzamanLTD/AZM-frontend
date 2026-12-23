@@ -109,7 +109,7 @@ void main() {
 
     testWidgets('lands exactly on the measured logo slot', (tester) async {
       const double cardWidth = 358;
-      const double cardHeight = 180;
+      const double cardHeight = BalanceCardGeometry.height;
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(

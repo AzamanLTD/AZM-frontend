@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/google_logo.dart';
+import 'package:azaman/widgets/home/welcome_card_flight.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/onboarding_conversation/conversation_animation.dart'
@@ -156,6 +157,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     AuthGuard.isAuthenticated = true;
     if (!mounted) return;
     // ONE NAVIGATION AUTHORITY: go to the router-owned shell.
+    _sendCardHome();
     context.go(AzRoutes.shell);
   }
 
@@ -196,6 +198,46 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       _selection = deck[(index + direction) % deck.length];
     });
   }
+
+  final _frontCardKey = GlobalKey(debugLabel: 'welcome-front-card');
+
+  /// Lifts the chosen card off this screen; Home's wallet takes it in.
+  void _sendCardHome() {
+    if (_currentTier() != AzTier.full) return;
+    final box = _frontCardKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    final from = MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+    final variant = _currentCard;
+    final inks = _inksFor(variant);
+    WelcomeCardFlight.launch(
+      overlay: Overlay.of(context, rootOverlay: true),
+      from: from,
+      variant: variant,
+      face: FittedBox(
+        fit: BoxFit.fill,
+        child: Container(
+          width: _cardSize.width,
+          height: _cardSize.height,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: inks.body,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: CustomPaint(
+            painter: WelcomePrintPainter(_dotFor(variant, inks), 0),
+            child: Center(child: StaticAzamanMark(size: 57, color: inks.paper)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static const _cardSize = Size(202, 126);
+  Color _dotFor(BalanceCardVariant variant, PrintInks inks) =>
+      variant == BalanceCardVariant.night ? inks.ground : inks.highlight;
 
   Future<void> _applyWelcomeCard() async {
     final card = _selection;
@@ -263,12 +305,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     final variant = _currentCard;
     final inks = _inksFor(variant);
     final night = variant == BalanceCardVariant.night;
-    final dot = night ? inks.ground : inks.highlight;
+    final dot = _dotFor(variant, inks);
     Widget card(Color color, Widget child) => AnimatedContainer(
       duration: duration,
       curve: Curves.easeOut,
-      width: 202,
-      height: 126,
+      width: _cardSize.width,
+      height: _cardSize.height,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: color,
@@ -289,11 +331,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               _change((dx.abs() > 350 ? dx : _drag) < 0 ? 1 : -1);
             }
           },
+          // Drawn on a 264 x 180 board and shown 15% larger, so the front card
+          // is 232 wide and closer to the one waiting in the wallet.
           child: SizedBox(
-            height: 180,
+            height: 207,
             width: double.infinity,
             child: FittedBox(
-              fit: BoxFit.scaleDown,
+              fit: BoxFit.contain,
               child: SizedBox(
                 width: 264,
                 height: 180,
@@ -329,6 +373,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                           child: Transform.rotate(
                             angle: .13 * _direction * travel,
                             child: Opacity(
+                              key: _frontCardKey,
                               opacity: .55 + .45 * p,
                               child: card(
                                 inks.body,
@@ -690,6 +735,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           behavior: SnackBarBehavior.floating,
         ),
       );
+      _sendCardHome();
       context.go(AzRoutes.shell);
     } on SsoCancelledException {
       // The user closed the provider sheet. That is a decision, not a fault:

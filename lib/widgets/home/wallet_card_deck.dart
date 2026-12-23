@@ -39,11 +39,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_fit.dart';
 import 'package:azaman/widgets/home/wallet_pocket_surface.dart';
+import 'package:azaman/widgets/home/welcome_card_flight.dart';
 import 'package:azaman/widgets/home/large_text_deck_sheet.dart'
     show LargeTextDeckButton;
 import 'package:azaman/widgets/quiet_depth.dart';
@@ -251,6 +253,51 @@ class WalletCardDeckState extends State<WalletCardDeck>
     _targetPose = _poseFor(WalletDeckState.tucked);
     _fromPose = _targetPose;
     _ctrl.addListener(() => setState(() {}));
+    _receiveWelcomeCard();
+  }
+
+  // ── The card arriving from Welcome ──────────────────────────────────────
+  // The pouch waits open with an empty balance slot, the card lands in it, and
+  // the ordinary pose clock closes the pouch over it. The deck's STATE stays
+  // tucked throughout: nothing is revealed, the figures stay under a blank
+  // card, and no host callback fires.
+  final _balanceSlotKey = GlobalKey(debugLabel: 'wallet-balance-slot');
+  BalanceCardVariant? _arriving;
+  bool _landed = false;
+
+  void _receiveWelcomeCard() {
+    final flight = WelcomeCardFlight.claim();
+    if (flight == null) return;
+    _arriving = flight.variant;
+    _fromPose = _targetPose = _poseFor(WalletDeckState.balanceOut);
+    _ctrl.value = 1;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      flight.landAt(_balanceSlotRect, _closeOverWelcomeCard);
+    });
+  }
+
+  Rect? _balanceSlotRect() {
+    final box = _balanceSlotKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return MatrixUtils.transformRect(
+      box.getTransformTo(null),
+      Offset.zero & box.size,
+    );
+  }
+
+  void _closeOverWelcomeCard() {
+    if (!mounted || _arriving == null) return;
+    setState(() {
+      _landed = true;
+      _fromPose = _poseFor(WalletDeckState.balanceOut);
+      _targetPose = _poseFor(WalletDeckState.tucked);
+      _ctrl.value = 0;
+    });
+    _ctrl
+        .animateTo(1, duration: const Duration(milliseconds: 520))
+        .whenComplete(() {
+          if (mounted) setState(() => _arriving = null);
+        });
   }
 
   @override
@@ -332,6 +379,7 @@ class WalletCardDeckState extends State<WalletCardDeck>
   /// clears the PIN gate and sensitive details exactly as it does for
   /// the swipe.
   void select(WalletDeckState target) {
+    if (_arriving != null) return;
     if (_single && target == WalletDeckState.visaOut) return;
     if (widget.interactionLocked) {
       // Locked: no pose change, no expansion, no queued action — the host
@@ -514,10 +562,19 @@ class WalletCardDeckState extends State<WalletCardDeck>
         excluding: _state != WalletDeckState.balanceOut,
         child: Transform.scale(
           scale: pose.balanceScale,
-          child: _CardShell(
-            shadow: pose.balanceShadow,
-            radius: 24,
-            child: widget.balanceCard,
+          child: Opacity(
+            key: _balanceSlotKey,
+            opacity: _arriving != null && !_landed ? 0 : 1,
+            child: _CardShell(
+              shadow: pose.balanceShadow,
+              radius: 24,
+              child: _arriving == null
+                  ? widget.balanceCard
+                  : BlankWalletCard(
+                      key: const ValueKey('wallet-arriving-card'),
+                      variant: _arriving!,
+                    ),
+            ),
           ),
         ),
       ),
@@ -620,7 +677,7 @@ class WalletCardDeckState extends State<WalletCardDeck>
                   //    sheet. The card is unscaled and full-width while
                   //    tucked (balanceScale: 1.0), so the zone's
                   //    coordinates are the card's own.
-                  if (tucked)
+                  if (tucked && _arriving == null)
                     Positioned(
                       key: const ValueKey('wallet-tucked-balance-header'),
                       top: _balanceSlot,
@@ -682,7 +739,7 @@ class WalletCardDeckState extends State<WalletCardDeck>
                     ),
                   // ── The Visa strip selector: the Visa card's exposed
                   //    header band while tucked.
-                  if (tucked && !_single)
+                  if (tucked && _arriving == null && !_single)
                     Positioned(
                       key: const ValueKey('wallet-visa-strip'),
                       top: _visaSlot,
@@ -708,7 +765,7 @@ class WalletCardDeckState extends State<WalletCardDeck>
                       behavior: HitTestBehavior.opaque,
                       // A physical surface: taps on the pocket do nothing —
                       // concealed card content can never be pressed through.
-                      onTap: _single
+                      onTap: _single && _arriving == null
                           ? () => select(WalletDeckState.balanceOut)
                           : () {},
                       onLongPress: widget.onPouchLongPress == null
@@ -727,7 +784,7 @@ class WalletCardDeckState extends State<WalletCardDeck>
                       ),
                     ),
                   ),
-                  if (_single && tucked)
+                  if (_single && tucked && _arriving == null)
                     Positioned(
                       bottom: 12,
                       right: 12,
