@@ -40,6 +40,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/back_navigation.dart';
 import 'package:azaman/router/route_depth.dart';
@@ -150,6 +151,9 @@ abstract final class AzRouteTitles {
 /// (PR-B: the band no longer reopens a tab pill, so no tab requests flow
 /// here any more. The API is kept for the shell's engagement seam.)
 class AppShellBus extends ChangeNotifier {
+  /// The Marketplace tab's index in the shell.
+  static const int marketplaceTab = 2;
+
   bool _engaged = false;
   int _activeTab = 0;
   void Function(int)? _onTabRequest;
@@ -264,6 +268,16 @@ class _ContextualNavBandState extends ConsumerState<ContextualNavBand> {
     AzBackNavigation.handleBack(context);
   }
 
+  /// Inside a category the title opens the same picker as the Marketplace
+  /// tab. The band sits above the navigator, so the sheet uses the observed
+  /// navigator's own context.
+  void _onTitle() {
+    final navigator = topRouteObserver.navigator;
+    if (navigator == null) return;
+    AzamanHaptics.navigation();
+    showMarketplaceCategories(navigator.context, ref);
+  }
+
   @override
   Widget build(BuildContext context) {
     final tracker = RouteDepthTrackerHost.of(context);
@@ -309,8 +323,9 @@ class _ContextualNavBandState extends ConsumerState<ContextualNavBand> {
   /// A centred title with an independent back target.
   Widget _buildBar(BuildContext context, RouteDepthTracker tracker) {
     final colors = _colors;
+    final category = topRouteObserver.marketLabel;
     final title =
-        topRouteObserver.marketLabel ??
+        category ??
         AzRouteTitles.titleOf(
           tracker.routeNames.isEmpty ? null : tracker.routeNames.last,
         );
@@ -342,18 +357,43 @@ class _ContextualNavBandState extends ConsumerState<ContextualNavBand> {
               child: Material(
                 color: colors.card,
                 shape: const StadiumBorder(),
-                child: Container(
-                  key: const Key('contextual-nav-title'),
-                  height: 52,
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
-                  alignment: Alignment.center,
-                  width: 184,
-                  child: Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: AzText.title.copyWith(color: colors.textPrimary),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                clipBehavior: Clip.antiAlias,
+                child: Semantics(
+                  button: category != null,
+                  hint: category == null ? null : 'Choose another category',
+                  child: InkWell(
+                    onTap: category == null ? null : _onTitle,
+                    child: Container(
+                      key: const Key('contextual-nav-title'),
+                      height: 52,
+                      padding: const EdgeInsets.symmetric(horizontal: 22),
+                      alignment: Alignment.center,
+                      width: 184,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              textAlign: TextAlign.center,
+                              style: AzText.title.copyWith(
+                                color: colors.textPrimary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (category != null) ...[
+                            const SizedBox(width: 6),
+                            Icon(
+                              HugeIconsStroke.arrowUp01,
+                              size: 16,
+                              color: colors.textSecondary,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),

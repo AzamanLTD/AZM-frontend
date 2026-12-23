@@ -392,7 +392,7 @@ class AzamanApp extends ConsumerWidget {
 /// The Marketplace tab's index in the shell (Home 0 · Chat 1 · Marketplace 2)
 /// — NEW-HOME §15: P2P left the primary nav; it is reachable via the Home
 /// P2P module and its canonical routes.
-const int kMarketTabIndex = 2;
+const int kMarketTabIndex = AppShellBus.marketplaceTab;
 
 /// The launcher's five targets — exactly the wires TASK-011's launch allowlist
 /// guards (`MarketplaceHomeScreen._launchableCategoryWires`), so a launcher
