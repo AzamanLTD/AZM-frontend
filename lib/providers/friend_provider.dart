@@ -47,6 +47,7 @@ class FriendProvider with ChangeNotifier {
   final List<Function> _socketUnsubscribers = [];
 
   FriendProvider(this._ref) {
+    SocketService.instance.socketChanges.addListener(_rebindSocket);
     _initSocket();
   }
 
@@ -56,6 +57,11 @@ class FriendProvider with ChangeNotifier {
   // ===========================================================================
   // SOCKET SETUP
   // ===========================================================================
+
+  void _rebindSocket() {
+    disconnectSocket();
+    _initSocket();
+  }
 
   void _initSocket() {
     if (_socketInitialized) return;
@@ -391,6 +397,7 @@ class FriendProvider with ChangeNotifier {
   @override
   void dispose() {
     disconnectSocket();
+    SocketService.instance.socketChanges.removeListener(_rebindSocket);
     super.dispose();
   }
 
