@@ -170,8 +170,26 @@ void main() {
       // Palette sanity: every colourway renders a distinctly different face,
       // and each is darker at the bottom-left than the top-right, which is the
       // reference's light direction.
+      //
+      // Compass is flat ivory paper with a coral print, so it has no light to
+      // fall across it: its bright stop is the coral ink. What must hold there
+      // is that the money text reads on the paper and at its darkest stop.
+      double contrast(Color a, Color b) {
+        final x = a.computeLuminance(), y = b.computeLuminance();
+        return (math.max(x, y) + .05) / (math.min(x, y) + .05);
+      }
+
       for (final v in BalanceCardVariant.values) {
         final p = kCardPalettes[v]!;
+        if (v == BalanceCardVariant.compass) {
+          final paper = printInks[v]!.paper;
+          expect(p.mid, paper, reason: 'the palette names the drawn paper');
+          for (final ground in [paper, p.deep]) {
+            expect(contrast(p.inkPrimary, ground), greaterThan(7));
+            expect(contrast(p.inkSecondary, ground), greaterThan(4.5));
+          }
+          continue;
+        }
         expect(
           p.bright.computeLuminance(),
           greaterThan(p.deep.computeLuminance()),
