@@ -25,8 +25,6 @@
 // Still (reduced motion resolves to Still).
 // =============================================================================
 
-import 'dart:ui' show FontFeature;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -292,7 +290,7 @@ class ChatFinanceMomentCard extends ConsumerWidget {
   String? get _eyebrow => switch (data.kind) {
     ChatFinanceKind.request => isMe ? 'You asked for' : 'Asking you for',
     ChatFinanceKind.split => 'Total bill',
-    ChatFinanceKind.receipt => data.confirmedPaid ? 'Total paid' : 'Total',
+    ChatFinanceKind.receipt => null,
     ChatFinanceKind.bill => 'Amount due',
   };
 
@@ -427,7 +425,6 @@ class ChatFinanceMomentCard extends ConsumerWidget {
         sentAt: sentAt,
         deliveryKey: deliveryKey,
         zigzag: data.kind == ChatFinanceKind.receipt,
-        neutral: data.kind == ChatFinanceKind.receipt,
         onOpen: onOpen,
       ),
     );

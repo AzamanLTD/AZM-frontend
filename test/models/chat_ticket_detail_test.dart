@@ -102,7 +102,12 @@ void main() {
         'TRANSFER_COMPLETED',
         mine: true,
         content: 'Taxi',
-        meta: {'amount': 40.0, 'currency': 'GHS', 'reference': 'AZM-TXN-2'},
+        meta: {
+          'amount': 40.0,
+          'currency': 'GHS',
+          'reference': 'AZM-TXN-2',
+          'status': 'COMPLETED',
+        },
       ),
       fromMe: true,
       me: _me,
@@ -181,7 +186,7 @@ void main() {
       _msg(
         'TRANSFER_COMPLETED',
         mine: true,
-        meta: {'amount': 40.0, 'currency': 'GHS'},
+        meta: {'amount': 40.0, 'currency': 'GHS', 'status': 'COMPLETED'},
       ),
       fromMe: true,
       me: _me,
