@@ -98,7 +98,7 @@ class SsoResult {
   }
   final note = referral['reason'] == 'EXISTING_ACCOUNT'
       ? 'Referral codes count only when you create an account, so $code was not applied.'
-      : 'No influencer has the code $code, so it was not applied.';
+      : 'Referral code $code was not recognised and was not applied.';
   return (applied: false, note: note);
 }
 
@@ -134,6 +134,17 @@ class SsoCancelledException implements Exception {
 
 /// Generic failure during the SSO exchange (network, server rejection,
 /// invalid token, etc.). Carries a user-facing message.
+class SsoProofRequired implements Exception {
+  const SsoProofRequired({
+    required this.password,
+    required this.authenticator,
+    required this.resume,
+  });
+  final bool password;
+  final bool authenticator;
+  final Future<SsoResult> Function(String password, String code) resume;
+}
+
 class SsoException implements Exception {
   final String message;
   final int? statusCode;
@@ -200,14 +211,40 @@ class SsoService {
       body['referredByCode'] = referredByCode.trim();
     }
 
+    return _exchange(ref, body);
+  }
+
+  Future<SsoResult> _exchange(
+    WidgetRef ref,
+    Map<String, dynamic> body, {
+    bool challenged = false,
+  }) async {
     late final dynamic data;
     try {
       final response = await _api.post('/auth/sso', body, requireAuth: false);
       data = jsonDecode(response.body);
     } on ApiException catch (e) {
+      if (!challenged &&
+          const {
+            'SSO_LINK_REQUIRED',
+            'SSO_TOTP_REQUIRED',
+            'SSO_LINK_AND_TOTP_REQUIRED',
+          }.contains(e.code)) {
+        final password = e.code != 'SSO_TOTP_REQUIRED';
+        final authenticator = e.code != 'SSO_LINK_REQUIRED';
+        throw SsoProofRequired(
+          password: password,
+          authenticator: authenticator,
+          resume: (value, code) => _exchange(ref, {
+            ...body,
+            if (password) 'password': value,
+            if (authenticator) 'totpToken': code.trim(),
+          }, challenged: true),
+        );
+      }
       throw SsoException(e.message, statusCode: e.statusCode);
     } catch (e) {
-      throw SsoException('Network error during SSO: $e');
+      throw const SsoException('Could not complete sign-in. Please try again.');
     }
 
     if (data is! Map<String, dynamic> || data['success'] != true) {
@@ -219,25 +256,27 @@ class SsoService {
 
     // Step 3 — parse + persist credentials, mirror what login_screen does
     // for email/password so the rest of the app behaves identically.
-    final String token =
-        (data['token'] ??
-                data['data']?['token'] ??
-                data['user']?['token'] ??
-                '')
-            .toString();
-
-    final Map<String, dynamic> u = data['user'] is Map<String, dynamic>
-        ? data['user'] as Map<String, dynamic>
-        : (data['data']?['user'] is Map<String, dynamic>
-              ? data['data']!['user'] as Map<String, dynamic>
-              : <String, dynamic>{});
-
+    final nested = data['data'] is Map ? data['data'] as Map : const {};
+    final u = data['user'] ?? nested['user'];
+    if (u is! Map<String, dynamic>) {
+      throw const SsoException('Missing account details.');
+    }
+    final token =
+        data['token'] ?? data['accessToken'] ?? nested['token'] ?? u['token'];
+    final id = u['id'];
+    if (token is! String ||
+        token.trim().isEmpty ||
+        !(id is int || id is String && id.trim().isNotEmpty && id != 'null')) {
+      throw const SsoException(
+        'Incomplete sign-in response. Please try again.',
+      );
+    }
     final user = User.fromJson({...u, 'token': token});
-
-    final ssoRefreshToken =
-        (data['refreshToken'] ?? data['data']?['refreshToken'])?.toString();
+    final ssoRefreshToken = data['refreshToken'] ?? nested['refreshToken'];
+    ApiClient.sessionChanged();
+    await _storage.delete(key: 'refresh_token');
     await _storage.write(key: 'auth_token', value: user.token);
-    if (ssoRefreshToken != null && ssoRefreshToken.isNotEmpty) {
+    if (ssoRefreshToken is String && ssoRefreshToken.trim().isNotEmpty) {
       await _storage.write(key: 'refresh_token', value: ssoRefreshToken);
     }
     await _storage.write(key: 'user_id', value: user.id);

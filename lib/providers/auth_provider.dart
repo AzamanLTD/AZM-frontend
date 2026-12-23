@@ -34,6 +34,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/hologram_provider.dart';
+import 'package:azaman/config.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/push_notification_service.dart';
 import 'package:azaman/services/socket_service.dart';
@@ -60,6 +61,10 @@ class AuthProvider with ChangeNotifier {
   /// Bumped by every login, so a logout still waiting on storage can tell
   /// that a newer session has replaced the one it was asked to end.
   int _sessionGeneration = 0;
+
+  /// Bumped by every confirmed picture change, so a profile read that started
+  /// before the change cannot put the old picture back.
+  int _pictureRevision = 0;
   bool _isDisposed = false;
 
   User? get user => _user;
@@ -75,13 +80,13 @@ class AuthProvider with ChangeNotifier {
   bool get isAdmin => role == 'ADMIN';
   bool get isUser => role == 'USER';
 
-  static final ValueNotifier<_AuthSnapshot> snapshot =
-      ValueNotifier<_AuthSnapshot>(
-        const _AuthSnapshot(user: null, status: AuthStatus.idle),
+  static final ValueNotifier<AuthSnapshot> snapshot =
+      ValueNotifier<AuthSnapshot>(
+        const AuthSnapshot(user: null, status: AuthStatus.idle),
       );
 
   void _publish() {
-    snapshot.value = _AuthSnapshot(user: _user, status: _status);
+    snapshot.value = AuthSnapshot(user: _user, status: _status);
     if (!_isDisposed) notifyListeners();
   }
 
@@ -165,6 +170,7 @@ class AuthProvider with ChangeNotifier {
       return;
     }
     final generation = ++_hydrationGeneration;
+    final pictureRevision = _pictureRevision;
     _status = AuthStatus.loading;
     _error = null;
     _publish();
@@ -179,7 +185,10 @@ class AuthProvider with ChangeNotifier {
                       ? body['data'] as Map<String, dynamic>
                       : body))
           : <String, dynamic>{};
-      _user = User.fromJson({...profileJson, 'token': _user!.token});
+      final fresh = User.fromJson({...profileJson, 'token': _user!.token});
+      _user = pictureRevision == _pictureRevision
+          ? fresh
+          : fresh.copyWith(profilePictureUrl: _user!.profilePictureUrl);
       _status = AuthStatus.authenticated;
       AuthGuard.isAuthenticated = true;
       _error = null;
@@ -330,6 +339,7 @@ class AuthProvider with ChangeNotifier {
     AuthGuard.isAuthenticated = false;
     _error = null;
     SocketService.instance.disconnect();
+    AppConfig.leaveDemoMode();
     _publish();
     try {
       await Future.wait(clears);
@@ -366,12 +376,22 @@ class AuthProvider with ChangeNotifier {
     _publish();
   }
 
-  /// Push a freshly-uploaded avatar URL into the live user snapshot so every
+  /// Push a server-confirmed picture into the live user snapshot so every
   /// surface reading `currentUserProvider` / `authProvider` (home header,
   /// settings drawer, etc.) reflects it immediately without a full refetch.
-  void updateProfilePicture(String url) {
-    if (_user == null) return;
+  /// [userId] is the account it belongs to: an answer that lands after an
+  /// account switch is dropped.
+  void updateProfilePicture(String userId, String url) {
+    if (_user?.id != userId || url.isEmpty) return;
+    _pictureRevision++;
+    if (_user!.profilePictureUrl == url) return;
     _user = _user!.copyWith(profilePictureUrl: url);
+    _publish();
+  }
+
+  void updateDisplayName(String userId, String name) {
+    if (_user?.id != userId) return;
+    _user = _user!.copyWith(displayName: name);
     _publish();
   }
 
@@ -386,10 +406,10 @@ class AuthProvider with ChangeNotifier {
 }
 
 @immutable
-class _AuthSnapshot {
+class AuthSnapshot {
   final User? user;
   final AuthStatus status;
-  const _AuthSnapshot({required this.user, required this.status});
+  const AuthSnapshot({required this.user, required this.status});
 }
 
 // =============================================================================

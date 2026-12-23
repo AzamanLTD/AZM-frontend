@@ -26,7 +26,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/onboarding_conversation/conversation_animation.dart'
     show StaticAzamanMark;
@@ -176,13 +175,7 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
   ///
   /// The flag is LOCAL and only local: this is the public tour, so it must
   /// never stand in for the authenticated setup's completion state.
-  Future<void> _leave({required bool skipped}) async {
-    // "Get started" goes into the conversation only where sign-up is the
-    // conversation (the Labs flag, or the demo build); otherwise it goes to
-    // sign-in like Skip.
-    final to = !skipped && ref.read(conversationSignUpProvider)
-        ? AzRoutes.welcome
-        : AzRoutes.login;
+  Future<void> _leave() async {
     if (_leaving) return;
     setState(() => _leaving = true);
     try {
@@ -192,18 +185,14 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
       // next launch; it must never trap the person here.
     }
     if (!mounted) return;
-    // Where sign-up is the conversation, "Get started" goes on into it,
-    // turning the page the same way. Otherwise, and for Skip, it goes to
-    // sign-in, where someone who already has an account (or a session) carries
-    // on and a new person signs up.
-    context.go(to);
+    context.go(AzRoutes.login);
   }
 
   bool _inRange(int i) => i >= 0 && i < kIntroSlides.length;
 
   void _next(double anchorY) {
     if (_index >= kIntroSlides.length - 1) {
-      _leave(skipped: false);
+      _leave();
       return;
     }
     _turnTo(_index + 1, anchorY: anchorY);
@@ -444,7 +433,7 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
                   right: 8,
                   child: TextButton(
                     key: const ValueKey('intro-skip'),
-                    onPressed: _leaving ? null : () => _leave(skipped: true),
+                    onPressed: _leaving ? null : _leave,
                     style: TextButton.styleFrom(
                       visualDensity: VisualDensity.standard,
                       foregroundColor: tone.upper.textSecondary,

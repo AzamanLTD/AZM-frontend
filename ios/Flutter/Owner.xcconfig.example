@@ -1,0 +1,3 @@
+// Copy to Owner.xcconfig (same folder, git-ignored) and fill in your own value.
+// Apple Developer → Membership details → Team ID.
+DEVELOPMENT_TEAM =

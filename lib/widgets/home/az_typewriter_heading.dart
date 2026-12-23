@@ -468,7 +468,7 @@ class _AzTypewriterHeadingState extends ConsumerState<AzTypewriterHeading> {
 
   /// Baseline greeting via the NEW-D brain (part of day + name).
   HomeHeadingMessage _greetingMessage() {
-    final username = ref.read(authProvider).user?.username ?? '';
+    final username = ref.read(authProvider).user?.profileName ?? '';
     final line = AzGreetingBrain.resolve(
       AzGreetingInputs(
         now: AzTypewriterHeading.clock(),

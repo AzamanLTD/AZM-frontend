@@ -14,9 +14,7 @@
 //   3. THE COPY IS TRUE. No unprovable absolutes, and money is described in
 //      cedis, exact.
 //   4. THE TOUR BEHAVES. Five pages, by button or by swipe; the last page says
-//      "Get started" goes on into the conversation that creates the account
-//      when sign-up is the conversation (flag on, or the demo build), and to
-//      sign-in otherwise; Skip always goes to sign-in.
+//      "Get started". Both exits lead to sign-in, even with old preferences.
 //   5. REDUCED MOTION IS STILL. Scenes are shown at rest, nothing is left
 //      ticking, and a page change is a plain fade with no liquid turn.
 //   6. IT FITS. No layout exception at the smallest phone or at large text,
@@ -91,7 +89,9 @@ Widget _app({IntroStore? store, bool conversation = false}) {
   return ProviderScope(
     overrides: [
       azTierControllerProvider.overrideWith(_TourTier.new),
-      conversationSignUpProvider.overrideWithValue(conversation),
+      labEnabledProvider(
+        'conversation_onboarding',
+      ).overrideWithValue(conversation),
     ],
     child: MaterialApp.router(routerConfig: router),
   );
@@ -300,21 +300,24 @@ void main() {
   });
 
   group('the hand-off to sign-up', () {
-    testWidgets('9. Get started records the flag and goes on into the '
-        'conversation when sign-up is the conversation', (tester) async {
-      final store = _FakeIntroStore();
-      await _pumpIntro(tester, store: store, conversation: true);
+    testWidgets(
+      '9. Get started ignores a previously enabled conversation flag',
+      (tester) async {
+        final store = _FakeIntroStore();
+        await _pumpIntro(tester, store: store, conversation: true);
 
-      for (var i = 0; i < kIntroSlides.length - 1; i++) {
-        await _tapNext(tester);
-      }
-      await tester.tap(find.text('Get started'));
-      await tester.pumpAndSettle();
+        for (var i = 0; i < kIntroSlides.length - 1; i++) {
+          await _tapNext(tester);
+        }
+        await tester.tap(find.text('Get started'));
+        await tester.pumpAndSettle();
 
-      expect(store.seen, isTrue);
-      expect(store.writes, 1);
-      expect(find.text('WELCOME DESTINATION'), findsOneWidget);
-    });
+        expect(store.seen, isTrue);
+        expect(store.writes, 1);
+        expect(find.text('LOGIN DESTINATION'), findsOneWidget);
+        expect(find.text('WELCOME DESTINATION'), findsNothing);
+      },
+    );
 
     testWidgets('9b. with the flag off Get started hands off to sign-in, as '
         'before', (tester) async {

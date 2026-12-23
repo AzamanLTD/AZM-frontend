@@ -81,6 +81,9 @@ enum BanStatus {
 class User {
   final String id;
   final String username;
+  final String? displayName;
+  String get profileName =>
+      displayName?.trim().isNotEmpty == true ? displayName!.trim() : username;
   final String email;
   final String token;
   final String role;
@@ -114,6 +117,7 @@ class User {
   User({
     required this.id,
     required this.username,
+    this.displayName,
     required this.email,
     required this.token,
     required this.role,
@@ -152,6 +156,7 @@ class User {
 
     return User(
       id: id,
+      displayName: json['displayName']?.toString(),
       username: json['username']?.toString() ?? 'Unknown',
       email: json['email']?.toString() ?? '',
       token: json['token']?.toString() ?? '',
@@ -175,6 +180,7 @@ class User {
   User copyWith({
     String? id,
     String? username,
+    String? displayName,
     String? email,
     String? token,
     String? role,
@@ -193,6 +199,7 @@ class User {
     return User(
       id: id ?? this.id,
       username: username ?? this.username,
+      displayName: displayName ?? this.displayName,
       email: email ?? this.email,
       token: token ?? this.token,
       role: role ?? this.role,

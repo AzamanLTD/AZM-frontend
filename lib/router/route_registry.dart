@@ -168,8 +168,7 @@ abstract final class AzRoutes {
   static const intro = '/intro';
   static const onboarding = '/onboarding';
 
-  /// The conversational sign-up (Labs flag `conversation_onboarding`).
-  /// Public: the person has no account yet.
+  /// Older links to the retired conversation now open the login screen.
   static const welcome = '/welcome';
 
   /// The primary phone step after account creation. Guarded: it needs a

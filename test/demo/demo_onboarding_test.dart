@@ -44,6 +44,21 @@ void main() {
   );
 
   test(
+    'registration accepts automatic handles without a name reservation',
+    () async {
+      final response = _j(
+        await DemoServer.post('/auth/register', {
+          'automaticHandle': true,
+          'email': 'ama@example.com',
+          'password': 'Strong!123',
+        }),
+      );
+      expect(response['user']['username'], isNotEmpty);
+      expect(response['accessToken'], isNotEmpty);
+    },
+  );
+
+  test(
     'a taken name cannot be held; a held name can be registered once',
     () async {
       await expectLater(
@@ -173,27 +188,30 @@ void main() {
     },
   );
 
-  test('referral codes: works, past its window, own code, unknown, then too many tries', () async {
-    final ok = _j(
-      await DemoServer.post('/referrals/apply', {'code': 'bella10'}),
-    );
-    expect((ok['referrer'] as Map)['username'], 'Bella');
-    Future<String?> code(String c) async {
-      try {
-        await DemoServer.post('/referrals/apply', {'code': c});
-        return null;
-      } on ApiException catch (e) {
-        return e.code;
+  test(
+    'referral codes: works, past its window, own code, unknown, then too many tries',
+    () async {
+      final ok = _j(
+        await DemoServer.post('/referrals/apply', {'code': 'bella10'}),
+      );
+      expect((ok['referrer'] as Map)['username'], 'Bella');
+      Future<String?> code(String c) async {
+        try {
+          await DemoServer.post('/referrals/apply', {'code': c});
+          return null;
+        } on ApiException catch (e) {
+          return e.code;
+        }
       }
-    }
 
-    expect(await code('EXPIRED1'), 'WINDOW_CLOSED');
-    expect(await code('YOURS'), 'CODE_NOT_USABLE');
-    expect(await code('NOPE'), 'UNKNOWN_CODE');
-    expect(await code('NOPE2'), 'UNKNOWN_CODE');
-    expect(await code('NOPE3'), 'UNKNOWN_CODE');
-    expect(await code('NOPE4'), 'RATE_LIMITED');
-  });
+      expect(await code('EXPIRED1'), 'WINDOW_CLOSED');
+      expect(await code('YOURS'), 'CODE_NOT_USABLE');
+      expect(await code('NOPE'), 'UNKNOWN_CODE');
+      expect(await code('NOPE2'), 'UNKNOWN_CODE');
+      expect(await code('NOPE3'), 'UNKNOWN_CODE');
+      expect(await code('NOPE4'), 'RATE_LIMITED');
+    },
+  );
 
   test(
     'early access: a bad contact is refused before anything is saved',

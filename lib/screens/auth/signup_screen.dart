@@ -8,9 +8,11 @@ import 'package:azaman/services/sso_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/models/user_model.dart';
-import 'package:azaman/screens/auth/login_screen.dart';
-import 'package:azaman/main.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:go_router/go_router.dart';
 import 'package:azaman/widgets/google_logo.dart';
+import 'package:azaman/onboarding_conversation/conversation_animation.dart'
+    show StaticAzamanMark;
 import 'package:azaman/router/pending_deep_link.dart';
 
 class SignUpScreen extends ConsumerStatefulWidget {
@@ -21,7 +23,6 @@ class SignUpScreen extends ConsumerStatefulWidget {
 }
 
 class _SignUpScreenState extends ConsumerState<SignUpScreen> {
-  final _usernameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
@@ -33,7 +34,6 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
   @override
   void dispose() {
-    _usernameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
@@ -41,13 +41,12 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
   }
 
   Future<void> _signUp() async {
-    final username = _usernameController.text.trim();
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
     final confirmPassword = _confirmPasswordController.text.trim();
 
     // Validation
-    if (username.isEmpty || email.isEmpty || password.isEmpty) {
+    if (email.isEmpty || password.isEmpty) {
       setState(() => _errorMessage = 'Please fill in all required fields.');
       return;
     }
@@ -62,10 +61,11 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       return;
     }
     if (!RegExp(r"[A-Z]").hasMatch(password) ||
-        !RegExp(r"[0-9]").hasMatch(password)) {
+        !RegExp(r"[0-9]").hasMatch(password) ||
+        !RegExp(r'[!@#$%^&*(),.?":{}|<>]').hasMatch(password)) {
       setState(
         () => _errorMessage =
-            "Password needs at least one uppercase letter and one number.",
+            "Password needs an uppercase letter, a number and a special character.",
       );
       return;
     }
@@ -78,111 +78,49 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     try {
       // Use the API client for consistent error handling
       final response = await apiClient.post('/auth/register', {
-        'username': username,
+        'automaticHandle': true,
+        if (PendingDeepLink.referralCode != null)
+          'referredByCode': PendingDeepLink.referralCode,
         'email': email,
         'password': password,
       }, requireAuth: false);
 
+      if (!mounted) return;
       final data = jsonDecode(response.body);
-
-      if (data['success'] == true) {
-        // Registration successful, now automatically log in
-        setState(() => _errorMessage = null);
-
-        // Try to log in with the new credentials
-        final loginResponse = await apiClient.post('/auth/login', {
-          'email': email,
-          'password': password,
-        }, requireAuth: false);
-
-        final loginData = jsonDecode(loginResponse.body);
-
-        if (loginData['success'] == true) {
-          // Token can be at root level, nested under "data", or under "user"
-          final String rawToken =
-              (loginData['token'] ??
-                      loginData['data']?['token'] ??
-                      loginData['user']?['token'] ??
-                      '')
-                  .toString();
-          // User object can be at root level or nested under "data"
-          final Map<String, dynamic> u =
-              loginData['user'] is Map<String, dynamic>
-              ? loginData['user'] as Map<String, dynamic>
-              : (loginData['data']?['user'] is Map<String, dynamic>
-                    ? loginData['data']!['user'] as Map<String, dynamic>
-                    : <String, dynamic>{});
-          double d(dynamic v) => v is num
-              ? v.toDouble()
-              : (double.tryParse(v?.toString() ?? '') ?? 0.0);
-
-          final newUser = User(
-            id: u['id'] is int
-                ? u['id'].toString()
-                : u['id']?.toString() ?? '0',
-            username: u['username'] ?? '',
-            email: u['email'] ?? '',
-            token: rawToken,
-            role: u['role'] ?? 'USER',
-            azmBalance: d(u['azmBalance']),
-            availableBalance: d(u['availableBalance']),
-          );
-
-          final signupRefreshToken =
-              (loginData['refreshToken'] ?? loginData['data']?['refreshToken'])
-                  ?.toString();
-          await _storage.write(key: 'auth_token', value: newUser.token);
-          if (signupRefreshToken != null && signupRefreshToken.isNotEmpty) {
-            await _storage.write(
-              key: 'refresh_token',
-              value: signupRefreshToken,
-            );
-          }
-          await _storage.write(key: 'user_id', value: newUser.id);
-          await _storage.write(
-            key: 'user_role',
-            value: newUser.role.toLowerCase(),
-          );
-
-          final auth = ref.read(authProvider);
-          auth.setUser(newUser);
-
-          if (!mounted) return;
-
-          // Show success message
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(loginData['message'] ?? 'Registration successful!'),
-              backgroundColor: const Color(0xFF02C076),
-            ),
-          );
-
-          // Navigate to main app
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (_) => const MainWrapper()),
-          );
-        } else {
-          // Registration successful but auto-login failed
-          setState(
-            () => _errorMessage = 'Registration successful! Please log in.',
-          );
-          await Future.delayed(const Duration(seconds: 1));
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (_) => const LoginScreen()),
-          );
-        }
-      } else {
-        // Handle registration error
+      if (data['success'] != true) {
         setState(
           () => _errorMessage = data['message'] ?? 'Registration failed.',
         );
+        return;
       }
+      // Registration already issues the session. Do not log in a second time.
+      final user = User.fromJson({
+        ...data['user'] as Map<String, dynamic>,
+        'token': data['token'] ?? data['accessToken'],
+      });
+      if (user.token.isEmpty || data['user']['id'] == null || user.id.isEmpty) {
+        context.go(AzRoutes.login);
+        return;
+      }
+      await _storage.write(key: 'auth_token', value: user.token);
+      await _storage.write(
+        key: 'refresh_token',
+        value: data['refreshToken']?.toString(),
+      );
+      await _storage.write(key: 'user_id', value: user.id);
+      await _storage.write(key: 'user_role', value: user.role.toLowerCase());
+      if (!mounted) return;
+      final status = await ref.read(authProvider).setSessionFromLogin(user);
+      if (!mounted) return;
+      context.go(
+        status == AuthStatus.authenticated ? AzRoutes.shell : AzRoutes.login,
+      );
     } on ApiException catch (e) {
-      setState(() => _errorMessage = e.toString());
+      if (mounted) setState(() => _errorMessage = e.toString());
     } catch (e) {
-      setState(() => _errorMessage = 'Network error. Please try again.');
+      if (mounted) {
+        setState(() => _errorMessage = 'Network error. Please try again.');
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -213,7 +151,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 20),
-              Icon(Icons.swap_horiz, size: 64, color: colors.accent),
+              Center(
+                child: StaticAzamanMark(size: 52, color: colors.textPrimary),
+              ),
               const SizedBox(height: 16),
               Text(
                 'Join Azaman',
@@ -226,7 +166,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Create your account to start trading',
+                'You can change your display name in Settings.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 15, color: colors.textSecondary),
               ),
@@ -250,31 +190,6 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                   ),
                 ),
 
-              TextField(
-                controller: _usernameController,
-                style: TextStyle(color: colors.textPrimary),
-                decoration: InputDecoration(
-                  labelText: 'Username',
-                  labelStyle: TextStyle(color: colors.textTertiary),
-                  prefixIcon: Icon(
-                    Icons.person_outline,
-                    color: colors.textTertiary,
-                  ),
-                  filled: true,
-                  fillColor: colors.card,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(
-                      color: colors.accent.withValues(alpha: 0.5),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
               TextField(
                 controller: _emailController,
                 style: TextStyle(color: colors.textPrimary),
@@ -325,7 +240,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                       color: colors.accent.withValues(alpha: 0.5),
                     ),
                   ),
-                  helperText: 'Minimum 8 characters, 1 uppercase & 1 number',
+                  helperText: '8+ characters, uppercase, number and symbol',
                   helperStyle: TextStyle(
                     color: colors.textTertiary,
                     fontSize: 12,
@@ -362,8 +277,8 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               ),
               const SizedBox(height: 32),
 
-              SizedBox(
-                height: 52,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 52),
                 child: ElevatedButton(
                   onPressed: _isLoading ? null : _signUp,
                   style: ElevatedButton.styleFrom(
@@ -408,14 +323,17 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               Row(
                 children: [
                   Expanded(child: Divider(color: colors.divider)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text(
-                      'or sign up with',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colors.textTertiary,
-                        fontWeight: FontWeight.w500,
+                  Flexible(
+                    flex: 4,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Text(
+                        'or sign up with',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colors.textTertiary,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                   ),
@@ -445,21 +363,21 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
               const SizedBox(height: 24),
 
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
                     'Already have an account? ',
                     style: TextStyle(color: colors.textSecondary),
                   ),
-                  GestureDetector(
-                    onTap: () {
-                      Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const LoginScreen(),
-                        ),
-                      );
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.standard,
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: () {
+                      Navigator.pop(context);
                     },
                     child: Text(
                       'Log In',
@@ -506,14 +424,8 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
           : await svc.signInWithApple(ref, referredByCode: referredByCode);
 
       if (!mounted) return;
-      // Phase H review pass: navigate first, snackbar second so the toast
-      // is enqueued on the destination ScaffoldMessenger (this screen is
-      // about to be disposed by pushReplacement).
       final colors = ref.read(themeProvider).colors;
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const MainWrapper()),
-      );
+      context.go(AzRoutes.shell);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(result.fullMessage),
@@ -523,6 +435,8 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
+    } on SsoCancelledException {
+      return;
     } on SsoNotConfiguredException catch (e) {
       _showSsoNotConfiguredDialog(e.provider);
     } on SsoException catch (e) {
@@ -588,10 +502,10 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     required VoidCallback onTap,
   }) {
     assert(icon != null || leading != null);
-    return SizedBox(
-      height: 50,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 50),
       child: OutlinedButton(
-        onPressed: onTap,
+        onPressed: _isLoading ? null : onTap,
         style: OutlinedButton.styleFrom(
           backgroundColor: bgColor,
           foregroundColor: bgColor.computeLuminance() > 0.5
@@ -609,15 +523,17 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
           children: [
             leading ?? Icon(icon!, size: 22, color: iconColor),
             const SizedBox(width: 10),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.2,
-                color: bgColor.computeLuminance() > 0.5
-                    ? Colors.black87
-                    : Colors.white,
+            Flexible(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.2,
+                  color: bgColor.computeLuminance() > 0.5
+                      ? Colors.black87
+                      : Colors.white,
+                ),
               ),
             ),
           ],
@@ -635,7 +551,7 @@ class _PasswordStrengthBar extends StatelessWidget {
     if (password.length >= 8) s++;
     if (RegExp(r"[A-Z]").hasMatch(password)) s++;
     if (RegExp(r"[0-9]").hasMatch(password)) s++;
-    if (RegExp(r"[!@#\$%^&*]").hasMatch(password)) s++;
+    if (RegExp(r'[!@#$%^&*(),.?":{}|<>]').hasMatch(password)) s++;
     return s;
   }
 

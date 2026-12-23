@@ -28,6 +28,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show MediaType;
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -51,7 +52,12 @@ import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
-  const ProfileScreen({super.key});
+  const ProfileScreen({super.key, this.client, this.pickPhoto});
+
+  /// Test seams. Production leaves both null: the shared client and the
+  /// phone's gallery.
+  final ApiClient? client;
+  final Future<XFile?> Function()? pickPhoto;
 
   @override
   ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
@@ -74,6 +80,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   bool _isUploadingAvatar = false;
   final ImagePicker _picker = ImagePicker();
+  ApiClient get _api => widget.client ?? apiClient;
+
+  /// Bumped by every confirmed upload, so a profile read that started before
+  /// it cannot put the old photo back.
+  int _photoRevision = 0;
 
   @override
   void initState() {
@@ -83,9 +94,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _fetchProfile() async {
+    final auth = ref.read(authProvider);
+    final owner = auth.user?.id;
+    final photoRevision = _photoRevision;
     try {
-      final response = await apiClient.get('/users/profile');
-      if (!mounted) return;
+      final response = await _api.get('/users/profile');
+      if (!mounted || auth.user?.id != owner) return;
       final data = jsonDecode(response.body);
       final user = data['data'] ?? data['user'] ?? data;
       setState(() {
@@ -96,12 +110,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         _azamanId = (user['azamanId'] ?? '').toString();
         _bio = (user['bio'] ?? '').toString();
         _phone = (user['phoneNumber'] ?? user['phone'] ?? '').toString();
-        // The server's field is `profilePictureUrl`.
-        _avatarUrl = (user['profilePictureUrl'] ?? user['avatarUrl'])
-            ?.toString();
+        if (photoRevision == _photoRevision) {
+          // The server's field is `profilePictureUrl`.
+          _avatarUrl = (user['profilePictureUrl'] ?? user['avatarUrl'])
+              ?.toString();
+        }
         _loaded = true;
         _error = null;
       });
+      // Home and the drawer show the same photo as this page.
+      final photo = _avatarUrl;
+      if (owner != null && photo != null) {
+        auth.updateProfilePicture(owner, photo);
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _error = 'Could not load your profile. Pull to retry.');
@@ -113,7 +134,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   /// malformed answer leaves it unknown ("—"); it is never a guessed 0.
   Future<void> _fetchFriends() async {
     try {
-      final response = await apiClient.get('/friends');
+      final response = await _api.get('/friends');
       if (response.statusCode != 200) return;
       final data = jsonDecode(response.body);
       final list = data is Map ? data['friends'] : null;
@@ -135,13 +156,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     required String bio,
     required String phone,
   }) async {
+    final owner = ref.read(authProvider).user?.id;
+    if (!_loaded || owner == null) return;
+    final changes = {
+      if (displayName != _displayName) 'displayName': displayName,
+      if (bio != _bio) 'bio': bio,
+      if (phone != _phone) 'phoneNumber': phone,
+    };
+    if (changes.isEmpty) return;
     try {
-      await apiClient.put('/users/profile', {
-        'displayName': displayName,
-        'bio': bio,
-        'phoneNumber': phone,
-      });
-      if (!mounted) return;
+      await _api.put('/users/profile', changes);
+      if (!mounted || ref.read(authProvider).user?.id != owner) return;
+      if (changes.containsKey('displayName')) {
+        ref.read(authProvider).updateDisplayName(owner, displayName);
+      }
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('Profile updated')));
@@ -158,30 +186,44 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _pickAndUploadAvatar() async {
     if (_isUploadingAvatar) return;
     final colors = ref.read(themeProvider).colors;
+    // Held past the awaits: the page may be closed before the upload ends, and
+    // Home must still get the new photo.
+    final auth = ref.read(authProvider);
+    final owner = auth.user?.id;
     try {
-      final XFile? picked = await _picker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 85,
-        maxWidth: 1024,
-      );
-      if (picked == null) return;
+      final pick = widget.pickPhoto;
+      final XFile? picked = pick != null
+          ? await pick()
+          : await _picker.pickImage(
+              source: ImageSource.gallery,
+              imageQuality: 85,
+              maxWidth: 1024,
+            );
+      if (picked == null || !mounted || auth.user?.id != owner) return;
 
       HapticFeedback.lightImpact();
       setState(() => _isUploadingAvatar = true);
 
       final uri = Uri.parse('${ApiClient.baseUrl}/users/profile/avatar');
       final request = http.MultipartRequest('POST', uri);
+      // The server takes a photo only when both its name and its declared type
+      // are an image's. Without a type the part goes out as
+      // application/octet-stream and is refused.
+      final path = picked.path.toLowerCase();
+      final (ext, subtype) = path.endsWith('.png')
+          ? ('png', 'png')
+          : path.endsWith('.webp')
+          ? ('webp', 'webp')
+          : ('jpg', 'jpeg');
       request.files.add(
-        await http.MultipartFile.fromPath(
+        http.MultipartFile.fromBytes(
           'avatar',
-          picked.path,
-          filename: 'avatar.jpg',
+          await picked.readAsBytes(),
+          filename: 'avatar.$ext',
+          contentType: MediaType('image', subtype),
         ),
       );
-      final response = await apiClient.multipart(
-        '/users/profile/avatar',
-        request,
-      );
+      final response = await _api.multipart('/users/profile/avatar', request);
 
       Map<String, dynamic> data;
       try {
@@ -200,16 +242,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       final newUrl =
           (data['data']?['profilePictureUrl'] ?? data['profilePictureUrl'])
               ?.toString();
+      if (newUrl == null || newUrl.isEmpty) {
+        throw Exception('The server did not confirm the photo.');
+      }
 
+      // Propagate to Home, the drawer and Settings, even when this page has
+      // been closed. Another account's session is left alone.
+      if (owner != null) auth.updateProfilePicture(owner, newUrl);
       if (!mounted) return;
+      if (auth.user?.id != owner) {
+        setState(() => _isUploadingAvatar = false);
+        return;
+      }
       setState(() {
-        if (newUrl != null && newUrl.isNotEmpty) _avatarUrl = newUrl;
+        _photoRevision++;
+        _avatarUrl = newUrl;
         _isUploadingAvatar = false;
       });
-      // Propagate to Home, the drawer and Settings.
-      if (newUrl != null && newUrl.isNotEmpty) {
-        ref.read(authProvider).updateProfilePicture(newUrl);
-      }
       HapticFeedback.mediumImpact();
       ScaffoldMessenger.of(
         context,
@@ -230,6 +279,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   void _showEditSheet() {
+    if (!_loaded) return;
     final colors = ref.read(themeProvider).colors;
     final nameCtrl = TextEditingController(text: _displayName);
     final bioCtrl = TextEditingController(text: _bio);
@@ -273,7 +323,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
             ),
             const SizedBox(height: 18),
-            _field(colors, nameCtrl, 'Display name', HugeIconsStroke.user),
+            _field(
+              colors,
+              nameCtrl,
+              'Display name',
+              HugeIconsStroke.user,
+              maxLength: 50,
+            ),
             const SizedBox(height: 12),
             _field(
               colors,
@@ -321,10 +377,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     String hint,
     IconData icon, {
     int maxLines = 1,
+    int? maxLength,
   }) {
     return TextField(
       controller: controller,
       maxLines: maxLines,
+      maxLength: maxLength,
       style: TextStyle(color: colors.textPrimary, fontSize: 15),
       decoration: InputDecoration(
         hintText: hint,

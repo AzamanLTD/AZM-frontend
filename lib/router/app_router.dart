@@ -58,7 +58,6 @@ import 'package:azaman/screens/marketplace/business_stories_screen.dart'; // Com
 
 import 'package:azaman/screens/splash_screen.dart';
 import 'package:azaman/screens/auth/login_screen.dart';
-import 'package:azaman/onboarding_conversation/conversation_screen.dart';
 import 'package:azaman/screens/intro/app_intro_screen.dart';
 import 'package:azaman/launch/early_access/coming_soon_screen.dart';
 import 'package:azaman/launch/launch_edition.dart';
@@ -68,7 +67,6 @@ import 'package:azaman/screens/bills/bills_pay_screen.dart';
 import 'package:azaman/screens/bills/bills_request_screen.dart';
 import 'package:azaman/widgets/navigation/bubble_morph.dart';
 import 'package:azaman/screens/onboarding_screen.dart';
-import 'package:azaman/widgets/liquid_turn/az_liquid_turn.dart';
 import 'package:azaman/screens/auth/phone_verification_screen.dart';
 import 'package:azaman/screens/force_update_screen.dart';
 // The canonical app shell: MainWrapper is the router-owned '/home' page —
@@ -318,12 +316,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: AzRoutes.welcome,
       name: 'welcome',
-      // Entered with the same liquid page turn as the tour's pages.
-      pageBuilder: (context, state) => liquidTurnPage(
-        key: state.pageKey,
-        restorationId: state.name,
-        child: const ConversationOnboardingScreen(),
-      ),
+      redirect: (_, _) => AzRoutes.login,
     ),
     GoRoute(
       path: AzRoutes.onboarding,

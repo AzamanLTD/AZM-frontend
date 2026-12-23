@@ -14,12 +14,9 @@ import 'package:azaman/providers/settings_provider.dart';
 import 'package:azaman/providers/platform_config_provider.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/config.dart';
-import 'package:azaman/labs/labs_provider.dart';
-import 'package:azaman/onboarding_conversation/conversation_controller.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/router/auth_guard.dart';
-import 'package:flutter/foundation.dart';
 import 'package:azaman/experience/launch/azaman_intro.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -159,19 +156,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   }
 
   Future<void> _checkAuthStatus() async {
-    // ── Auto-demo fallback for web ──────────────────────────────────────
-    if (!AppConfig.demoMode && kIsWeb) {
-      try {
-        await apiClient
-            .get('/health', requireAuth: false)
-            .timeout(const Duration(seconds: 3));
-        debugPrint('[Splash] Backend reachable, staying in live mode');
-      } catch (_) {
-        debugPrint('[Splash] Backend unreachable, enabling demo mode');
-        AppConfig.enableDemoMode();
-      }
-    }
-
+    // An offline backend must never turn a real session into a demo.
     // Demo mode: skip version gate + auth, go straight to the app with seeded data
     if (AppConfig.demoMode) {
       final auth = ref.read(authProvider);
@@ -195,21 +180,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       return;
     }
 
-    // THE PUBLIC INTRO, BEFORE ANY AUTH WORK (P7). A device that has not
-    // seen the tour goes there first: the splash is the only boot resolver,
-    // so this is the one place the decision can be made. The flag is LOCAL
-    // and unrelated to the authenticated setup; a returning user never sees
-    // it again, and a corrupt/unreadable flag shows it (see IntroStore).
-    final introStore = widget.introStore ?? const IntroStore();
-    final seenIntro = await introStore.hasSeenIntro();
-    if (!mounted) return;
-    if (!seenIntro) {
-      await _exitTo(AzRoutes.intro);
-      return;
-    }
-
     // Version gate (only for non-demo mode)
-    final versionResult = await versionGateService.check(AppConfig.appVersion);
+    final versionResult = await versionGateService
+        .check(AppConfig.appVersion)
+        .timeout(
+          const Duration(seconds: 4),
+          onTimeout: () => VersionGateResult.noUpdate(),
+        );
     if (!mounted) return;
 
     if (versionResult.updateRequired) {
@@ -222,6 +199,19 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
           'minVersion=${Uri.encodeComponent(versionResult.minVersion!)}',
       ].join('&');
       await _exitTo('${AzRoutes.forceUpdate}${q.isEmpty ? '' : '?$q'}');
+      return;
+    }
+
+    // THE PUBLIC INTRO, BEFORE ANY AUTH WORK (P7). A device that has not
+    // seen the tour goes there first: the splash is the only boot resolver,
+    // so this is the one place the decision can be made. The flag is LOCAL
+    // and unrelated to the authenticated setup; a returning user never sees
+    // it again, and a corrupt/unreadable flag shows it (see IntroStore).
+    final introStore = widget.introStore ?? const IntroStore();
+    final seenIntro = await introStore.hasSeenIntro();
+    if (!mounted) return;
+    if (!seenIntro) {
+      await _exitTo(AzRoutes.intro);
       return;
     }
 
@@ -262,7 +252,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
               if (!mounted) return;
               final needsOnboarding = results[3] == true;
               await _exitTo(
-                needsOnboarding ? await _onboardingRoute() : AzRoutes.shell,
+                needsOnboarding ? AzRoutes.onboarding : AzRoutes.shell,
               );
               return;
             case AuthStatus.profileNotFound:
@@ -301,23 +291,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     _brandingFloorTimer?.cancel();
     _revealFloorTimer?.cancel();
     super.dispose();
-  }
-
-  /// Where an account with unfinished set-up goes. With the conversational
-  /// onboarding on, a person who was part-way through it (the phone remembers
-  /// the position, never a secret) picks up there; everyone else keeps the
-  /// existing set-up screen.
-  Future<String> _onboardingRoute() async {
-    if (!ref.read(conversationSignUpProvider)) {
-      return AzRoutes.onboarding;
-    }
-    try {
-      final p = await ref.read(onboardingProgressStoreProvider).load();
-      if (p != null && p.accountCreated) return AzRoutes.welcome;
-    } catch (_) {
-      // An unreadable record means the existing screen, never a crash.
-    }
-    return AzRoutes.onboarding;
   }
 
   @override

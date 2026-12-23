@@ -82,18 +82,14 @@ Future<void> _type(WidgetTester tester, String text) async {
 
 void main() {
   group('the flag', () {
-    test('sign-up is the previous form until the flag is on', () {
-      // The conversation calls onboarding endpoints that are not deployed
-      // everywhere yet, so a real build only uses it once the flag is on.
-      final off = ProviderContainer();
-      addTearDown(off.dispose);
-      expect(off.read(conversationSignUpProvider), isFalse);
-    });
-
-    test('conversation sign-up is registered and off by default', () {
-      final f = labFlagById(LabIds.conversationOnboarding);
-      expect(f, isNotNull);
-      expect(f!.defaultEnabled, isFalse);
+    test('the old signup flag is retired even for saved preferences', () {
+      expect(labFlagById(LabIds.conversationOnboarding), isNull);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      expect(
+        container.read(labEnabledProvider(LabIds.conversationOnboarding)),
+        isFalse,
+      );
     });
 
     test('unknown or unloaded counts as off for feature code', () {
@@ -135,7 +131,7 @@ void main() {
     ) async {
       final repo = FakeRepo()
         ..onCheck = (h) async => h == 'kofi'
-            ? HandleTaken(h, suggestions: ['kofi1'])
+            ? HandleTaken(h, suggestions: const ['kofi1'])
             : HandleFree(h);
       await _pump(tester, repo: repo);
       await _type(tester, 'kofi');
@@ -433,7 +429,7 @@ void main() {
 
     test('inputs map to the names the artboards use', () {
       final g = riveInputsFor(
-        SlotRequest(
+        const SlotRequest(
           slot: OnboardingSlot.greeter,
           tier: AzTier.lite,
           accent: Colors.red,

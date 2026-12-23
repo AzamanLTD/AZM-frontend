@@ -298,9 +298,13 @@ class _IdentityHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = tone.upper;
-    final name = user?.username ?? '';
+    final name = user?.profileName ?? '';
     // Unknown while the account loads: a dash, not "Guest".
-    final handle = name.isEmpty ? '—' : '@$name';
+    final handle = name.isEmpty
+        ? '—'
+        : user?.displayName?.trim().isNotEmpty == true
+        ? name
+        : '@$name';
     final number = (user?.azamanId?.isNotEmpty ?? false)
         ? user!.azamanId!
         : '—';
@@ -1371,7 +1375,6 @@ class _ToggleRow extends StatelessWidget {
   final AzTwoTone tone;
   final IconData icon;
   final String title;
-  final String? subtitle;
   final bool value;
   final ValueChanged<bool> onChanged;
 
@@ -1379,7 +1382,6 @@ class _ToggleRow extends StatelessWidget {
     required this.tone,
     required this.icon,
     required this.title,
-    this.subtitle,
     required this.value,
     required this.onChanged,
   });
@@ -1408,16 +1410,6 @@ class _ToggleRow extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      style: TextStyle(
-                        color: tone.lowerSecondaryInk,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),

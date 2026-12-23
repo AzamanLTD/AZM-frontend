@@ -58,7 +58,7 @@ class DemoOnboarding {
     return (b['state'] ??= DemoOnboarding()) as DemoOnboarding;
   }
 
-  final Map<String, _Hold> holds = {};
+  final Map<String, _Hold> _holds = {};
   final Map<String, dynamic> answers = {};
   bool opened = false;
   bool completed = true;
@@ -124,7 +124,7 @@ DemoReply? onboardingHandler(DemoCall call) {
       h,
       DateTime.now().add(DemoOnboardingRules.hold),
     );
-    st.holds[hold.id] = hold;
+    st._holds[hold.id] = hold;
     return DemoReply.ok({
       'success': true,
       'held': true,
@@ -134,7 +134,10 @@ DemoReply? onboardingHandler(DemoCall call) {
   }
 
   if (call.method == 'POST' && path == '/auth/register') {
-    final handle = '${call.body['username'] ?? ''}'.trim().toLowerCase();
+    final handle =
+        call.body['automaticHandle'] == true && call.body['username'] == null
+        ? DemoSeedData.demoUsername.toLowerCase()
+        : '${call.body['username'] ?? ''}'.trim().toLowerCase();
     final email = '${call.body['email'] ?? ''}'.trim().toLowerCase();
     final password = '${call.body['password'] ?? ''}';
     if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$').hasMatch(email)) {
@@ -160,18 +163,19 @@ DemoReply? onboardingHandler(DemoCall call) {
     }
     final holdId = call.body['handleHoldId']?.toString();
     if (holdId != null) {
-      final hold = st.holds[holdId];
+      final hold = st._holds[holdId];
       if (hold == null ||
           hold.handle != handle ||
-          hold.expiresAt.isBefore(DateTime.now())) {
+          !hold.expiresAt.isAfter(DateTime.now())) {
         return DemoReply.error(
           409,
           'Your hold on that name ran out. Pick it again.',
           code: 'HANDLE_HOLD_EXPIRED',
         );
       }
-      st.holds.remove(holdId);
-    } else if (_invalid(handle) != null || _taken.contains(handle)) {
+      st._holds.remove(holdId);
+    } else if (call.body['automaticHandle'] != true &&
+        (_invalid(handle) != null || _taken.contains(handle))) {
       return DemoReply.error(
         409,
         'That name is not available.',

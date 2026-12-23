@@ -53,6 +53,8 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
+import 'package:azaman/config.dart';
+import 'package:azaman/services/firebase_bootstrap.dart';
 import 'package:azaman/services/sso_service.dart'
     show
         SsoCancelledException,
@@ -105,11 +107,7 @@ class FirebaseSsoGateway implements SsoGateway {
     ),
     Future<void> Function()? initializeFirebase,
     bool Function()? firebaseAppsPresent,
-  }) : _initializeFirebase =
-           initializeFirebase ??
-           (() async {
-             await Firebase.initializeApp();
-           }),
+  }) : _initializeFirebase = initializeFirebase ?? ensureFirebaseApp,
        _firebaseAppsPresent =
            firebaseAppsPresent ?? (() => Firebase.apps.isNotEmpty);
 
@@ -181,7 +179,18 @@ class FirebaseSsoGateway implements SsoGateway {
 
   @override
   Future<String> acquireGoogleIdToken() async {
+    if (AppConfig.demoMode) {
+      throw const SsoException(
+        'Provider sign-in is unavailable in Demo. Choose Try Demo to explore.',
+      );
+    }
     await ensureFirebase();
+    if (kIsWeb) {
+      return _exchangeWithFirebase(
+        () => FirebaseAuth.instance.signInWithPopup(GoogleAuthProvider()),
+        SsoProvider.google,
+      );
+    }
     await _ensureGoogleInitialized();
 
     final GoogleSignInAccount account;
@@ -224,12 +233,22 @@ class FirebaseSsoGateway implements SsoGateway {
 
   @override
   Future<String> acquireAppleIdToken() async {
+    if (AppConfig.demoMode) {
+      throw const SsoException(
+        'Provider sign-in is unavailable in Demo. Choose Try Demo to explore.',
+      );
+    }
     await ensureFirebase();
 
-    if (kIsWeb) {
-      throw const SsoNotConfiguredException(
+    if (kIsWeb || defaultTargetPlatform == TargetPlatform.android) {
+      final apple = AppleAuthProvider()
+        ..addScope('email')
+        ..addScope('name');
+      return _exchangeWithFirebase(
+        () => kIsWeb
+            ? FirebaseAuth.instance.signInWithPopup(apple)
+            : FirebaseAuth.instance.signInWithProvider(apple),
         SsoProvider.apple,
-        reason: 'Apple sign-in is not available on the web build.',
       );
     }
 
@@ -280,6 +299,11 @@ class FirebaseSsoGateway implements SsoGateway {
         buildAppleCredential(idToken: identityToken, rawNonce: rawNonce),
       ),
       SsoProvider.apple,
+      appleAccountName: [credential.givenName, credential.familyName]
+          .whereType<String>()
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .join(' '),
     );
   }
 
@@ -288,13 +312,22 @@ class FirebaseSsoGateway implements SsoGateway {
   /// apart from the ones that mean "the server said no".
   Future<String> _exchangeWithFirebase(
     Future<UserCredential> Function() exchange,
-    SsoProvider provider,
-  ) async {
+    SsoProvider provider, {
+    String appleAccountName = '',
+  }) async {
     final UserCredential result;
     try {
       result = await exchange();
     } on FirebaseAuthException catch (e) {
       final code = e.code.toLowerCase();
+      if (const {
+        'popup-closed-by-user',
+        'cancelled-popup-request',
+        'web-context-cancelled',
+        'user-cancelled',
+      }.contains(code)) {
+        throw SsoCancelledException(provider);
+      }
       if (code.contains('operation-not-allowed') ||
           code.contains('invalid-credential') ||
           code.contains('invalid-api-key') ||
@@ -324,7 +357,19 @@ class FirebaseSsoGateway implements SsoGateway {
         '${_label(provider)} sign-in returned no account. Please try again.',
       );
     }
-    final token = await user.getIdToken();
+    // Apple only supplies the name on first authorisation. Refresh the
+    // Firebase claim before the backend reads it, without gating sign-in.
+    String? token;
+    if (appleAccountName.isNotEmpty &&
+        (user.displayName ?? '').trim().isEmpty) {
+      try {
+        await user.updateDisplayName(appleAccountName);
+        token = await user.getIdToken(true);
+      } catch (_) {
+        // A missing profile name can be completed from Settings.
+      }
+    }
+    token ??= await user.getIdToken();
     if (token == null || token.isEmpty) {
       throw SsoException(
         'Could not confirm your ${_label(provider)} session. Please try again.',
