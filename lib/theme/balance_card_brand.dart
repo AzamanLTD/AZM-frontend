@@ -234,8 +234,8 @@ const Map<BalanceCardVariant, AzamanCardPalette> kCardPalettes = {
   ),
   BalanceCardVariant.compass: AzamanCardPalette(
     bright: Color(0xFFC9715A),
-    mid: Color(0xFF87473A),
-    deep: Color(0xFF502D29),
+    mid: Color(0xFFF6F4EF),
+    deep: Color(0xFFE5DBD2),
     inkPrimary: Color(0xFF18191C),
     inkAccent: Color(0xFF18191C),
     contourLight: Color(0x14FFFFFF),
@@ -450,7 +450,7 @@ BrandAccent brandAccentFor(BalanceCardVariant variant, bool isDark) {
               secondary: Color(0xFFD9FBFF),
             )
           : const BrandAccent(
-              accent: Color(0xFF1F3FFF),
+              accent: Color(0xFF1936EF),
               onAccent: Color(0xFFFFFFFF),
               secondary: Color(0xFF08090C),
             );

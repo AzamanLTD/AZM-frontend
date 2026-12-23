@@ -849,7 +849,7 @@ class AzamanColors {
         ? card
         : isDark
         ? Color.lerp(const Color(0xff14161b), inks.ground, .09)!
-        : Colors.white;
+        : Color.lerp(Colors.white, inks.ground, .12)!;
     Color tint(Color base, double weight, {bool alternate = false}) {
       if (paper == null) return base;
       final dye = alternate
