@@ -33,6 +33,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -47,6 +48,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/screens/chat/media_viewer_screen.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/chat_photo_layout.dart';
 import 'package:azaman/widgets/chat_product_preview.dart';
 
 /// All metadata needed to render a media bubble. Wraps the wire format so
@@ -61,6 +63,10 @@ class ChatMediaPayload {
   final LinkPreview? linkPreview;
   final String? caption; // optional text content sent alongside media
 
+  /// Pixel size of a photo or video, when the message carries it.
+  final int? width;
+  final int? height;
+
   const ChatMediaPayload({
     required this.type,
     this.url,
@@ -70,11 +76,16 @@ class ChatMediaPayload {
     this.waveformPeaks,
     this.linkPreview,
     this.caption,
+    this.width,
+    this.height,
   });
 
   factory ChatMediaPayload.fromMessageJson(Map<String, dynamic> json) {
     final preview = json['linkPreview'];
     final waveform = json['mediaWaveformPeaks'];
+    final meta = json['metadata'];
+    final media = meta is Map ? meta['media'] : null;
+    int? side(Object? v) => v is int && v > 0 ? v : null;
     return ChatMediaPayload(
       type: (json['mediaType'] ?? json['type'] ?? json['messageType'] ?? 'TEXT')
           .toString()
@@ -92,6 +103,12 @@ class ChatMediaPayload {
           ? LinkPreview.fromJson(preview)
           : null,
       caption: json['content']?.toString(),
+      width:
+          side(json['mediaWidth']) ??
+          (media is Map ? side(media['width']) : null),
+      height:
+          side(json['mediaHeight']) ??
+          (media is Map ? side(media['height']) : null),
     );
   }
 
@@ -103,14 +120,31 @@ class ChatMediaBubble extends ConsumerWidget {
   final ChatMediaPayload payload;
   final bool isMe;
 
-  const ChatMediaBubble({super.key, required this.payload, required this.isMe});
+  /// The widest the media may be drawn (the bubble's own width cap).
+  final double? maxWidth;
+
+  /// A photo drawn edge to edge, its corners left to the bubble's own clip.
+  final bool bare;
+
+  const ChatMediaBubble({
+    super.key,
+    required this.payload,
+    required this.isMe,
+    this.maxWidth,
+    this.bare = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
     switch (payload.type) {
       case 'IMAGE':
-        return _ImageBubble(payload: payload, colors: colors);
+        return _ImageBubble(
+          payload: payload,
+          colors: colors,
+          maxWidth: maxWidth,
+          bare: bare,
+        );
       case 'VIDEO':
         return _VideoBubble(payload: payload, colors: colors);
       case 'AUDIO':
@@ -214,32 +248,124 @@ Future<void> _openInSystemViewer(BuildContext ctx, ChatMediaPayload p) async {
 // IMAGE
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _ImageBubble extends StatelessWidget {
+class _ImageBubble extends StatefulWidget {
   final ChatMediaPayload payload;
   final AzamanColors colors;
-  const _ImageBubble({required this.payload, required this.colors});
+  final double? maxWidth;
+  final bool bare;
+  const _ImageBubble({
+    required this.payload,
+    required this.colors,
+    this.maxWidth,
+    this.bare = false,
+  });
+
+  @override
+  State<_ImageBubble> createState() => _ImageBubbleState();
+}
+
+class _ImageBubbleState extends State<_ImageBubble> {
+  int? _w;
+  int? _h;
+  ChatPhotoSizeProbe? _probe;
+
+  @override
+  void initState() {
+    super.initState();
+    _w = widget.payload.width;
+    _h = widget.payload.height;
+    _probeIfUnknown();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ImageBubble old) {
+    super.didUpdateWidget(old);
+    final p = widget.payload;
+    if (p.width != null && p.height != null) {
+      _probe?.cancel();
+      _w = p.width;
+      _h = p.height;
+    } else if (p.url != old.payload.url) {
+      _w = null;
+      _h = null;
+      _probeIfUnknown();
+    }
+  }
+
+  // An older message names no size: read it from the picture once it
+  // loads (the same cached download the bubble draws).
+  void _probeIfUnknown() {
+    _probe?.cancel();
+    _probe = null;
+    final url = widget.payload.url;
+    if (_w != null && _h != null || url == null || isArtUrl(url)) return;
+    _probe = ChatPhotoSizeProbe(
+      CachedNetworkImageProvider(_resolveMediaUrl(url)),
+      (w, h) {
+        if (!mounted) return;
+        setState(() {
+          _w = w;
+          _h = h;
+        });
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _probe?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final payload = widget.payload;
     if (payload.url == null) return const SizedBox.shrink();
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        _openMediaViewer(context, payload);
-      },
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: AzamanNetworkImage(
-          imageUrl: _resolveMediaUrl(payload.url!),
-          fit: BoxFit.cover,
-          width: 240,
-          height: 240,
-          errorWidget: (_, __, ___) => _ErrorTile(
-            colors: colors,
-            icon: Icons.image_outlined,
-            label: 'Image unavailable',
+    final screen = MediaQuery.sizeOf(context);
+    final box = chatPhotoBox(
+      maxWidth: widget.maxWidth ?? screen.width * 0.74,
+      maxHeight: screen.height * 0.62,
+      width: _w,
+      height: _h,
+    );
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final image = AzamanNetworkImage(
+      imageUrl: _resolveMediaUrl(payload.url!),
+      fit: BoxFit.cover,
+      width: box.width,
+      height: box.height,
+      errorWidget: (_, __, ___) => _ErrorTile(
+        colors: widget.colors,
+        icon: Icons.image_outlined,
+        label: 'Image unavailable',
+      ),
+      placeholder: (_, url) =>
+          _LoadingTile(colors: widget.colors, height: box.height),
+    );
+    return Semantics(
+      image: true,
+      label: payload.caption == null ? 'Photo' : 'Photo: ${payload.caption}',
+      button: true,
+      child: GestureDetector(
+        key: const ValueKey('chat_photo'),
+        onTap: () {
+          HapticFeedback.lightImpact();
+          _openMediaViewer(context, payload);
+        },
+        child: AnimatedSize(
+          duration: reduce ? Duration.zero : const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: box.width,
+            height: box.height,
+            child: widget.bare
+                ? image
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: image,
+                  ),
           ),
-          placeholder: (_, url) => _LoadingTile(colors: colors, height: 240),
         ),
       ),
     );

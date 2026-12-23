@@ -62,6 +62,16 @@ class ChatMessage {
   MessageStatus status; // mutable — updated by socket events
 
   // ── Media ─────────────────────────────────────────────────────────────
+  /// A photo's or video's pixel size, when the sender's app or the upload
+  /// measured it (kept under metadata.media). Null for older messages.
+  ({int width, int height})? get mediaDimensions {
+    final media = metadata?['media'];
+    if (media is! Map) return null;
+    final w = _positiveInt(media['width']);
+    final h = _positiveInt(media['height']);
+    return w != null && h != null ? (width: w, height: h) : null;
+  }
+
   final String? mediaUrl;
   final String? mediaType;
   final String? mediaMimeType;
@@ -191,6 +201,21 @@ class ChatMessage {
     Map<String, dynamic>? meta;
     final rawMeta = json['metadata'];
     if (rawMeta is Map) meta = Map<String, dynamic>.from(rawMeta);
+    // A live socket echo names a photo's pixel size at the top level; a
+    // stored message keeps it under metadata.media. Both read the same way.
+    final liveW = _positiveInt(json['mediaWidth']);
+    final liveH = _positiveInt(json['mediaHeight']);
+    if (liveW != null && liveH != null) {
+      final media = meta?['media'];
+      meta = {
+        ...?meta,
+        'media': {
+          if (media is Map) ...Map<String, dynamic>.from(media),
+          'width': liveW,
+          'height': liveH,
+        },
+      };
+    }
 
     return ChatMessage(
       id: json['id']?.toString() ?? '',
@@ -350,10 +375,12 @@ class ChatMessage {
     int? disappearAfterSeconds,
     String? stickerAssetPath,
     bool isAnimatedSticker = false,
+    Map<String, dynamic>? metadata,
   }) {
     return ChatMessage(
       id: '',
       localId: localId,
+      metadata: metadata,
       senderId: senderId,
       senderUsername: senderUsername,
       isMe: true,
@@ -455,4 +482,9 @@ class ChatMessage {
       expiresAt: expiresAt ?? this.expiresAt,
     );
   }
+}
+
+int? _positiveInt(Object? v) {
+  final n = v is int ? v : (v is num ? v.toInt() : int.tryParse('${v ?? ''}'));
+  return n != null && n > 0 && n <= 20000 ? n : null;
 }

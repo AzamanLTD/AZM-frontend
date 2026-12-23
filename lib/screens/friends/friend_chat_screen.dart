@@ -1172,6 +1172,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                       waveformPeaks,
                       linkPreview,
                       caption,
+                      width,
+                      height,
                     }) {
                       ref
                           .read(premiumChatProvider(params).notifier)
@@ -1185,6 +1187,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                             waveformPeaks: waveformPeaks,
                             linkPreview: linkPreview,
                             caption: caption,
+                            width: width,
+                            height: height,
                             replyToId: replyTo?.id,
                             replyToText: replyTo == null
                                 ? null

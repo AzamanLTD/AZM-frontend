@@ -220,6 +220,51 @@ void main() {
       );
     }
   }
+  testWidgets('the exact item still opens when its bubble is rebuilt away '
+      'under the preview', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    const path = '$store?product=p1';
+    final shown = ValueNotifier(true);
+    addTearDown(shown.dispose);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => Scaffold(
+            body: ValueListenableBuilder<bool>(
+              valueListenable: shown,
+              builder: (_, on, _) => on
+                  ? const InlineLinkPreview(
+                      text: 'See https://azaman.me$path',
+                      isMe: false,
+                    )
+                  : const Text('newer messages'),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/business/:biz',
+          builder: (_, state) => Scaffold(body: Text(state.uri.toString())),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await t.pumpWidget(
+      ProviderScope(
+        overrides: [businessServiceProvider.overrideWithValue(_Stores())],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Preview '));
+    await t.pumpAndSettle();
+    shown.value = false;
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Open in store'));
+    await t.tap(find.text('Open in store'));
+    await t.pumpAndSettle();
+    expect(find.text(path), findsOneWidget);
+  });
   testWidgets('retry a failed read and dismiss without leaving chat', (
     t,
   ) async {

@@ -676,6 +676,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                           waveformPeaks,
                           linkPreview,
                           caption,
+                          width,
+                          height,
                         }) {
                           ref
                               .read(premiumChatProvider(params).notifier)
@@ -689,6 +691,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                 waveformPeaks: waveformPeaks,
                                 linkPreview: linkPreview,
                                 caption: caption,
+                                width: width,
+                                height: height,
                               );
                         },
                     onTypingChanged: (isTyping) => ref

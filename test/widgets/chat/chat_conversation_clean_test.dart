@@ -71,6 +71,8 @@ PremiumChatInput _composer({ChatMessage? replyTo}) => PremiumChatInput(
         waveformPeaks,
         linkPreview,
         caption,
+        width,
+        height,
       }) {},
   onTypingChanged: (_) {},
 );

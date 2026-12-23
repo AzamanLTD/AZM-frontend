@@ -451,6 +451,22 @@ class _State extends ConsumerState<PremiumMessageBubble>
     final c = theme.colors;
     final tone = ChatToneScope.maybeOf(context) ?? ChatTone.of(theme);
     final msg = widget.message;
+    final bubbleMaxWidth = MediaQuery.of(context).size.width * 0.74;
+    // A photo with nothing written around it is drawn edge to edge: no fill,
+    // no frame, the time laid on the picture (owner, 23 Dec 2026).
+    final barePhoto =
+        msg.kind == MessageKind.image &&
+        (msg.mediaUrl ?? '').isNotEmpty &&
+        msg.text.trim().isEmpty &&
+        msg.replyToId == null &&
+        msg.forwardedFromUser == null &&
+        !msg.isDeleted;
+    final bubbleRadius = ChatRun.radius(
+      isMe: _isMe,
+      joinsOlder: widget.joinsOlder,
+      joinsNewer: widget.joinsNewer,
+      full: _kBubbleRadius,
+    );
 
     // Deleted placeholder
     if (_isDeleted) {
@@ -669,11 +685,15 @@ class _State extends ConsumerState<PremiumMessageBubble>
                             duration: const Duration(milliseconds: 300),
                             curve: Curves.easeInOut,
                             constraints: BoxConstraints(
-                              maxWidth:
-                                  MediaQuery.of(context).size.width * 0.74,
+                              maxWidth: bubbleMaxWidth,
                             ),
+                            clipBehavior: barePhoto
+                                ? Clip.antiAlias
+                                : Clip.none,
                             decoration: BoxDecoration(
-                              color: widget.isHighlighted
+                              color: barePhoto
+                                  ? Colors.transparent
+                                  : widget.isHighlighted
                                   ? Color.alphaBlend(
                                       tone.accent.withValues(alpha: 0.35),
                                       _isMe
@@ -683,20 +703,17 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                   : (_isMe
                                         ? tone.outgoingFill
                                         : tone.incomingFill),
-                              borderRadius: ChatRun.radius(
-                                isMe: _isMe,
-                                joinsOlder: widget.joinsOlder,
-                                joinsNewer: widget.joinsNewer,
-                                full: _kBubbleRadius,
-                              ),
+                              borderRadius: bubbleRadius,
                             ),
                             child: Padding(
-                              padding: EdgeInsets.fromLTRB(
-                                msg.replyToId != null ? 6 : 14,
-                                msg.replyToId != null ? 6 : 9,
-                                msg.replyToId != null ? 6 : 14,
-                                9,
-                              ),
+                              padding: barePhoto
+                                  ? EdgeInsets.zero
+                                  : EdgeInsets.fromLTRB(
+                                      msg.replyToId != null ? 6 : 14,
+                                      msg.replyToId != null ? 6 : 9,
+                                      msg.replyToId != null ? 6 : 14,
+                                      9,
+                                    ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 mainAxisSize: MainAxisSize.min,
@@ -734,9 +751,12 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                             !msg.isDeleted)
                                           PersonalSticker(msg.stickerAssetPath),
                                         // Media bubble
-                                        if (msg.mediaUrl != null &&
+                                        if (barePhoto)
+                                          _barePhoto(c, tone, bubbleMaxWidth)
+                                        else if (msg.mediaUrl != null &&
                                             msg.mediaUrl!.isNotEmpty) ...[
                                           ChatMediaBubble(
+                                            maxWidth: bubbleMaxWidth - 28,
                                             payload: ChatMediaPayload(
                                               type: switch (msg.kind) {
                                                 MessageKind.image => 'IMAGE',
@@ -750,6 +770,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                       .toUpperCase(),
                                               },
                                               size: msg.mediaSize,
+                                              width: msg.mediaDimensions?.width,
+                                              height:
+                                                  msg.mediaDimensions?.height,
                                               url: msg.mediaUrl,
                                               mimeType: msg.mediaMimeType,
                                               duration: msg.mediaDuration,
@@ -766,6 +789,25 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                             ),
                                             isMe: _isMe,
                                           ),
+                                          // A photo's or file's caption,
+                                          // under it (it was never drawn).
+                                          if (msg.text.trim().isNotEmpty &&
+                                              msg.kind != MessageKind.link)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                top: 6,
+                                              ),
+                                              child: Text(
+                                                msg.text,
+                                                style: TextStyle(
+                                                  color: _isMe
+                                                      ? tone.outgoingInk
+                                                      : tone.incomingInk,
+                                                  fontSize: 15,
+                                                  height: 1.35,
+                                                ),
+                                              ),
+                                            ),
                                           const SizedBox(height: 4),
                                           Align(
                                             alignment: Alignment.centerRight,
@@ -839,6 +881,45 @@ class _State extends ConsumerState<PremiumMessageBubble>
           ),
         ),
       ),
+    );
+  }
+
+  /// A photo with no caption, reply or forward note: the picture is the
+  /// bubble, and the time sits on a small pill in its corner.
+  Widget _barePhoto(AzamanColors c, ChatTone tone, double maxWidth) {
+    final msg = widget.message;
+    final dims = msg.mediaDimensions;
+    return Stack(
+      children: [
+        ChatMediaBubble(
+          bare: true,
+          maxWidth: maxWidth,
+          payload: ChatMediaPayload(
+            type: 'IMAGE',
+            url: msg.mediaUrl,
+            mimeType: msg.mediaMimeType,
+            size: msg.mediaSize,
+            width: dims?.width,
+            height: dims?.height,
+          ),
+          isMe: _isMe,
+        ),
+        Positioned(
+          right: 8,
+          bottom: 8,
+          child: Container(
+            key: const ValueKey('chat_photo_time'),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: (_isMe ? tone.outgoingFill : tone.incomingFill).withValues(
+                alpha: 0.88,
+              ),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: _meta(c, tone),
+          ),
+        ),
+      ],
     );
   }
 

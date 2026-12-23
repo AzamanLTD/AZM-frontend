@@ -2316,7 +2316,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         final tile = NearbyBusinessRow(
           location: loc,
           onTap: () {
-            final bizId = loc.bizId ?? loc.businessProfileId;
+            // Store pages take the public bizId; the profile uuid opened
+            // "Business not found", so without a bizId nothing opens.
+            final bizId = loc.bizId?.trim() ?? '';
             if (bizId.isEmpty) return; // nothing to open — never guess
             context.push(AzRoutes.businessProfile(bizId));
           },

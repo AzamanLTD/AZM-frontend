@@ -15,6 +15,7 @@
 //   • menu rows carry the server's cedi price from the storefront read.
 // =============================================================================
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -79,6 +80,9 @@ class _Client extends ApiClient {
   /// answers 404, as an older server does.
   final Map<String, dynamic>? experience;
 
+  /// When set, the experience answer waits here (a slow read).
+  Completer<void>? experienceGate;
+
   @override
   Future<http.Response> get(
     String endpoint, {
@@ -94,6 +98,7 @@ class _Client extends ApiClient {
     }
     if (endpoint == '/business/BIZ-TEST01/experience') {
       final answer = experience;
+      await experienceGate?.future;
       return answer == null
           ? _json(404, {'success': false})
           : _json(200, {'success': true, 'bizId': 'BIZ-TEST01', ...answer});
@@ -599,6 +604,60 @@ void main() {
       Navigator.of(tester.element(find.byType(ShopProductPage))).pop();
       await tester.pumpAndSettle();
       expect(find.byType(ShopProductPage), findsNothing);
+    });
+
+    testWidgets('a shared item opens when the store type arrives after the '
+        'menu', (tester) async {
+      final gate = Completer<void>();
+      final container = await _pump(
+        tester,
+        category: 'HEALTH_WELLNESS',
+        experience: {'vertical': 'RETAIL', 'source': 'merchant'},
+        onClient: (client) => client.experienceGate = gate,
+        sharedProduct: 'p2',
+        menu: [
+          _product('p1', 'Kente shirt', 30),
+          _product('p2', 'Tote bag', 10),
+        ],
+        menuGhs: {'p1': '450.00', 'p2': '150.00'},
+      );
+      expect(find.byType(ShopProductPage), findsNothing);
+
+      gate.complete();
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final page = tester.widget<ShopProductPage>(find.byType(ShopProductPage));
+      expect(page.product.id, 'p2');
+      expect(page.business.bizId, 'BIZ-TEST01');
+      expect(container.read(cartProvider).items, isEmpty);
+    });
+
+    testWidgets('a shared item on a plain store page opens without ordering', (
+      tester,
+    ) async {
+      final container = await _pump(
+        tester,
+        category: 'HEALTH_WELLNESS',
+        sharedProduct: 'p2',
+        menu: [_product('p1', 'Balm', 3), _product('p2', 'Soap', 2)],
+        menuGhs: {'p1': '45.00', 'p2': '30.00'},
+      );
+      final page = tester.widget<ShopProductPage>(find.byType(ShopProductPage));
+      expect(page.product.id, 'p2');
+      expect(page.business.id, 'biz-1');
+      expect(container.read(cartProvider).items, isEmpty);
+    });
+
+    testWidgets('a shared item from a now empty shop says so', (tester) async {
+      await _pump(
+        tester,
+        category: 'RETAIL',
+        sharedProduct: 'p1',
+        menu: const [],
+      );
+      expect(find.byType(ShopProductPage), findsNothing);
+      expect(find.text('This product is no longer listed.'), findsOneWidget);
     });
 
     testWidgets('a removed product link leaves the store usable', (
