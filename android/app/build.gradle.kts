@@ -69,8 +69,12 @@ android {
         versionName = flutter.versionName
         multiDexEnabled = true
         manifestPlaceholders["googleMapsApiKey"] = mapsApiKey
-        ndk {
-            abiFilters += "arm64-v8a"
+        // A build split per processor type names its own list, and Gradle
+        // refuses both at once.
+        if (project.findProperty("split-per-abi")?.toString() != "true") {
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
         }
     }
 
