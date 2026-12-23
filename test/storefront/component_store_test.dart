@@ -206,20 +206,22 @@ void main() {
         );
       }
       for (int i = 0; i < 3; i++) {
+        // Keep the icon pack and type constant when comparing headers.
+        await board(t, [i, 0, 0, 0, 0, 0, 0, 0, 0], []);
+        await save('h$i', box('header'), .6);
         await board(t, [i, i + 1, i, 0, i, i, i, i, i], []);
         for (final pair in [
-          ('h', 'header'),
           ('b', 'banner'),
           ('c', 'categories'),
           ('t', 'title'),
           ('p', 'cards'),
         ]) {
           final r = box(pair.$2);
-          await save(
-            '${pair.$1}$i',
-            pair.$1 == 'p' ? Rect.fromLTWH(0, r.top, 390, 168) : r,
-            .6,
-          );
+          await save('${pair.$1}$i', switch (pair.$1) {
+            'p' => Rect.fromLTWH(0, r.top, 390, 168),
+            't' => Rect.fromLTWH(6, r.top, 102, r.height),
+            _ => r,
+          }, pair.$1 == 't' ? 1.5 : .6);
         }
         final h = box('header');
         await save('i$i', Rect.fromLTWH(332, h.top + 8, 48, 48), 1.5);
