@@ -6,6 +6,7 @@ Needs only Python and a POSIX sh, so it runs without Xcode. Every value below
 is a placeholder. It does not replace a real Xcode archive.
 """
 
+import base64
 import os
 import plistlib
 import shutil
@@ -98,7 +99,7 @@ class FirebaseConfigScriptTest(unittest.TestCase):
         with open(path, "rb") as handle:
             return plistlib.load(handle)
 
-    def _run(self, configuration="Release"):
+    def _run(self, configuration="Release", defines=()):
         env = dict(
             os.environ,
             PLIST_BUDDY=self.buddy.as_posix(),
@@ -108,6 +109,9 @@ class FirebaseConfigScriptTest(unittest.TestCase):
             UNLOCALIZED_RESOURCES_FOLDER_PATH="Runner.app",
             PRODUCT_BUNDLE_IDENTIFIER="com.azaman.app",
             CONFIGURATION=configuration,
+            DART_DEFINES=",".join(
+                base64.b64encode(define.encode()).decode() for define in defines
+            ),
         )
         return subprocess.run(
             [shutil.which("sh"), SCRIPT.as_posix()],
@@ -115,6 +119,18 @@ class FirebaseConfigScriptTest(unittest.TestCase):
             capture_output=True,
             text=True,
         )
+
+    def test_maps_key_is_taken_from_the_build_define(self):
+        self._dump(self.source, CONFIG)
+        result = self._run(defines=["ENV=prod", "GOOGLE_MAPS_API_KEY=placeholder=key"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self._load(self.app_plist)["GMSApiKey"], "placeholder=key")
+        self.assertNotIn("placeholder=key", result.stdout + result.stderr)
+
+        # A later build without the key must not keep the old one.
+        result = self._run(defines=["ENV=prod", "GOOGLE_MAPS_API_KEY="])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("GMSApiKey", self._load(self.app_plist))
 
     def test_missing_file_stops_release(self):
         result = self._run("Release")

@@ -150,11 +150,13 @@ jobs:
       - name: Build production-connected debug APK
         env:
           GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
+          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY_ANDROID }}
         run: |
           set -euo pipefail
           flutter build apk \
             --debug \
             --dart-define=ENV=${{ inputs.environment }} \
+            --dart-define=GOOGLE_MAPS_API_KEY="${GOOGLE_MAPS_API_KEY:-}" \
             --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID" \
             --split-per-abi
 

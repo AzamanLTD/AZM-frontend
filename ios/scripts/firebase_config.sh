@@ -37,6 +37,18 @@ value() {
   "$PLIST_BUDDY" -c "Print :$1" "$SOURCE" 2>/dev/null || true
 }
 
+# The Google Maps key arrives as --dart-define=GOOGLE_MAPS_API_KEY=..., the same
+# value lib/config.dart reads. Flutter hands defines to Xcode base64 encoded.
+"$PLIST_BUDDY" -c "Delete :GMSApiKey" "$APP_PLIST" 2>/dev/null || true
+for define in $(printf '%s' "${DART_DEFINES:-}" | tr ',' ' '); do
+  decoded="$(printf '%s' "$define" | base64 --decode 2>/dev/null || true)"
+  case "$decoded" in
+    GOOGLE_MAPS_API_KEY=?*)
+      "$PLIST_BUDDY" -c "Add :GMSApiKey string ${decoded#GOOGLE_MAPS_API_KEY=}" "$APP_PLIST"
+      ;;
+  esac
+done
+
 if [ ! -f "$SOURCE" ]; then
   # An incremental build must not keep a configuration that was removed.
   rm -f "$BUNDLED"

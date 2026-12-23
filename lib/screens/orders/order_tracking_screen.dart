@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
+import 'package:azaman/config.dart';
 import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/screens/orders/order_progress.dart';
 import 'package:azaman/screens/orders/order_tracking_widgets.dart';
@@ -417,6 +418,7 @@ class _OrderTrackingScreenState extends ConsumerState<OrderTrackingScreen> {
                 map:
                     t != null &&
                         !kIsWeb &&
+                        AppConfig.mapsConfigured &&
                         t.courierLatitude != null &&
                         t.courierLongitude != null
                     ? GoogleMap(
