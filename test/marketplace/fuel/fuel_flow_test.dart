@@ -1,3 +1,5 @@
+import 'package:azaman/services/api_client.dart';
+import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,16 +12,35 @@ import 'package:azaman/marketplace/experiences/fuel/fuel_station_screen.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/visual/az_tier.dart';
 
+class _LostReply extends ApiClient {
+  int calls = 0;
+  @override
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) async {
+    calls++;
+    return http.Response('{"success":true,"receipt":{}}', 200);
+  }
+}
+
 Future<void> _open(
   WidgetTester t, {
   double? wallet = 5000,
   int station = 0,
+  ApiClient? client,
 }) async {
   t.view.physicalSize = const Size(390 * 3, 844 * 3);
   t.view.devicePixelRatio = 3;
   addTearDown(t.view.reset);
   await t.pumpWidget(
     ProviderScope(
+      overrides: [
+        if (client != null) apiClientProvider.overrideWithValue(client),
+      ],
       child: MaterialApp(
         home: FuelStationScreen(
           station: FuelStation.fromJson(kDemoFuelStations[station]),
@@ -70,6 +91,21 @@ void main() {
     });
   });
 
+  testWidgets('an incomplete receipt never invites another payment', (t) async {
+    final client = _LostReply();
+    await _open(t, client: client);
+    await t.tap(find.bySemanticsLabel('Pump 3, free'));
+    await t.pumpAndSettle();
+    await _tapCta(t);
+    await _tapCta(t);
+    await _tapCta(t);
+    expect(find.textContaining('Payment unconfirmed'), findsOneWidget);
+    expect(find.text('Close'), findsOneWidget);
+    expect(find.byKey(const ValueKey('fuel-receipt')), findsNothing);
+    await _tapCta(t);
+    expect(client.calls, 1);
+  });
+
   testWidgets('a pump in use cannot be chosen', (t) async {
     await _open(t);
     await t.tap(find.bySemanticsLabel('Pump 2, in use'));
@@ -90,9 +126,11 @@ void main() {
     await _open(t);
     await t.tap(find.bySemanticsLabel('Pump 3, free'));
     await t.pumpAndSettle();
+    expect(find.text('PICKED'), findsOneWidget);
     expect(find.text('Continue with pump 3'), findsOneWidget);
     await _tapCta(t);
 
+    expect(find.text('Pump 3 · Airport, Accra'), findsOneWidget);
     // Fuel and amount: the dial shows the amount and the estimate.
     expect(find.byKey(const ValueKey('fuel-dial-amount')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('fuel-quick-200')));
@@ -116,6 +154,7 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     await t.pumpAndSettle();
     expect(find.byKey(const ValueKey('fuel-receipt')), findsOneWidget);
+    expect(find.text('Est. litres'), findsOneWidget);
     expect(find.text(AzMoney.ghs(200)), findsWidgets);
     expect(find.textContaining('FUEL-'), findsOneWidget);
   });

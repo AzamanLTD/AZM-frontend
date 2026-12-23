@@ -188,7 +188,7 @@ class FuelReceiptCard extends StatelessWidget {
                         ? '—'
                         : '${receipt.pump} · $gradeLabel',
                   ),
-                  _row('Litres', fuelLitresText(receipt.litres)),
+                  _row('Est. litres', fuelLitresText(receipt.litres)),
                   _row(
                     'Price per litre',
                     receipt.pricePerLitre == null
