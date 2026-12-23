@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:azaman/storefront/widgets/fuel_pump_journey.dart';
+import 'package:azaman/storefront/models/store_presentation.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/nearby_location_resolver.dart';
 import 'package:azaman/models/business_models.dart';
@@ -13,7 +14,7 @@ import 'package:azaman/visual/az_tier.dart';
 const _gold = Color(0xffffcd60);
 const _ink = Color(0xff103739);
 
-/// Fuel remains a directory until the attended forecourt is operational.
+/// Manual station selection and optional nearby lookup both retain the branch.
 class FuelEntranceScreen extends StatefulWidget {
   const FuelEntranceScreen({
     super.key,
@@ -309,7 +310,7 @@ class _FuelEntranceScreenState extends State<FuelEntranceScreen> {
                     )
                   else ...[
                     Text(
-                      'Find your next stop',
+                      'At the pump?',
                       style: TextStyle(
                         color: ink,
                         fontSize: 23,
@@ -318,7 +319,7 @@ class _FuelEntranceScreenState extends State<FuelEntranceScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Search by station or brand name. Choose Near me to use your location once and see mapped branches within 10 km.',
+                      'Choose your station, enter the pump number and show your request to the attendant. Near me uses your location once.',
                       style: TextStyle(
                         color: ink.withValues(alpha: .81),
                         height: 1.5,
@@ -334,7 +335,7 @@ class _FuelEntranceScreenState extends State<FuelEntranceScreen> {
                     style: TextStyle(color: ink, fontWeight: FontWeight.w600),
                   ),
                   Text(
-                    'Fuel purchases are not open yet.',
+                    'In-app fuel payments are not open yet.',
                     style: TextStyle(color: ink.withValues(alpha: .76)),
                   ),
                 ],
@@ -630,7 +631,10 @@ class _StopState extends ConsumerState<_Stop> {
             return const ListTile(title: Text('No public outlets listed.'));
           }
           return Column(
-            children: [for (final stop in stops) _Branch(stop: stop)],
+            children: [
+              for (final stop in stops)
+                _Branch(stop: stop, brand: widget.station.storefrontAccent),
+            ],
           );
         },
       ),
@@ -639,27 +643,10 @@ class _StopState extends ConsumerState<_Stop> {
 }
 
 class _Branch extends StatelessWidget {
-  const _Branch({required this.stop, this.near = false});
+  const _Branch({required this.stop, this.near = false, this.brand});
+  final Color? brand;
   final BusinessLocation stop;
   final bool near;
-  Future<void> directions(BuildContext context, String url) async {
-    try {
-      if (await launchUrl(
-        Uri.parse(url),
-        mode: LaunchMode.externalApplication,
-      )) {
-        return;
-      }
-    } catch (_) {
-      /* No maps handler. */
-    }
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open directions.')),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final address = {
@@ -667,7 +654,7 @@ class _Branch extends StatelessWidget {
       stop.city?.trim() ?? '',
       stop.region?.trim() ?? '',
     }.where((s) => s.isNotEmpty).join(', ');
-    final url = stop.directionsUrl;
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       child: Column(
@@ -685,51 +672,51 @@ class _Branch extends StatelessWidget {
           if (near)
             Text('${stop.distanceKmOrNull!.toStringAsFixed(1)} km away'),
           if (address.isNotEmpty) Text(address),
-          if (url == null) const Text('Map location not provided.'),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            children: [
-              if (url != null)
-                Tooltip(
-                  message: 'Directions to ${stop.label}',
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(48, 48),
-                      backgroundColor: _ink,
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: () => directions(context, url),
-                    icon: const Icon(HugeIconsStroke.location01),
-                    label: const Text('Get directions'),
-                  ),
-                ),
-              if (address.isNotEmpty)
-                TextButton(
-                  onPressed: () async {
-                    try {
-                      await Clipboard.setData(ClipboardData(text: address));
-                    } catch (_) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Could not copy address.'),
-                          ),
-                        );
-                      }
-                      return;
-                    }
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Address copied.')),
-                      );
-                    }
-                  },
-                  child: const Text('Copy address'),
-                ),
-            ],
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
+            icon: const Icon(HugeIconsStroke.fuelStation),
+            label: const Text('Choose pump'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => _AtStation(stop: stop, brand: brand),
+              ),
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _AtStation extends ConsumerWidget {
+  const _AtStation({required this.stop, this.brand});
+  final BusinessLocation stop;
+  final Color? brand;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = storefrontExperienceProvider(stop.businessProfileId);
+    final experience = ref.watch(provider);
+    return Scaffold(
+      appBar: AppBar(title: Text(stop.businessName ?? stop.label)),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          child: experience.when(
+            data: (data) => FuelPumpJourney(
+              design: StorePresentation.fromExperience(data, 'FUEL'),
+              branches: [stop],
+              brand: brand ?? const Color(0xff103d33),
+              retry: () => ref.invalidate(provider),
+            ),
+            loading: () => const LinearProgressIndicator(),
+            error: (_, _) => Center(
+              child: TextButton(
+                onPressed: () => ref.invalidate(provider),
+                child: const Text('Retry station'),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

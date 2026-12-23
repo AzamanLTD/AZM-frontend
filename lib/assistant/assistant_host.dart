@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/marketplace_nav_focus.dart';
 import 'package:azaman/router/app_router.dart';
+import 'package:azaman/services/client_telemetry.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/contextual_nav_band.dart';
 import 'assistant_actions.dart';
@@ -46,8 +47,15 @@ Future<void> openAssistant() async {
   final store = station == 'Stock'
       ? container.read(workShellWorkplaceProvider)?.id
       : null;
+  void count(TelemetryCount what) {
+    if (nav.mounted && account() == id) {
+      container.read(clientTelemetryProvider)?.record(what);
+    }
+  }
+
   _presenting = true;
   try {
+    count(TelemetryCount.assistantOpened);
     final action = await showModalBottomSheet<Object>(
       context: nav.overlay!.context,
       useRootNavigator: true,
@@ -71,11 +79,17 @@ Future<void> openAssistant() async {
         !assistantRoutes.onPage ||
         assistantRoutes.workStation != station ||
         _screen() != path) {
+      if (action != null) count(TelemetryCount.assistantFailed);
       return;
     }
     if (action is MenuHit) {
       final current = assistantRoutes.menu;
-      if (current != null && current.samePlace(menu)) current.open(action);
+      if (current != null && current.samePlace(menu)) {
+        current.open(action);
+        count(TelemetryCount.assistantAccepted);
+      } else {
+        count(TelemetryCount.assistantFailed);
+      }
       return;
     }
     if (action is! AssistantAction) return;
@@ -90,6 +104,7 @@ Future<void> openAssistant() async {
           builder: (_) => FuelEntranceScreen(isDark: dark),
         ),
       );
+      count(TelemetryCount.assistantAccepted);
       return;
     }
     if (action.path == path) return;
@@ -110,6 +125,7 @@ Future<void> openAssistant() async {
       } else {
         appRouter.go('/home');
       }
+      count(TelemetryCount.assistantAccepted);
       return;
     }
     final tab = const {
@@ -126,6 +142,7 @@ Future<void> openAssistant() async {
     } else {
       appRouter.push(action.path);
     }
+    count(TelemetryCount.assistantAccepted);
   } finally {
     _presenting = false;
   }

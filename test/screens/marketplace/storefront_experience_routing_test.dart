@@ -38,6 +38,7 @@ import 'package:azaman/marketplace/experiences/restaurant/eat_menu_book.dart';
 import 'package:azaman/marketplace/shop/shop_product_page.dart';
 import 'package:azaman/marketplace/shop/shop_storefront_render.dart';
 import 'package:azaman/router/pending_deep_link.dart';
+import 'package:azaman/storefront/models/store_presentation.dart';
 
 http.Response _json(int status, Object body) => http.Response(
   jsonEncode(body),
@@ -170,6 +171,7 @@ class _Service extends BusinessService {
 Future<ProviderContainer> _pump(
   WidgetTester tester, {
   required String category,
+  StorePresentation? publishedDesign,
   String? sharedProduct,
   List<Map<String, dynamic>>? menu,
   Map<String, String> ghsById = const {},
@@ -199,6 +201,7 @@ Future<ProviderContainer> _pump(
         home: BusinessProfileScreen(
           bizId: 'BIZ-TEST01',
           initialProductId: sharedProduct,
+          publishedDesign: publishedDesign,
           service: _Service(category, client),
         ),
       ),
@@ -213,6 +216,54 @@ Future<ProviderContainer> _pump(
 }
 
 void main() {
+  for (final category in ['FOOD_BEVERAGE', 'RETAIL']) {
+    testWidgets(
+      'Published components own the $category header and retain store actions',
+      (tester) async {
+        final design = StorePresentation.fromExperience({
+          'presentation': {
+            'version': 1,
+            'template': category == 'RETAIL' ? 'lookbook' : 'counter',
+            'palette': 'brand',
+            'density': 'airy',
+            'media': 'square',
+            'heading': 'Today',
+            'showDescription': true,
+            'selection': <String>[],
+          },
+          'components': {
+            'version': 1,
+            'header': 'split',
+            'banner': 'collage',
+            'edge': 'round',
+            'body': 'cream',
+            'type': 'editorial',
+            'categories': 'photos',
+            'icons': 'outline',
+            'cards': 'grid',
+            'action': 'bar',
+          },
+        }, category)!;
+        await _pump(
+          tester,
+          category: category,
+          publishedDesign: design,
+          ghsById: const {'p1': '42.00'},
+        );
+        expect(find.byKey(const Key('components-header')), findsOneWidget);
+        expect(find.byKey(const Key('storefront-actions')), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.byKey(const Key('components-header'))).dy,
+          lessThan(160),
+        );
+        expect(find.byKey(const Key('component-item-p1')), findsOneWidget);
+        if (category == 'FOOD_BEVERAGE') {
+          expect(find.text('Full menu book'), findsOneWidget);
+        }
+      },
+    );
+  }
+
   group('storefrontExperienceFor', () {
     BusinessProfile biz(String category) => BusinessProfile.fromJson({
       'id': 'biz-1',
