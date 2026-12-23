@@ -120,6 +120,7 @@ Future<void> _pumpRealApp(
 
   final container = ProviderContainer(
     overrides: [
+      if (withAssistant) assistantEnabledProvider.overrideWithValue(true),
       auth_pkg.authProvider.overrideWith((ref) => auth_pkg.AuthProvider()),
       unreadCountProvider.overrideWith((ref) => 0),
       balanceDataProvider.overrideWith(
@@ -248,6 +249,19 @@ void main() {
   setUp(() => LaunchEdition.active = false);
   tearDown(() => LaunchEdition.active = LaunchEdition.buildDefault);
 
+  testWidgets('launch hides assistance and holding plus does not open it', (
+    tester,
+  ) async {
+    await _bootDemoShell(tester);
+    await tester.pump(const Duration(seconds: 1));
+    final trigger = find.byKey(const ValueKey('plus-launcher-trigger'));
+    expect(trigger, findsOneWidget);
+    await tester.longPress(trigger);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(AssistantPanel), findsNothing);
+    expect(find.byType(AssistantButton), findsNothing);
+    expect(find.bySemanticsLabel('Hold for assistance'), findsNothing);
+  });
   testWidgets(
     'a hold opens assistance, Settings gets one raised button, back restores Home',
     (tester) async {
