@@ -256,10 +256,12 @@ class _ConversationOnboardingScreenState
       resizeToAvoidBottomInset: false,
       backgroundColor: tone.upperFill,
       body: AzLiquidTurnHost(
-        // Every step turns like a page of the tour: the old page is turned
-        // away to the left (or back to the right) with the band running
-        // ahead of it.
-        turnKey: (s.step, s.signInStage),
+        // Keep questions and answers on one canvas between chapter changes.
+        turnKey: s.step.index < ConvStep.celebration.index
+            ? 0
+            : s.step == ConvStep.celebration
+            ? 1
+            : 2,
         forward: _forward,
         tier: tier,
         bandColor: azLiquidBandColor(theme),

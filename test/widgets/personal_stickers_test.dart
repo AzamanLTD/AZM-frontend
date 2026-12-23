@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:flutter/material.dart';
@@ -122,16 +123,21 @@ void main() {
     }
   });
 
-  test('each bundled sticker contains real artwork', () async {
+  test('retired artwork stays in the archive and out of the app', () async {
+    final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+    final assets = manifest.listAssets();
+    expect(chatStickers.keys, hasLength(57));
     for (final path in personalStickers.keys) {
+      expect(assets, isNot(contains(path)));
+      expect(chatStickers, isNot(contains(path)));
       if (path.endsWith('.json')) {
-        final data = jsonDecode(await rootBundle.loadString(path));
+        final data = jsonDecode(await File(path).readAsString());
         expect(data['layers'], isNotEmpty);
         expect(data['layers'][0]['shapes'], isNotEmpty);
         expect(data['assets'], isEmpty);
         expect(data['op'], greaterThan(data['ip'] as num));
       } else {
-        final bytes = await rootBundle.load(path);
+        final bytes = await File(path).readAsBytes();
         final codec = await ui.instantiateImageCodec(
           Uint8List.sublistView(bytes),
         );
@@ -187,20 +193,23 @@ void main() {
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Animated'));
+    expect(stickerTabs.keys, ['Boys Club', 'Resistance Dog']);
+    expect(find.text('Animated'), findsNothing);
+    expect(find.byTooltip('Send Hello sticker'), findsNothing);
+    await tester.tap(find.text('Resistance Dog'));
     await tester.pumpAndSettle();
     expect(
       tester.widgetList<LottieBuilder>(find.byType(LottieBuilder)).length,
-      4,
+      greaterThanOrEqualTo(4),
     );
     for (final item in tester.widgetList<LottieBuilder>(
       find.byType(LottieBuilder),
     )) {
       expect(item.animate, isFalse);
     }
-    await tester.tap(find.byTooltip('Send Love sticker'));
+    await tester.tap(find.byTooltip('Send Resistance Dog 1 sticker'));
     await tester.pumpAndSettle();
-    expect(selected, ['assets/stickers/animated/heart.json']);
+    expect(selected, ['assets/stickers/packs/ResistanceDog-01.tgs']);
     expect(find.byType(StickerSheet), findsNothing);
   });
 }

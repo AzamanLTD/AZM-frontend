@@ -194,7 +194,20 @@ class ConvThread extends StatelessWidget {
         if (i == 0) {
           return Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: choices,
+            child: LyricReveal(
+              key: ValueKey(state.step),
+              skip: skip,
+              tier: tier,
+              lines: items.reversed
+                  .takeWhile(
+                    (item) =>
+                        item.step == state.step &&
+                        !item.replayed &&
+                        item.kind != ThreadKind.answer,
+                  )
+                  .map((item) => item.text),
+              child: choices,
+            ),
           );
         }
         final index = items.length - i;
@@ -211,7 +224,10 @@ class ConvThread extends StatelessWidget {
         }
         var arrival = 0;
         for (var k = index - 1; k >= 0 && items[k].step == item.step; k--) {
-          if (items[k].kind != ThreadKind.answer) arrival++;
+          if (items[k].kind == ThreadKind.answer || items[k].replayed) break;
+          arrival +=
+              lyricSpanMs(items[k].text, tier) +
+              (tier == AzTier.full ? 360 : 60);
         }
         final isHint = item.kind == ThreadKind.hint;
         return LyricLine(
@@ -228,7 +244,7 @@ class ConvThread extends StatelessWidget {
                 ),
           tier: tier,
           skip: skip,
-          arrivalIndex: arrival.clamp(0, 5),
+          delayMs: arrival,
           dimmed: item.step != state.step,
           animate: !item.replayed,
           leading: item.vertical == null
@@ -262,48 +278,47 @@ class ConvBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final answerInk = colors.isDark
+        ? const Color(0xff87d7ff)
+        : const Color(0xff213edd);
     final bubble = Container(
       key: Key('conv-answer-${item.id}'),
       constraints: BoxConstraints(
         maxWidth: MediaQuery.sizeOf(context).width * 0.8,
         minHeight: onEdit == null ? 0 : 48,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: ShapeDecoration(color: colors.accent, shape: _squircle(22)),
+      padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 10),
+
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (item.locked) ...[
-            const Icon(HugeIconsStroke.lockKey, size: 18, color: Colors.white),
+            Icon(HugeIconsStroke.lockKey, size: 18, color: answerInk),
             const SizedBox(width: 6),
           ],
           Flexible(
             child: Text(
               item.text,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
-                color: Colors.white,
+                color: answerInk,
               ),
             ),
           ),
           if (onEdit != null) ...[
             const SizedBox(width: 8),
-            const Icon(
-              HugeIconsStroke.pencilEdit01,
-              size: 18,
-              color: Colors.white,
-            ),
+            Icon(HugeIconsStroke.pencilEdit01, size: 18, color: answerInk),
           ],
         ],
       ),
     );
     return Align(
-      alignment: Alignment.centerRight,
+      alignment: Alignment.centerLeft,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             onEdit == null
                 ? bubble

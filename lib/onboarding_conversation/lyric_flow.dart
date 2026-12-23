@@ -2,8 +2,8 @@
 // AZAMAN — CONVERSATIONAL ONBOARDING: THE LYRIC FLOW
 //
 // Lines of text that arrive one at a time, like lyrics. Full: each word fades
-// in and rises 6 px (38 ms apart, a line never takes more than 1.2 s). Lite:
-// the whole line fades in over 120 ms. Still (and reduced motion): the line is
+// in at 85 ms intervals, capped at 1.2 s for a line. In Lite,
+// the whole line fades in over 140 ms. Still (and reduced motion): the line is
 // simply there. Tapping the thread finishes the lines that are still arriving.
 //
 // A screen reader gets one node per line with the full text, never a word at a
@@ -19,6 +19,13 @@ class LyricSkip extends ChangeNotifier {
   void finishAll() => notifyListeners();
 }
 
+int lyricSpanMs(String line, AzTier tier) => switch (tier) {
+  AzTier.full =>
+    (185 + 85 * (RegExp(r'\S+').allMatches(line).length - 1)).clamp(185, 1200),
+  AzTier.lite => 140,
+  AzTier.still => 0,
+};
+
 class LyricLine extends StatefulWidget {
   const LyricLine({
     super.key,
@@ -26,7 +33,7 @@ class LyricLine extends StatefulWidget {
     required this.style,
     required this.tier,
     required this.skip,
-    this.arrivalIndex = 0,
+    this.delayMs = 0,
     this.dimmed = false,
     this.leading,
     this.animate = true,
@@ -37,10 +44,10 @@ class LyricLine extends StatefulWidget {
   final AzTier tier;
   final LyricSkip skip;
 
-  /// Position among the lines that arrived together; later lines wait a beat.
-  final int arrivalIndex;
+  /// Elapsed time for the preceding lines and their pauses.
+  final int delayMs;
 
-  /// An earlier line: 45% ink, a little smaller, drifting up.
+  /// An earlier line: quieter and a little smaller.
   final bool dimmed;
 
   /// An icon or other widget drawn before the text.
@@ -55,10 +62,7 @@ class LyricLine extends StatefulWidget {
 
 class _LyricLineState extends State<LyricLine>
     with SingleTickerProviderStateMixin {
-  static const _wordGap = 38; // ms between words
-  static const _wordDur = 160; // ms for one word to land
-  static const _lineGap = 320; // ms between lines of one step
-  static const _lineCap = 1200;
+  static const _wordDur = 185;
 
   late final AnimationController _c;
   late final List<String> _words = widget.text
@@ -66,21 +70,8 @@ class _LyricLineState extends State<LyricLine>
       .where((w) => w.isNotEmpty)
       .toList();
 
-  int get _delayMs => widget.tier == AzTier.full
-      ? widget.arrivalIndex * _lineGap
-      : (widget.tier == AzTier.lite ? widget.arrivalIndex * 80 : 0);
-
-  int get _spanMs {
-    switch (widget.tier) {
-      case AzTier.full:
-        final raw = (_words.length - 1).clamp(0, 1 << 20) * _wordGap + _wordDur;
-        return raw > _lineCap ? _lineCap : raw;
-      case AzTier.lite:
-        return 120;
-      case AzTier.still:
-        return 0;
-    }
-  }
+  int get _delayMs => widget.tier == AzTier.still ? 0 : widget.delayMs;
+  int get _spanMs => lyricSpanMs(widget.text, widget.tier);
 
   @override
   void initState() {
@@ -135,7 +126,7 @@ class _LyricLineState extends State<LyricLine>
       builder: (context, _) {
         if (widget.tier == AzTier.full && _c.value < 1) {
           // Keep word spacing and line breaks identical to the final text.
-          // A dim preview gives the next words a place before the voice catches up.
+          // Unspoken words keep their space so the text never reflows.
           final ink =
               widget.style.color ??
               DefaultTextStyle.of(context).style.color ??
@@ -153,7 +144,7 @@ class _LyricLineState extends State<LyricLine>
                       text: chunk[0],
                       style: TextStyle(
                         color: ink.withValues(
-                          alpha: ink.a * (.25 + .75 * _wordProgress(index++)),
+                          alpha: ink.a * (_wordProgress(index++)),
                         ),
                       ),
                     ),
@@ -198,4 +189,80 @@ class _LyricLineState extends State<LyricLine>
       ),
     );
   }
+}
+
+/// Choices keep their layout while the question arrives. The same tap that
+/// finishes a line also makes its answers immediately available.
+class LyricReveal extends StatefulWidget {
+  const LyricReveal({
+    super.key,
+    required this.skip,
+    required this.tier,
+    required this.lines,
+    required this.child,
+  });
+  final LyricSkip skip;
+  final AzTier tier;
+  final Iterable<String> lines;
+  final Widget child;
+  @override
+  State<LyricReveal> createState() => _LyricRevealState();
+}
+
+class _LyricRevealState extends State<LyricReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _clock;
+  late final double start;
+  @override
+  void initState() {
+    super.initState();
+    final full = widget.tier == AzTier.full;
+    final delay = widget.lines.fold<int>(
+      0,
+      (n, line) => n + lyricSpanMs(line, widget.tier) + (full ? 360 : 60),
+    );
+    final total = delay + (full ? 240 : 120);
+    start = delay / total;
+    _clock = AnimationController(
+      vsync: this,
+      duration: Duration(milliseconds: total),
+    );
+    widget.skip.addListener(_finish);
+    if (delay == 0 || widget.tier == AzTier.still) {
+      _finish();
+    } else {
+      _clock.forward();
+    }
+  }
+
+  void _finish() => _clock.value = 1;
+  @override
+  void didUpdateWidget(LyricReveal old) {
+    super.didUpdateWidget(old);
+    if (widget.tier != old.tier) _finish();
+  }
+
+  @override
+  void dispose() {
+    widget.skip.removeListener(_finish);
+    _clock.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _clock,
+    child: widget.child,
+    builder: (context, child) {
+      final progress = Interval(
+        start,
+        1,
+        curve: Curves.easeOut,
+      ).transform(_clock.value);
+      return IgnorePointer(
+        ignoring: progress == 0,
+        child: Opacity(opacity: progress, child: child),
+      );
+    },
+  );
 }
