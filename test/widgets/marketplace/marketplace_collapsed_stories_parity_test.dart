@@ -531,8 +531,10 @@ void main() {
       );
 
       final affordanceRect = tester.getRect(affordance);
-      final storeIcon = tester.getRect(
-        find.byIcon(HugeIconsStroke.store01).first,
+      expect(find.byIcon(HugeIconsStroke.store01), findsNothing);
+      expect(find.text('Register your business'), findsNothing);
+      final mapSeg = tester.getRect(
+        find.byIcon(Icons.location_on_outlined).first,
       );
       final ordersIcon = tester.getRect(
         find.byIcon(HugeIconsStroke.invoice01).first,
@@ -542,7 +544,7 @@ void main() {
       );
 
       // Same row (vertical overlap with the affordance)…
-      for (final icon in [storeIcon, ordersIcon, listSeg]) {
+      for (final icon in [ordersIcon, listSeg, mapSeg]) {
         expect(icon.top, lessThan(affordanceRect.bottom));
         expect(icon.bottom, greaterThan(affordanceRect.top));
         // …and strictly to the right of the collapsed story strip.
@@ -585,7 +587,7 @@ void main() {
       );
       expect(
         chevron.right,
-        lessThan(storeIcon.left),
+        lessThan(ordersIcon.left),
         reason: 'the chevron stays left of the action cluster',
       );
       await _teardownHome(tester);
