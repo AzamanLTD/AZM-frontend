@@ -1,0 +1,86 @@
+name: iOS Build
+
+# Proves that the iPhone app compiles in Release, with the real Firebase
+# configuration, on a Mac. It does not sign or upload anything: that needs the
+# Apple Developer account.
+#
+# GOOGLE_SERVICE_INFO_PLIST is the raw GoogleService-Info.plist of the iOS app
+# com.azaman.app in project azaman-app. A Release build stops without it.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - 'tool/ci/test_ios_firebase_config.py'
+      - '.github/workflows/ios-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the iOS project files
+        run: python3 -m unittest tool/ci/test_ios_firebase_config.py
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          flutter-version: '3.47.5'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Write the Firebase configuration
+        env:
+          PLIST: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PLIST:-}" ]; then
+            echo "::error::The GOOGLE_SERVICE_INFO_PLIST secret is missing."
+            exit 1
+          fi
+          printf '%s\n' "$PLIST" > ios/Runner/GoogleService-Info.plist
+
+      - name: Build without signing
+        env:
+          GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          flutter build ios --release --no-codesign \
+            --dart-define=ENV=prod \
+            --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID"
+
+      - name: Check the built app
+        run: |
+          set -euo pipefail
+          APP=build/ios/iphoneos/Runner.app
+          test -f "$APP/GoogleService-Info.plist"
+          test -f "$APP/PrivacyInfo.xcprivacy"
+          /usr/libexec/PlistBuddy -c 'Print :GIDClientID' "$APP/Info.plist" >/dev/null
+          du -sh "$APP"
+
+      - name: Keep the resolved native packages
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-locks
+          path: |
+            ios/Podfile.lock
+            ios/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+            ios/Runner.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          retention-days: 3

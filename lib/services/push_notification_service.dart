@@ -13,7 +13,7 @@
 // The background isolate handler is defined in startup_coordinator.dart and
 // is registered before runApp().
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
@@ -29,6 +29,28 @@ class PushNotificationService {
   /// Deep-link callback invoked when the user taps a notification that
   /// carries a `tradeId` in its data payload. Wire this from main.dart.
   void Function(Map<String, dynamic> data)? onNotificationTap;
+
+  /// Called when the system hands this device a new token, so the signed-in
+  /// account can send it to the server. Without this the server keeps pushing
+  /// to a token that no longer works.
+  Future<void> Function()? onTokenChanged;
+
+  /// On iOS the push token exists only after Apple has answered the device,
+  /// usually a moment after launch. Asking Firebase before that throws, so wait
+  /// a short while for it. False means Apple has not answered yet; the token
+  /// arrives later through [onTokenChanged].
+  @visibleForTesting
+  static Future<bool> waitForAppleToken(
+    Future<String?> Function() read, {
+    int attempts = 10,
+    Duration pause = const Duration(milliseconds: 500),
+  }) async {
+    for (var i = 0; i < attempts; i++) {
+      if (await read() != null) return true;
+      if (i < attempts - 1) await Future<void>.delayed(pause);
+    }
+    return false;
+  }
 
   /// Foreground banner callback: the app is running, a notification just
   /// arrived, and we want to surface an in-app toast/snackbar instead of
@@ -75,7 +97,8 @@ class PushNotificationService {
       if (initial != null) _handleOpened(initial);
 
       _messaging.onTokenRefresh.listen((token) {
-        debugPrint('🔁 [Push] token refreshed: ${token.substring(0, 12)}...');
+        debugPrint('🔁 [Push] token refreshed');
+        onTokenChanged?.call();
       });
     } catch (e) {
       // Permit a later lifecycle-triggered retry after a transient failure.
@@ -90,6 +113,11 @@ class PushNotificationService {
   /// token refresh.
   Future<String?> syncToken(String authToken) async {
     try {
+      if (!kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.iOS &&
+          !await waitForAppleToken(_messaging.getAPNSToken)) {
+        return null;
+      }
       final fcmToken = await _messaging.getToken();
       if (fcmToken == null) return null;
 

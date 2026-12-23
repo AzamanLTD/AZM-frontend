@@ -3,7 +3,7 @@
 <plist version="1.0">
 	<dict>
 		<key>NSContactsUsageDescription</key>
-		<string>This app requires contacts access to find your friends.</string>
+		<string>Azaman checks only the contact you pick, to see if they are on Azaman. Your address book is never uploaded.</string>
 		<key>CADisableMinimumFrameDurationOnPhone</key>
 		<true/>
 		<key>CFBundleDevelopmentRegion</key>
@@ -28,6 +28,10 @@
 		<string>$(FLUTTER_BUILD_NUMBER)</string>
 		<key>LSRequiresIPhoneOS</key>
 		<true/>
+		<key>UIBackgroundModes</key>
+		<array>
+			<string>remote-notification</string>
+		</array>
 		<key>UIApplicationSceneManifest</key>
 		<dict>
 			<key>UIApplicationSupportsMultipleScenes</key>
@@ -60,7 +64,7 @@
 		<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Azaman uses Bluetooth only when you choose to check which participating store you are at. Nothing is scanned in the background.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-		<string>Azaman uses your location to show nearby businesses in the Marketplace.</string>
+		<string>Azaman uses your location to show nearby businesses, set your ride pickup and confirm which store you are at.</string>
 		<key>UIApplicationSupportsIndirectInputEvents</key>
 		<true/>
 		<key>UILaunchStoryboardName</key>

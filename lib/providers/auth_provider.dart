@@ -397,6 +397,7 @@ class AuthProvider with ChangeNotifier {
 
   Future<void> syncFcmToken() async {
     if (_user == null || _user!.token.isEmpty) return;
+    PushNotificationService.instance.onTokenChanged = syncFcmToken;
     try {
       await PushNotificationService.instance.syncToken(_user!.token);
     } catch (e) {
