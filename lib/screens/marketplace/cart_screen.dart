@@ -326,8 +326,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           if (!mounted || !notifier.ownsCheckout(snapshot)) return;
           if (!await _confirmDirectOrder(cart.businessName) ||
               !mounted ||
-              !notifier.ownsCheckout(snapshot))
+              !notifier.ownsCheckout(snapshot)) {
             return;
+          }
           direct = true;
           result = await checkout('DIRECT');
         }
