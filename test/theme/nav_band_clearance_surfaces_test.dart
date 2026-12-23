@@ -305,8 +305,9 @@ void main() {
       await _pumpFriends(tester);
 
       // Open search and type — the fake resolves synchronously.
-      await tester.tap(find.byIcon(Icons.search_rounded));
+      await tester.tap(find.byKey(const ValueKey('inbox_search_button')));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.enterText(find.byType(TextField), 'ama');
       await tester.pump(const Duration(milliseconds: 600));
 
