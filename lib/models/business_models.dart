@@ -1173,6 +1173,16 @@ class BusinessLocation {
   final String? businessLogoUrl;
   final bool? businessVerified;
 
+  /// What a map pin shows. All null on servers that do not send them yet.
+  final String? coverPhotoUrl;
+
+  /// `open` | `closed` | `unknown`, worked out by the server on Ghana's clock
+  /// with today's holiday hours. Read it through [openStateNow].
+  final String? openStateWire;
+
+  /// This branch has a working Azaman Presence beacon.
+  final bool hasPresence;
+
   const BusinessLocation({
     required this.id,
     required this.businessProfileId,
@@ -1194,6 +1204,9 @@ class BusinessLocation {
     this.businessName,
     this.businessLogoUrl,
     this.businessVerified,
+    this.coverPhotoUrl,
+    this.openStateWire,
+    this.hasPresence = false,
   });
 
   factory BusinessLocation.fromJson(Map<String, dynamic> json) {
@@ -1220,6 +1233,9 @@ class BusinessLocation {
       businessName: _embeddedString(json, 'businessName'),
       businessLogoUrl: _embeddedString(json, 'logoUrl'),
       businessVerified: _embeddedBool(json, 'isVerified'),
+      coverPhotoUrl: _embeddedString(json, 'coverPhotoUrl'),
+      openStateWire: json['openState']?.toString(),
+      hasPresence: json['hasPresence'] == true,
     );
   }
 
