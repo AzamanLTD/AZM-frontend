@@ -72,6 +72,7 @@ class Seat3dBody {
     this.tailLen = 0.3,
     this.tailNarrow = 0.96,
     this.doors = const [],
+    this.drawn = false,
   });
 
   /// Folder name under [seat3dAssetRoot], e.g. "van_hiace".
@@ -123,6 +124,10 @@ class Seat3dBody {
   /// stretch of the cabin they span as fractions from the front (0) to the
   /// rear (1).
   final List<Seat3dDoor> doors;
+
+  /// A plain cabin drawn around the trip's own seats, for a vehicle with no
+  /// rendered body. It has no frames, so it is only ever seen from above.
+  final bool drawn;
 
   /// Outside length and width, with a sensible figure when the manifest has
   /// none.
@@ -218,7 +223,8 @@ class Seat3dCatalogue {
 
   static const empty = Seat3dCatalogue([]);
 
-  /// The body for a vehicle, or null when it gets the top view only.
+  /// The body for a vehicle, or null when it has none and its seats are
+  /// shown in a drawn cabin (`drawnCabinFor`).
   ///
   /// [passengerSeats] is the number of bookable seats the server sent.
   Seat3dBody? bodyFor({
@@ -277,12 +283,12 @@ class Seat3dCatalogue {
           out.add(Seat3dBody.fromJson(manifest, entry: entry));
         } catch (_) {
           // A body whose files are missing is left out: that vehicle gets
-          // the top view, the rest still work.
+          // the drawn cabin, the rest still work.
         }
       }
       return Seat3dCatalogue(out);
     } catch (_) {
-      // No catalogue: the picker shows the top view only.
+      // No catalogue: every vehicle gets the drawn cabin.
       return Seat3dCatalogue.empty;
     }
   }

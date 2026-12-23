@@ -2,8 +2,8 @@
 // AZAMAN — TRANSIT SEAT SELECTION
 //
 // One canonical seat interaction model for marketplace discovery and booking.
-// The screen owns journey context and booking; BusSeatSelector owns geometry,
-// occupancy, accessibility and viewport interaction.
+// The screen owns journey context and booking; RideSeatFlow owns the seat plan,
+// occupancy, accessibility and the 3D step of a vehicle that has a body.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -43,7 +43,8 @@ import 'package:azaman/marketplace/experiences/transit/ride_models.dart'
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/marketplace/booking_success_sheet.dart';
-import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
+import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart'
+    show SeatSelectorController, vehicleLayoutFromSeats;
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_flow.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
@@ -117,9 +118,9 @@ class _TransitSeatSelectionScreenState
   late final TransitHoldGateway _holdGateway;
   TransitHoldSuccess? _activeHold;
 
-  /// The vehicle has moved on from picking to the 3D confirmation, so the
-  /// booking dock (summary and Pay) comes up. A vehicle with no body has no
-  /// such step: its dock shows as soon as a seat is chosen.
+  /// The seat flow has moved on from picking, so the booking dock (summary and
+  /// Pay) comes up: at the 3D step, or, for a vehicle with no body, as soon as
+  /// a seat is chosen.
   bool _flowConfirmed = false;
 
   /// Selection generation token (corrigendum §7): a hold result from an
@@ -713,7 +714,8 @@ class _TransitSeatSelectionScreenState
         error: (error, _) => _errorState(colors, error),
         data: (availability) {
           // Availability can beat both the packaged geometry and trip metadata.
-          // Only a resolved vehicle can choose between the two seat plans.
+          // Only a resolved vehicle can choose between its body and a drawn
+          // cabin.
           if ((catalogue.isLoading && !catalogue.hasValue) ||
               (tripState.isLoading && !tripState.hasValue)) {
             return const Center(
@@ -822,29 +824,8 @@ class _TransitSeatSelectionScreenState
                     ),
                     priceFor: (id) => _seatPriceLabel(availability, id),
                     totalLabel: totalGhs ?? (previewOnly ? '\u2014' : null),
-                    topView: BusSeatSelector(
-                      key: ValueKey(
-                        '${widget.tripId}-${availability.tripStatus}-${availability.seats.length}',
-                      ),
-                      layout: layout,
-                      controller: _seatController,
-                      accentColor: colors.accent,
-                      surfaceColor: colors.surface,
-                      cardColor: colors.card,
-                      dividerColor: colors.divider,
-                      textPrimary: colors.textPrimary,
-                      textSecondary: colors.textSecondary,
-                      textTertiary: colors.textTertiary,
-                      successColor: colors.success,
-                      dangerColor: colors.danger,
-                      backgroundColor: colors.background,
-                      showMinimap: true,
-                      // On a short phone the dock needs the room more.
-                      showLegend: selected.isEmpty || screen.height >= 720,
-                      showCheckoutDock: false,
-                      cabinLighting: const CabinLighting(),
-                      onSelectionChanged: _syncSelection,
-                    ),
+                    // The strip above states the fare of a drawn cabin.
+                    pricesInHeader: hasBody || largeText,
                   ),
                 ),
               ),

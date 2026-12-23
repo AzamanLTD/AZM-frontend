@@ -1,4 +1,4 @@
-name: Review Ride seat Linux captures
+name: Review modern Ride cabin Linux captures
 on:
   push:
     branches: [fix/coach-seat-fit]

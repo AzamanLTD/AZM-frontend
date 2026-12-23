@@ -113,8 +113,8 @@ void main() {
       final container = await _open(tester, cedi: true, scale: 2);
       await tester.tap(find.text('Seat key'));
       await _settle(tester);
-      expect(find.text('Your seat'), findsOneWidget);
-      Navigator.of(tester.element(find.text('Your seat'))).pop();
+      expect(find.text('Yours'), findsOneWidget);
+      Navigator.of(tester.element(find.text('Yours'))).pop();
       await _settle(tester);
       await tester.tap(_seat('1A'));
       await _settle(tester);
