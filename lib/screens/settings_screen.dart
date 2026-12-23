@@ -55,7 +55,6 @@ import 'package:azaman/screens/share_profile_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/screens/theme_picker_screen.dart';
 import 'package:azaman/services/biometric_service.dart';
-import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_toggle.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
@@ -903,7 +902,9 @@ class _LowerSection extends ConsumerWidget {
                     fit: BoxFit.contain,
                   ),
                   children: const [
-                    Text('Your money, your people and your marketplace in one app.'),
+                    Text(
+                      'Your money, your people and your marketplace in one app.',
+                    ),
                   ],
                 ),
               ),
@@ -1045,8 +1046,23 @@ class _LowerSection extends ConsumerWidget {
     );
 
     if (confirm == true && context.mounted) {
-      SocketService.instance.disconnect();
-      ref.read(authProvider).logout();
+      // Wait for the session to end before the login page opens: a logout
+      // still running behind it could tear down the next login.
+      try {
+        await ref.read(authProvider).logout();
+      } catch (e) {
+        debugPrint('[Settings] sign out failed: $e');
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text('Could not sign out. Please try again.'),
+              backgroundColor: colors.danger,
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }
+        return;
+      }
       // ONE NAVIGATION AUTHORITY: go() replaces the whole declarative stack,
       // so back can never return to the signed-in shell.
       if (context.mounted) context.go(AzRoutes.login);

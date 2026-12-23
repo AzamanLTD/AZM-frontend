@@ -56,6 +56,10 @@ class AuthProvider with ChangeNotifier {
   AuthStatus _status = AuthStatus.idle;
   String? _error;
   int _hydrationGeneration = 0;
+
+  /// Bumped by every login, so a logout still waiting on storage can tell
+  /// that a newer session has replaced the one it was asked to end.
+  int _sessionGeneration = 0;
   bool _isDisposed = false;
 
   User? get user => _user;
@@ -106,6 +110,8 @@ class AuthProvider with ChangeNotifier {
   }
 
   Future<AuthStatus> setSessionFromLogin(User loginUser) async {
+    ApiClient.sessionChanged();
+    _sessionGeneration++;
     // IDENTITY BOUNDARIES — a switch to a DIFFERENT user inside one app
     // session must not let the new identity inherit (or briefly render)
     // the previous user's confirmed balance. A SAME-identity call keeps
@@ -114,6 +120,7 @@ class AuthProvider with ChangeNotifier {
     final previousIdentity = _user?.id;
     _user = loginUser;
     if (previousIdentity != null && previousIdentity != loginUser.id) {
+      SocketService.instance.disconnect();
       _resetBalanceStateForIdentityBoundary();
       // REVIEW FOLLOW-UP P1 — a DIRECT account switch (no logout) is an
       // identity boundary too. The drafts and submitted-deposit
@@ -276,16 +283,30 @@ class AuthProvider with ChangeNotifier {
   }
 
   Future<void> logout() async {
+    final session = _sessionGeneration;
     _hydrationGeneration++;
     await _api.logout();
+    // STALE LOGOUT — a login landed while this logout was waiting. The
+    // session on screen now belongs to that login and must be left alone.
+    if (session != _sessionGeneration) return;
+    // A profile refresh may have started during the wait; it belongs to
+    // the ended session and must not restore it.
+    _hydrationGeneration++;
+    // Everything up to _publish() runs without a gap, so no login can land
+    // halfway through the teardown.
     _user = null;
     // §C.1 identity boundary — every stored launcher draft (and its
     // editable inputs, including any secure-storage fields) is scoped
     // to the outgoing user. Account switches pass through here too, so
     // the next user never inherits the previous user's drafts.
+    // Both clears drop their in-memory records synchronously; only the
+    // storage part is awaited, after the teardown.
+    final clears = <Future<void>>[];
     try {
-      await ref?.read(launcherDraftsProvider.notifier).clearForLogout();
-      await ref?.read(depositContinuationsProvider.notifier).clearForLogout();
+      final drafts = ref?.read(launcherDraftsProvider.notifier);
+      if (drafts != null) clears.add(drafts.clearForLogout());
+      final deposits = ref?.read(depositContinuationsProvider.notifier);
+      if (deposits != null) clears.add(deposits.clearForLogout());
     } catch (_) {
       // Draft clearing must never block the logout itself.
     }
@@ -298,6 +319,11 @@ class AuthProvider with ChangeNotifier {
     _error = null;
     SocketService.instance.disconnect();
     _publish();
+    try {
+      await Future.wait(clears);
+    } catch (_) {
+      // Draft clearing must never block the logout itself.
+    }
   }
 
   /// Live-update balances. Now accepts the full V2 ledger split — legacy

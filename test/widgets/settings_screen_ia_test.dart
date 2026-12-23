@@ -13,11 +13,14 @@
 //   • Delete Account stays wired and is styled destructive.
 // =============================================================================
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/launch/launch_edition.dart'
@@ -25,11 +28,24 @@ import 'package:azaman/launch/launch_edition.dart'
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings_screen.dart';
 import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/screens/account_deactivation_screen.dart';
 import 'package:azaman/screens/theme_picker_screen.dart';
+
+/// An auth session whose logout finishes when the test says so.
+class _SlowLogoutAuth extends AuthProvider {
+  final Completer<void> gate = Completer<void>();
+  int logouts = 0;
+
+  @override
+  Future<void> logout() {
+    logouts++;
+    return gate.future;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -341,6 +357,71 @@ void main() {
       find.textContaining("Are you sure you want to sign out?"),
       findsNothing,
     );
+  });
+
+  /// Opens Settings inside a router and confirms Sign Out.
+  Future<_SlowLogoutAuth> confirmSignOut(WidgetTester tester) async {
+    final p = (await tester.runAsync(loadedProvider))!;
+    final auth = _SlowLogoutAuth();
+    final router = GoRouter(
+      initialLocation: '/settings',
+      routes: [
+        GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
+        GoRoute(
+          path: AzRoutes.login,
+          builder: (_, _) => const Scaffold(body: Text('login page')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          launchEditionServerProvider.overrideWith((ref) => false),
+          themeProvider.overrideWith((ref) => p),
+          currentUserProvider.overrideWith((ref) => Stream.value(testUser())),
+          authProvider.overrideWith((ref) => auth),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pump();
+
+    await reveal(tester, find.text('Sign Out'));
+    await tester.tap(find.text('Sign Out'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1500));
+    // The row, the sheet's title, then the sheet's confirm button.
+    await tester.tap(find.text('Sign Out').last);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(auth.logouts, 1);
+    return auth;
+  }
+
+  testWidgets('Sign Out opens the login page only after logout finishes', (
+    tester,
+  ) async {
+    final auth = await confirmSignOut(tester);
+    expect(find.text('login page'), findsNothing);
+
+    auth.gate.complete();
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('login page'), findsOneWidget);
+  });
+
+  testWidgets('a failed Sign Out says so and stays on Settings', (
+    tester,
+  ) async {
+    final auth = await confirmSignOut(tester);
+
+    auth.gate.completeError(Exception('storage unavailable'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Could not sign out. Please try again.'), findsOneWidget);
+    expect(find.text('login page'), findsNothing);
   });
 
   testWidgets('Delete Account is styled destructive and still routes', (

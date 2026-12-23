@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -20,7 +21,14 @@ class ApiClient {
   /// exact wire headers financial mutations produce.
   ApiClient({http.Client? client}) : _client = client ?? http.Client();
 
-  bool _isRefreshing = false;
+  // All clients share secure storage. Never replay an expired request or
+  // apply a refresh response once a different session owns that storage.
+  static int _session = 0;
+  static void sessionChanged() {
+    _session++;
+  }
+
+  int? _refreshSession;
   Future<bool>? _refreshFuture;
 
   static String get baseUrl => AppConfig.apiUrl;
@@ -28,12 +36,15 @@ class ApiClient {
   Future<http.Response> _executeWithRefresh(
     Future<http.Response> Function() makeRequest,
   ) async {
+    final session = _session;
     try {
       return await makeRequest();
     } on ApiException catch (e) {
-      if (e.statusCode == 401 && e.code == 'TOKEN_EXPIRED') {
+      if (session == _session &&
+          e.statusCode == 401 &&
+          e.code == 'TOKEN_EXPIRED') {
         final refreshed = await _tryRefreshToken();
-        if (refreshed) return await makeRequest();
+        if (refreshed && session == _session) return await makeRequest();
       }
       rethrow;
     }
@@ -729,19 +740,22 @@ class ApiClient {
   }
 
   Future<bool> _tryRefreshToken() async {
-    if (_isRefreshing && _refreshFuture != null) return _refreshFuture!;
-    _isRefreshing = true;
-    _refreshFuture = _doRefresh().whenComplete(() {
-      _isRefreshing = false;
-      _refreshFuture = null;
+    final session = _session;
+    if (_refreshSession == session && _refreshFuture != null) {
+      return _refreshFuture!;
+    }
+    _refreshSession = session;
+    return _refreshFuture = _doRefresh(session).whenComplete(() {
+      if (_refreshSession == session) _refreshFuture = null;
     });
-    return _refreshFuture!;
   }
 
-  Future<bool> _doRefresh() async {
+  Future<bool> _doRefresh(int session) async {
     try {
       final refreshToken = await _storage.read(key: 'refresh_token');
-      if (refreshToken == null || refreshToken.isEmpty) return false;
+      if (session != _session || refreshToken == null || refreshToken.isEmpty) {
+        return false;
+      }
       final response = await _client
           .post(
             Uri.parse('$baseUrl/auth/refresh'),
@@ -749,15 +763,21 @@ class ApiClient {
             body: jsonEncode({'refreshToken': refreshToken}),
           )
           .timeout(const Duration(seconds: 15));
+      if (await _storage.read(key: 'refresh_token') != refreshToken ||
+          session != _session) {
+        return false;
+      }
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body);
         final newAccess = (body['accessToken'] ?? body['token'])?.toString();
         final newRefresh = body['refreshToken']?.toString();
         if (newAccess == null || newAccess.isEmpty) return false;
         await _storage.write(key: 'auth_token', value: newAccess);
+        if (session != _session) return false;
         if (newRefresh != null && newRefresh.isNotEmpty) {
           await _storage.write(key: 'refresh_token', value: newRefresh);
         }
+        if (session != _session) return false;
         try {
           await SocketService.instance.forceReconnect();
         } catch (e) {
@@ -789,27 +809,40 @@ class ApiClient {
     }
   }
 
+  /// Ends the stored session. Completes once this device's credentials are
+  /// cleared; the server is then told to revoke the old refresh token.
+  ///
+  /// The clear must come BEFORE the network call: clearing after a slow
+  /// revoke would delete the credentials of a login made in the meantime.
   Future<void> logout() async {
+    sessionChanged();
+    final session = _session;
     final refreshToken = await _storage.read(key: 'refresh_token');
-    if (refreshToken != null && refreshToken.isNotEmpty) {
-      try {
-        await _client
-            .post(
-              Uri.parse('$baseUrl/auth/logout'),
-              headers: {'Content-Type': 'application/json'},
-              body: jsonEncode({'refreshToken': refreshToken}),
-            )
-            .timeout(const Duration(seconds: 10));
-      } catch (e) {
-        debugPrint(
-          '[ApiClient] Server logout failed (local logout continues): $e',
-        );
-      }
-    }
+    if (session != _session) return;
     await clearAuthData();
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      unawaited(_revokeRefreshToken(refreshToken));
+    }
+  }
+
+  Future<void> _revokeRefreshToken(String refreshToken) async {
+    try {
+      await _client
+          .post(
+            Uri.parse('$baseUrl/auth/logout'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'refreshToken': refreshToken}),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (e) {
+      debugPrint(
+        '[ApiClient] Server logout failed (local logout is complete): $e',
+      );
+    }
   }
 
   Future<void> clearAuthData() async {
+    sessionChanged();
     await Future.wait([
       _storage.delete(key: 'auth_token'),
       _storage.delete(key: 'refresh_token'),
