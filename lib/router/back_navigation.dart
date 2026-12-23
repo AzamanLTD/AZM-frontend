@@ -54,8 +54,17 @@ abstract final class AzBackNavigation {
     // 1. An imperative surface owns the screen: the root navigator pops
     //    exactly that topmost route. maybePop (not pop) so dialogs and
     //    pop-disposition-aware routes behave.
-    if (!topRouteObserver.topRouteIsRouterPage) {
-      Navigator.of(context, rootNavigator: true).maybePop();
+    if (!topRouteObserver.topRouteIsRouterPage ||
+        topRouteObserver.marketLabel != null) {
+      // The band itself lives above the navigator. Use the observed stack
+      // so imperative pushes and router pages both honour their PopScope.
+      final navigator =
+          topRouteObserver.navigator ??
+          Navigator.of(context, rootNavigator: true);
+      final router = RouteDepthTrackerHost.of(context).router;
+      navigator.maybePop().then((handled) {
+        if (!handled && navigator.mounted) router.go(AzRoutes.home);
+      });
       return;
     }
     final router = RouteDepthTrackerHost.of(context).router;

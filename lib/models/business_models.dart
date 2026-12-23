@@ -575,6 +575,7 @@ class BusinessCardFacts {
   final int? roomsFree;
 
   /// Ride: the next departure and the seats left on it.
+  final List<(String, String)> routes;
   final DateTime? nextDepartureAt;
   final int? seatsLeft;
 
@@ -587,6 +588,7 @@ class BusinessCardFacts {
     this.itemCount,
     this.nightlyFromGhs,
     this.roomsFree,
+    this.routes = const [],
     this.nextDepartureAt,
     this.seatsLeft,
     this.pricePerLitreGhs,
@@ -610,6 +612,16 @@ class BusinessCardFacts {
         nightlyFromGhs: _amount(json['nightlyFromGhs']),
         roomsFree: _count(json['roomsFree']),
         nextDepartureAt: DateTime.tryParse('${json['nextDepartureAt']}'),
+        routes: [
+          if (json['routes'] case final List routes)
+            for (final route in routes.take(6))
+              if (route case {
+                'origin': final String from,
+                'destination': final String to,
+              })
+                if (from.trim().isNotEmpty && to.trim().isNotEmpty)
+                  (from.trim(), to.trim()),
+        ],
         seatsLeft: _count(json['seatsLeft']),
         pricePerLitreGhs: _amount(json['pricePerLitreGhs']),
         pumpsFree: _count(json['pumpsFree']),

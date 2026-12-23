@@ -315,12 +315,14 @@ void main() {
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await _pumpHome(tester, initialCategory: 'FOOD_BEVERAGE');
+      expect(find.byKey(const ValueKey('marketplace-near-you')), findsNothing);
+      expect(find.bySemanticsLabel('Your stores'), findsNothing);
       final rects = [
         for (final k in [
           'marketplace-places',
           'marketplace-items',
           'marketplace-mix-entry',
-          'marketplace-near-you',
+          'marketplace-top-search-box',
         ])
           tester.getRect(find.byKey(ValueKey(k))),
       ];

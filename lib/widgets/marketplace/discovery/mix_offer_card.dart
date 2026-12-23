@@ -82,7 +82,11 @@ class MixOfferCard extends ConsumerWidget {
   /// path (the sandbox blocks the sqlite-backed default).
   final BaseCacheManager? cacheManager;
 
+  final bool productFirst;
+  final bool nightly;
   const MixOfferCard({
+    this.productFirst = false,
+    this.nightly = false,
     super.key,
     required this.offer,
     required this.onOpenStore,
@@ -101,15 +105,17 @@ class MixOfferCard extends ConsumerWidget {
       onTap: () => onOpenStore(offer),
       child: Container(
         key: ValueKey('mix_offer_${offer.offerKey}'),
-        clipBehavior: Clip.antiAlias,
+        clipBehavior: productFirst ? Clip.none : Clip.antiAlias,
         // No vertical padding on the tile itself — the feed's pair row
         // owns the grid gutter, so the tile rect IS the visual tile the
         // geometry contract measures.
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: BorderRadius.circular(AzRadius.lg),
-          border: Border.all(color: colors.divider, width: 0.5),
-        ),
+        decoration: productFirst
+            ? null
+            : BoxDecoration(
+                color: colors.card,
+                borderRadius: BorderRadius.circular(AzRadius.lg),
+                border: Border.all(color: colors.divider, width: 0.5),
+              ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -125,35 +131,38 @@ class MixOfferCard extends ConsumerWidget {
                 'landscape' => 1.52,
                 _ => 1,
               },
-              child: Stack(
-                fit: StackFit.passthrough,
-                children: [
-                  AzamanNetworkImage(
-                    imageUrl: offer.primaryImage,
-                    cacheManager: cacheManager,
-                    fit: BoxFit.cover,
-                    placeholder: (_, __) => _imageFallback(colors),
-                    errorWidget: (_, __, ___) => _imageFallback(colors),
-                  ),
-                  if (_hasChips)
-                    Positioned(
-                      top: 6,
-                      right: 6,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          // NO crypto presentation: the USDC payment
-                          // capability stays model data, never a chip
-                          // (Workstream B). Only availability chips render.
-                          if (offer.isAvailable == false)
-                            _chip(colors, 'Unavailable'),
-                          if (offer.sectionWindowOpen == false)
-                            _chip(colors, 'Opens later'),
-                        ],
-                      ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(productFirst ? 20 : 0),
+                child: Stack(
+                  fit: StackFit.passthrough,
+                  children: [
+                    AzamanNetworkImage(
+                      imageUrl: offer.primaryImage,
+                      cacheManager: cacheManager,
+                      fit: BoxFit.cover,
+                      placeholder: (_, __) => _imageFallback(colors),
+                      errorWidget: (_, __, ___) => _imageFallback(colors),
                     ),
-                ],
+                    if (_hasChips)
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            // NO crypto presentation: the USDC payment
+                            // capability stays model data, never a chip
+                            // (Workstream B). Only availability chips render.
+                            if (offer.isAvailable == false)
+                              _chip(colors, 'Unavailable'),
+                            if (offer.sectionWindowOpen == false)
+                              _chip(colors, 'Opens later'),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
             // ── The compact, DISTINCT lower information panel: its own
@@ -161,14 +170,22 @@ class MixOfferCard extends ConsumerWidget {
             // store — so the whole-tile ratio ceiling holds at every
             // width.
             Padding(
-              padding: const EdgeInsets.fromLTRB(AzSpace.xs, 2, AzSpace.xs, 3),
+              padding: productFirst
+                  ? const EdgeInsets.fromLTRB(2, 8, 2, 8)
+                  : const EdgeInsets.fromLTRB(AzSpace.xs, 2, AzSpace.xs, 3),
               child: Container(
-                key: const ValueKey('mix_offer_panel'),
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                decoration: BoxDecoration(
-                  color: colors.softSurface,
-                  borderRadius: BorderRadius.circular(AzRadius.md),
+                key: ValueKey(
+                  productFirst ? 'category-product-caption' : 'mix_offer_panel',
                 ),
+                padding: productFirst
+                    ? EdgeInsets.zero
+                    : const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: productFirst
+                    ? null
+                    : BoxDecoration(
+                        color: colors.softSurface,
+                        borderRadius: BorderRadius.circular(AzRadius.md),
+                      ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -176,11 +193,11 @@ class MixOfferCard extends ConsumerWidget {
                     // never depends on the name's length.
                     Text(
                       offer.name,
-                      maxLines: 1,
+                      maxLines: productFirst ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
                       style: AzText.title.copyWith(
                         color: colors.textPrimary,
-                        fontSize: 12.5,
+                        fontSize: productFirst ? 15 : 12.5,
                         height: 1.25,
                       ),
                     ),
@@ -189,8 +206,8 @@ class MixOfferCard extends ConsumerWidget {
                     // exact string never touches a double.
                     if (priceText != null)
                       Text(
-                        priceText,
-                        maxLines: 1,
+                        nightly ? '$priceText / night' : priceText,
+                        maxLines: nightly ? 2 : 1,
                         overflow: TextOverflow.ellipsis,
                         style: AzText.money(colors.textPrimary, size: 13.5),
                       )

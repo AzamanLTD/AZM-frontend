@@ -22,6 +22,7 @@
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/az_motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -145,6 +146,28 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     }
   }
 
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _showRooms() {
+    if (!_scroll.hasClients) return;
+    final end = _scroll.position.maxScrollExtent;
+    if (!AzMotion.of(context).travel) {
+      _scroll.jumpTo(end);
+    } else {
+      _scroll.animateTo(
+        end,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
   Future<void> _selectDates() async {
     final now = DateTime.now();
     final picked = await showDateRangePicker(
@@ -156,6 +179,14 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
           : DateTimeRange(start: now, end: now.add(const Duration(days: 1))),
     );
     if (!mounted || picked == null) return;
+    if (!picked.end.isAfter(picked.start)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Choose a check-out date after check-in.'),
+        ),
+      );
+      return;
+    }
     _setDates(picked.start, picked.end);
   }
 
@@ -471,7 +502,7 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         !r.isBookable || openForStay(r) ? r : r.unavailableForStay(),
     ];
     final roomTypeError = stayQuoteErrorMessage(quoteAsync?.error);
-    final selectedRoom = _selectedRoom(state.rooms);
+    final selectedRoom = _selectedRoom(rooms);
     final roomQuote = selectedRoom == null
         ? null
         : quote?.rooms[selectedRoom.id];
@@ -508,6 +539,8 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         nights: _nights,
         isBooking: state.isBooking,
         onReserve: _confirmBooking,
+        onChooseDates: _selectDates,
+        onChooseRoom: _showRooms,
         colors: colors,
         cediOnly: requestOnly,
         quotedTotal: payable
@@ -524,6 +557,7 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
             : 'The hotel confirms · pay at the hotel',
       ),
       body: CustomScrollView(
+        controller: _scroll,
         slivers: [
           SliverAppBar(
             pinned: true,

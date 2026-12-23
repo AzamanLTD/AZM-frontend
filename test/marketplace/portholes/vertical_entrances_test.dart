@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:azaman/marketplace/portholes/category_art.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
@@ -28,6 +29,7 @@ Future<void> _pumpHome(
   WidgetTester tester, {
   required String? category,
   bool reducedMotion = false,
+  double scale = 1,
 }) async {
   SharedPreferences.setMockInitialValues({});
   final search = _QuietSearch();
@@ -40,6 +42,12 @@ Future<void> _pumpHome(
           disableAnimations: reducedMotion,
         ),
         child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
           home: MarketplaceHomeScreen(initialCategory: category),
         ),
       ),
@@ -87,20 +95,34 @@ const _withWire = [
 void main() {
   group('entrance in the marketplace shell', () {
     for (final (v, wire) in _withWire) {
+      testWidgets(
+        '${v.label} keeps both primary actions reachable at 320dp with large type',
+        (tester) async {
+          await tester.binding.setSurfaceSize(const Size(320, 640));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          await _pumpHome(tester, category: wire, scale: 1.6);
+          final left = find.byKey(const ValueKey('marketplace-places'));
+          final right = find.byKey(const ValueKey('marketplace-items'));
+          expect(left.hitTestable(), findsOneWidget);
+          expect(right.hitTestable(), findsOneWidget);
+          expect(tester.getSize(left), tester.getSize(right));
+          expect(tester.getSize(left).height, greaterThanOrEqualTo(48));
+          expect(tester.takeException(), isNull);
+        },
+      );
       testWidgets('${v.label} opens with its own hero and search controls', (
         tester,
       ) async {
         await _pumpHome(tester, category: wire);
         expect(find.byKey(ValueKey('entrance-hero-${v.name}')), findsOneWidget);
+        expect(find.byKey(ValueKey('entrance-chips-${v.name}')), findsNothing);
         expect(
-          find.byKey(ValueKey('entrance-chips-${v.name}')),
-          v == PortholeVertical.ride ? findsNothing : findsOneWidget,
+          find.byKey(const ValueKey('marketplace-places')),
+          findsOneWidget,
         );
+        expect(find.byKey(const ValueKey('marketplace-items')), findsOneWidget);
         for (final label in entranceChipLabels(v)) {
-          expect(
-            find.text(label),
-            v == PortholeVertical.ride ? findsNothing : findsOneWidget,
-          );
+          expect(find.text(label), findsNothing);
         }
         expect(find.text(v.label), findsWidgets);
         // The hero replaces the blank story-rail band and the porthole row.
@@ -121,7 +143,12 @@ void main() {
         );
         expect(hero.height, kEntranceHeroHeight);
         expect(search.top, greaterThanOrEqualTo(hero.bottom));
-        expect(search.top - hero.bottom, lessThan(24));
+        final actions = tester.getRect(
+          find.byKey(const ValueKey('marketplace-places-items')),
+        );
+        expect(actions.top - hero.bottom, inInclusiveRange(0, 24));
+        expect(actions.height, greaterThanOrEqualTo(48));
+        expect(search.top, greaterThanOrEqualTo(actions.bottom));
       });
 
       testWidgets('${v.label} chips are 48 dp, selectable and announced', (
@@ -139,24 +166,24 @@ void main() {
                 .height,
             greaterThanOrEqualTo(48),
           );
-          // Exercise the reusable sort control separately from route search.
-          var sort = 0;
-          await tester.pumpWidget(
-            MaterialApp(
-              home: Scaffold(
-                body: StatefulBuilder(
-                  builder: (context, update) => VerticalEntranceChips(
-                    vertical: v,
-                    selected: sort,
-                    ink: Colors.black,
-                    isDark: false,
-                    onSelected: (index) => update(() => sort = index),
-                  ),
+        }
+        // The reusable control is no longer part of any category home.
+        var sort = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StatefulBuilder(
+                builder: (context, update) => VerticalEntranceChips(
+                  vertical: v,
+                  selected: sort,
+                  ink: Colors.black,
+                  isDark: false,
+                  onSelected: (index) => update(() => sort = index),
                 ),
               ),
             ),
-          );
-        }
+          ),
+        );
         final second = find.byKey(ValueKey('entrance-chip-${v.name}-1'));
         expect(tester.getSize(second).height, greaterThanOrEqualTo(48));
         expect(tester.getSize(second).width, greaterThanOrEqualTo(48));
@@ -201,7 +228,7 @@ void main() {
       expect(find.text('Browse rooms'), findsOneWidget);
       await tester.tap(find.text('Browse rooms'));
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byKey(const ValueKey('entrance-hero-stay')), findsNothing);
+      expect(find.byKey(const ValueKey('entrance-hero-stay')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -225,7 +252,12 @@ void main() {
       tester,
     ) async {
       await _pumpHome(tester, category: 'LOGISTICS', reducedMotion: true);
-      expect(_backdrop(tester, PortholeVertical.ride).clock, isNull);
+      expect(find.byType(CategoryArt), findsOneWidget);
+      final art = find.byType(CategoryArt);
+      final before = tester.getRect(art);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.getRect(art), before);
+      expect(tester.hasRunningAnimations, isFalse);
     });
   });
 

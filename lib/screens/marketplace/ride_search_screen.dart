@@ -30,6 +30,7 @@ class RideSearchScreen extends ConsumerStatefulWidget {
   final String? businessProfileId;
 
   /// The day the board opens on; today when null (tests pin it).
+  final bool embedded;
   final DateTime? initialDay;
   final String? initialFrom;
   final String? initialTo;
@@ -38,6 +39,7 @@ class RideSearchScreen extends ConsumerStatefulWidget {
     super.key,
     this.businessProfileId,
     this.initialDay,
+    this.embedded = false,
     this.initialFrom,
     this.initialTo,
   });
@@ -167,7 +169,9 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = ref.watch(themeProvider);
-    final upper = homePanelColors(theme);
+    final upper = widget.embedded
+        ? homeLowerColors(theme)
+        : homePanelColors(theme);
     final lower = homeLowerColors(theme);
     final lowerFill = homeLowerFill(theme.colors.isDark, theme.cardVariant);
     final effective = _effectiveQuery;
@@ -211,21 +215,21 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
         .map((d) => d.date)
         .firstOrNull;
 
-    return Scaffold(
-      backgroundColor: lowerFill,
-      body: CustomScrollView(
-        key: const Key('ride-search'),
-        slivers: [
-          SliverToBoxAdapter(
-            child: HomePanelScope(
-              colors: upper,
-              child: Container(
-                color: upper.background,
-                child: SafeArea(
-                  bottom: false,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+    final board = CustomScrollView(
+      key: const Key('ride-search'),
+      slivers: [
+        SliverToBoxAdapter(
+          child: HomePanelScope(
+            colors: upper,
+            child: Container(
+              color: widget.embedded ? null : upper.background,
+              child: SafeArea(
+                top: !widget.embedded,
+                bottom: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (!widget.embedded)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
                         child: Row(
@@ -276,101 +280,102 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
                           ],
                         ),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-                        child: RideRouteTicket(
-                          query: _query,
-                          colors: upper,
-                          onPickFrom: () => _pick(from: true),
-                          onPickTo: () => _pick(from: false),
-                          onSwap: () => setState(() {
-                            _next = null;
-                            _query = _query.swapped();
-                          }),
-                        ),
-                      ),
-                      if (recents.isNotEmpty)
-                        _RideRecentRow(
-                          recents: recents,
-                          colors: upper,
-                          onPick: _applyRecent,
-                          onClear: () async {
-                            final cleared = await ref
-                                .read(rideRecentSearchesProvider.notifier)
-                                .clear();
-                            if (!cleared && context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Could not clear your routes. Try again.',
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                      RideDateStrip(
-                        days: strip,
-                        selected: _query.day,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                      child: RideRouteTicket(
+                        query: _query,
                         colors: upper,
-                        onSelect: (d) =>
-                            setState(() => _query = _query.copyWith(day: d)),
+                        onPickFrom: () => _pick(from: true),
+                        onPickTo: () => _pick(from: false),
+                        onSwap: () => setState(() {
+                          _next = null;
+                          _query = _query.swapped();
+                        }),
                       ),
-                      if (operators.length > 1 || _operatorFilter != null)
-                        _RideOperatorRow(
-                          operators: operators,
-                          selected: _operatorFilter,
-                          colors: upper,
-                          onSelect: _setOperator,
-                        ),
-                      const SizedBox(height: 16),
-                    ],
-                  ),
+                    ),
+                    if (recents.isNotEmpty)
+                      _RideRecentRow(
+                        recents: recents,
+                        colors: upper,
+                        onPick: _applyRecent,
+                        onClear: () async {
+                          final cleared = await ref
+                              .read(rideRecentSearchesProvider.notifier)
+                              .clear();
+                          if (!cleared && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Could not clear your routes. Try again.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    RideDateStrip(
+                      days: strip,
+                      selected: _query.day,
+                      colors: upper,
+                      onSelect: (d) =>
+                          setState(() => _query = _query.copyWith(day: d)),
+                    ),
+                    if (operators.length > 1 || _operatorFilter != null)
+                      _RideOperatorRow(
+                        operators: operators,
+                        selected: _operatorFilter,
+                        colors: upper,
+                        onSelect: _setOperator,
+                      ),
+                    const SizedBox(height: 16),
+                  ],
                 ),
               ),
             ),
           ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 120),
-            sliver: SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_next case final next?)
-                    RideNextPanel(
-                      key: ValueKey(next),
-                      query: next,
-                      colors: lower,
-                      onView: _viewNext,
-                      onClose: () => setState(() => _next = null),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12, left: 4),
-                    child: Text(
-                      rideDayLabel(_query.day),
-                      style: TextStyle(
-                        color: lower.textPrimary,
-                        fontSize: AzText.sizeTitle,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  RideDepartureList(
-                    query: effective,
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 18, 16, 120),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_next case final next?)
+                  RideNextPanel(
+                    key: ValueKey(next),
+                    query: next,
                     colors: lower,
-                    onOpen: _open,
-                    showOperator: widget.businessProfileId == null,
-                    nextDayWithDepartures: next,
-                    onJumpToDay: (d) =>
-                        setState(() => _query = _query.copyWith(day: d)),
+                    onView: _viewNext,
+                    onClose: () => setState(() => _next = null),
                   ),
-                ],
-              ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12, left: 4),
+                  child: Text(
+                    rideDayLabel(_query.day),
+                    style: TextStyle(
+                      color: lower.textPrimary,
+                      fontSize: AzText.sizeTitle,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                RideDepartureList(
+                  query: effective,
+                  colors: lower,
+                  onOpen: _open,
+                  showOperator: widget.businessProfileId == null,
+                  nextDayWithDepartures: next,
+                  onJumpToDay: (d) =>
+                      setState(() => _query = _query.copyWith(day: d)),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
+    if (widget.embedded) return board;
+    return Scaffold(backgroundColor: lowerFill, body: board);
   }
 }
 
