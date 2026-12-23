@@ -748,6 +748,14 @@ void main() {
         expect(box.borderRadius, BorderRadius.circular(99));
         expect(box.color, isNotNull);
         expect(_dotsIn(find.byType(ChatDocumentCard)), findsNothing);
+        // Flush with the end of the header line, whatever the word.
+        final header = find
+            .ancestor(of: chip, matching: find.byType(Row))
+            .first;
+        expect(
+          tester.getRect(chip).right,
+          closeTo(tester.getRect(header).right, 0.5),
+        );
       });
     }
 

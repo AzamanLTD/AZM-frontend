@@ -491,7 +491,10 @@ class _Band extends StatelessWidget {
                     ),
                     if (status != null) ...[
                       const SizedBox(width: 6),
-                      Flexible(
+                      // Sized to its words, so it sits flush right and the
+                      // issuer's name gets the rest of the line.
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 110),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: _StatusChip(status: status!, ink: ink),
