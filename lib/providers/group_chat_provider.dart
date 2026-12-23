@@ -6,10 +6,12 @@
 // with ChatContext.group — this file no longer defines its own message model.
 // =============================================================================
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 
 class GroupMember {
@@ -123,8 +125,38 @@ class GroupSummary {
 // ── Providers ─────────────────────────────────────────────────────────────
 
 class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
+  String? _ownerId;
+
+  // Bumped by every build, so a request that outlives its build (sign-out or
+  // account switch) can no longer write into the next member's list.
+  int _generation = 0;
+
+  /// The list belongs to the signed-in member: it rebuilds when they change.
   @override
-  Future<List<GroupSummary>> build() => _fetch();
+  FutureOr<List<GroupSummary>> build() {
+    final userId = ref.watch(authProvider.select((a) => a.user?.id));
+    final previousOwner = _ownerId;
+    _ownerId = userId;
+    _generation++;
+    if (userId == null) return const [];
+    if (previousOwner != null && previousOwner != userId) {
+      // Riverpod carries the previous value through loading and error
+      // states. Replace it, or the last member's groups would show here.
+      state = const AsyncValue.data([]);
+      state = const AsyncValue.loading();
+    }
+    return _fetch();
+  }
+
+  // Loading-to-loading changes are silent by default; a value dropped on an
+  // account switch must still reach the screen.
+  @override
+  bool updateShouldNotify(
+    AsyncValue<List<GroupSummary>> previous,
+    AsyncValue<List<GroupSummary>> next,
+  ) =>
+      super.updateShouldNotify(previous, next) ||
+      !identical(previous.valueOrNull, next.valueOrNull);
 
   Future<List<GroupSummary>> _fetch() async {
     final res = await apiClient.get('/group-chats');
@@ -137,8 +169,11 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
   }
 
   Future<void> refresh() async {
+    final generation = _generation;
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(_fetch);
+    final next = await AsyncValue.guard(_fetch);
+    if (generation != _generation) return;
+    state = next;
   }
 
   Future<GroupSummary> create({
@@ -172,6 +207,7 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
   }) async {
     final before = state.valueOrNull;
     if (before == null) return;
+    final generation = _generation;
     state = AsyncValue.data([
       for (final g in before)
         g.id == groupId ? g.copyWith(muted: muted, archived: archived) : g,
@@ -183,7 +219,7 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
       );
       if (res.statusCode != 200) throw Exception(_msg(res.body));
     } catch (e) {
-      state = AsyncValue.data(before);
+      if (generation == _generation) state = AsyncValue.data(before);
       rethrow;
     }
   }
@@ -207,6 +243,14 @@ final groupDetailProvider = FutureProvider.family<GroupSummary?, String>((
   ref,
   groupId,
 ) async {
+  final owner = ref.watch(authProvider.select((a) => a.user?.id));
+  // A dependency reload would retain the previous member's value in
+  // valueOrNull, including after an access refusal.
+  if (ref.state.isReloading) {
+    ref.state = const AsyncData(null);
+    ref.state = const AsyncLoading();
+  }
+  if (owner == null) return null;
   final res = await apiClient.get('/group-chats/$groupId');
   if (res.statusCode != 200) return null;
   final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -361,6 +405,14 @@ class SusuInitiationStatus {
 /// and the countdown banner. Refreshable.
 final susuInitiationStatusProvider =
     FutureProvider.family<SusuInitiationStatus?, String>((ref, groupId) async {
+      final owner = ref.watch(authProvider.select((a) => a.user?.id));
+      // A dependency reload would retain the previous member's value in
+      // valueOrNull, including after an access refusal.
+      if (ref.state.isReloading) {
+        ref.state = const AsyncData(null);
+        ref.state = const AsyncLoading();
+      }
+      if (owner == null) return null;
       final res = await apiClient.get('/group-chats/$groupId/susu/status');
       if (res.statusCode != 200) return null;
       final body = jsonDecode(res.body) as Map<String, dynamic>;

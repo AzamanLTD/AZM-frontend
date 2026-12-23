@@ -1,0 +1,477 @@
+// SESSION BOUNDARY PINS
+//
+//   * A logout that is still finishing never tears down a newer login, and
+//     never deletes the credentials that login stored.
+//   * The friend and group lists belong to the signed-in member. A sign-out
+//     or an account switch empties them, and an answer that arrives late for
+//     the previous member is dropped.
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/router/auth_guard.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/socket_service.dart';
+import 'package:socket_io_client/socket_io_client.dart' as io;
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _storageChannel = MethodChannel(
+  'plugins.it_nomads.com/flutter_secure_storage',
+);
+
+final Map<String, String> _stored = {};
+
+void _mockSecureStorage() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(_storageChannel, (call) async {
+        final key = call.arguments['key']?.toString() ?? '';
+        switch (call.method) {
+          case 'read':
+            return _stored[key];
+          case 'write':
+            _stored[key] = call.arguments['value'].toString();
+            return null;
+          case 'delete':
+            _stored.remove(key);
+            return null;
+          default:
+            return null;
+        }
+      });
+}
+
+User _user(String id) => User.fromJson({
+  'id': id,
+  'username': 'user-$id',
+  'email': '$id@example.com',
+  'token': 'tok-$id',
+  'role': 'USER',
+});
+
+http.Response _json(Object body, [int status = 200]) =>
+    http.Response(jsonEncode(body), status);
+
+http.Response _profile(http.Request request) {
+  final id = request.url.pathSegments.last;
+  return _json({
+    'user': {'id': id, 'username': 'user-$id', 'email': '$id@example.com'},
+  });
+}
+
+http.Response _friends(String name) => _json({
+  'friends': [
+    {
+      'friendshipId': 'f-$name',
+      'friend': {'id': 1, 'username': name},
+    },
+  ],
+});
+
+http.Response _groups(String name) => _json({
+  'groups': [
+    {'id': 'g-$name', 'name': name},
+  ],
+});
+
+/// An ApiClient whose logout waits for the test.
+class _SlowLogoutApi extends ApiClient {
+  _SlowLogoutApi(this.gate, http.Client client) : super(client: client);
+  final Completer<void> gate;
+
+  @override
+  Future<void> logout() => gate.future;
+}
+
+/// What the shared [apiClient] answers for the friend and group routes.
+late Future<http.Response> Function(http.Request request) _onListRequest;
+
+Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 5));
+
+class _Socket extends Fake implements io.Socket {
+  @override
+  io.Socket disconnect() => this;
+  @override
+  void dispose() {}
+}
+
+class _DelayedClear extends ApiClient {
+  _DelayedClear(http.Client superClient) : super(client: superClient);
+  final started = Completer<void>();
+  final done = Completer<void>();
+  @override
+  Future<void> clearAuthData() async {
+    await super.clearAuthData();
+    started.complete();
+    await done.future;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() {
+    // The lists use the shared apiClient. It is created on first use, so
+    // creating it here gives it the mock transport for this whole file.
+    http.runWithClient(
+      () => apiClient,
+      () => MockClient((request) async {
+        if (request.url.path.contains('/auth/me/')) return _profile(request);
+        if (request.url.path.endsWith('/friends') ||
+            request.url.path.contains('/group-chats')) {
+          return _onListRequest(request);
+        }
+        return _json({'success': true});
+      }),
+    );
+  });
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    _stored.clear();
+    _mockSecureStorage();
+    AuthGuard.isAuthenticated = false;
+    _onListRequest = (_) async => _json({});
+  });
+
+  tearDown(() => AuthGuard.isAuthenticated = false);
+
+  for (final code in [401, 404]) {
+    test(
+      'profile $code closes the old socket and cannot sign out a later login',
+      () async {
+        final api = _DelayedClear(
+          MockClient(
+            (r) async => _json({}, r.url.path.endsWith('/u1') ? code : 500),
+          ),
+        );
+        final auth = AuthProvider(client: api);
+        addTearDown(auth.dispose);
+        final first = auth.setSessionFromLogin(_user('u1'));
+        SocketService.instance.rawSocketForTesting = _Socket();
+        addTearDown(() => SocketService.instance.rawSocketForTesting = null);
+        await api.started.future;
+        expect(SocketService.instance.rawSocket, isNull);
+        _stored.addAll({'auth_token': 'tok-u2', 'refresh_token': 'refresh-u2'});
+        await auth.setSessionFromLogin(_user('u2'));
+        api.done.complete();
+        await first;
+        expect(auth.user?.id, 'u2');
+        expect(auth.status, AuthStatus.authenticated);
+        expect(_stored['auth_token'], 'tok-u2');
+      },
+    );
+  }
+
+  group('logout', () {
+    for (final status in [200, 401]) {
+      test(
+        'a late refresh returning $status cannot overwrite a new login',
+        () async {
+          _stored.addAll({
+            'auth_token': 'tok-u1',
+            'refresh_token': 'refresh-u1',
+          });
+          final started = Completer<void>();
+          final answer = Completer<http.Response>();
+          var calls = 0;
+          final api = ApiClient(
+            client: MockClient((request) async {
+              if (request.url.path.endsWith('/auth/refresh')) {
+                started.complete();
+                return answer.future;
+              }
+              if (request.url.path.endsWith('/auth/logout')) return _json({});
+              calls++;
+              return _json({'code': 'TOKEN_EXPIRED'}, 401);
+            }),
+          );
+          final request = expectLater(
+            api.get('/friends'),
+            throwsA(isA<ApiException>()),
+          );
+          await started.future;
+          await api.logout();
+          _stored.addAll({
+            'auth_token': 'tok-u2',
+            'refresh_token': 'refresh-u2',
+          });
+          answer.complete(
+            _json({
+              'accessToken': 'rotated',
+              'refreshToken': 'rotated-refresh',
+            }, status),
+          );
+          await request;
+          expect(calls, 1);
+          expect(_stored, {
+            'auth_token': 'tok-u2',
+            'refresh_token': 'refresh-u2',
+          });
+        },
+      );
+    }
+
+    test('a logout that finishes late leaves a newer login alone', () async {
+      final gate = Completer<void>();
+      final auth = AuthProvider(
+        client: _SlowLogoutApi(gate, MockClient((r) async => _profile(r))),
+      );
+      await auth.setSessionFromLogin(_user('u1'));
+
+      final staleLogout = auth.logout();
+      await auth.setSessionFromLogin(_user('u2'));
+      gate.complete();
+      await staleLogout;
+
+      expect(auth.user?.id, 'u2');
+      expect(auth.status, AuthStatus.authenticated);
+      expect(AuthGuard.isAuthenticated, isTrue);
+    });
+
+    test('a profile refresh started during logout cannot restore the '
+        'ended session', () async {
+      final gate = Completer<void>();
+      final lateProfile = Completer<http.Response>();
+      var calls = 0;
+      final auth = AuthProvider(
+        client: _SlowLogoutApi(
+          gate,
+          MockClient(
+            (r) =>
+                ++calls == 1 ? Future.value(_profile(r)) : lateProfile.future,
+          ),
+        ),
+      );
+      await auth.setSessionFromLogin(_user('u1'));
+
+      final logout = auth.logout();
+      final refresh = auth.fetchUserDetails();
+      await _settle();
+      gate.complete();
+      await logout;
+      lateProfile.complete(
+        _json({
+          'user': {'id': 'u1', 'username': 'user-u1'},
+        }),
+      );
+      await refresh;
+
+      expect(auth.user, isNull);
+      expect(auth.status, AuthStatus.unauthenticated);
+      expect(AuthGuard.isAuthenticated, isFalse);
+    });
+
+    test('a slow server revoke neither holds up the logout nor deletes the '
+        'next login\'s credentials', () async {
+      _stored.addAll({
+        'auth_token': 'tok-u1',
+        'refresh_token': 'refresh-u1',
+        'user_id': 'u1',
+        'user_role': 'user',
+      });
+      final server = Completer<http.Response>();
+      String? revoked;
+      final api = ApiClient(
+        client: MockClient((request) {
+          revoked = (jsonDecode(request.body) as Map)['refreshToken'] as String;
+          return server.future;
+        }),
+      );
+
+      await api.logout();
+      expect(_stored, isEmpty);
+
+      _stored.addAll({'auth_token': 'tok-u2', 'refresh_token': 'refresh-u2'});
+      await _settle();
+      server.complete(_json({'success': true}));
+      await _settle();
+
+      expect(revoked, 'refresh-u1');
+      expect(_stored, {'auth_token': 'tok-u2', 'refresh_token': 'refresh-u2'});
+    });
+  });
+
+  group('friend list', () {
+    test('sign-out empties it, and the next member starts empty', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final auth = container.read(authProvider);
+      _onListRequest = (_) async => _friends('ama');
+
+      await auth.setSessionFromLogin(_user('u1'));
+      final first = container.read(friendProvider);
+      await first.fetchFriends();
+      first
+        ..pendingRequests = [
+          {'id': 'r1'},
+        ]
+        ..unreadMessageCount = 3;
+      expect(container.read(friendProvider).friends, hasLength(1));
+
+      await auth.logout();
+      expect(container.read(friendProvider).friends, isEmpty);
+
+      await auth.setSessionFromLogin(_user('u2'));
+      final second = container.read(friendProvider);
+      expect(second.friends, isEmpty);
+      expect(second.pendingRequests, isEmpty);
+      expect(second.unreadMessageCount, 0);
+    });
+
+    test('a late answer for the previous member is dropped', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final auth = container.read(authProvider);
+      final late = Completer<http.Response>();
+      _onListRequest = (_) => late.future;
+
+      await auth.setSessionFromLogin(_user('u1'));
+      final pending = container.read(friendProvider).fetchFriends();
+      await _settle();
+
+      // A direct switch, with no logout in between.
+      await auth.setSessionFromLogin(_user('u2'));
+      expect(container.read(friendProvider).friends, isEmpty);
+
+      late.complete(_friends('ama'));
+      await pending;
+      expect(container.read(friendProvider).friends, isEmpty);
+    });
+
+    test('a profile refresh for the same member keeps the list', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final auth = container.read(authProvider);
+      _onListRequest = (_) async => _friends('ama');
+
+      await auth.setSessionFromLogin(_user('u1'));
+      await container.read(friendProvider).fetchFriends();
+      await auth.fetchUserDetails();
+
+      expect(container.read(friendProvider).friends, hasLength(1));
+    });
+  });
+
+  test(
+    'group detail and savings status clear while a different member loads or fails',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final auth = container.read(authProvider);
+      final group = groupDetailProvider('shared');
+      final status = susuInitiationStatusProvider('shared');
+      _onListRequest = (request) async => request.url.path.endsWith('/status')
+          ? _json({'susuGroupId': 'private', 'status': 'ACTIVE'})
+          : _json({
+              'group': {'id': 'shared', 'name': 'Private crew'},
+            });
+      await auth.setSessionFromLogin(_user('u1'));
+      expect((await container.read(group.future))?.name, 'Private crew');
+      expect((await container.read(status.future))?.susuGroupId, 'private');
+      final answer = Completer<http.Response>();
+      _onListRequest = (_) => answer.future;
+      await auth.setSessionFromLogin(_user('u2'));
+      expect(container.read(group).valueOrNull, isNull);
+      expect(container.read(status).valueOrNull, isNull);
+      answer.complete(_json({'message': 'unavailable'}, 403));
+      await _settle();
+      expect(container.read(group).hasError, isTrue);
+      expect(container.read(status).hasError, isTrue);
+      expect(container.read(group).valueOrNull, isNull);
+      expect(container.read(status).valueOrNull, isNull);
+      await auth.logout();
+      expect(await container.read(group.future), isNull);
+      expect(await container.read(status.future), isNull);
+    },
+  );
+
+  group('group list', () {
+    List<String> names(ProviderContainer c) => [
+      for (final g
+          in c.read(groupListProvider).valueOrNull ?? const <GroupSummary>[])
+        g.name,
+    ];
+
+    test('sign-out empties it', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final auth = container.read(authProvider);
+      _onListRequest = (_) async => _groups('Market crew');
+
+      await auth.setSessionFromLogin(_user('u1'));
+      await container.read(groupListProvider.future);
+      expect(names(container), ['Market crew']);
+
+      await auth.logout();
+      expect(names(container), isEmpty);
+    });
+
+    test('after a switch the old groups show neither while the new list '
+        'loads nor when it fails', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final auth = container.read(authProvider);
+      _onListRequest = (_) async => _groups('Market crew');
+
+      await auth.setSessionFromLogin(_user('u1'));
+      await container.read(groupListProvider.future);
+
+      final next = Completer<http.Response>();
+      _onListRequest = (_) => next.future;
+      await auth.setSessionFromLogin(_user('u2'));
+
+      expect(container.read(groupListProvider).isLoading, isTrue);
+      expect(names(container), isEmpty);
+
+      next.complete(_json({'message': 'boom'}, 500));
+      await _settle();
+      expect(container.read(groupListProvider).hasError, isTrue);
+      expect(names(container), isEmpty);
+    });
+
+    test('a switch during a refresh clears the screen, and the late answer '
+        'is dropped', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final auth = container.read(authProvider);
+      _onListRequest = (_) async => _groups('Market crew');
+
+      await auth.setSessionFromLogin(_user('u1'));
+      await container.read(groupListProvider.future);
+      final shown = <List<GroupSummary>?>[];
+      container.listen(
+        groupListProvider,
+        (_, next) => shown.add(next.valueOrNull),
+      );
+
+      final late = Completer<http.Response>();
+      _onListRequest = (_) => late.future;
+      final refresh = container.read(groupListProvider.notifier).refresh();
+      await _settle();
+
+      final next = Completer<http.Response>();
+      _onListRequest = (_) => next.future;
+      await auth.setSessionFromLogin(_user('u2'));
+      await _settle();
+      expect(names(container), isEmpty);
+      expect(shown.last, isEmpty, reason: 'listeners must see the clear');
+
+      late.complete(_groups('Market crew'));
+      await refresh;
+      expect(names(container), isEmpty);
+
+      next.complete(_groups('Trotro crew'));
+      await _settle();
+      expect(names(container), ['Trotro crew']);
+    });
+  });
+}

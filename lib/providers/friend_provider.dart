@@ -21,6 +21,7 @@ import 'package:azaman/providers/auth_provider.dart';
 class FriendProvider with ChangeNotifier {
   final Ref _ref;
   final FriendService _service = FriendService();
+  bool _isDisposed = false;
 
   // ── State ─────────────────────────────────────────────────────────────────
   List<Map<String, dynamic>> friends = [];
@@ -51,7 +52,11 @@ class FriendProvider with ChangeNotifier {
     _initSocket();
   }
 
-  String? get _token => _ref.read(authProvider).user?.token;
+  // A disposed instance belongs to a member who has signed out: it gets no
+  // token, so none of its unfinished work can start a request (or a socket
+  // listener) under the next member's session.
+  String? get _token =>
+      _isDisposed ? null : _ref.read(authProvider).user?.token;
   String? get _userId => _ref.read(authProvider).user?.id;
 
   // ===========================================================================
@@ -394,8 +399,16 @@ class FriendProvider with ChangeNotifier {
   // CLEANUP
   // ===========================================================================
 
+  /// A request can finish after the member signed out and this instance was
+  /// disposed; its result is dropped quietly.
+  @override
+  void notifyListeners() {
+    if (!_isDisposed) super.notifyListeners();
+  }
+
   @override
   void dispose() {
+    _isDisposed = true;
     disconnectSocket();
     SocketService.instance.socketChanges.removeListener(_rebindSocket);
     super.dispose();
@@ -416,6 +429,10 @@ class FriendProvider with ChangeNotifier {
 // =============================================================================
 // RIVERPOD HANDLE
 // =============================================================================
+/// One instance per signed-in member. A sign-out or account switch disposes
+/// it with its friends, requests, search results and unread count, so the
+/// next member always starts empty.
 final friendProvider = ChangeNotifierProvider<FriendProvider>((ref) {
+  ref.watch(authProvider.select((a) => a.user?.id));
   return FriendProvider(ref);
 });
