@@ -1,4 +1,3 @@
-import 'dart:ui' as ui;
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -7,6 +6,7 @@ import 'package:azaman/marketplace/experiences/restaurant/eat_dish_photo.dart'
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/glass/az_glass.dart' show AzArtworkBlur;
 import '../models/store_presentation.dart';
 
 /// A published arrangement of the current catalogue. Callers supply only
@@ -666,10 +666,7 @@ class _ComponentStoreState extends State<ComponentStore> {
             excludeFromSemantics: true,
           );
     if (blur > 0) {
-      child = ImageFiltered(
-        imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-        child: child,
-      );
+      child = AzArtworkBlur(sigma: blur, child: child);
     }
     return Positioned(
       left: box.maxWidth * (a['x'] as int) / 100 - side / 2,

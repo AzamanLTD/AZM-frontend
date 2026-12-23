@@ -88,6 +88,31 @@ Future<void> _pump(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  group('artwork blur', () {
+    const art = AzArtworkBlur(sigma: 3, child: Text('Artwork'));
+
+    testWidgets('only filters its child', (tester) async {
+      await _pump(tester, art);
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(
+        tester.widget<ImageFiltered>(find.byType(ImageFiltered)).child,
+        art.child,
+      );
+    });
+
+    testWidgets('keeps the artwork sharp in high contrast', (tester) async {
+      await _pump(tester, art, highContrast: true);
+      expect(find.byType(ImageFiltered), findsNothing);
+      expect(find.text('Artwork'), findsOneWidget);
+    });
+
+    testWidgets('keeps the artwork sharp with Reduce effects', (tester) async {
+      await _pump(tester, art, reduceEffects: true);
+      expect(find.byType(ImageFiltered), findsNothing);
+      expect(find.text('Artwork'), findsOneWidget);
+    });
+  });
+
   group('the tier rule', () {
     for (final requested in [AzGlassTier.full, AzGlassTier.frosted]) {
       test('$requested stays $requested with no accessibility request', () {

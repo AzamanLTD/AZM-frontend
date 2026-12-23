@@ -221,6 +221,10 @@ void main() {
       await t.pumpAndSettle();
       final feature = find.byKey(const Key('feature-f1'));
       expect(
+        find.descendant(of: feature, matching: find.byType(ImageFiltered)),
+        findsNWidgets(2),
+      );
+      expect(
         find.descendant(of: feature, matching: find.byType(Image)),
         findsNWidgets(2),
       );
