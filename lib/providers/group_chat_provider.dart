@@ -243,6 +243,14 @@ final groupDetailProvider = FutureProvider.family<GroupSummary?, String>((
   ref,
   groupId,
 ) async {
+  final owner = ref.watch(authProvider.select((a) => a.user?.id));
+  // A dependency reload would retain the previous member's value in
+  // valueOrNull, including after an access refusal.
+  if (ref.state.isReloading) {
+    ref.state = const AsyncData(null);
+    ref.state = const AsyncLoading();
+  }
+  if (owner == null) return null;
   final res = await apiClient.get('/group-chats/$groupId');
   if (res.statusCode != 200) return null;
   final body = jsonDecode(res.body) as Map<String, dynamic>;
@@ -397,6 +405,14 @@ class SusuInitiationStatus {
 /// and the countdown banner. Refreshable.
 final susuInitiationStatusProvider =
     FutureProvider.family<SusuInitiationStatus?, String>((ref, groupId) async {
+      final owner = ref.watch(authProvider.select((a) => a.user?.id));
+      // A dependency reload would retain the previous member's value in
+      // valueOrNull, including after an access refusal.
+      if (ref.state.isReloading) {
+        ref.state = const AsyncData(null);
+        ref.state = const AsyncLoading();
+      }
+      if (owner == null) return null;
       final res = await apiClient.get('/group-chats/$groupId/susu/status');
       if (res.statusCode != 200) return null;
       final body = jsonDecode(res.body) as Map<String, dynamic>;

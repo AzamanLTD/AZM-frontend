@@ -15,6 +15,8 @@ import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/socket_service.dart';
+import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,6 +96,25 @@ late Future<http.Response> Function(http.Request request) _onListRequest;
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 5));
 
+class _Socket extends Fake implements io.Socket {
+  @override
+  io.Socket disconnect() => this;
+  @override
+  void dispose() {}
+}
+
+class _DelayedClear extends ApiClient {
+  _DelayedClear(http.Client superClient) : super(client: superClient);
+  final started = Completer<void>();
+  final done = Completer<void>();
+  @override
+  Future<void> clearAuthData() async {
+    await super.clearAuthData();
+    started.complete();
+    await done.future;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -105,7 +126,7 @@ void main() {
       () => MockClient((request) async {
         if (request.url.path.contains('/auth/me/')) return _profile(request);
         if (request.url.path.endsWith('/friends') ||
-            request.url.path.endsWith('/group-chats')) {
+            request.url.path.contains('/group-chats')) {
           return _onListRequest(request);
         }
         return _json({'success': true});
@@ -122,6 +143,33 @@ void main() {
   });
 
   tearDown(() => AuthGuard.isAuthenticated = false);
+
+  for (final code in [401, 404]) {
+    test(
+      'profile $code closes the old socket and cannot sign out a later login',
+      () async {
+        final api = _DelayedClear(
+          MockClient(
+            (r) async => _json({}, r.url.path.endsWith('/u1') ? code : 500),
+          ),
+        );
+        final auth = AuthProvider(client: api);
+        addTearDown(auth.dispose);
+        final first = auth.setSessionFromLogin(_user('u1'));
+        SocketService.instance.rawSocketForTesting = _Socket();
+        addTearDown(() => SocketService.instance.rawSocketForTesting = null);
+        await api.started.future;
+        expect(SocketService.instance.rawSocket, isNull);
+        _stored.addAll({'auth_token': 'tok-u2', 'refresh_token': 'refresh-u2'});
+        await auth.setSessionFromLogin(_user('u2'));
+        api.done.complete();
+        await first;
+        expect(auth.user?.id, 'u2');
+        expect(auth.status, AuthStatus.authenticated);
+        expect(_stored['auth_token'], 'tok-u2');
+      },
+    );
+  }
 
   group('logout', () {
     for (final status in [200, 401]) {
@@ -312,6 +360,39 @@ void main() {
       expect(container.read(friendProvider).friends, hasLength(1));
     });
   });
+
+  test(
+    'group detail and savings status clear while a different member loads or fails',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final auth = container.read(authProvider);
+      final group = groupDetailProvider('shared');
+      final status = susuInitiationStatusProvider('shared');
+      _onListRequest = (request) async => request.url.path.endsWith('/status')
+          ? _json({'susuGroupId': 'private', 'status': 'ACTIVE'})
+          : _json({
+              'group': {'id': 'shared', 'name': 'Private crew'},
+            });
+      await auth.setSessionFromLogin(_user('u1'));
+      expect((await container.read(group.future))?.name, 'Private crew');
+      expect((await container.read(status.future))?.susuGroupId, 'private');
+      final answer = Completer<http.Response>();
+      _onListRequest = (_) => answer.future;
+      await auth.setSessionFromLogin(_user('u2'));
+      expect(container.read(group).valueOrNull, isNull);
+      expect(container.read(status).valueOrNull, isNull);
+      answer.complete(_json({'message': 'unavailable'}, 403));
+      await _settle();
+      expect(container.read(group).hasError, isTrue);
+      expect(container.read(status).hasError, isTrue);
+      expect(container.read(group).valueOrNull, isNull);
+      expect(container.read(status).valueOrNull, isNull);
+      await auth.logout();
+      expect(await container.read(group.future), isNull);
+      expect(await container.read(status.future), isNull);
+    },
+  );
 
   group('group list', () {
     List<String> names(ProviderContainer c) => [

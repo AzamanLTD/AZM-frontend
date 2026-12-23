@@ -111,16 +111,17 @@ class AuthProvider with ChangeNotifier {
 
   Future<AuthStatus> setSessionFromLogin(User loginUser) async {
     ApiClient.sessionChanged();
-    _sessionGeneration++;
+    final session = ++_sessionGeneration;
+    _hydrationGeneration++;
     // IDENTITY BOUNDARIES — a switch to a DIFFERENT user inside one app
     // session must not let the new identity inherit (or briefly render)
     // the previous user's confirmed balance. A SAME-identity call keeps
     // the last confirmed figure so a transient refresh failure does not
     // blank the card.
     final previousIdentity = _user?.id;
+    if (previousIdentity != loginUser.id) SocketService.instance.disconnect();
     _user = loginUser;
     if (previousIdentity != null && previousIdentity != loginUser.id) {
-      SocketService.instance.disconnect();
       _resetBalanceStateForIdentityBoundary();
       // REVIEW FOLLOW-UP P1 — a DIRECT account switch (no logout) is an
       // identity boundary too. The drafts and submitted-deposit
@@ -131,10 +132,13 @@ class AuthProvider with ChangeNotifier {
       /// in-flight storage read for the old user completes into the
       /// void. Logout must not be relied on to run before every
       /// switch (SSO and login both land here directly).
+      _status = AuthStatus.loading;
+      _publish();
       try {
         await ref
             ?.read(launcherDraftsProvider.notifier)
             .switchToUser(loginUser.id);
+        if (session != _sessionGeneration) return _status;
         await ref
             ?.read(depositContinuationsProvider.notifier)
             .switchToUser(loginUser.id);
@@ -142,6 +146,7 @@ class AuthProvider with ChangeNotifier {
         // Authority switching must never block the session handoff.
       }
     }
+    if (session != _sessionGeneration) return _status;
     _status = AuthStatus.loading;
     _error = null;
     _publish();
@@ -199,7 +204,9 @@ class AuthProvider with ChangeNotifier {
       if (generation != _hydrationGeneration) return;
       if (e.statusCode == 404) {
         debugPrint('[Auth] Profile not found in DB — forcing setup flow.');
+        SocketService.instance.disconnect();
         await _api.clearAuthData();
+        if (generation != _hydrationGeneration) return;
         _user = null;
         // IDENTITY BOUNDARIES — the profile no longer exists; its
         // confirmed balance is no longer renderable.
@@ -209,7 +216,9 @@ class AuthProvider with ChangeNotifier {
         _error = 'Profile not found. Please complete registration.';
       } else if (e.statusCode == 401) {
         debugPrint('[Auth] JWT rejected — clearing session.');
+        SocketService.instance.disconnect();
         await _api.clearAuthData();
+        if (generation != _hydrationGeneration) return;
         _user = null;
         // IDENTITY BOUNDARIES — the session identity is dead.
         _resetBalanceStateForIdentityBoundary();
@@ -247,19 +256,13 @@ class AuthProvider with ChangeNotifier {
   }
 
   Future<bool> checkAuthStatus() async {
+    final session = _sessionGeneration;
     final ok = await _api.isAuthenticated();
+    if (session != _sessionGeneration) return _user != null;
     if (!ok) {
+      SocketService.instance.disconnect();
+      _hydrationGeneration++;
       _user = null;
-      // REVIEW GAP 4 — session invalidation is an identity boundary just
-      // like logout: the drafts/continuation authorities are told their
-      // user is gone, so a stale in-flight storage read can never
-      // repopulate the previous user's state.
-      try {
-        await ref?.read(launcherDraftsProvider.notifier).clearForLogout();
-        await ref?.read(depositContinuationsProvider.notifier).clearForLogout();
-      } catch (_) {
-        // Local state clearing must never block the session teardown.
-      }
       // IDENTITY BOUNDARIES — the stored identity no longer checks out
       // (token/user gone, or the check request itself failed and
       // isAuthenticated returned false). This is a session end: the
@@ -268,16 +271,24 @@ class AuthProvider with ChangeNotifier {
       // different-user guard will NOT reset — a new user whose hydration
       // fails must never render this user's confirmed figure.
       _resetBalanceStateForIdentityBoundary();
-      // SESSION BOUNDARY RACE — a profile hydration started before this
-      // boundary (same or previous user) may still be in flight; its
-      // generation must be invalidated here so a late /auth/me response
-      // cannot restore the cleared user, flip the session back to
-      // authenticated, or write the old profile's balances/readiness
-      // after the identity has ended.
-      _hydrationGeneration++;
       _status = AuthStatus.unauthenticated;
       AuthGuard.isAuthenticated = false;
       _publish();
+      // REVIEW GAP 4 — session invalidation is an identity boundary just
+      // like logout: the drafts/continuation authorities are told their
+      // user is gone, so a stale in-flight storage read can never
+      // repopulate the previous user's state.
+      try {
+        await Future.wait([
+          if (ref != null)
+            ref!.read(launcherDraftsProvider.notifier).clearForLogout(),
+          if (ref != null)
+            ref!.read(depositContinuationsProvider.notifier).clearForLogout(),
+        ]);
+      } catch (_) {
+        // Local state clearing must never block the session teardown.
+      }
+      if (session != _sessionGeneration) return _user != null;
     }
     return ok;
   }
@@ -289,6 +300,7 @@ class AuthProvider with ChangeNotifier {
     // STALE LOGOUT — a login landed while this logout was waiting. The
     // session on screen now belongs to that login and must be left alone.
     if (session != _sessionGeneration) return;
+    _sessionGeneration++;
     // A profile refresh may have started during the wait; it belongs to
     // the ended session and must not restore it.
     _hydrationGeneration++;
