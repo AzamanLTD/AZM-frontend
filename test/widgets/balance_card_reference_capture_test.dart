@@ -7,7 +7,7 @@
 //   1. REFERENCE RATIO — 706 x 420, the supplied art's own 1.677 aspect, so
 //      a capture can be compared side by side with azablue.png / azagreen.png
 //      / azadark.png without any rescaling muddying the comparison.
-//   2. HOME SIZE — 288 x 180, the real footprint the wallet renders (the
+//   2. HOME SIZE — 288 x 175, the real footprint the wallet renders (the
 //      deck is fixed at 180dp high and width-filled), which is the geometry
 //      that actually ships.
 //
@@ -102,7 +102,7 @@ void main() {
       // The reference art is 480 x 286 (1.6776). Captures use 706 x 420 at the
       // same ratio so grooves and chip are measurable at 2x reference scale.
       const refW = 706.0, refH = 420.0;
-      const homeW = 288.0, homeH = 180.0;
+      const homeW = 288.0, homeH = 175.0;
 
       for (final v in BalanceCardVariant.values) {
         final bytes = await _renderFace(

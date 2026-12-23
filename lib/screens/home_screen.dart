@@ -51,6 +51,8 @@ import 'package:azaman/widgets/home/az_typewriter_heading.dart';
 import 'package:azaman/widgets/home/az_refresh_reward.dart';
 import 'package:azaman/providers/home_shell_active_provider.dart';
 import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/widgets/home/balance_card_pair.dart'
+    show BalanceCardGeometry;
 import 'package:azaman/widgets/home/wallet_card_deck.dart';
 import 'package:azaman/widgets/home/azm_visa_card.dart';
 import 'package:azaman/launch/launch_edition.dart';
@@ -889,7 +891,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                                     padding:
                                                         const EdgeInsets.symmetric(
                                                           horizontal:
-                                                              AzSpace.lg,
+                                                              AzSpace.lg + 10,
                                                         ),
                                                     child: _DeckHost(
                                                       key: _deckKey,
@@ -1415,7 +1417,9 @@ class _DeckHostState extends ConsumerState<_DeckHost>
   // contents were originally designed at this height and are audited here
   // again; if a future change needs a different height, revisit BOTH cards,
   // not just this constant.
-  static const double _cardHeight = 180;
+  // Owner (23 Dec 2026): a little smaller, so the card that arrives from
+  // Welcome and the one in the wallet read as the same card.
+  static const double _cardHeight = BalanceCardGeometry.height;
 
   /// A locked member reaching for a card: short haptic, one shake, and the
   /// hint that points at the Azaman lock. No pose change, no route, no queued

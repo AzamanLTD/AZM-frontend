@@ -21,6 +21,7 @@ import 'package:azaman/onboarding_conversation/conversation_animation.dart'
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
+import 'package:azaman/widgets/home/welcome_card_flight.dart';
 import 'package:go_router/go_router.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/router/route_registry.dart';
@@ -417,6 +418,43 @@ void main() {
     expect(find.byType(TextField), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final reducedMotion in [false, true]) {
+    testWidgets('signing in sends the card to Home only with full motion '
+        '(reduced: $reducedMotion)', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, __) => const LoginScreen()),
+          GoRoute(path: AzRoutes.shell, builder: (_, __) => const Text('Home')),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [ssoServiceProvider.overrideWithValue(_SuccessService())],
+          child: MaterialApp.router(
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(disableAnimations: reducedMotion),
+              child: child!,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('login-continue-google')));
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final flight = WelcomeCardFlight.claim();
+      expect(flight, reducedMotion ? isNull : isNotNull);
+      await tester.pump(WelcomeCardFlight.patience);
+      await tester.pumpAndSettle();
+    });
+  }
 
   for (final scale in [1.0, 2.0]) {
     testWidgets('tone labels keep arrows and sign-in fixed at $scale scale', (
