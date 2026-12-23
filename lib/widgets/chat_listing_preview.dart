@@ -7,6 +7,10 @@ Future<bool> openChatListing(BuildContext context, Uri url) async {
   if (location == null) return false;
   final route = ModalRoute.of(context);
   if (route?.isCurrent == false) return true;
+  // Held past the sheet: a new message can rebuild the list and drop the
+  // tapped bubble while its preview is open. The conversation's route, not the
+  // bubble, decides whether the store may still open.
+  final router = GoRouter.maybeOf(context);
   final product = chatProductRef(location);
   final open = product != null
       ? await showChatProductPreview(context, product)
@@ -15,8 +19,8 @@ Future<bool> openChatListing(BuildContext context, Uri url) async {
           initialFraction: .74,
           builder: (_, scroll) => _ListingSheet(Uri.parse(location), scroll),
         );
-  if (open == true && context.mounted && route?.isCurrent != false) {
-    context.push(location);
+  if (open == true && (route?.isCurrent ?? context.mounted)) {
+    router?.push(location);
   }
   return true;
 }

@@ -45,6 +45,8 @@ Widget _composer({
                   waveformPeaks,
                   linkPreview,
                   caption,
+                  width,
+                  height,
                 }) {},
             onTypingChanged: (_) {},
           ),

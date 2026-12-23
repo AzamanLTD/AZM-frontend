@@ -7,6 +7,7 @@
 
 import 'dart:async';
 import 'package:azaman/widgets/captured_media.dart';
+import 'package:azaman/widgets/chat_photo_layout.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,6 +38,8 @@ class PremiumChatInput extends ConsumerStatefulWidget {
     List<int>? waveformPeaks,
     Map<String, dynamic>? linkPreview,
     String? caption,
+    int? width,
+    int? height,
   })
   onSendMedia;
 
@@ -179,19 +182,28 @@ class _State extends ConsumerState<PremiumChatInput> {
         _isUploading = true;
         _uploadProgress = 0;
       });
+      final bytes = await file.readAsBytes();
       final r = await ChatMediaService.instance.uploadCapture(
-        await file.readAsBytes(),
+        bytes,
         name: file.name,
         type: type,
       );
       if (!mounted) return;
       if (r.url.isEmpty) throw StateError('Upload was not confirmed');
+      // The photo's own shape, so every bubble can be laid out before the
+      // picture loads: the upload's measurement, else the bytes we hold.
+      final size = (r.width != null && r.height != null)
+          ? (width: r.width!, height: r.height!)
+          : (clip ? null : await measureChatPhoto(bytes));
+      if (!mounted) return;
       widget.onSendMedia(
         mediaUrl: r.url,
         mediaType: type.type,
         messageType: clip ? 'VIDEO' : 'IMAGE',
         mimeType: r.mimeType,
         size: r.size,
+        width: size?.width,
+        height: size?.height,
       );
     } catch (e) {
       if (mounted) {

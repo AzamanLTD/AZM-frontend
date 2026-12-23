@@ -465,8 +465,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     String? replyToId,
     String? replyToText,
     String? replyToSenderName,
+    int? width,
+    int? height,
   }) async {
     final localId = _uuid.v4();
+    final hasSize = width != null && height != null && width > 0 && height > 0;
     final kind = MessageKind.values.firstWhere(
       (k) => k.name.toUpperCase() == messageType.toUpperCase(),
       orElse: () => MessageKind.image,
@@ -483,6 +486,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       mediaType: mediaType,
       mediaDuration: duration,
       waveformPeaks: waveformPeaks,
+      metadata: hasSize
+          ? {
+              'media': {'width': width, 'height': height},
+            }
+          : null,
     );
     state = state.copyWith(messages: [optimistic, ...state.messages]);
     _emitSendEvent(
@@ -499,6 +507,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       mediaDuration: duration,
       waveformPeaks: waveformPeaks,
       linkPreview: linkPreview,
+      mediaWidth: hasSize ? width : null,
+      mediaHeight: hasSize ? height : null,
     );
   }
 
@@ -748,6 +758,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     List<int>? waveformPeaks,
     Map<String, dynamic>? linkPreview,
     int? disappearAfterSeconds,
+    int? mediaWidth,
+    int? mediaHeight,
   }) {
     // Ticket chat has NO socket send handler on the backend by design --
     // authoritative writes are REST-only. Skip straight to HTTP.
@@ -767,6 +779,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         waveformPeaks: waveformPeaks,
         linkPreview: linkPreview,
         disappearAfterSeconds: disappearAfterSeconds,
+        mediaWidth: mediaWidth,
+        mediaHeight: mediaHeight,
       );
       return;
     }
@@ -788,6 +802,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         waveformPeaks: waveformPeaks,
         linkPreview: linkPreview,
         disappearAfterSeconds: disappearAfterSeconds,
+        mediaWidth: mediaWidth,
+        mediaHeight: mediaHeight,
       );
       return;
     }
@@ -807,6 +823,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (mediaDuration != null) 'mediaDuration': mediaDuration,
       if (waveformPeaks != null) 'mediaWaveformPeaks': waveformPeaks,
       if (linkPreview != null) 'linkPreview': linkPreview,
+      if (mediaWidth != null) 'mediaWidth': mediaWidth,
+      if (mediaHeight != null) 'mediaHeight': mediaHeight,
       if (disappearAfterSeconds != null)
         'disappearAfterSeconds': disappearAfterSeconds,
     };
@@ -865,6 +883,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     List<int>? waveformPeaks,
     Map<String, dynamic>? linkPreview,
     int? disappearAfterSeconds,
+    int? mediaWidth,
+    int? mediaHeight,
   }) async {
     final endpoint = _httpSendEndpoint();
     if (endpoint == null) {
@@ -889,6 +909,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             if (mediaDuration != null) 'duration': mediaDuration,
             if (waveformPeaks != null) 'waveformPeaks': waveformPeaks,
             if (linkPreview != null) 'linkPreview': linkPreview,
+            if (mediaWidth != null) 'width': mediaWidth,
+            if (mediaHeight != null) 'height': mediaHeight,
           },
         if (disappearAfterSeconds != null)
           'disappearAfterSeconds': disappearAfterSeconds,
@@ -907,6 +929,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         if (mediaDuration != null) 'mediaDuration': mediaDuration,
         if (waveformPeaks != null) 'mediaWaveformPeaks': waveformPeaks,
         if (linkPreview != null) 'linkPreview': linkPreview,
+        if (mediaWidth != null) 'mediaWidth': mediaWidth,
+        if (mediaHeight != null) 'mediaHeight': mediaHeight,
         if (disappearAfterSeconds != null)
           'disappearAfterSeconds': disappearAfterSeconds,
       };
