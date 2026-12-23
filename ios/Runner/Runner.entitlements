@@ -7,6 +7,9 @@
 	<array>
 		<string>Default</string>
 	</array>
+	<!-- Push notifications. Xcode writes "production" here when it exports for TestFlight or the App Store. -->
+	<key>aps-environment</key>
+	<string>development</string>
 	<!-- Universal links on azaman.me (verified by https://azaman.me/.well-known/apple-app-site-association). -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>

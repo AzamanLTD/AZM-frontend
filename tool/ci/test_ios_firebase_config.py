@@ -168,6 +168,27 @@ class NativeProjectTest(unittest.TestCase):
             entitlements["com.apple.developer.associated-domains"],
         )
 
+    def test_push_is_enabled(self):
+        with open(ROOT / "ios" / "Runner" / "Runner.entitlements", "rb") as handle:
+            self.assertIn("aps-environment", plistlib.load(handle))
+        with open(ROOT / "ios" / "Runner" / "Info.plist", "rb") as handle:
+            self.assertEqual(
+                plistlib.load(handle)["UIBackgroundModes"], ["remote-notification"]
+            )
+
+    def test_privacy_manifest_is_bundled_and_declares_no_tracking(self):
+        with open(ROOT / "ios" / "Runner" / "PrivacyInfo.xcprivacy", "rb") as handle:
+            manifest = plistlib.load(handle)
+        self.assertIs(manifest["NSPrivacyTracking"], False)
+        self.assertEqual(manifest["NSPrivacyTrackingDomains"], [])
+        for entry in manifest["NSPrivacyCollectedDataTypes"]:
+            self.assertIs(entry["NSPrivacyCollectedDataTypeTracking"], False)
+            self.assertTrue(entry["NSPrivacyCollectedDataTypePurposes"])
+        project = (ROOT / "ios" / "Runner.xcodeproj" / "project.pbxproj").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("PrivacyInfo.xcprivacy in Resources */,", project)
+
     def test_build_phase_is_wired_after_resources(self):
         project = (ROOT / "ios" / "Runner.xcodeproj" / "project.pbxproj").read_text(
             encoding="utf-8"
