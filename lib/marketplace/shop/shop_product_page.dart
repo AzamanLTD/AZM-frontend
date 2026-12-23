@@ -115,8 +115,10 @@ class ShopProductPage extends ConsumerStatefulWidget {
     required this.business,
     required this.product,
     this.moreFromShop = const [],
+    this.detailStyle,
   });
 
+  final String? detailStyle;
   final BusinessProfile business;
   final BusinessProduct product;
 
@@ -290,6 +292,18 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                             product.name,
                             key: const Key('shop-product-name'),
                             style: AzText.titleXl.copyWith(
+                              fontFamily: switch (widget.detailStyle) {
+                                'editorial' => 'DMSerifDisplay',
+                                'poster' => 'Anton',
+                                _ => AzText.titleXl.fontFamily,
+                              },
+                              fontSize:
+                                  const [
+                                    'editorial',
+                                    'poster',
+                                  ].contains(widget.detailStyle)
+                                  ? 30
+                                  : null,
                               color: colors.textPrimary,
                             ),
                           ),
@@ -544,6 +558,7 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
         builder: (_) => ShopProductPage(
           business: widget.business,
           product: other,
+          detailStyle: widget.detailStyle,
           moreFromShop: widget.moreFromShop,
         ),
       ),

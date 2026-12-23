@@ -974,6 +974,9 @@ class BusinessProduct {
   /// cart (product_options.dart).
   final List<ProductOptionGroup> optionGroups;
 
+  /// Optional calories declared by the merchant for this catalogue item.
+  final int? calorieCount;
+
   /// The product alone on a transparent background, when its photo was made
   /// in the Photo Studio. Lets a card float the product over its own colour.
   final String? cutoutUrl;
@@ -1010,6 +1013,7 @@ class BusinessProduct {
     this.deliveryTerms,
     this.estimatedDelivery,
     this.optionGroups = const [],
+    this.calorieCount,
     this.cutoutUrl,
     this.soldOut = false,
     this.preparationMins,
@@ -1065,6 +1069,10 @@ class BusinessProduct {
         json['variants'],
         json['modifierGroups'],
       ),
+      calorieCount:
+          json['calorieCount'] is int && (json['calorieCount'] as int) >= 0
+          ? json['calorieCount'] as int
+          : null,
       // The Photo Studio cut-out: inside media on most reads, top level on
       // the shop's shelves read.
       cutoutUrl:
@@ -1109,6 +1117,7 @@ class BusinessProduct {
     deliveryTerms: deliveryTerms,
     estimatedDelivery: estimatedDelivery,
     optionGroups: optionGroups,
+    calorieCount: calorieCount,
     cutoutUrl: cutoutUrl,
     soldOut: soldOut,
     preparationMins: preparationMins,

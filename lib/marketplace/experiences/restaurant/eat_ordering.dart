@@ -111,11 +111,15 @@ class EatOrdering {
     IconData icon = Icons.restaurant_rounded,
     String? unavailableReason,
     String? unavailableTag,
+    String? detailStyle,
+    bool showCalories = false,
   }) {
     AzamanHaptics.nav();
     AzamanSheet.showPanel<void>(
       context,
       builder: (sheetContext, scrollController) => EatItemSheet(
+        detailStyle: detailStyle,
+        showCalories: showCalories,
         product: product,
         dish: dishes[product.id],
         icon: icon,

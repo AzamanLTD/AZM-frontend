@@ -31,6 +31,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/marketplace/store_order_amount.dart';
+import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/core/checkout_failure_message.dart';
 import 'package:azaman/storefront/services/storefront_service.dart';
@@ -220,7 +222,14 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     return ok == true;
   }
 
-  Future<void> _placeOrder() async {
+  StoreSections? _design(CartState cart) {
+    final id = cart.businessProfileId;
+    if (id == null || cart.isEmpty) return null;
+    final data = ref.watch(storefrontExperienceProvider(id)).valueOrNull;
+    return StoreSections.read(data?['sections']);
+  }
+
+  Future<void> _placeOrder(String? receipt) async {
     final cart = ref.read(cartProvider);
     if (cart.isEmpty || cart.businessProfileId == null) return;
     if (widget.external && cart.checkoutCurrency != 'GHS') return;
@@ -317,7 +326,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
       final itemCount = cart.items.length;
       final storeName = cart.businessName;
-      final totalLabel = _displayTotal(cart);
+
       // The order exists now (paid or not): the cart's job is done. An
       // unpaid order is paid from My orders.
       ref.read(cartProvider.notifier).clearCart();
@@ -325,6 +334,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       // The service returns the backend's UNWRAPPED data map
       // ({order: {...}, idempotent?}).
       final orderData = result['order'] as Map<String, dynamic>?;
+      final totalLabel = orderData == null
+          ? null
+          : StoreOrderAmount.labelFor(orderData, (_) => '—');
       var outcome = direct ? _OrderOutcome.direct : _OrderOutcome.saved;
       if (!direct && orderData != null && mounted) {
         final payment = StoreOrderPayment.fromOrder(
@@ -356,6 +368,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           outcome: outcome,
           colors: colors,
           totalLabel: totalLabel,
+          receipt: receipt,
         );
         widget.onCheckoutComplete?.call();
       }
@@ -394,6 +407,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     required _OrderOutcome outcome,
     required AzamanColors colors,
     String? totalLabel,
+    String? receipt,
   }) {
     // The Seal's amount follows the money lock; its colour is the app's
     // brand variant (the cart does not carry the store's own accent).
@@ -455,10 +469,35 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         key: ValueKey('order-outcome-${outcome.name}'),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        scrollable: receipt != null && receipt != 'classic',
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            receipt == 'ticket'
+                ? 4
+                : receipt == 'note'
+                ? 32
+                : 20,
+          ),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (receipt == 'note')
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Text(
+                  'Thank you from $store',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontFamily: 'DMSerifDisplay',
+                    fontSize: 22,
+                  ),
+                ),
+              ),
+            if (receipt == 'ticket') ...[
+              Text(store, style: const TextStyle(fontWeight: FontWeight.w800)),
+              const Divider(height: 24),
+            ],
             // Only a payment the server confirmed lands with the paid drop.
             AzPaidDrop(
               key: ValueKey('order-paid-drop-${outcome.name}'),
@@ -481,6 +520,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       child: Icon(icon, color: tint, size: 36),
                     ),
             ),
+            if (receipt == 'ticket') const Divider(height: 24),
             const SizedBox(height: 16),
             Text(
               title,
@@ -625,6 +665,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   Widget build(BuildContext context) {
     final cart = ref.watch(cartProvider);
     final colors = ref.watch(themeProvider.select((t) => t.colors));
+    final forms = _design(cart)?.forms;
     final presentation = _CartPresentation.fromPreset(
       cart.experiencePreset,
       eatDelivery: _isEatDelivery(cart),
@@ -660,7 +701,12 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             : _buildUpper(tone, cart, presentation, motion),
         lower: (context, tone) => cart.isEmpty
             ? _buildEmptyState(lowerColors(tone), presentation)
-            : _buildCartList(lowerColors(tone), cart, presentation),
+            : _buildCartList(
+                lowerColors(tone),
+                cart,
+                presentation,
+                forms?['basket'],
+              ),
       ),
       bottomNavigationBar: cart.isEmpty
           ? null
@@ -668,6 +714,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               AzTwoTone.of(ref.watch(themeProvider)),
               cart,
               presentation,
+              forms,
             ),
     );
   }
@@ -836,6 +883,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     AzamanColors colors,
     CartState cart,
     _CartPresentation presentation,
+    String? basket,
   ) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
@@ -844,6 +892,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         children: [
           ...cart.items.map(
             (item) => _CartTile(
+              basket: basket,
               external: widget.external,
               item: item,
               colors: colors,
@@ -1029,6 +1078,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     AzTwoTone tone,
     CartState cart,
     _CartPresentation presentation,
+    Map<String, String>? forms,
   ) {
     final duration = MotionTokens.accessibleDuration(
       context,
@@ -1036,11 +1086,21 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
     // The bar sits on the lower tone; the button is drawn in that tone's ink.
     final ink = tone.lowerInk;
+    final mode = forms?['checkout'];
     return SafeArea(
       top: false,
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-        color: tone.lowerFill,
+        margin: mode == 'panel' ? const EdgeInsets.all(10) : null,
+        decoration: BoxDecoration(
+          color: tone.lowerFill,
+          borderRadius: mode == 'panel' ? BorderRadius.circular(24) : null,
+          border: mode == 'ledger'
+              ? Border(top: BorderSide(color: ink))
+              : mode == 'panel'
+              ? Border.all(color: ink)
+              : null,
+        ),
         child: SizedBox(
           width: double.infinity,
           height: 56,
@@ -1048,13 +1108,17 @@ class _CartScreenState extends ConsumerState<CartScreen> {
             key: const ValueKey('cart-checkout'),
             onPressed: _isPlacingOrder || _displayTotal(cart) == null
                 ? null
-                : _placeOrder,
+                : () => _placeOrder(forms?['receipt']),
             style: FilledButton.styleFrom(
               backgroundColor: ink,
               foregroundColor: tone.lowerFill,
               disabledBackgroundColor: ink.withValues(alpha: 0.28),
               disabledForegroundColor: tone.lowerFill.withValues(alpha: 0.8),
-              shape: const StadiumBorder(),
+              shape: mode == 'ledger'
+                  ? RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(6),
+                    )
+                  : const StadiumBorder(),
             ),
             icon: AnimatedSwitcher(
               duration: duration,
@@ -1203,7 +1267,9 @@ class _CartTile extends StatelessWidget {
   final VoidCallback onRemove;
 
   final bool external;
+  final String? basket;
   const _CartTile({
+    this.basket,
     required this.external,
     required this.item,
     required this.colors,
@@ -1231,9 +1297,20 @@ class _CartTile extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: colors.divider.withValues(alpha: 0.45)),
+          color: basket == 'tray'
+              ? Color.alphaBlend(
+                  colors.textPrimary.withValues(alpha: .06),
+                  colors.surface,
+                )
+              : basket == 'ruled'
+              ? null
+              : colors.surface,
+          borderRadius: basket == 'ruled'
+              ? null
+              : BorderRadius.circular(basket == 'tray' ? 28 : 14),
+          border: basket == 'ruled'
+              ? Border(bottom: BorderSide(color: colors.divider))
+              : Border.all(color: colors.divider.withValues(alpha: 0.45)),
         ),
         child: Row(
           children: [

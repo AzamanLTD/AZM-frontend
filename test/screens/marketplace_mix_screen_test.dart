@@ -64,11 +64,13 @@ class _FakeGateway implements MarketplaceMixGateway {
 MixOffer _offer(
   String productId,
   String bizId, {
+  String? discoveryPhoto,
   String name = 'Jollof Rice',
   String businessId = 'bp-1',
   String store = 'Adjoa\'s Kitchen',
   MixOfferPrice price = const MixOfferPrice.fixedGhs('12.50'),
 }) => MixOffer(
+  discoveryPhoto: discoveryPhoto,
   productId: productId,
   businessId: businessId,
   bizId: bizId,
@@ -156,6 +158,26 @@ Future<void> _open(
 }
 
 void main() {
+  testWidgets('mixed photos put the next offer under the shorter card', (
+    t,
+  ) async {
+    final offers = [
+      _offer('tall', 'BIZ-A', discoveryPhoto: 'portrait'),
+      _offer('wide', 'BIZ-B', discoveryPhoto: 'landscape'),
+      _offer('next', 'BIZ-C'),
+    ];
+    final gateway = _FakeGateway()
+      ..behavior = (cat, tax, cursor) async =>
+          (offers: offers, nextCursor: null);
+    await _open(t, gateway: gateway);
+    Rect tile(int i) =>
+        t.getRect(find.byKey(ValueKey('mix_offer_${offers[i].offerKey}')));
+    expect(tile(1).height, lessThan(tile(0).height));
+    expect(tile(2).left, tile(1).left);
+    expect(tile(2).top, greaterThan(tile(1).bottom));
+    expect(tile(2).top, lessThan(tile(0).bottom));
+    expect(t.takeException(), isNull);
+  });
   testWidgets('the Mix screen shows a category-first header and rails', (
     tester,
   ) async {

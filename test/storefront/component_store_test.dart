@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:azaman/models/business_models.dart';
@@ -34,20 +35,27 @@ Future<void> board(
   List<String> taps, {
   bool eat = true,
   double scale = 1,
+  Map<String, dynamic>? sections,
+  Map<String, dynamic>? experience,
 }) async {
-  final design = StorePresentation.fromExperience({
-    'presentation': {
-      'version': 1,
-      'template': eat ? 'counter' : 'lookbook',
-      'palette': 'brand',
-      'density': 'airy',
-      'media': 'square',
-      'heading': eat ? 'Fresh off the grill' : 'Off duty',
-      'showDescription': true,
-      'selection': ['p0'],
-    },
-    'components': settings(picks),
-  }, eat ? 'FOOD_BEVERAGE' : 'RETAIL')!;
+  final design = StorePresentation.fromExperience(
+    experience ??
+        {
+          'presentation': {
+            'version': 1,
+            'template': eat ? 'counter' : 'lookbook',
+            'palette': 'brand',
+            'density': 'airy',
+            'media': 'square',
+            'heading': eat ? 'Fresh off the grill' : 'Off duty',
+            'showDescription': true,
+            'selection': ['p0'],
+          },
+          'components': settings(picks),
+          if (sections != null) 'sections': sections,
+        },
+    eat ? 'FOOD_BEVERAGE' : 'RETAIL',
+  )!;
   final items = [
     for (int i = 0; i < 4; i++)
       BusinessProduct.fromJson({
@@ -57,6 +65,7 @@ Future<void> board(
             : ['Crew tee', 'Cotton tee', 'Trousers', 'Hidden'])[i],
         'businessProfileId': 'shop',
         'priceGhs': '48.00',
+        if (i == 0) 'calorieCount': 360,
         'soldOut': i == 2,
         'isActive': i != 3,
         'category': eat
@@ -112,6 +121,132 @@ Future<void> board(
 }
 
 void main() {
+  final exported = Platform.environment['STUDIO_EXPORT'];
+  if (exported != null) {
+    testWidgets('published Studio item banner opens its linked product', (
+      t,
+    ) async {
+      final experience =
+          jsonDecode(File('$exported.published').readAsStringSync())
+              as Map<String, dynamic>;
+      t.view
+        ..physicalSize = const Size(390, 1800)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final taps = <String>[];
+      await board(t, [], taps, eat: false, experience: experience);
+      await t.pumpAndSettle();
+      final published = StoreSections.read(experience['sections'])!;
+      expect(published.forms['receipt'], 'ticket');
+      expect(find.text('Weekend edit'), findsOneWidget);
+      expect(published.categoryArt, hasLength(1));
+      expect(find.byKey(const Key('card-alternating-0')), findsOneWidget);
+      final feature = find.byKey(const Key('feature-feature-0'));
+      expect(
+        t.getTopLeft(feature).dy,
+        lessThan(t.getTopLeft(find.byKey(const Key('components-banner'))).dy),
+      );
+      expect(
+        find.descendant(of: feature, matching: find.byType(Image)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('components-categories')),
+          matching: find.byType(Wrap),
+        ),
+        findsOneWidget,
+      );
+      await t.tap(feature);
+      expect(taps, ['p1']);
+    });
+  }
+
+  for (final flow in ['rail', 'wrap', 'list', 'text', 'capsules']) {
+    testWidgets('sections preserve catalogue actions in $flow', (t) async {
+      t.view
+        ..physicalSize = const Size(320, 2400)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final sections = <String, dynamic>{
+        "version": 1,
+        "flow": "wrap",
+        "price": "ticket",
+        "paper": "#fff9ed",
+        "accent": "#d1f85c",
+        "blocks": [
+          {"kind": "categories", "id": "categories"},
+          {
+            "kind": "feature",
+            "id": "f1",
+            "productId": "p1",
+            "fill": "#ffaed1",
+            "sticker": "hamburger",
+            "layers": [
+              {
+                "sticker": "fire",
+                "x": 12,
+                "y": 30,
+                "size": 70,
+                "rotation": -25,
+                "opacity": 70,
+                "blur": 2,
+              },
+            ],
+            "x": 50,
+            "y": 50,
+            "size": 100,
+            "opacity": 90,
+            "blur": 1,
+          },
+          {"kind": "banner", "id": "banner"},
+          {"kind": "products", "id": "products"},
+        ],
+      };
+      sections['forms'] = {
+        'card': flow == 'wrap' ? 'diner' : 'framed',
+        'hero': flow == 'wrap' ? 'pair' : 'stories',
+        'navigation': flow == 'text' ? 'strip' : 'dock',
+        'masthead': flow == 'rail' ? 'poster' : 'rule',
+      };
+      sections['blocks'][1]['composition'] = flow == 'capsules'
+          ? 'poster'
+          : 'reverse';
+      sections['flow'] = flow;
+      sections['calories'] = true;
+      sections['frame'] = 'round';
+      sections['iconFill'] = '#143247';
+      final taps = <String>[];
+      await board(t, presets[0], taps, scale: 2, sections: sections);
+      await t.pumpAndSettle();
+      final feature = find.byKey(const Key('feature-f1'));
+      expect(
+        find.descendant(of: feature, matching: find.byType(Image)),
+        findsNWidgets(2),
+      );
+      expect(
+        t.getTopLeft(feature).dy,
+        lessThan(t.getTopLeft(find.byKey(const Key('components-banner'))).dy),
+      );
+      expect(find.text('360 kcal'), findsOneWidget);
+      expect(find.text('0 kcal'), findsNothing);
+      if (flow == 'wrap') {
+        expect(
+          t.getTopLeft(find.text('All')).dx,
+          lessThan(t.getTopLeft(find.text('Grill')).dx),
+        );
+      }
+      if (flow == 'text') {
+        expect(t.widget<Text>(find.text('All')).style!.color!.a, 1);
+      }
+      await t.tap(feature);
+      expect(taps, ['p1']);
+      expect(t.takeException(), isNull);
+      sections['blocks'][1]['sticker'] = '../bad';
+      expect(StoreSections.read(sections), isNull);
+    });
+  }
+
   setUp(() => SharedPreferences.setMockInitialValues({}));
   test('Bad components stay local to the override', () {
     final data = settings(presets.first);
@@ -197,6 +332,82 @@ void main() {
       }
 
       Rect box(String key) => t.getRect(find.byKey(Key('components-$key')));
+      final extended = <String, dynamic>{
+        'version': 1,
+        'price': 'below',
+        'flow': 'rail',
+        'paper': null,
+        'accent': null,
+        'blocks': StoreSections.base,
+      };
+      for (final flow in ['rail', 'wrap', 'list', 'text', 'capsules']) {
+        t.view.physicalSize = Size(flow == 'wrap' ? 240 : 390, 1700);
+        await board(
+          t,
+          [0, 0, 0, 0, 0, 2, 0, 1, 0],
+          [],
+          sections: {...extended, 'flow': flow},
+        );
+        await save('flow-$flow', box('categories'), .75);
+      }
+      t.view.physicalSize = const Size(390, 1700);
+      for (final part in ['masthead', 'navigation', 'hero']) {
+        for (final option in StoreSections.choices[part]!) {
+          await board(
+            t,
+            [0, 1, 1, 0, 0, 0, 0, 1, 0],
+            [],
+            sections: {
+              ...extended,
+              'forms': {part: option},
+            },
+          );
+          await save(
+            '$part-$option',
+            box(part == 'hero' ? 'banner' : 'header'),
+            .75,
+          );
+        }
+      }
+      for (final form in StoreSections.choices['card']!) {
+        await board(
+          t,
+          [0, 0, 0, 0, 0, 0, 0, 1, 0],
+          [],
+          sections: {
+            ...extended,
+            'forms': {'card': form},
+          },
+        );
+        await save('card-$form', box('cards'), .75);
+      }
+      for (final field in ['price', 'frame']) {
+        for (final choice
+            in field == 'price'
+                ? ['below', 'above', 'ticket']
+                : ['default', 'square', 'round']) {
+          await board(
+            t,
+            [0, 0, 0, 0, 0, 0, 0, 1, 0],
+            [],
+            sections: {...extended, field: choice},
+          );
+          final item = t.getRect(find.byKey(const Key('component-item-p0')));
+          await save(
+            '$field-$choice',
+            field == 'frame'
+                ? Rect.fromLTWH(item.left, item.top, item.width, 152)
+                : Rect.fromLTWH(
+                    item.left,
+                    item.top + 152,
+                    item.width,
+                    item.height - 152,
+                  ),
+            1,
+          );
+        }
+      }
+
       for (int i = 0; i < 5; i++) {
         await board(t, presets[i], [], eat: i < 3);
         await save(

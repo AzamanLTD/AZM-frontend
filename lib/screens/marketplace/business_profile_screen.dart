@@ -633,7 +633,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   /// A product's order button: into the cart (paid from there). With no
   /// product (the store's main button), the catalog to choose from. These
   /// used to open the friend-chat deal form, which fails on a store page.
-  Future<void> _openOrderSheet({BusinessProduct? product}) async {
+  Future<void> _openOrderSheet({
+    BusinessProduct? product,
+    String? detailStyle,
+  }) async {
     final business = _business;
     if (business == null) return;
     if (product == null) {
@@ -646,6 +649,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ShopProductPage(
+            detailStyle: detailStyle,
             business: business,
             product: product,
             moreFromShop: [
@@ -2208,7 +2212,15 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
             onOpen: (p) {
               final entry = menu[p.id];
               if (entry != null) {
-                showEatDish(context, entry.$2, entry.$1, page, palette);
+                showEatDish(
+                  context,
+                  entry.$2,
+                  entry.$1,
+                  page,
+                  palette,
+                  detailStyle: design.components?.sections?.forms['detail'],
+                  showCalories: design.components?.sections?.calories == true,
+                );
               }
             },
           ),
@@ -2319,7 +2331,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                 storeName: business.businessName,
                 products: items,
                 sectionNames: {for (final s in _menuSections) s.id: s.name},
-                onOpen: (p) => _openOrderSheet(product: p),
+                onOpen: (p) => _openOrderSheet(
+                  product: p,
+                  detailStyle: design.components?.sections?.forms['detail'],
+                ),
               ),
               _fullCatalogCard(business, lowerColors),
               _unpaidInvoicesSection(business, lowerColors),

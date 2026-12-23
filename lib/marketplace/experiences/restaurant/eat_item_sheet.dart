@@ -131,8 +131,12 @@ class EatItemSheet extends StatefulWidget {
     this.unavailableReason,
     this.unavailableTag,
     this.atTable = false,
+    this.detailStyle,
+    this.showCalories = false,
   });
 
+  final String? detailStyle;
+  final bool showCalories;
   final BusinessProduct product;
   final RestaurantDish? dish;
   final IconData icon;
@@ -192,6 +196,8 @@ class _EatItemSheetState extends State<EatItemSheet> {
     final canAdd = reason == null && complete && quote.known;
     final description = product.description?.trim();
     final facts = [
+      if (widget.showCalories && product.calorieCount != null)
+        '${product.calorieCount} kcal',
       if (product.preparationMins != null)
         'About ${product.preparationMins} min',
       ...product.tags.where((t) => t.trim().isNotEmpty).take(3),
@@ -230,6 +236,15 @@ class _EatItemSheetState extends State<EatItemSheet> {
               Text(
                 product.name,
                 style: AzText.titleL.copyWith(
+                  fontFamily: switch (widget.detailStyle) {
+                    'editorial' => 'DMSerifDisplay',
+                    'poster' => 'Anton',
+                    _ => AzText.titleL.fontFamily,
+                  },
+                  fontSize:
+                      const ['editorial', 'poster'].contains(widget.detailStyle)
+                      ? 30
+                      : null,
                   color: c.textPrimary,
                   fontWeight: FontWeight.w900,
                 ),

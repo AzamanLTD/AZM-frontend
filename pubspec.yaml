@@ -222,6 +222,7 @@ flutter:
     - assets/images/
     - assets/audio/
     - assets/images/food/
+    - assets/studio/fluent-v1/
     - assets/animations/
     - assets/icons/
     - assets/icons/seats/
