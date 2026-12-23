@@ -1,0 +1,236 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/storefront/models/store_presentation.dart';
+import 'package:azaman/storefront/widgets/eat_presentation.dart';
+import 'package:azaman/storefront/widgets/shop_presentation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../goldens/golden_harness.dart';
+
+const presets = [
+  [2, 3, 1, 1, 1, 1, 0, 1, 2],
+  [1, 2, 2, 2, 2, 0, 1, 0, 1],
+  [0, 1, 0, 0, 0, 2, 2, 2, 0],
+  [1, 2, 1, 0, 2, 0, 0, 1, 0],
+  [0, 3, 0, 2, 0, 2, 2, 2, 2],
+];
+Map<String, dynamic> settings(List<int> picks) {
+  final fields = StoreComponents.choices.entries.toList();
+  return {
+    'version': 1,
+    for (int i = 0; i < fields.length; i++)
+      fields[i].key: fields[i].value[picks[i]],
+  };
+}
+
+Future<void> board(
+  WidgetTester t,
+  List<int> picks,
+  List<String> taps, {
+  bool eat = true,
+  double scale = 1,
+}) async {
+  final design = StorePresentation.fromExperience({
+    'presentation': {
+      'version': 1,
+      'template': eat ? 'counter' : 'lookbook',
+      'palette': 'brand',
+      'density': 'airy',
+      'media': 'square',
+      'heading': eat ? 'Fresh off the grill' : 'Off duty',
+      'showDescription': true,
+      'selection': ['p0'],
+    },
+    'components': settings(picks),
+  }, eat ? 'FOOD_BEVERAGE' : 'RETAIL')!;
+  final items = [
+    for (int i = 0; i < 4; i++)
+      BusinessProduct.fromJson({
+        'id': 'p$i',
+        'name': (eat
+            ? ['Pepper burger', 'Rice bowl', 'Citrus cooler', 'Hidden']
+            : ['Crew tee', 'Cotton tee', 'Trousers', 'Hidden'])[i],
+        'businessProfileId': 'shop',
+        'priceGhs': '48.00',
+        'soldOut': i == 2,
+        'isActive': i != 3,
+        'category': eat
+            ? ['Grill', 'Lunch', 'Drinks', 'Other'][i]
+            : ['Tops', 'Basics', 'Bottoms', 'Other'][i],
+        'imageUrls': [
+          eat
+              ? 'art:dish:${['burger', 'rice', 'drink', 'bowl'][i]}'
+              : 'art:goods:fashion:${[1, 2, 4, 5][i]}',
+        ],
+      }),
+  ];
+  void open(BusinessProduct item) => taps.add(item.id);
+  void cart() => taps.add('cart');
+  await t.pumpWidget(
+    ProviderScope(
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          child: Scaffold(
+            body: SingleChildScrollView(
+              child: eat
+                  ? EatPresentation(
+                      presentation: design,
+                      products: items,
+                      brand: Colors.amber,
+                      storeName: 'Palm & Pepper',
+                      branch: 'Osu',
+                      onOpen: open,
+                      onCart: cart,
+                      sections: const {
+                        'p0': 'Grill',
+                        'p1': 'Lunch',
+                        'p2': 'Drinks',
+                      },
+                    )
+                  : ShopPresentation(
+                      presentation: design,
+                      products: items,
+                      brand: Colors.blue,
+                      storeName: 'Forma',
+                      onOpen: open,
+                      onCart: cart,
+                    ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await t.pumpAndSettle();
+}
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  test('Bad components stay local to the override', () {
+    final data = settings(presets.first);
+    expect(StoreComponents.read(data, 'HOSPITALITY'), isNull);
+    for (final key in data.keys) {
+      expect(StoreComponents.read({...data, key: 'unknown'}, 'RETAIL'), isNull);
+    }
+  });
+  for (int i = 0; i < presets.length; i++) {
+    testWidgets('preset $i opens the right item and retains search and cart', (
+      t,
+    ) async {
+      t.view
+        ..physicalSize = const Size(390, 1500)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final taps = <String>[];
+      await board(t, presets[i], taps, eat: i < 3);
+      expect(find.text('Hidden'), findsNothing);
+      expect(find.text('Sold out'), findsOneWidget);
+      await t.tap(find.byKey(const Key('components-banner')));
+      await t.tap(find.byTooltip('Open cart'));
+      await t.tap(find.text(i < 3 ? 'Lunch' : 'Basics'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('component-item-p0')), findsNothing);
+      await t.tap(find.byKey(const Key('component-item-p1')));
+      expect(taps, ['p0', 'cart', 'p1']);
+      await t.tap(find.byTooltip('Search products'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'not listed');
+      await t.pump();
+      expect(find.text('No matching items'), findsOneWidget);
+    });
+    testWidgets('preset $i reflows at double text size', (t) async {
+      t.view
+        ..physicalSize = const Size(320, 700)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await board(t, presets[i], [], eat: i < 3, scale: 2);
+      expect(t.takeException(), isNull);
+    });
+  }
+  final output = Platform.environment['COMPONENT_CAPTURE'];
+  if (output != null) {
+    testWidgets('export Studio samples from storefront widgets', (t) async {
+      t.view
+        ..physicalSize = const Size(390, 1700)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await t.runAsync(() async {
+        await loadGoldenFonts();
+        for (final family in ['DMSerifDisplay', 'Anton']) {
+          final data = File(
+            'assets/fonts/$family-Regular.ttf',
+          ).readAsBytesSync();
+          await (FontLoader(
+            family,
+          )..addFont(Future.value(ByteData.sublistView(data)))).load();
+        }
+        for (final face in ['Stroke', 'Solid']) {
+          final data = File(
+            'test/goldens/fonts/hugeicons-${face.toLowerCase()}.ttf',
+          ).readAsBytesSync();
+          await (FontLoader(
+            'packages/hugeicons_pro/HugeIcons$face',
+          )..addFont(Future.value(ByteData.sublistView(data)))).load();
+        }
+      });
+      Future<void> save(String name, Rect rect, double ratio) async {
+        await t.runAsync(() async {
+          final img =
+              await (t.binding.renderViews.first.debugLayer! as OffsetLayer)
+                  .toImage(rect, pixelRatio: ratio);
+          final file = File('$output/$name.png');
+          await file.parent.create(recursive: true);
+          await file.writeAsBytes(
+            (await img.toByteData(
+              format: ui.ImageByteFormat.png,
+            ))!.buffer.asUint8List(),
+          );
+          img.dispose();
+        });
+      }
+
+      Rect box(String key) => t.getRect(find.byKey(Key('components-$key')));
+      for (int i = 0; i < 5; i++) {
+        await board(t, presets[i], [], eat: i < 3);
+        await save(
+          'preset$i',
+          Rect.fromLTWH(0, 0, 390, box('cards').bottom),
+          1,
+        );
+      }
+      for (int i = 0; i < 3; i++) {
+        await board(t, [i, i + 1, i, 0, i, i, i, i, i], []);
+        for (final pair in [
+          ('h', 'header'),
+          ('b', 'banner'),
+          ('c', 'categories'),
+          ('t', 'title'),
+          ('p', 'cards'),
+        ]) {
+          final r = box(pair.$2);
+          await save(
+            '${pair.$1}$i',
+            pair.$1 == 'p' ? Rect.fromLTWH(0, r.top, 390, 168) : r,
+            .6,
+          );
+        }
+        final h = box('header');
+        await save('i$i', Rect.fromLTWH(332, h.top + 8, 48, 48), 1.5);
+        await board(t, [0, 0, 0, 0, 0, 0, 0, 1, i], []);
+        final first = t.getRect(find.byKey(const Key('component-item-p0')));
+        await save(
+          'a$i',
+          Rect.fromLTWH(first.left, first.bottom - 43, first.width, 43),
+          1,
+        );
+      }
+    });
+  }
+}

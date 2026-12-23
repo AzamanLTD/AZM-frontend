@@ -37,6 +37,7 @@ import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
 import '../models/store_presentation.dart';
+import 'component_store.dart';
 
 class EatPresentation extends StatefulWidget {
   const EatPresentation({
@@ -46,7 +47,11 @@ class EatPresentation extends StatefulWidget {
     required this.onOpen,
     required this.brand,
     required this.storeName,
+    this.branch,
+    this.componentBrand,
+    this.onCart,
     this.actionFor,
+    this.ordering,
     this.unavailable = const {},
     this.sections = const {},
   });
@@ -56,11 +61,15 @@ class EatPresentation extends StatefulWidget {
   /// The restaurant's live dishes, in menu order.
   final List<BusinessProduct> products;
   final ValueChanged<BusinessProduct> onOpen;
+  final Widget? ordering;
   final Widget Function(BusinessProduct)? actionFor;
 
   /// The restaurant's colour, used when the published palette is `brand`.
   final Color brand;
   final String storeName;
+  final String? branch;
+  final Color? componentBrand;
+  final VoidCallback? onCart;
 
   /// Why a dish cannot be ordered right now ("From 16:00"), by product id.
   final Map<String, String> unavailable;
@@ -153,6 +162,22 @@ class _EatPresentationState extends State<EatPresentation> {
         widget.products.where((p) => p.isActive),
         (p) => p.id,
       );
+      if (_p.components != null && dishes.isNotEmpty) {
+        return ComponentStore(
+          componentBrand: widget.componentBrand,
+          design: _p,
+          products: dishes,
+          name: widget.storeName,
+          branch: widget.branch,
+          onCart: widget.onCart,
+          category: _knownSectionOf,
+          onOpen: widget.onOpen,
+          eat: true,
+          unavailable: widget.unavailable,
+          actionFor: widget.actionFor,
+          ordering: widget.ordering,
+        );
+      }
       final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
       final kit = _Kit(
         styling: _p.styling,
