@@ -51,6 +51,7 @@ Future<SendRecipient?> showRecipientSelectorSheet(
   SendRecipient? currentRecipient,
   RecipientDiscoveryService? discovery,
   bool openScannerOnShow = false,
+  bool requesting = false,
 }) {
   return showModalBottomSheet<SendRecipient>(
     context: context,
@@ -60,6 +61,7 @@ Future<SendRecipient?> showRecipientSelectorSheet(
     enableDrag: true,
     builder: (_) => _RecipientSelectorSheet(
       currentRecipient: currentRecipient,
+      requesting: requesting,
       discovery: discovery,
       openScannerOnShow: openScannerOnShow,
     ),
@@ -91,6 +93,7 @@ Future<List<SendRecipient>?> showMultiRecipientSheet(
 class _RecipientSelectorSheet extends ConsumerStatefulWidget {
   const _RecipientSelectorSheet({
     this.currentRecipient,
+    this.requesting = false,
     this.discovery,
     this.openScannerOnShow = false,
     this.multi = false,
@@ -99,6 +102,7 @@ class _RecipientSelectorSheet extends ConsumerStatefulWidget {
 
   final bool multi;
   final List<SendRecipient> initialSelection;
+  final bool requesting;
   final SendRecipient? currentRecipient;
   final RecipientDiscoveryService? discovery;
   final bool openScannerOnShow;
@@ -282,7 +286,8 @@ class _RecipientSelectorSheetState
     // Favourites first everywhere: the rail, and the head of Everyone.
     final favouriteFriends = [
       for (final f in _friends)
-        if (f.canReceive && favourites.contains((f.username ?? '').toLowerCase()))
+        if (f.canReceive &&
+            favourites.contains((f.username ?? '').toLowerCase()))
           f,
     ];
     final recentFriends = [
@@ -327,7 +332,7 @@ class _RecipientSelectorSheetState
                   children: [
                     Expanded(
                       child: Text(
-                        'Choose recipient',
+                        widget.requesting ? 'Request from' : 'Choose recipient',
                         key: const ValueKey('send-selector-title'),
                         style: AzText.title.copyWith(color: colors.textPrimary),
                       ),
@@ -770,7 +775,9 @@ class _RecipientRow extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(left: 8),
                   child: Icon(
-                    selected! ? HugeIconsSolid.checkmarkCircle02 : HugeIconsStroke.circle,
+                    selected!
+                        ? HugeIconsSolid.checkmarkCircle02
+                        : HugeIconsStroke.circle,
                     size: 24,
                     color: selected! ? colors.textPrimary : colors.textTertiary,
                   ),

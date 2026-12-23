@@ -54,16 +54,12 @@ class _PaymentForm extends StatefulWidget {
   const _PaymentForm({
     required this.api,
     required this.mode,
-    this.friendshipId,
-    this.friendName,
     this.method,
     this.record,
   });
 
   final ExternalPaymentsApi api;
   final String mode;
-  final String? friendshipId;
-  final String? friendName;
   final ReceivingMethod? method;
   final ExternalPayment? record;
 
@@ -85,28 +81,16 @@ class _PaymentFormState extends State<_PaymentForm> {
     text: widget.method?.accountNumber,
   );
   late String _channel = widget.method?.channel == 'BANK' ? 'BANK' : 'MOMO';
-  late String? _friendshipId = widget.friendshipId;
-  Future<List<SendRecipient>>? _friends;
   String _reason = 'NOT_RECEIVED';
-  final _requestIds = <(String, String, String), String>{};
   Uint8List? _receipt;
   DateTime? _paidAt;
   String? _receiptError;
   String? _error;
-  bool _methodRequired = false;
   bool _busy = false;
   bool _picking = false;
+  bool _checkedAccount = false;
 
-  bool get _compose => widget.mode == 'SEND' || widget.mode == 'REQUEST';
   bool get _differentAmount => _reason == 'LESS' || _reason == 'MORE';
-
-  @override
-  void initState() {
-    super.initState();
-    if (_compose && widget.friendshipId == null) {
-      _friends = widget.api.friends();
-    }
-  }
 
   @override
   void dispose() {
@@ -240,7 +224,6 @@ class _PaymentFormState extends State<_PaymentForm> {
   Future<void> _submit() async {
     if (_busy || _picking || !_form.currentState!.validate()) return;
     final mode = widget.mode;
-    if (_compose && _friendshipId == null) return;
     if (mode == 'PROOF' &&
         (_receipt == null ||
             _paidAt == null ||
@@ -252,10 +235,16 @@ class _PaymentFormState extends State<_PaymentForm> {
       );
       return;
     }
+    if (mode == 'CONFIRM' && !_checkedAccount) {
+      setState(
+        () => _error =
+            'Check your account, then tick the box to say the money arrived.',
+      );
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
-      _methodRequired = false;
     });
 
     final amount = _normalizeAmount(_amount.text);
@@ -283,7 +272,11 @@ class _PaymentFormState extends State<_PaymentForm> {
             paidAt: _paidAt!,
           );
         case 'CONFIRM':
-          result = await widget.api.confirm(record!, amount!);
+          result = await widget.api.confirm(
+            record!,
+            amount!,
+            checkedExternally: _checkedAccount,
+          );
         case 'DISPUTE':
           result = await widget.api.dispute(
             record!,
@@ -292,34 +285,23 @@ class _PaymentFormState extends State<_PaymentForm> {
             note: description,
           );
         default:
-          final friend = _friendshipId!;
-          final id = _requestIds.putIfAbsent((
-            friend,
-            amount!,
-            description,
-          ), () => const Uuid().v4());
-          result = await widget.api.create(
-            friendshipId: friend,
-            kind: mode,
-            amount: amount,
-            description: description,
-            clientRequestId: id,
-          );
+          throw StateError('Unknown payment form: $mode');
       }
       if (mounted) Navigator.of(context).pop(result);
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _methodRequired =
-            error is ApiException && error.code == 'METHOD_REQUIRED';
-        _error = _methodRequired && mode == 'REQUEST'
-            ? 'Add your receiving details before requesting a payment.'
-            : _paymentError(error, 'save your changes');
+        _error = _paymentError(error, 'save your changes');
         if (record != null &&
             error is ApiException &&
             error.statusCode == 409) {
           _error =
               'This record may have changed. Go back to see the latest status.';
+        } else if (record != null &&
+            (error is! ApiException || error.statusCode >= 500)) {
+          // The server may have saved it before the answer was lost.
+          _error =
+              'We could not confirm this was saved. Go back and check the status before trying again.';
         }
         _busy = false;
       });
@@ -422,41 +404,6 @@ class _PaymentFormState extends State<_PaymentForm> {
           },
   );
 
-  Widget _friendPicker() {
-    if (_friends == null) return Text('Friend · ${widget.friendName ?? '—'}');
-    return FutureBuilder(
-      future: _friends,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snapshot.hasError) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _PaymentError(_paymentError(snapshot.error!, 'load friends')),
-              TextButton(
-                onPressed: () =>
-                    setState(() => _friends = widget.api.friends()),
-                child: const Text('Retry'),
-              ),
-            ],
-          );
-        }
-        final friends = snapshot.requireData;
-        if (friends.isEmpty) {
-          return const Text('Add a friend before creating a payment record.');
-        }
-        return _choice(
-          'Friend',
-          {for (final friend in friends) friend.friendshipId!: friend.name},
-          _friendshipId,
-          (value) => _friendshipId = value,
-        );
-      },
-    );
-  }
-
   (String, String, String) get _copy => switch (widget.mode) {
     'METHOD' => (
       'Receiving details',
@@ -480,16 +427,7 @@ class _PaymentFormState extends State<_PaymentForm> {
       'Check your own MoMo or bank account before submitting your review.',
       'Submit dispute',
     ),
-    'REQUEST' => (
-      'Request a payment',
-      'Your friend can use your receiving details to pay through their provider.',
-      'Create payment request',
-    ),
-    _ => (
-      'Record a payment',
-      'Create a record, then use the recipient’s receiving details to pay through your provider.',
-      'Create payment record',
-    ),
+    _ => throw StateError('Unknown payment form: ${widget.mode}'),
   };
 
   @override
@@ -507,11 +445,6 @@ class _PaymentFormState extends State<_PaymentForm> {
         lower: (context, tone) => Form(
           key: _form,
           child: _paymentContent([
-            if (_compose) ...[
-              _friendPicker(),
-              _amountField('Amount'),
-              _text('Description', _description, maxLines: 2),
-            ],
             if (mode == 'METHOD') ...[
               _choice(
                 'Receiving method',
@@ -536,7 +469,20 @@ class _PaymentFormState extends State<_PaymentForm> {
                 ),
             ],
             if (mode == 'PROOF') ...[
+              _detailLine('Record amount', _cedis(widget.record!.amount)),
               _amountField('Amount paid'),
+              ValueListenableBuilder(
+                valueListenable: _amount,
+                builder: (context, value, _) {
+                  final paid = _normalizeAmount(value.text);
+                  if (paid == null || paid == widget.record!.amount) {
+                    return const SizedBox.shrink();
+                  }
+                  return const Text(
+                    'This differs from the record amount. The recipient can report the difference but cannot confirm the payment.',
+                  );
+                },
+              ),
               _text('Sender name', _sender),
               _text('Transaction reference', _reference),
               _pickerButton(
@@ -603,20 +549,28 @@ class _PaymentFormState extends State<_PaymentForm> {
                 action: TextInputAction.done,
                 onSubmitted: (_) => FocusScope.of(context).unfocus(),
               ),
-            if (_error != null) _PaymentError(_error!),
-            if (_methodRequired && mode == 'REQUEST')
-              OutlinedButton(
-                onPressed: () => _openPaymentPage<ReceivingMethod>(
-                  context,
-                  _ReceivingDetails(api: widget.api),
+            if (mode == 'CONFIRM')
+              CheckboxListTile(
+                value: _checkedAccount,
+                onChanged: _busy
+                    ? null
+                    : (value) =>
+                          setState(() => _checkedAccount = value ?? false),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                activeColor: tone.lower.textPrimary,
+                checkColor: tone.lowerCard,
+                side: BorderSide(color: tone.lower.textPrimary, width: 2),
+                title: Text(
+                  widget.api.shop
+                      ? 'I checked the store account and this money arrived.'
+                      : 'I checked my account and this money arrived.',
+                  style: TextStyle(color: tone.lower.textPrimary),
                 ),
-                child: const Text('Add receiving details'),
               ),
+            if (_error != null) _PaymentError(_error!),
             FilledButton(
-              onPressed:
-                  _busy || _picking || (_compose && _friendshipId == null)
-                  ? null
-                  : _submit,
+              onPressed: _busy || _picking ? null : _submit,
               child: Text(_busy ? 'Submitting…' : submit),
             ),
           ]),

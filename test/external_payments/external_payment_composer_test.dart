@@ -1,0 +1,345 @@
+// Send and Request choose a person and an amount, then show the number the
+// money goes to. Records lists every transaction the server returns.
+import 'dart:convert';
+
+import 'package:azaman/external_payments/external_payments_api.dart';
+import 'package:azaman/external_payments/external_payments_screen.dart';
+import 'package:azaman/providers/transaction_history_provider.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'external_payments_api_test.dart' show paymentRecord, response;
+import 'external_payments_screen_test.dart' show key, note, tap;
+
+const momo = {
+  'channel': 'MOMO',
+  'provider': 'Provider',
+  'accountName': 'Ama Mensah',
+  'accountNumber': '0240000001',
+};
+
+const friends = {
+  'friends': [
+    {
+      'friendshipId': 'friend-1',
+      'friend': {'id': 101, 'username': 'ama', 'fullName': 'Ama Mensah'},
+    },
+    {
+      'friendshipId': 'friend-2',
+      'friend': {'id': 102, 'username': 'kojo', 'fullName': 'Kojo Annan'},
+    },
+  ],
+};
+
+PaymentJson page(String list, List<Object> rows, [String? next]) => {
+  'success': true,
+  list: rows,
+  'nextCursor': next,
+};
+
+PaymentJson payment(String id, String at, {String description = 'Lunch'}) => {
+  ...paymentRecord(),
+  'id': id,
+  'description': description,
+  'createdAt': at,
+};
+
+PaymentJson ledger(
+  String id,
+  String at, {
+  Object? amountGhs,
+  PaymentJson? metadata,
+  String status = 'COMPLETED',
+}) => {
+  'id': id,
+  'type': 'DEPOSIT_FIAT',
+  'amountUsdc': 0,
+  'feeUsdc': 0,
+  'amountGhs': amountGhs,
+  'metadata': metadata,
+  'status': status,
+  'createdAt': at,
+};
+
+Future<void> open(
+  WidgetTester tester,
+  Future<http.Response> Function(http.Request request) answer, {
+  String? kind,
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = const Size(390, 844);
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      child: MaterialApp(
+        home: ExternalPaymentsScreen(
+          initialKind: kind,
+          api: ExternalPaymentsApi(
+            client: ApiClient(client: MockClient(answer)),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+String shownNumber(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const ValueKey('payment-number'))).data!;
+
+void main() {
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({'auth_token': 'test-token'});
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('Send picks a friend and amount, then shows their number', (
+    tester,
+  ) async {
+    final posts = <PaymentJson>[];
+    final record = {...paymentRecord(), 'destination': momo};
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await open(tester, (request) async {
+      if (request.method == 'POST') {
+        posts.add(jsonDecode(request.body) as PaymentJson);
+        return response({'success': true, 'record': record});
+      }
+      return switch (request.url.path) {
+        '/api/friends' => response(friends),
+        '/api/finance/transactions' => response(page('transactions', [])),
+        '/api/external-payments/record-1' => response({
+          'success': true,
+          'record': record,
+        }),
+        _ => response(page('records', [])),
+      };
+    }, kind: 'SEND');
+
+    // An amount without a person cannot go on.
+    await key(tester, '1');
+    await key(tester, '2');
+    await tap(tester, 'Continue');
+    expect(find.byKey(const ValueKey('payment-number')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('send-recent-ama')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ama Mensah'), findsOneWidget);
+    await note(tester, 'Lunch');
+    await tap(tester, 'Continue');
+
+    // Nothing is created, and no number is claimed, before the member says so.
+    expect(posts, isEmpty);
+    expect(shownNumber(tester), '—');
+
+    // Going back keeps what was chosen.
+    await tester.tap(find.byKey(const ValueKey('composer-back')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ama Mensah'), findsOneWidget);
+    expect(find.text('Lunch'), findsOneWidget);
+    await tap(tester, 'Continue');
+
+    await tap(tester, 'Create payment record');
+    expect(posts.single, containsPair('friendshipId', 'friend-1'));
+    expect(posts.single, containsPair('kind', 'SEND'));
+    expect(posts.single, containsPair('amount', '12.00'));
+    expect(shownNumber(tester), '0240000001');
+    await tap(tester, 'Copy number');
+    expect(copied, '0240000001');
+    expect(find.text('Copied'), findsOneWidget);
+
+    await tap(tester, 'Continue to receipt');
+    expect(find.text('Waiting for receipt'), findsOneWidget);
+    expect(posts, hasLength(1));
+  });
+
+  testWidgets('Request shows the number the member is paid on first', (
+    tester,
+  ) async {
+    final posts = <PaymentJson>[];
+    PaymentJson? method;
+    final record = {...paymentRecord(role: 'RECIPIENT'), 'kind': 'REQUEST'};
+    await open(tester, (request) async {
+      if (request.method == 'POST') {
+        posts.add(jsonDecode(request.body) as PaymentJson);
+        return response({'success': true, 'record': record});
+      }
+      if (request.method == 'PUT') {
+        method = jsonDecode(request.body) as PaymentJson;
+      }
+      return switch (request.url.path) {
+        '/api/friends' => response(friends),
+        '/api/external-payments/method' => response({
+          'success': true,
+          'method': method,
+        }),
+        '/api/finance/transactions' => response(page('transactions', [])),
+        '/api/external-payments/record-1' => response({
+          'success': true,
+          'record': record,
+        }),
+        _ => response(page('records', [])),
+      };
+    }, kind: 'REQUEST');
+
+    expect(find.text('Request from'), findsOneWidget);
+    expect(find.bySemanticsLabel('Request from Kojo Annan'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('send-recent-kojo')));
+    await tester.pumpAndSettle();
+    await key(tester, '5');
+    await note(tester, 'Fuel');
+    await tap(tester, 'Continue');
+    expect(shownNumber(tester), '—');
+    expect(find.text('Create payment request'), findsNothing);
+
+    await tap(tester, 'Add receiving details');
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Provider');
+    await tester.enterText(fields.at(1), 'Ama Mensah');
+    await tester.enterText(fields.at(2), '0240000001');
+    await tap(tester, 'Save receiving details');
+
+    expect(shownNumber(tester), '0240000001');
+    expect(posts, isEmpty);
+    await tap(tester, 'Create payment request');
+    expect(posts.single, containsPair('friendshipId', 'friend-2'));
+    expect(posts.single, containsPair('kind', 'REQUEST'));
+    expect(posts.single, containsPair('amount', '5.00'));
+    expect(find.text('Waiting for receipt'), findsOneWidget);
+  });
+
+  testWidgets('Records merges both lists and pages through all of them', (
+    tester,
+  ) async {
+    await open(tester, (request) async {
+      if (request.url.path.endsWith('/shop/records')) {
+        return response(
+          page('records', [
+            {
+              ...payment(
+                'order1',
+                '2026-01-09T17:00:00Z',
+                description: 'Order #1',
+              ),
+              'kind': 'SHOP',
+              'role': 'PAYER',
+            },
+          ]),
+        );
+      }
+      final cursor = request.url.queryParameters['cursor'];
+      if (request.url.path == '/api/finance/transactions') {
+        return response(
+          cursor == null
+              ? page('transactions', [
+                  ledger('t-3', '2026-01-09T12:00:00Z', amountGhs: 30),
+                  ledger('t-2', '2026-01-03T12:00:00Z', amountGhs: 20),
+                ], 't-2')
+              : page('transactions', [
+                  ledger('t-1', '2026-01-01T12:00:00Z', status: 'PENDING'),
+                ]),
+        );
+      }
+      return response(
+        cursor == null
+            ? page('records', [
+                payment('r-3', '2026-01-10T12:00:00Z', description: 'Newest'),
+                payment('r-2', '2026-01-08T12:00:00Z', description: 'Middle'),
+              ], '2')
+            : page('records', [
+                payment('r-1', '2026-01-02T12:00:00Z', description: 'Oldest'),
+              ]),
+      );
+    });
+
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top('Newest'), lessThan(top('Order #1')));
+    expect(top('Order #1'), lessThan(top('GH₵ 30.00')));
+    expect(top('GH₵ 30.00'), lessThan(top('Middle')));
+
+    // Scrolling near the end loads by itself; the button covers short lists.
+    final more = find.text('Load more');
+    for (var i = 0; i < 4 && more.evaluate().isNotEmpty; i++) {
+      await tester.ensureVisible(more);
+      await tester.pumpAndSettle();
+      if (more.evaluate().isEmpty) break;
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+    }
+    expect(more, findsNothing);
+    for (final text in ['Newest', 'GH₵ 30.00', 'Middle', 'GH₵ 20.00']) {
+      expect(find.text(text), findsOneWidget);
+    }
+    expect(top('GH₵ 20.00'), lessThan(top('Oldest')));
+    // The last entry carries no cedi figure and is still pending.
+    expect(find.text('—'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+    expect(top('Oldest'), lessThan(top('—')));
+  });
+
+  testWidgets('one list failing keeps the other and offers a retry', (
+    tester,
+  ) async {
+    var broken = true;
+    await open(tester, (request) async {
+      if (request.url.path == '/api/finance/transactions') {
+        return broken
+            ? response({'success': false, 'message': 'Ledger is down'}, 400)
+            : response(
+                page('transactions', [
+                  ledger('t-1', '2026-01-01T12:00:00Z', amountGhs: 30),
+                ]),
+              );
+      }
+      return response(
+        page('records', [payment('r-1', '2026-01-02T12:00:00Z')]),
+      );
+    });
+    expect(find.text('Lunch'), findsOneWidget);
+    expect(find.text('Ledger is down'), findsOneWidget);
+    broken = false;
+    await tap(tester, 'Retry');
+    expect(find.text('Lunch'), findsOneWidget);
+    expect(find.text('GH₵ 30.00'), findsOneWidget);
+    expect(find.text('Ledger is down'), findsNothing);
+  });
+
+  test('ledger entries accept cedi figures as numbers or strings', () {
+    TransactionRecord read(Object? column, [PaymentJson? metadata]) =>
+        TransactionRecord.fromJson(
+          ledger(
+            't-1',
+            '2026-01-01T12:00:00Z',
+            amountGhs: column,
+            metadata: metadata,
+          ),
+        );
+    expect(read(12.5).amountGhs, 12.5);
+    expect(read('12.50').amountGhs, 12.5);
+    expect(read('-12.50').isOutbound, isTrue);
+    expect(read('-12.50', {'direction': 'in'}).isOutbound, isFalse);
+    expect(read(null, {'amountGhs': '48.00'}).amountGhs, 48);
+    expect(read(null).amountGhs, 0);
+  });
+}
