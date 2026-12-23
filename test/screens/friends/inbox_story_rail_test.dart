@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 
+import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/screens/friends/friends_hub_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/inbox/inbox_action_pills.dart';
 import 'package:azaman/widgets/stories/story_rail_compact.dart';
 import 'package:azaman/widgets/stories/story_rail_slot.dart';
 import 'package:azaman/widgets/stories/story_rail_strip.dart';
@@ -32,6 +36,9 @@ class _FakeFriends extends FriendProvider {
     isLoading = false;
   }
 
+  final searches = <String>[];
+  @override
+  Future<void> searchUsers(String query) async => searches.add(query);
   @override
   Future<void> refreshAll() async {}
   @override
@@ -87,6 +94,24 @@ List<GroupSummary> _groups() => [
   ),
 ];
 
+/// One conversation in Work and in Marketplace.
+class _FakeApi extends ApiClient {
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async => http.Response(
+    '{"success":true,"canChat":true,"unreadCount":0,"conversations":[{'
+    '"businessId":"b","businessName":"Bay Hotel","unreadCount":0,'
+    '"member":{"id":"p","name":"Jo","role":"Desk",'
+    '"azamanId":"AZM-123456789"},'
+    '"lastMessage":{"id":"m","text":"Bring towels"},'
+    '"lastMessagePreview":"Reception","canReply":true}]}',
+    200,
+  );
+}
+
 /// Pumps the hub. With [settle] false only ONE frame is painted, so the
 /// caller can pin the FIRST-frame geometry (UX C: open by default, no
 /// initial-position jump).
@@ -97,22 +122,29 @@ Future<ScrollController> _pump(
   bool settle = true,
   Size size = const Size(360, 720),
   double textScale = 1.0,
+  bool viewMedia = false,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        apiClientProvider.overrideWithValue(_FakeApi()),
+        shopReplyEventsProvider.overrideWithValue(const Stream.empty()),
         friendProvider.overrideWith((ref) => _FakeFriends(ref, friends)),
         storyFeedProvider.overrideWith((ref) => _FakeFeed(_stories())),
         groupListProvider.overrideWith(() => _FakeGroups(_groups())),
       ],
-      child: MediaQuery(
-        data: MediaQueryData(
-          size: size,
-          textScaler: TextScaler.linear(textScale),
-          disableAnimations: reducedMotion,
-        ),
-        child: const MaterialApp(home: FriendsHubScreen()),
-      ),
+      // With [viewMedia] the app reads the test view itself, keyboard
+      // included.
+      child: viewMedia
+          ? const MaterialApp(home: FriendsHubScreen())
+          : MediaQuery(
+              data: MediaQueryData(
+                size: size,
+                textScaler: TextScaler.linear(textScale),
+                disableAnimations: reducedMotion,
+              ),
+              child: const MaterialApp(home: FriendsHubScreen()),
+            ),
     ),
   );
   if (settle) await tester.pumpAndSettle();
@@ -124,7 +156,201 @@ Future<ScrollController> _pump(
 
 final _scroll = find.byKey(const ValueKey('inbox_scroll'));
 
+/// Where every part of the top of the page sits, bar the channel buttons.
+List<Rect> _top(WidgetTester tester) => [
+  tester.getRect(find.byKey(const ValueKey('inbox_title'))),
+  tester.getRect(find.byKey(const ValueKey('inbox_story_rail_compact'))),
+  tester.getRect(find.byType(StoryRailSlot)),
+  tester.getRect(find.byType(InboxActionPills)),
+  tester.getRect(find.byKey(const ValueKey('inbox_search_button'))),
+];
+
 void main() {
+  testWidgets('only the rows change between Personal, Work and Marketplace', (
+    tester,
+  ) async {
+    final c = await _pump(tester);
+    final rail = tester.element(find.byType(StoryRailStrip));
+    final pills = tester.state(find.byType(InboxActionPills));
+
+    Future<void> visitAll(double offset) async {
+      final top = _top(tester);
+      for (final (index, row) in [
+        (1, 'Jo'),
+        (2, 'Bay Hotel'),
+        (0, 'Market Mamas'),
+      ]) {
+        await tester.tap(find.byKey(ValueKey('channel-$index')));
+        await tester.pumpAndSettle();
+        expect(find.text(row), findsOneWidget);
+        expect(find.text('Market Mamas').evaluate().length, index == 0 ? 1 : 0);
+        expect(_top(tester), top);
+        expect(c.offset, closeTo(offset, 0.5));
+        expect(tester.element(find.byType(StoryRailStrip)), same(rail));
+        expect(tester.state(find.byType(InboxActionPills)), same(pills));
+      }
+    }
+
+    await visitAll(-StoryRailMetrics.height);
+
+    // The rail closes from the Work rows as it does from the Personal ones,
+    // and stays closed in the others.
+    await tester.tap(find.byKey(const ValueKey('channel-1')));
+    await tester.pumpAndSettle();
+    await tester.drag(_scroll, const Offset(0, -150));
+    await tester.pumpAndSettle();
+    expect(c.offset, 0);
+    expect(tester.getSize(find.byType(StoryRailSlot)).height, 0);
+    await visitAll(0);
+  });
+
+  testWidgets('the active channel hugs its name; the others sit right', (
+    tester,
+  ) async {
+    await _pump(tester);
+    final page = tester.getSize(find.byType(FriendsHubScreen)).width;
+    Rect button(int n) => tester.getRect(find.byKey(ValueKey('channel-$n')));
+    for (final (active, others) in [
+      (1, [0, 2]),
+      (2, [0, 1]),
+      (0, [1, 2]),
+    ]) {
+      await tester.tap(find.byKey(ValueKey('channel-$active')));
+      await tester.pumpAndSettle();
+      final name = tester.getRect(
+        find.text(['Personal', 'Work', 'Marketplace'][active]),
+      );
+      expect(button(active).left, 18);
+      expect(button(active).right - name.right, closeTo(16, 1));
+      expect(button(others.last).right, closeTo(page - 18, 0.5));
+      expect(button(others.first).right, lessThan(button(others.last).left));
+      expect(button(others.first).left, greaterThan(page / 2));
+    }
+  });
+
+  testWidgets('Work and Marketplace search the rows already loaded', (
+    tester,
+  ) async {
+    await _pump(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(FriendsHubScreen)),
+    );
+    final friends = container.read(friendProvider) as _FakeFriends;
+    for (final (index, row) in [(1, 'Jo'), (2, 'Bay Hotel')]) {
+      await tester.tap(find.byKey(ValueKey('channel-$index')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('inbox_search_button')));
+      await tester.pumpAndSettle();
+      expect(find.text(row), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'nobody');
+      await tester.pumpAndSettle();
+      expect(find.text(row), findsNothing);
+      await tester.enterText(find.byType(TextField), 'bay');
+      await tester.pumpAndSettle();
+      expect(find.text(row), findsOneWidget);
+      expect(friends.searches, isEmpty, reason: 'nothing is asked for');
+
+      // Another channel is outside the field: search closes and clears.
+      await tester.tap(find.byKey(const ValueKey('channel-0')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Market Mamas'), findsOneWidget);
+    }
+
+    await tester.tap(find.byKey(const ValueKey('inbox_search_button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'ama');
+    await tester.pumpAndSettle();
+    expect(friends.searches, ['ama'], reason: 'Personal still finds people');
+  });
+
+  testWidgets('the keyboard moves neither the header nor the rail', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final c = await _pump(tester, viewMedia: true);
+    Rect slot() => tester.getRect(find.byType(StoryRailSlot));
+    Rect channel() => tester.getRect(find.byKey(const ValueKey('channel-0')));
+    final (slotAtRest, channelAtRest) = (slot(), channel());
+
+    await tester.tap(find.byKey(const ValueKey('inbox_search_button')));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(slot(), slotAtRest);
+    expect(channel(), channelAtRest);
+    expect(c.offset, closeTo(-StoryRailMetrics.height, 0.5));
+    final clearance = tester.widget<SliverPadding>(
+      find.byKey(
+        const ValueKey('inbox_nav_clearance_sliver'),
+        skipOffstage: false,
+      ),
+    );
+    expect((clearance.padding as EdgeInsets).bottom, greaterThan(320));
+  });
+
+  testWidgets('the selected category leads the row with two icon choices', (
+    tester,
+  ) async {
+    await _pump(tester);
+    for (final index in [1, 2, 0]) {
+      Finder button(int n) => find.byKey(ValueKey('channel-$n'));
+      await tester.tap(button(index));
+      await tester.pump();
+      expect(
+        find.text(['Personal', 'Work', 'Marketplace'][index]),
+        findsOneWidget,
+      );
+      for (final other in [0, 1, 2].where((n) => n != index)) {
+        expect(
+          tester.getTopLeft(button(other)).dx,
+          greaterThan(tester.getTopLeft(button(index)).dx),
+        );
+        expect(tester.getSize(button(other)).height, greaterThanOrEqualTo(48));
+      }
+    }
+    await tester.pumpAndSettle();
+  });
+  testWidgets(
+    'search expands in the action row and closes outside or on back',
+    (tester) async {
+      final c = await _pump(tester);
+      final top = _top(tester);
+      final pills = tester.state(find.byType(InboxActionPills));
+      final button = find.byKey(const ValueKey('inbox_search_button'));
+      expect(tester.getSize(button), const Size(48, 48));
+      for (final back in [false, true]) {
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        expect(find.byType(TextField), findsOneWidget);
+        // It grows in its own slot; the rail, the channels and the chats stay.
+        final field = tester.getRect(
+          find.byKey(const ValueKey('inbox_search_field')),
+        );
+        expect(field.topLeft, top.last.topLeft);
+        expect(field.height, top.last.height);
+        expect(field.width, greaterThan(top.last.width));
+        expect(tester.getRect(find.byType(StoryRailSlot)), top[2]);
+        expect(c.offset, closeTo(-StoryRailMetrics.height, 0.5));
+        expect(find.text('Personal'), findsOneWidget);
+        expect(find.text('Market Mamas'), findsOneWidget);
+        if (back) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tapAt(const Offset(12, 220));
+        }
+        await tester.pumpAndSettle();
+        expect(find.byType(TextField), findsNothing);
+        expect(find.text('Personal'), findsOneWidget);
+        expect(_top(tester), top);
+        expect(tester.state(find.byType(InboxActionPills)), same(pills));
+      }
+    },
+  );
+
   // M2: the open row is the row directly under the collapsed stories' place
   // (the title row), at every phone size and at large text; the search field
   // is pushed below it, and closing the row brings the search field back up
@@ -140,7 +366,8 @@ void main() {
     ) async {
       final ctrl = await _pump(tester, size: c.$2, textScale: c.$3);
       Rect slot() => tester.getRect(find.byType(StoryRailSlot));
-      Rect field() => tester.getRect(find.byType(TextField));
+      Rect field() =>
+          tester.getRect(find.byKey(const ValueKey('inbox_search_button')));
       final titleRow = tester.getRect(
         find.byKey(const ValueKey('inbox_story_rail_compact')),
       );
@@ -192,7 +419,7 @@ void main() {
       expect(rail.top, closeTo(slot.top, 0.5));
       expect(rail.height, closeTo(StoryRailMetrics.height, 1.0));
       expect(
-        tester.getRect(find.byType(TextField)).top,
+        tester.getRect(find.byKey(const ValueKey('inbox_search_button'))).top,
         greaterThanOrEqualTo(rail.bottom - 1),
         reason: 'the search field is pushed below the open rail',
       );

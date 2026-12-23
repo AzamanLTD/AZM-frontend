@@ -125,7 +125,8 @@ void main() {
       () => apiClient,
       () => MockClient((request) async {
         if (request.url.path.contains('/auth/me/')) return _profile(request);
-        if (request.url.path.endsWith('/friends') ||
+        if (request.url.path.endsWith('/friends/search') ||
+            request.url.path.endsWith('/friends') ||
             request.url.path.contains('/group-chats')) {
           return _onListRequest(request);
         }
@@ -301,6 +302,51 @@ void main() {
   });
 
   group('friend list', () {
+    test(
+      'older replies cannot overwrite a new search or reopen a closed one',
+      () async {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        await container.read(authProvider).setSessionFromLogin(_user('u1'));
+        final provider = container.read(friendProvider);
+        for (final close in [false, true]) {
+          final dispatched = Completer<void>();
+          final late = Completer<http.Response>();
+          _onListRequest = (request) async {
+            if (request.url.queryParameters['q'] == 'la') {
+              dispatched.complete();
+              return late.future;
+            }
+            return _json({
+              'users': [
+                {'username': 'Lamar'},
+              ],
+            });
+          };
+          final first = provider.searchUsers('la');
+          await dispatched.future.timeout(const Duration(seconds: 3));
+          if (close) {
+            provider.clearSearch();
+          } else {
+            await provider.searchUsers('lamar');
+          }
+          late.complete(
+            _json({
+              'users': [
+                {'username': 'Older'},
+              ],
+            }),
+          );
+          await first;
+          expect(provider.isSearchingUsers, isFalse);
+          expect(
+            provider.searchResults.map((e) => e['username']),
+            close ? isEmpty : equals(['Lamar']),
+          );
+        }
+      },
+    );
+
     test('sign-out empties it, and the next member starts empty', () async {
       final container = ProviderContainer();
       addTearDown(container.dispose);

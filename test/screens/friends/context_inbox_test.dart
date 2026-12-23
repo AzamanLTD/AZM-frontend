@@ -111,12 +111,16 @@ Future<_Api> _open(WidgetTester t, Widget child, {bool allowed = true}) async {
   return api;
 }
 
+Widget _inbox({required bool work, String query = ''}) => CustomScrollView(
+  slivers: [ContextInbox(work: work, query: query)],
+);
+
 void main() {
   testWidgets('Work inbox opens the right job without selecting it in Work', (
     t,
   ) async {
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    final api = await _open(t, const ContextInbox(work: true));
+    final api = await _open(t, _inbox(work: true));
     expect(api.reads, isEmpty);
     expect(find.text('2'), findsOneWidget);
     await t.tap(find.text('Jo'));
@@ -134,7 +138,7 @@ void main() {
     t,
   ) async {
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    final api = await _open(t, const ContextInbox(work: true));
+    final api = await _open(t, _inbox(work: true));
     api.sentAfter = 35;
     await t.tap(find.text('Jo'));
     await t.pumpAndSettle();
@@ -158,20 +162,45 @@ void main() {
   testWidgets('off duty hides all work previews even on a stale response', (
     t,
   ) async {
-    await _open(t, const ContextInbox(work: true), allowed: false);
+    await _open(t, _inbox(work: true), allowed: false);
     expect(find.text('Jo'), findsNothing);
     expect(find.textContaining('Clock in'), findsOneWidget);
   });
   testWidgets('Marketplace opens support and never offers friendship', (
     t,
   ) async {
-    final api = await _open(t, const ContextInbox(work: false));
+    final api = await _open(t, _inbox(work: false));
     await t.tap(find.text('Bay Hotel'));
     await t.pumpAndSettle();
     expect(api.calls.last, '/direct-messages/my-thread?businessId=b null');
     expect(find.text('Bring towels'), findsOneWidget);
     expect(find.textContaining('Add friend'), findsNothing);
     expect(find.byTooltip('Send reply'), findsOneWidget);
+  });
+  testWidgets('search narrows the loaded rows without another request', (
+    t,
+  ) async {
+    for (final work in [true, false]) {
+      final api = await _open(t, _inbox(work: work, query: '  BAY '));
+      expect(find.byType(ListTile), findsOneWidget);
+      expect(api.calls, hasLength(1));
+      await t.pumpWidget(const SizedBox());
+
+      // The preview is on the row, so it can be found by it too.
+      await _open(t, _inbox(work: work, query: work ? 'towels' : 'reception'));
+      expect(find.byType(ListTile), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+
+      await _open(t, _inbox(work: work, query: 'nobody'));
+      expect(find.byType(ListTile), findsNothing);
+      expect(find.text('No conversations match your search.'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    }
+  });
+  testWidgets('off duty stays locked while searching', (t) async {
+    await _open(t, _inbox(work: true, query: 'jo'), allowed: false);
+    expect(find.text('Jo'), findsNothing);
+    expect(find.textContaining('Clock in'), findsOneWidget);
   });
   testWidgets('Ghana periods preserve null, partial and zero sales', (t) async {
     final api = await _open(t, const OrderComparison('b'));

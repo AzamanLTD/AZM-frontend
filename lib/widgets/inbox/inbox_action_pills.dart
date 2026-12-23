@@ -5,6 +5,10 @@
 /// and Susu. Send, Request and Ticket ask who it is for and then open that
 /// chat with the same sheet the chat's own buttons open, so there is one
 /// flow for each action, not a second copy of it here.
+///
+/// When the pills do not all fit, the row runs round without an end in either
+/// direction. A row that fits stays still, and assistive navigation gets each
+/// action once, so a screen reader can always move past the row.
 library;
 
 import 'package:flutter/material.dart';
@@ -85,7 +89,18 @@ class InboxActionPills extends StatefulWidget {
 }
 
 class _InboxActionPillsState extends State<InboxActionPills> {
+  static const double _inset = 20;
+  static const double _gap = AzSpace.sm;
+  static const Key _origin = ValueKey('inbox_action_pills_origin');
+
+  /// The row with an end: everything fits, or assistive navigation is on.
   final ScrollController _scroll = ScrollController();
+
+  /// The endless row. It starts with the first pill clear of the left fade
+  /// and the edge of the last one showing before it.
+  final ScrollController _loop = ScrollController(
+    initialScrollOffset: -InboxActionPills.fadeWidth,
+  );
   bool _moreLeft = false;
   bool _moreRight = false;
 
@@ -93,19 +108,19 @@ class _InboxActionPillsState extends State<InboxActionPills> {
   void initState() {
     super.initState();
     _scroll.addListener(_measure);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
   }
 
   @override
   void dispose() {
-    _scroll.removeListener(_measure);
     _scroll.dispose();
+    _loop.dispose();
     super.dispose();
   }
 
   void _measure() {
     if (!mounted || !_scroll.hasClients) return;
     final p = _scroll.position;
+    if (!p.hasContentDimensions || !p.hasPixels) return;
     final left = p.pixels > 1;
     final right = p.pixels < p.maxScrollExtent - 1;
     if (left != _moreLeft || right != _moreRight) {
@@ -116,94 +131,175 @@ class _InboxActionPillsState extends State<InboxActionPills> {
     }
   }
 
+  TextStyle get _labelStyle => TextStyle(
+    color: widget.tone.upper.textPrimary,
+    fontSize: 15,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -0.1,
+  );
+
+  /// The width all the pills need side by side, at the text size in force.
+  double _contentWidth(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.merge(_labelStyle);
+    var width = _inset * 2 + _gap * (widget.actions.length - 1);
+    for (final a in widget.actions) {
+      final label = TextPainter(
+        text: TextSpan(text: a.label, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      width += 6 + InboxActionPills.iconDisc + 10 + label.width + 16;
+      label.dispose();
+    }
+    return width;
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.actions.isEmpty) {
+      return const SizedBox(height: InboxActionPills.height);
+    }
+    final contentWidth = _contentWidth(context);
+    final assisted = MediaQuery.accessibleNavigationOf(context);
+    return SizedBox(
+      key: const ValueKey('inbox_action_pills'),
+      height: InboxActionPills.height,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final endless = !assisted && contentWidth > box.maxWidth;
+          return InboxPillsFade(
+            left: endless || _moreLeft,
+            right: endless || _moreRight,
+            child: endless ? _endlessRow() : _finiteRow(),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _finiteRow() => NotificationListener<ScrollMetricsNotification>(
+    onNotification: (_) {
+      _measure();
+      return false;
+    },
+    child: ListView.separated(
+      controller: _scroll,
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: _inset),
+      itemCount: widget.actions.length,
+      separatorBuilder: (_, _) => const SizedBox(width: _gap),
+      itemBuilder: (_, i) => _pill(i),
+    ),
+  );
+
+  /// Two lists growing away from one origin, so there is no end to reach and
+  /// no jump back to the start.
+  Widget _endlessRow() {
+    Widget spaced(int i) => Padding(
+      padding: const EdgeInsets.only(right: _gap),
+      child: _pill(i),
+    );
+    return CustomScrollView(
+      controller: _loop,
+      scrollDirection: Axis.horizontal,
+      center: _origin,
+      slivers: [
+        SliverList(
+          delegate: SliverChildBuilderDelegate((_, i) => spaced(-1 - i)),
+        ),
+        SliverList(
+          key: _origin,
+          delegate: SliverChildBuilderDelegate((_, i) => spaced(i)),
+        ),
+      ],
+    );
+  }
+
+  /// The pill at [position]; positions past either end wrap round.
+  Widget _pill(int position) {
     final tone = widget.tone;
-    final actions = widget.actions;
-    final onAction = widget.onAction;
+    final index = position % widget.actions.length;
+    final round = (position - index) ~/ widget.actions.length;
+    final a = widget.actions[index];
     const height = InboxActionPills.height;
     const iconDisc = InboxActionPills.iconDisc;
-    final colors = tone.upper;
-    return ShaderMask(
-      // The key names the fades that are showing, so a test can read them.
-      key: ValueKey(
-        'inbox_action_pills_fade_${_moreLeft ? 'L' : '-'}${_moreRight ? 'R' : '-'}',
-      ),
-      blendMode: BlendMode.dstIn,
-      shaderCallback: (bounds) {
-        final fadeStop = (InboxActionPills.fadeWidth / bounds.width).clamp(
-          0.0,
-          0.4,
-        );
-        return LinearGradient(
-          colors: [
-            _moreLeft ? Colors.transparent : Colors.black,
-            Colors.black,
-            Colors.black,
-            _moreRight ? Colors.transparent : Colors.black,
-          ],
-          stops: [0, fadeStop, 1 - fadeStop, 1],
-        ).createShader(bounds);
-      },
-      child: SizedBox(
-        key: const ValueKey('inbox_action_pills'),
-        height: height,
-        child: ListView.separated(
-          controller: _scroll,
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          itemCount: actions.length,
-          separatorBuilder: (_, _) => const SizedBox(width: AzSpace.sm),
-          itemBuilder: (context, i) {
-            final a = actions[i];
-            return Semantics(
-              button: true,
-              label: a.semantics,
-              excludeSemantics: true,
-              child: ScaleTap(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onAction(a);
-                },
-                child: Container(
-                  key: ValueKey('inbox_action_${a.name}'),
-                  height: height,
-                  padding: const EdgeInsets.only(left: 6, right: 16),
-                  decoration: BoxDecoration(
-                    color: tone.chipFill,
-                    borderRadius: BorderRadius.circular(height / 2),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: iconDisc,
-                        height: iconDisc,
-                        decoration: BoxDecoration(
-                          color: a.color,
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(a.icon, size: 20, color: Colors.white),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        a.label,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.1,
-                        ),
-                      ),
-                    ],
-                  ),
+    return Semantics(
+      button: true,
+      label: a.semantics,
+      excludeSemantics: true,
+      child: ScaleTap(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          widget.onAction(a);
+        },
+        child: Container(
+          key: ValueKey(
+            round == 0
+                ? 'inbox_action_${a.name}'
+                : 'inbox_action_${a.name}@$round',
+          ),
+          height: height,
+          padding: const EdgeInsets.only(left: 6, right: 16),
+          decoration: BoxDecoration(
+            color: tone.chipFill,
+            borderRadius: BorderRadius.circular(height / 2),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: iconDisc,
+                height: iconDisc,
+                decoration: BoxDecoration(
+                  color: a.color,
+                  shape: BoxShape.circle,
                 ),
+                alignment: Alignment.center,
+                child: Icon(a.icon, size: 20, color: Colors.white),
               ),
-            );
-          },
+              const SizedBox(width: 10),
+              Text(a.label, style: _labelStyle),
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Softens the edges the row carries on past. Which edges fade is a value, not
+/// a key: a change repaints the mask and never rebuilds the row under it.
+class InboxPillsFade extends StatelessWidget {
+  const InboxPillsFade({
+    super.key,
+    required this.left,
+    required this.right,
+    required this.child,
+  });
+
+  final bool left;
+  final bool right;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (bounds) {
+      final fadeStop = (InboxActionPills.fadeWidth / bounds.width).clamp(
+        0.0,
+        0.4,
+      );
+      return LinearGradient(
+        colors: [
+          left ? Colors.transparent : Colors.black,
+          Colors.black,
+          Colors.black,
+          right ? Colors.transparent : Colors.black,
+        ],
+        stops: [0, fadeStop, 1 - fadeStop, 1],
+      ).createShader(bounds);
+    },
+    child: child,
+  );
 }
