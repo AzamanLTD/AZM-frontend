@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FlutterView;
 
@@ -123,6 +124,15 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     super.didChangeDependencies();
     final view = View.of(context);
     if (_layout?.view != view) _layout = _KeyboardProofLayout(view);
+  }
+
+  /// Messages can be missed while the phone keeps the app in the background,
+  /// with or without a dropped connection.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    unawaited(ref.read(friendProvider).catchUp());
+    unawaited(ref.read(groupListProvider.notifier).catchUp());
   }
 
   /// The rows need to know how much of them the keyboard covers.

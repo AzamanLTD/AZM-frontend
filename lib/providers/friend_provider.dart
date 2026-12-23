@@ -103,6 +103,13 @@ class FriendProvider with ChangeNotifier {
         _handleTransferReceived(data);
       }),
     );
+
+    // Whatever was sent while the connection was down never came as an event.
+    _socketUnsubscribers.add(
+      _socket!.on('connect', (_) {
+        if (_listRead) catchUp();
+      }),
+    );
   }
 
   void _handleFriendRequestReceived(dynamic data) {
@@ -204,6 +211,7 @@ class FriendProvider with ChangeNotifier {
 
     try {
       friends = await _service.getFriends(token);
+      _listRead = true;
       // The BE already returns rows ordered by Friendship.updatedAt DESC
       // (which is bumped by every direct message + peer transfer), so the
       // initial response ordering is correct. We re-sort defensively only
@@ -374,6 +382,35 @@ class FriendProvider with ChangeNotifier {
     } catch (e) {
       debugPrint('FriendProvider.rejectRequest error: $e');
       return false;
+    }
+  }
+
+  /// The list was read at least once, so there is something to bring up to
+  /// date.
+  bool _listRead = false;
+  bool _catchingUp = false;
+  bool _catchUpAgain = false;
+
+  /// Reads the list, the requests and the unread count again after a break
+  /// (the connection came back, or the app did). Nothing shows as loading, and
+  /// what is on screen stays if a read fails.
+  Future<void> catchUp() async {
+    if (_catchingUp) {
+      _catchUpAgain = true;
+      return;
+    }
+    _catchingUp = true;
+    try {
+      do {
+        _catchUpAgain = false;
+        await Future.wait([
+          fetchFriends(),
+          fetchPendingRequests(),
+          fetchUnreadCount(),
+        ]);
+      } while (_catchUpAgain && !_isDisposed);
+    } finally {
+      _catchingUp = false;
     }
   }
 

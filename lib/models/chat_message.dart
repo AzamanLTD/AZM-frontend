@@ -235,7 +235,11 @@ class ChatMessage {
       text: json['content']?.toString() ?? json['text']?.toString() ?? '',
       kind: _parseKind(rawType),
       timestamp: _parseDate(json['createdAt']),
-      status: _parseStatus(json['status'], initialStatus),
+      // A direct message keeps its read mark in `isRead`; its `status` often
+      // stays "sent" after the friend has read it, so `isRead` wins.
+      status: json['isRead'] == true
+          ? MessageStatus.read
+          : _parseStatus(json['status'], initialStatus),
       mediaUrl: json['mediaUrl']?.toString().trim().isEmpty == true
           ? null
           : json['mediaUrl']?.toString(),

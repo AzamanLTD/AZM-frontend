@@ -47,6 +47,7 @@ import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat_date_header.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
+import 'package:azaman/widgets/chat/chat_message_list.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_recap.dart';
@@ -83,7 +84,8 @@ class FriendChatScreen extends ConsumerStatefulWidget {
   ConsumerState<FriendChatScreen> createState() => _FriendChatScreenState();
 }
 
-class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
+class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
+    with WidgetsBindingObserver {
   ChatMessage? _replyTo;
   final FocusNode _composerFocus = FocusNode();
   final TextEditingController _messageController = TextEditingController();
@@ -132,9 +134,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadMessages();
     _setupSocketListeners();
-    _markAsRead();
 
     // Phase UI-6 (2026-05-27): prime the persistent trust-metric line
     // under the friend's name in the AppBar. Cheap call (two parallel
@@ -202,7 +204,27 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
       if (_onTicketStatus != null)
         socket.off('ticket_status_changed', _onTicketStatus);
     }
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// Messages can be missed while the phone keeps the app in the background,
+  /// with or without a dropped connection.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    unawaited(
+      ref
+          .read(
+            premiumChatProvider(
+              ChatContextParams(
+                context: ChatContext.friend,
+                contextId: widget.friendshipId,
+              ),
+            ).notifier,
+          )
+          .catchUp(),
+    );
   }
 
   // ===========================================================================
@@ -235,8 +257,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
           ),
         );
       });
-      _markAsRead();
-      _scrollToBottom();
     };
     socket.on('friend_message', _onFriendMessage!);
 
@@ -356,15 +376,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
     }
   }
 
-  // Phase 4.1 (Susu Sprint, 2026-05-31) — Req 1.3 / 1.4: in a reverse:true
-  // ListView, the BOTTOM of the visible area is `pixels == 0` from the
-  // controller's perspective. We're "near the bottom" iff the user's
-  // current scroll offset is within 50 logical pixels of that.
-  bool _isNearBottom() {
-    if (!_scrollController.hasClients) return true;
-    return _scrollController.position.pixels <= 50.0;
-  }
-
   /// Scroll to a specific message by localId and highlight it briefly.
   /// Used by search results tap → jump to message in the conversation.
   void _jumpToMessage(String messageLocalId) {
@@ -428,7 +439,31 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
     _scrollController.jumpTo(0);
   }
 
+  /// The newest message from the friend that was reported as read.
+  String? _readUpTo;
+
+  /// The newest message is on screen. Tell the server once for each new
+  /// message from the friend: only what was really seen counts as read.
+  void _onNewestSeen(String _) {
+    final incoming = ref
+        .read(
+          premiumChatProvider(
+            ChatContextParams(
+              context: ChatContext.friend,
+              contextId: widget.friendshipId,
+            ),
+          ),
+        )
+        .messages
+        .where((m) => !m.isMe && m.id.isNotEmpty)
+        .firstOrNull;
+    if (incoming == null || incoming.id == _readUpTo) return;
+    _readUpTo = incoming.id;
+    unawaited(_markAsRead());
+  }
+
   Future<void> _markAsRead() async {
+    final mark = _readUpTo;
     // FIX (2026-07-06): this is fired-and-forgotten from initState (not
     // awaited by any caller), so any exception here -- most commonly a
     // 401 because the session's access token expired mid-use -- surfaced
@@ -437,11 +472,12 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
     // disrupt the chat screen the user is actively looking at.
     try {
       final token = ref.read(authProvider).user?.token;
-      if (token == null) return;
+      if (token == null) return _markLost(mark);
       await _service.markAsRead(widget.friendshipId, token);
       // Refresh unread count in provider
-      ref.read(friendProvider).fetchUnreadCount();
+      if (mounted) ref.read(friendProvider).fetchUnreadCount();
     } on ApiException catch (e) {
+      _markLost(mark);
       if (e.statusCode == 401) {
         // Session expired -- the app's normal auth-refresh/redirect-to-login
         // flow (triggered elsewhere on the next real user action) will
@@ -453,8 +489,15 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
         );
       }
     } catch (e) {
+      _markLost(mark);
       debugPrint('[FriendChat] markAsRead failed: $e');
     }
+  }
+
+  /// The mark did not reach the server. The next look at the newest message
+  /// (the chat catches up when the connection returns) sends it again.
+  void _markLost(String? mark) {
+    if (_readUpTo == mark) _readUpTo = null;
   }
 
   // ===========================================================================
@@ -969,9 +1012,12 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                             )
                           : TopEdgeFade.bottom(
                               extent: _kComposerFade,
-                              child: ListView.builder(
+                              child: ChatMessageList(
                                 controller: _scrollController,
-                                reverse: true,
+                                messages: chatState.messages,
+                                hasMore: chatState.hasMore,
+                                tone: tone,
+                                onNewestSeen: _onNewestSeen,
                                 // The top gap clears the floating Recap pill, so the oldest card
                                 // is never drawn under it.
                                 // The bottom gap equals the composer fade, so the newest
@@ -982,20 +1028,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen> {
                                   4,
                                   8 + _kComposerFade,
                                 ),
-                                itemCount:
-                                    chatState.messages.length +
-                                    (chatState.hasMore ? 1 : 0),
                                 itemBuilder: (ctx, i) {
-                                  if (i == chatState.messages.length) {
-                                    return const Padding(
-                                      padding: EdgeInsets.all(12),
-                                      child: Center(
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      ),
-                                    );
-                                  }
                                   final msg = chatState.messages[i];
                                   final msgDate = msg.timestamp;
                                   final prevMsg =
