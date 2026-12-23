@@ -165,6 +165,18 @@ class AppConfig {
 
   static bool get sentryEnabled => sentryDsn.isNotEmpty;
 
+  /// The Google Maps key of this build. The Android and iPhone projects read the
+  /// same define at build time, so what the app believes and what the map plugin
+  /// has can never differ.
+  static const String _mapsApiKey = String.fromEnvironment(
+    'GOOGLE_MAPS_API_KEY',
+    defaultValue: '',
+  );
+
+  /// Opening a Google map without a key closes the whole app, so every screen
+  /// checks this first and shows its list or text instead.
+  static bool get mapsConfigured => _mapsApiKey.isNotEmpty;
+
   static const String _portalUrlOverride = String.fromEnvironment(
     'BUSINESS_PORTAL_URL',
     defaultValue: 'https://azm-business-portal.vercel.app',

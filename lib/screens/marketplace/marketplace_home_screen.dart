@@ -21,6 +21,7 @@ import 'ride_search_screen.dart';
 // is no inline accordion in the feed.
 // =============================================================================
 
+import 'package:azaman/config.dart';
 import 'package:azaman/router/top_route_observer.dart';
 import 'dart:async';
 
@@ -2570,6 +2571,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     if (locations.isEmpty) {
       return NearbyOutcome(error: state.error, onRetry: _fireNearby);
     }
+
+    // A build without a Maps key shows the same places as a list.
+    if (!AppConfig.mapsConfigured) return _nearYouList(colors);
 
     // §1: Real embedded GoogleMap instead of a list view
     return Stack(

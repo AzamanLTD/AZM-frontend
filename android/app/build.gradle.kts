@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -31,6 +32,17 @@ val missingUploadKeyEntries =
     uploadKeyEntries.filter { keystoreProperties.getProperty(it).isNullOrBlank() }
 val hasUploadKey = keystorePropertiesExist && missingUploadKeyEntries.isEmpty()
 
+// The Google Maps key arrives as --dart-define=GOOGLE_MAPS_API_KEY=..., the same
+// value lib/config.dart reads. Flutter hands defines to Gradle base64 encoded.
+val mapsApiKey =
+    (project.findProperty("dart-defines") as String?).orEmpty()
+        .split(",")
+        .filter { it.isNotBlank() }
+        .map { String(Base64.getDecoder().decode(it)) }
+        .firstOrNull { it.startsWith("GOOGLE_MAPS_API_KEY=") }
+        ?.substringAfter("=")
+        .orEmpty()
+
 android {
     // Play rejects any package starting with com.example, and the ID is
     // permanent once the first build is uploaded. azaman.app is the product
@@ -56,6 +68,7 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true
+        manifestPlaceholders["googleMapsApiKey"] = mapsApiKey
         ndk {
             abiFilters += "arm64-v8a"
         }
