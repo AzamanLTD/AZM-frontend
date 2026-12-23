@@ -143,6 +143,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   /// null (not answered yet, or no answer: the category decides).
   StoreExperience? _storeExperience;
 
+  /// True once that read has ended, with or without an answer.
+  bool _experienceSettled = false;
+
   // Marketplace v2: Follow state
   bool _isFollowing = false;
   bool _followLoading = false;
@@ -268,8 +271,14 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       });
       unawaited(
         experience.then((answer) {
-          if (!mounted || answer == null) return;
-          setState(() => _storeExperience = answer);
+          if (!mounted) return;
+          setState(() {
+            _experienceSettled = true;
+            if (answer != null) _storeExperience = answer;
+          });
+          // The menu may have loaded first, before the store was known to be
+          // a shop or a restaurant.
+          _showSharedItem();
         }),
       );
       // Overhaul 02 §4.2 — while this store is open, marketplace search is
@@ -473,6 +482,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       }
       final store = _business;
       if (store == null || store.isSuspended) return;
+      // Nothing can be said about the item until the catalogue is here.
+      if (_menuLoading || _menuFailed) return;
       if (_experience == StorefrontExperience.restaurant) {
         final page = _eatPage;
         final section = page?.data.sections
@@ -503,7 +514,15 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         );
         return;
       }
-      if (_experience != StorefrontExperience.retail) return;
+      if (_experience != StorefrontExperience.retail) {
+        // A plain store page (or one with an empty catalogue) still owes the
+        // person the item they tapped, once its experience is known.
+        if (_experience != StorefrontExperience.generic ||
+            !_experienceSettled ||
+            store.category.toUpperCase() == 'FUEL') {
+          return;
+        }
+      }
       _openedSharedItem = true;
       final product =
           [
@@ -522,7 +541,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         );
         return;
       }
-      _openOrderSheet(product: product);
+      _openOrderSheet(product: product, asPage: true);
     });
   }
 
@@ -638,6 +657,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   Future<void> _openOrderSheet({
     BusinessProduct? product,
     String? detailStyle,
+    bool asPage = false,
   }) async {
     final business = _business;
     if (business == null) return;
@@ -647,7 +667,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     }
     // A shop's product opens as its own page (photo or 3D turn, options,
     // delivery, a fixed buy bar); the page adds through the same action.
-    if (_experience == StorefrontExperience.retail) {
+    // [asPage]: a shared link shows the item and never adds it to the cart.
+    if (asPage || _experience == StorefrontExperience.retail) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ShopProductPage(

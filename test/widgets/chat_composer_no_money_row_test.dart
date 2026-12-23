@@ -23,6 +23,8 @@ Widget _host({VoidCallback? onSend, VoidCallback? onRequest}) => ProviderScope(
                 waveformPeaks,
                 linkPreview,
                 caption,
+                width,
+                height,
               }) {},
           onTypingChanged: (_) {},
           onSendMoney: onSend,

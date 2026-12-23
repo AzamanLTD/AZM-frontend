@@ -436,14 +436,20 @@ class _StorefrontAction extends StatelessWidget {
     switch (candidate.storefrontMode) {
       case StorefrontMode.listingOnly:
       case StorefrontMode.catalogueAndPayment:
+        // Store pages are addressed by the public bizId. The uuid in
+        // businessId opened "Business not found", so with neither a server
+        // route nor a bizId there is nothing to open and the button rests.
+        final bizId = candidate.bizId?.trim() ?? '';
+        final route =
+            safeStorefrontRoute(candidate.storefrontRoute) ??
+            (bizId.isEmpty ? null : AzRoutes.businessProfile(bizId));
         return FilledButton(
-          onPressed: () {
-            final route =
-                safeStorefrontRoute(candidate.storefrontRoute) ??
-                AzRoutes.businessProfile(candidate.businessId);
-            controller.rememberChoice(candidate.locationId, chosen: true);
-            context.push(route);
-          },
+          onPressed: route == null
+              ? null
+              : () {
+                  controller.rememberChoice(candidate.locationId, chosen: true);
+                  context.push(route);
+                },
           child: Text(
             candidate.storefrontMode == StorefrontMode.listingOnly
                 ? 'View listing'

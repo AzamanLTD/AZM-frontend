@@ -37,6 +37,10 @@ class ChatMediaUploadResult {
   final int? duration;
   final List<int>? waveformPeaks;
 
+  /// Pixel size of a photo or video, as the upload measured it.
+  final int? width;
+  final int? height;
+
   const ChatMediaUploadResult({
     required this.url,
     this.mimeType,
@@ -44,6 +48,8 @@ class ChatMediaUploadResult {
     this.filename,
     this.duration,
     this.waveformPeaks,
+    this.width,
+    this.height,
   });
 
   factory ChatMediaUploadResult.fromJson(Map<String, dynamic> json) {
@@ -57,6 +63,8 @@ class ChatMediaUploadResult {
       waveformPeaks: waveform is List
           ? waveform.whereType<int>().toList()
           : null,
+      width: json['width'] is int ? json['width'] as int : null,
+      height: json['height'] is int ? json['height'] as int : null,
     );
   }
 }
