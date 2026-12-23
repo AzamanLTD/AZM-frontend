@@ -15,6 +15,7 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
@@ -184,6 +185,142 @@ void main() {
       await tester.pump(const Duration(seconds: 8));
     });
   }
+
+  chatTest('receipts cannot confirm unsent sends or downgrade read', (
+    tester,
+    chat,
+    messages,
+  ) async {
+    chat.sendSticker(_wave);
+    final first = messages().first.localId;
+    socket.receive('message_ack', {'localId': first, 'id': 'stored'});
+    chat.sendSticker(_heart);
+    socket.receive('message_error', {'localId': messages().first.localId});
+    chat.sendSticker(_wave);
+    socket.receive('messages_read', {'contextId': 'fs-1'});
+    socket.receive('message_delivered', {'id': 'stored'});
+    socket.receive('message_ack', {'localId': first, 'id': 'stored'});
+    expect(messages().take(3).map((m) => m.status), [
+      MessageStatus.sending,
+      MessageStatus.failed,
+      MessageStatus.read,
+    ]);
+    await tester.pump(const Duration(seconds: 8));
+    await settle(tester);
+    expect(messages().first.status, MessageStatus.failed);
+  });
+
+  chatTest(
+    'a replacement socket receives exactly one listener and confirms sends',
+    (tester, chat, messages) async {
+      final next = _FakeSocket();
+      SocketService.instance.rawSocketForTesting = null;
+      SocketService.instance.rawSocketForTesting = next;
+      SocketService.instance.rawSocketForTesting = next;
+      expect(socket._handlers.values.every((list) => list.isEmpty), isTrue);
+      expect(next._handlers['message_ack'], hasLength(1));
+      chat.sendSticker(_heart);
+      next.receive('message_ack', {
+        'localId': messages().first.localId,
+        'id': 's',
+      });
+      expect(messages().first.status, MessageStatus.sent);
+    },
+  );
+
+  chatTest('offline text only goes through HTTP', (
+    tester,
+    chat,
+    messages,
+  ) async {
+    socket.connected = false;
+    await chat.sendTextMessage('once');
+    await settle(tester);
+    expect(socket.of('send_friend_message_v2'), isEmpty);
+    expect(posts, hasLength(1));
+    expect(messages().first.status, MessageStatus.sent);
+  });
+
+  chatTest('lost text acknowledgement checks history without posting again', (
+    tester,
+    chat,
+    messages,
+  ) async {
+    await chat.sendTextMessage('once');
+    history.insert(
+      0,
+      _row(
+        'saved',
+        localId: messages().first.localId,
+        type: 'TEXT',
+        sticker: null,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 8));
+    await settle(tester);
+    expect(posts, isEmpty);
+    expect(messages().first.id, 'saved');
+  });
+
+  chatTest('closing a chat cancels the pending text timeout', (
+    tester,
+    chat,
+    messages,
+  ) async {
+    await chat.sendTextMessage('once');
+    addTearDown(() => expect(posts, isEmpty));
+  });
+
+  chatTest('identical concurrent offline stickers do not share a row', (
+    tester,
+    chat,
+    messages,
+  ) async {
+    socket.connected = false;
+    final first = Completer<http.Response>();
+    final second = Completer<http.Response>();
+    onPost = (_) => posts.length == 1 ? first.future : second.future;
+    chat.sendSticker(_wave);
+    await settle(tester);
+    chat.sendSticker(_wave);
+    await settle(tester);
+    history.insert(0, _row('second'));
+    first.complete(_json({}, 503));
+    await settle(tester);
+    second.complete(_json({'message': history.first}, 201));
+    await settle(tester);
+    expect(messages().where((m) => m.isMe).map((m) => m.status), [
+      MessageStatus.sent,
+      MessageStatus.failed,
+    ]);
+  });
+
+  test('friend listeners follow socket replacement and detach on dispose', () {
+    final container = ProviderContainer(
+      overrides: [authProvider.overrideWith((ref) => _FixedAuth())],
+    );
+    container.read(friendProvider);
+    final next = _FakeSocket();
+    SocketService.instance.rawSocketForTesting = next;
+    expect(socket._handlers['friend_message'], isEmpty);
+    expect(next._handlers['friend_message'], hasLength(1));
+    container.dispose();
+    expect(next._handlers['friend_message'], isEmpty);
+  });
+
+  test('failed disappearing messages survive until confirmed', () {
+    final failed = ChatMessage.optimistic(
+      localId: 'one',
+      senderId: '7',
+      text: '',
+      kind: MessageKind.sticker,
+      disappearAfterSeconds: 30,
+    ).copyWith(status: MessageStatus.failed, expiresAt: _start);
+    expect(failed.isExpired, isFalse);
+    final sent = failed.upgradeWithAck('stored', _start);
+    expect(sent.expiresAt, _start.add(const Duration(seconds: 30)));
+    expect(sent.isExpired, isTrue);
+  });
 
   for (final params in [_friend, _group]) {
     final where = params.context.name;

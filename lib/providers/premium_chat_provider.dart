@@ -113,9 +113,13 @@ class PremiumChatState {
 
 // ── Riverpod Provider ─────────────────────────────────────────────────────
 final premiumChatProvider = StateNotifierProvider.autoDispose
-    .family<PremiumChatNotifier, PremiumChatState, ChatContextParams>(
-      (ref, params) => PremiumChatNotifier(ref, params),
-    );
+    .family<PremiumChatNotifier, PremiumChatState, ChatContextParams>((
+      ref,
+      params,
+    ) {
+      ref.watch(authProvider.select((auth) => auth.user?.id));
+      return PremiumChatNotifier(ref, params);
+    });
 
 // ── Notifier ──────────────────────────────────────────────────────────────
 class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
@@ -142,6 +146,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   PremiumChatNotifier(this._ref, this._params)
     : super(const PremiumChatState()) {
+    _cachedUserId = _ref.read(authProvider).user?.id.toString() ?? '';
     _init();
   }
 
@@ -151,8 +156,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   // 'container already disposed' — found by the socket-scoping
   // regression suite. The room's participant id never changes mid-chat,
   // so a construction-time capture is both safe and honest.
-  late final String _cachedUserId =
-      _ref.read(authProvider).user?.id.toString() ?? '';
+  late final String _cachedUserId;
 
   // PR #165 review finding 3 — SCOPED socket lifecycle, notifier side.
   // _subscribeToSocket registers through _onSocket, which KEEPS the
@@ -170,7 +174,19 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   String get _myUserId => _cachedUserId;
 
+  void _rebindSocket() {
+    _unsubscribeFromSocket();
+    if (!mounted ||
+        SocketService.instance.rawSocket == null ||
+        _ref.read(authProvider).user?.id.toString() != _cachedUserId) {
+      return;
+    }
+    _subscribeToSocket();
+    _joinRoom();
+  }
+
   void _init() {
+    SocketService.instance.socketChanges.addListener(_rebindSocket);
     _joinRoom();
     loadMessages();
     _subscribeToSocket();
@@ -232,6 +248,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   void dispose() {
     _typingTimer?.cancel();
     _disappearSweepTimer?.cancel();
+    SocketService.instance.socketChanges.removeListener(_rebindSocket);
+    for (final timer in _ackTimers.values) {
+      timer.cancel();
+    }
+    _ackTimers.clear();
     _demoPeer?.dispose();
     for (final t in _demoTimers) {
       t.cancel();
@@ -375,7 +396,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final url = match.group(0)!;
     final mediaService = ChatMediaService.instance;
     final preview = await mediaService.fetchLinkPreview(url);
-    if (preview == null || !preview.hasUsefulMetadata) return;
+    if (!mounted || preview == null || !preview.hasUsefulMetadata) return;
 
     // Update the message in the list with the link preview
     final messages = state.messages;
@@ -559,7 +580,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       _cancelAckTimer(localId);
       _ackTimers[localId] = Timer(_ackTimeout, () {
         _ackTimers.remove(localId);
-        _settleSticker(localId);
+        _settleMessage(localId);
       });
       return;
     }
@@ -581,6 +602,17 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _StickerAttempt attempt,
     Map<String, dynamic> body,
   ) async {
+    // HTTP history has no local ID. Overlapping identical sends cannot be
+    // distinguished by their picture, even after one response arrives.
+    for (final other in state.messages) {
+      final prior = _stickerAttempts[other.localId];
+      if (other.localId != localId &&
+          prior != null &&
+          prior.viaHttp &&
+          other.stickerAssetPath == body['stickerAssetPath']) {
+        prior.ambiguous = attempt.ambiguous = true;
+      }
+    }
     attempt.viaHttp = true;
     try {
       final res = await apiClient.post(_httpSendEndpoint()!, body);
@@ -598,23 +630,23 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (e.statusCode >= 400 && e.statusCode < 500 && e.statusCode != 408) {
         _markFailed(localId);
       } else {
-        await _settleSticker(localId);
+        await _settleMessage(localId);
       }
     } catch (_) {
-      if (mounted) await _settleSticker(localId);
+      if (mounted) await _settleMessage(localId);
     }
   }
 
   /// No answer came for this sticker: read the chat, then show it as sent if
   /// the server has it and as failed otherwise.
-  Future<void> _settleSticker(String localId) async {
-    if (!_stickerIsPending(localId)) return;
+  Future<void> _settleMessage(String localId) async {
+    if (!_isPending(localId)) return;
     try {
-      if (await _findStoredSticker(localId)) return;
+      if (await _findStoredMessage(localId)) return;
     } catch (_) {
       // Still unknown. A retry looks again before it sends.
     }
-    if (_stickerIsPending(localId)) _markFailed(localId);
+    if (_isPending(localId)) _markFailed(localId);
   }
 
   Future<void> _retrySticker(String localId) async {
@@ -624,24 +656,24 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     });
     try {
       // The attempt before may have arrived after all.
-      if (await _findStoredSticker(localId)) return;
+      if (await _findStoredMessage(localId)) return;
     } catch (_) {
-      if (_stickerIsPending(localId)) _markFailed(localId);
+      if (_isPending(localId)) _markFailed(localId);
       return;
     }
-    if (!_stickerIsPending(localId)) return;
+    if (!_isPending(localId)) return;
     _deliverSticker(state.messages.firstWhere((m) => m.localId == localId));
   }
 
-  bool _stickerIsPending(String localId) =>
+  bool _isPending(String localId) =>
       mounted &&
       state.messages.any(
         (m) => m.localId == localId && m.status == MessageStatus.sending,
       );
 
-  /// Reads the newest messages and confirms the sticker if it is among them.
+  /// Reads the newest messages and confirms the message if it is among them.
   /// Throws when the chat cannot be read, which is not the same as "not there".
-  Future<bool> _findStoredSticker(String localId) async {
+  Future<bool> _findStoredMessage(String localId) async {
     final res = await apiClient.get(_messagesEndpoint());
     final rows = (jsonDecode(res.body) as Map)['messages'] as List;
     if (!mounted) return false;
@@ -658,7 +690,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
     var found = stored.where((m) => m.localId == localId).firstOrNull;
     final attempt = _stickerAttempts[localId];
-    if (found == null && attempt != null && attempt.viaHttp) {
+    if (found == null &&
+        attempt != null &&
+        attempt.viaHttp &&
+        !attempt.ambiguous) {
       // The HTTP routes do not keep the localId, so the row is known by being
       // this same sticker, new since the attempt, and no other bubble's.
       found = stored
@@ -737,7 +772,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
 
     final socket = SocketService.instance.rawSocket;
-    if (socket == null) {
+    if (socket == null || !socket.connected) {
       _sendViaHttp(
         localId,
         content,
@@ -801,33 +836,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         break;
     }
 
-    // Safety-net watchdog. Cancelled by _cancelAckTimer() the instant any
-    // ack-style event lands for this localId (message_ack, friend_message_saved,
-    // or the room broadcast echoing our own message back to us).
+    // A missing acknowledgement is not proof that delivery failed.
+    // Consult history before offering a retry, without replaying the send.
     _ackTimers[localId]?.cancel();
     _ackTimers[localId] = Timer(_ackTimeout, () {
       _ackTimers.remove(localId);
-      final stillPending = state.messages.any(
-        (m) => m.localId == localId && m.status == MessageStatus.sending,
-      );
-      if (stillPending) {
-        _sendViaHttp(
-          localId,
-          content,
-          messageType,
-          replyToId: replyToId,
-          replyToText: replyToText,
-          replyToSenderName: replyToSenderName,
-          mediaUrl: mediaUrl,
-          mediaType: mediaType,
-          mediaMimeType: mediaMimeType,
-          mediaSize: mediaSize,
-          mediaDuration: mediaDuration,
-          waveformPeaks: waveformPeaks,
-          linkPreview: linkPreview,
-          disappearAfterSeconds: disappearAfterSeconds,
-        );
-      }
+      _settleMessage(localId);
     });
   }
 
@@ -900,6 +914,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
     try {
       final res = await apiClient.post(endpoint, bodyMap);
+      if (!mounted) return;
       if (res.statusCode != 200 && res.statusCode != 201) {
         _markFailed(localId);
         return;
@@ -947,8 +962,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final idx = state.messages.indexWhere((m) => m.localId == localId);
     if (idx == -1) return;
     final msg = state.messages[idx];
+    if (msg.status != MessageStatus.failed) return;
     if (msg.kind == MessageKind.sticker) {
-      if (msg.status == MessageStatus.failed) _retrySticker(localId);
+      _retrySticker(localId);
       return;
     }
     _updateMessage(localId, (m) {
@@ -978,6 +994,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (data is! Map) return;
       final localId = data['localId']?.toString() ?? '';
       final serverId = data['id']?.toString() ?? '';
+      if (localId.isEmpty || serverId.isEmpty) return;
       _cancelAckTimer(localId);
       _confirmSent(localId, serverId, _serverTime(data['createdAt']));
     });
@@ -991,8 +1008,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       final serverTs = ts != null
           ? DateTime.tryParse(ts.toString())?.toLocal() ?? DateTime.now()
           : DateTime.now();
+      if (localId.isEmpty || serverId.isEmpty) return;
       _cancelAckTimer(localId);
-      _updateMessage(localId, (m) => m.upgradeWithAck(serverId, serverTs));
+      _confirmSent(localId, serverId, serverTs);
     });
 
     // message_delivered — single→double tick (grey)
@@ -1000,7 +1018,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (data is! Map) return;
       final id = data['id']?.toString() ?? '';
       _updateMessageById(id, (m) {
-        m.status = MessageStatus.delivered;
+        if (id.isNotEmpty && m.isMe && m.status == MessageStatus.sent) {
+          m.status = MessageStatus.delivered;
+        }
         return m;
       });
     });
@@ -1011,7 +1031,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       final ctxId = data['contextId']?.toString() ?? '';
       if (ctxId != _params.contextId) return;
       final updated = state.messages.map((m) {
-        if (m.isMe && m.status != MessageStatus.read) {
+        if (m.isMe &&
+            m.id.isNotEmpty &&
+            (m.status == MessageStatus.sent ||
+                m.status == MessageStatus.delivered)) {
           m.status = MessageStatus.read;
         }
         return m;
@@ -1022,7 +1045,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (data is! Map) return;
       final id = data['id']?.toString() ?? '';
       _updateMessageById(id, (m) {
-        m.status = MessageStatus.read;
+        if (id.isNotEmpty &&
+            m.isMe &&
+            (m.status == MessageStatus.sent ||
+                m.status == MessageStatus.delivered)) {
+          m.status = MessageStatus.read;
+        }
         return m;
       });
     });
@@ -1349,6 +1377,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   void _markFailed(String localId) {
+    if (!_isPending(localId)) return;
     _updateMessage(localId, (m) {
       m.status = MessageStatus.failed;
       return m;
@@ -1372,4 +1401,5 @@ class _StickerAttempt {
 
   /// Whether any try went over HTTP, where the server keeps no localId.
   bool viaHttp = false;
+  bool ambiguous = false;
 }

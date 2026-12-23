@@ -25,7 +25,10 @@ class SocketService {
   SocketService._internal();
   static final SocketService instance = SocketService._internal();
 
-  io.Socket? _socket;
+  final _currentSocket = ValueNotifier<io.Socket?>(null);
+  ValueListenable<io.Socket?> get socketChanges => _currentSocket;
+  io.Socket? get _socket => _currentSocket.value;
+  set _socket(io.Socket? value) => _currentSocket.value = value;
   dynamic _ref;
   bool _connecting = false;
   bool _authBlocked = false;
@@ -403,14 +406,18 @@ class SocketService {
     _connect();
   }
 
+  int _connectionGeneration = 0;
+
   Future<void> _connect() async {
     if (AppConfig.demoMode || _socket != null || _connecting || _authBlocked) {
       return;
     }
     _connecting = true;
+    final generation = ++_connectionGeneration;
 
     try {
       final token = await _storage.read(key: 'auth_token');
+      if (generation != _connectionGeneration) return;
       if (token == null || token.isEmpty) {
         _connecting = false;
         return;
@@ -434,6 +441,7 @@ class SocketService {
       _attachListeners(socket);
       _connecting = false;
     } catch (e) {
+      if (generation != _connectionGeneration) return;
       _connecting = false;
       _socket = null;
       debugPrint('[SocketService] connection setup failed: $e');
@@ -867,6 +875,7 @@ class SocketService {
   }
 
   void disconnect() {
+    _connectionGeneration++;
     _socket?.disconnect();
     _socket?.dispose();
     _socket = null;

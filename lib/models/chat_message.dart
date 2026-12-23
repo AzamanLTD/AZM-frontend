@@ -107,7 +107,11 @@ class ChatMessage {
 
   /// True when [expiresAt] has passed — used to hide the bubble locally
   /// before the server sweep catches up.
-  bool get isExpired => expiresAt != null && DateTime.now().isAfter(expiresAt!);
+  bool get isExpired =>
+      status != MessageStatus.sending &&
+      status != MessageStatus.failed &&
+      expiresAt != null &&
+      DateTime.now().isAfter(expiresAt!);
 
   /// What a reply quotes of this message. A sticker carries no text, so it is
   /// named instead of quoted as an empty line.
@@ -378,7 +382,12 @@ class ChatMessage {
     return copyWith(
       id: serverId,
       timestamp: serverTs,
-      status: MessageStatus.sent,
+      expiresAt: disappearAfterSeconds == null
+          ? expiresAt
+          : serverTs.add(Duration(seconds: disappearAfterSeconds!)),
+      status: status == MessageStatus.read || status == MessageStatus.delivered
+          ? status
+          : MessageStatus.sent,
     );
   }
 
