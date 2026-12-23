@@ -190,6 +190,30 @@ void main() {
     final isGroup = params.context == ChatContext.group;
     final sendEvent = isGroup ? 'send_group_message' : 'send_friend_message_v2';
 
+    for (final path in [
+      'assets/stickers/packs/BoysClub-30.tgs',
+      'assets/stickers/packs/ResistanceDog-27.tgs',
+    ]) {
+      chatTest('$where sends $path once and waits for confirmation', (
+        tester,
+        chat,
+        messages,
+      ) async {
+        expect(chat.sendSticker(path), isTrue);
+        final out = socket.of(sendEvent).single;
+        expect(out['stickerAssetPath'], path);
+        expect(out['stickerIsAnimated'], isTrue);
+        expect(messages().first.status, MessageStatus.sending);
+        socket.receive('message_ack', {
+          'localId': out['localId'],
+          'id': 'pack-id',
+          'createdAt': _start.toIso8601String(),
+        });
+        expect(messages().first.status, MessageStatus.sent);
+        expect(messages().first.stickerAssetPath, path);
+      }, params: params);
+    }
+
     chatTest('a $where sticker goes out once with its picture and shows as '
         'sent only after the server confirms', (tester, chat, messages) async {
       expect(chat.sendSticker(_heart), isTrue);

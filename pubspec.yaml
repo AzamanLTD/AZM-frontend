@@ -227,6 +227,7 @@ flutter:
     - assets/icons/seats/
     - assets/stickers/static/
     - assets/stickers/animated/
+    - assets/stickers/packs/
     - assets/chat_wallpapers/
     - assets/visual/pouch/
     - assets/visual/vehicles/

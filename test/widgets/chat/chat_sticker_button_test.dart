@@ -244,6 +244,22 @@ void main() {
       await tester.tap(find.byTooltip('Send Laughing sticker'));
       await _settle(tester);
       expect(sent, ['assets/stickers/static/laugh.png']);
+      for (final pack in ['Boys Club', 'Resistance Dog']) {
+        await tester.tap(_button);
+        await _settle(tester);
+        await tester.ensureVisible(find.text(pack));
+        await tester.tap(find.text(pack));
+        await _settle(tester);
+        final choice = find.byTooltip('Send $pack 1 sticker');
+        await tester.tap(choice);
+        await tester.tap(choice, warnIfMissed: false);
+        await _settle(tester);
+      }
+      expect(sent, [
+        'assets/stickers/static/laugh.png',
+        'assets/stickers/packs/BoysClub-01.tgs',
+        'assets/stickers/packs/ResistanceDog-01.tgs',
+      ]);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 8));
