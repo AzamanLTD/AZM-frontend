@@ -134,6 +134,18 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
   double? _wallet;
   String? _error;
   bool _waiting = false;
+  bool _unconfirmed = false;
+
+  void _paymentUnknown() {
+    if (!mounted) return;
+    setState(() {
+      _step = FuelStep.review;
+      _waiting = false;
+      _unconfirmed = true;
+      _error = 'Payment unconfirmed. Check your wallet before paying again.';
+    });
+  }
+
   FuelReceipt? _receipt;
   String _receiptGrade = '';
   late final AnimationController _pour = AnimationController(vsync: this);
@@ -165,6 +177,10 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
   });
 
   void _back() {
+    if (_unconfirmed) {
+      Navigator.of(context).maybePop();
+      return;
+    }
     switch (_step) {
       case FuelStep.fill:
         _go(FuelStep.pump);
@@ -180,7 +196,12 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
 
   Future<void> _pay() async {
     final pump = _pump;
-    if (pump == null || _grade.isEmpty) return;
+    if (_step != FuelStep.review ||
+        _unconfirmed ||
+        pump == null ||
+        _grade.isEmpty) {
+      return;
+    }
     HapticFeedback.mediumImpact();
     setState(() {
       _step = FuelStep.paying;
@@ -198,7 +219,17 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
         (jsonDecode(res.body)['receipt'] as Map).cast<String, dynamic>(),
       );
       if (!mounted) return;
-      // The station has answered: only now does the pump pour.
+      if (r.reference.isEmpty ||
+          r.reference == '—' ||
+          r.pump != pump ||
+          r.station != _s.name ||
+          r.fuel != _grade ||
+          r.amountGhs != _amount ||
+          r.pricePerLitre != _g?.pricePerLitre) {
+        _paymentUnknown();
+        return;
+      }
+      // The animation illustrates a purchased quantity, never a meter reading.
       setState(() {
         _receipt = r;
         _receiptGrade = _g?.label ?? '—';
@@ -222,6 +253,10 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
       );
       if (mounted) _go(FuelStep.receipt);
     } on ApiException catch (e) {
+      if (e.statusCode < 400 || e.statusCode >= 500 || e.statusCode == 408) {
+        _paymentUnknown();
+        return;
+      }
       if (mounted) {
         setState(() {
           _step = FuelStep.review;
@@ -230,13 +265,7 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
         });
       }
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _step = FuelStep.review;
-          _waiting = false;
-          _error = 'Could not reach the station. Nothing was charged.';
-        });
-      }
+      _paymentUnknown();
     }
   }
 
@@ -255,10 +284,12 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
   Widget build(BuildContext context) {
     final upper = widget.isDark ? const Color(0xFF0B0D12) : Colors.white;
     final ink = widget.isDark ? Colors.white : const Color(0xFF14171F);
+    final canExit =
+        _step == FuelStep.pump || _step == FuelStep.receipt || _unconfirmed;
     return PopScope(
-      canPop: _step == FuelStep.receipt,
+      canPop: canExit,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _back();
+        if (!didPop && !canExit) _back();
       },
       child: Scaffold(
         key: const ValueKey('fuel-station'),
@@ -313,7 +344,7 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
     final sceneH = switch (_step) {
       FuelStep.pump => 172.0,
       FuelStep.receipt => 0.0,
-      _ => 64.0,
+      _ => 0.0,
     };
     final idx = switch (_step) {
       FuelStep.pump => 0,
@@ -367,12 +398,17 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
                             ),
                           ),
                           Text(
-                            '${_s.area} · ${_s.hours}',
+                            _pump != null && !tall
+                                ? 'Pump $_pump · ${_s.area}'
+                                : '${_s.area} · ${_s.hours}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: ink.withValues(alpha: .62),
-                              fontSize: 13,
+                              color: tall ? ink.withValues(alpha: .72) : ink,
+                              fontSize: tall ? 13 : 16,
+                              fontWeight: tall
+                                  ? FontWeight.w400
+                                  : FontWeight.w700,
                             ),
                           ),
                         ],
@@ -455,7 +491,7 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
     children: [
       const _Heading(
         'Pick your pump',
-        'Prices are cedi per litre. Tap a lit pump.',
+        'Match the number on your pump. GH₵ per litre.',
       ),
       const SizedBox(height: 10),
       Row(
@@ -676,9 +712,7 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
           ),
         )
       else
-        const _Note(
-          'The station confirms before anything is taken from your wallet.',
-        ),
+        const _Note('Check the number on the pump before paying.'),
     ],
   );
 
@@ -718,7 +752,7 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
                         liveRegion: true,
                         label: _waiting
                             ? 'Confirming with the station'
-                            : 'Pouring, ${litres.toStringAsFixed(2)} litres',
+                            : 'Estimated quantity, ${litres.toStringAsFixed(2)} litres',
                         child: FuelPourGauge(
                           key: const ValueKey('fuel-gauge'),
                           progress: p,
@@ -773,7 +807,9 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  _waiting ? 'Confirming with the station…' : 'Pouring…',
+                  _waiting
+                      ? 'Confirming with the station…'
+                      : 'Payment confirmed',
                   key: const ValueKey('fuel-pour-status'),
                   style: const TextStyle(
                     color: Colors.white,
@@ -786,7 +822,7 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
                 Text(
                   _waiting
                       ? 'Nothing is taken until the station says yes.'
-                      : 'Pump ${_pump ?? '—'} is live. Fuel is flowing.',
+                      : 'Pump ${_pump ?? '—'} · Estimated quantity.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: .78),
@@ -835,6 +871,11 @@ class _FuelStationScreenState extends ConsumerState<FuelStationScreen>
       FuelStep.fill => (
         _g == null ? 'Fuel: —' : 'Review ${AzMoney.ghs(_amount)}',
         _g?.pricePerLitre == null || _short ? null : () => _go(FuelStep.review),
+        null,
+      ),
+      FuelStep.review when _unconfirmed => (
+        'Close',
+        () => Navigator.of(context).maybePop(),
         null,
       ),
       FuelStep.review => (

@@ -278,7 +278,7 @@ class _PumpCell extends StatelessWidget {
                 busy
                     ? 'IN USE'
                     : selected
-                    ? 'YOURS'
+                    ? 'PICKED'
                     : 'FREE',
                 style: TextStyle(
                   color: busy
