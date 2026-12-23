@@ -253,6 +253,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
     if (_isPlacingOrder) return;
     final notifier = ref.read(cartProvider.notifier);
+    final messenger = ScaffoldMessenger.of(context);
     final snapshot = notifier.beginCheckout();
     if (snapshot == null) return;
     AzamanHaptics.confirm();
@@ -351,7 +352,18 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         }
         return;
       }
-      if (!mounted) return;
+      if (!mounted) {
+        if (messenger.mounted) {
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Order saved. Check My orders for payment and status.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
 
       // The service returns the backend's UNWRAPPED data map
       // ({order: {...}, idempotent?}).
@@ -380,7 +392,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         }
       }
 
-      if (mounted) {
+      if (mounted && identical(ref.read(cartProvider.notifier), notifier)) {
         if (outcome == _OrderOutcome.paid) AzamanHaptics.confirm();
         _showOrderConfirmation(
           itemCount,

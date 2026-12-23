@@ -485,6 +485,10 @@ void main() {
             expect(current.items.single.productId, 'p-2');
           } else {
             expect(current.isEmpty, isTrue);
+            expect(
+              find.text('Order saved. Check My orders for payment and status.'),
+              findsOneWidget,
+            );
           }
           expect(svc.funded, isEmpty);
         },
