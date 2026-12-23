@@ -120,13 +120,25 @@ class AzamanCardPainter extends CustomPainter {
     canvas.save();
     canvas.clipRRect(rrect);
 
-    _paintBase(canvas, rect, w, h);
-    _paintContours(canvas, w, h);
-    if (!isBack) _printField(canvas, w, h);
-    // THE CHIP IS A FRONT-FACE ELEMENT ONLY. On the reverse it read as a
-    // punched-out hole: the breakdown scrolls over it and there is nothing
-    // for a chip to sit in. The back is the same card body, one tone deeper,
-    // with no chip and no cut-out.
+    final family = kCardPalettes.entries
+        .where((e) => identical(e.value, palette))
+        .firstOrNull
+        ?.key;
+    final inks = printInks[family];
+    if (inks == null) {
+      _paintBase(canvas, rect, w, h);
+      _paintContours(canvas, w, h);
+      if (!isBack) _printField(canvas, w, h);
+    } else {
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..color = (family == BalanceCardVariant.compass
+              ? inks.paper
+              : inks.body),
+      );
+      if (!isBack) _printWave(canvas, w, h, family!, inks);
+    }
     if (!isBack && showChip) _paintChip(canvas, w, h);
     _paintEdgeLight(canvas, rect, rrect);
 
@@ -135,53 +147,59 @@ class AzamanCardPainter extends CustomPainter {
 
   // A static band of print dots follows the quiet right edge of the card.
   // Vary diameter across the wave while leaving the balance column clear.
-  void _printField(Canvas canvas, double w, double h) {
-    final family = kCardPalettes.entries
-        .firstWhere(
-          (e) => identical(e.value, palette),
-          orElse: () => MapEntry(BalanceCardVariant.blue, palette),
-        )
-        .key;
-    if (family.index >= BalanceCardVariant.sun.index) {
-      final p = Paint();
-      for (var i = 0; i < 35; i++) {
-        for (var j = 0; j < 27; j++) {
-          final x = w - i * 5.5;
-          final y = h * j / 26;
-          final wave = math.sin(j * .24 + i * .22 + family.index);
-          final size = (1 - i / 35) * (1.8 + wave * 1.15);
-          p.color = (switch (family) {
-            BalanceCardVariant.riso when wave < 0 => const Color(0xffffb800),
-            BalanceCardVariant.tide when wave < 0 => const Color(0xffffd23f),
-            BalanceCardVariant.cyan when wave > 0 => const Color(0xffeef6ff),
-            BalanceCardVariant.compass when wave < 0 => const Color(0xffc1a294),
-            BalanceCardVariant.ember when wave > 0 => const Color(0xffff9b3d),
-            _ => palette.inkAccent,
-          }).withValues(alpha: .65);
-          if (family == BalanceCardVariant.compass) {
-            p.strokeWidth = 1.4;
-            canvas.drawLine(
-              Offset(x, y),
-              Offset(x + size * 1.7, y + wave * size * 2),
-              p,
-            );
-          } else if (family == BalanceCardVariant.ember) {
-            canvas.drawPath(
-              Path()
-                ..moveTo(x, y - size * 1.6)
-                ..lineTo(x + size, y)
-                ..lineTo(x, y + size * 1.6)
-                ..lineTo(x - size, y)
-                ..close(),
-              p,
-            );
-          } else {
-            canvas.drawCircle(Offset(x, y + wave * 3), size, p);
-          }
+  // A fixed screen of dots keeps the print crisp. The wave changes the
+  // dot diameter, so the inks never need to mix into a muddy gradient.
+  void _printWave(
+    Canvas canvas,
+    double w,
+    double h,
+    BalanceCardVariant family,
+    PrintInks inks,
+  ) {
+    final paint = Paint()..strokeCap = StrokeCap.round;
+    final pitch = (w / 64).clamp(3.0, 6.0);
+    final compass = family == BalanceCardVariant.compass;
+    final step = compass ? pitch * 2.5 : pitch;
+    final chip = AzamanCardMetrics.chipRect(w, h).inflate(4);
+    for (double y = -step; y < h + step; y += step) {
+      for (double x = w * .52; x < w + step; x += step) {
+        final point = Offset(x, y);
+        if (showChip && chip.contains(point)) continue;
+        final u = x / w, v = y / h;
+        if (compass) {
+          final angle = math.atan2(y - h * .78, x - w * .81) + math.pi * .42;
+          final arm = Offset.fromDirection(angle, step * .28);
+          paint
+            ..color = u > .76 ? inks.body : inks.signal
+            ..strokeWidth = step * .12;
+          if (u > .67) canvas.drawLine(point - arm, point + arm, paint);
+          continue;
         }
+        final crest = .84 + .12 * math.sin(v * 5 + family.index);
+        final strength = (1 - (u - crest).abs() * 4.2).clamp(0.0, 1.0);
+        final radius = step * .49 * strength * ((u - .57) * 9).clamp(0.0, 1.0);
+        if (radius < .3) continue;
+        paint.color = switch (family) {
+          BalanceCardVariant.night =>
+            strength > .88
+                ? inks.paper
+                : strength > .5
+                ? inks.ground
+                : inks.highlight,
+          BalanceCardVariant.ember =>
+            strength > .82
+                ? inks.paper
+                : strength > .49
+                ? inks.ground
+                : inks.highlight,
+          _ => u > crest ? inks.highlight : inks.signal,
+        };
+        canvas.drawCircle(Offset(x + (y * .25) % step, y), radius, paint);
       }
-      return;
     }
+  }
+
+  void _printField(Canvas canvas, double w, double h) {
     final ink = identical(palette, kCardPalettes[BalanceCardVariant.blue])
         ? const Color(0xff47c6ff)
         : identical(palette, kCardPalettes[BalanceCardVariant.green])

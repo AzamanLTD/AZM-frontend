@@ -289,6 +289,7 @@ class AzamanApp extends ConsumerWidget {
           // The applied balance card IS the brand identity; a Marketplace
           // vertical may borrow the accent for its session only.
           variant: t.cardVariant,
+          material: t.walletMaterial,
           accentOverride: vertical,
         ),
       ),

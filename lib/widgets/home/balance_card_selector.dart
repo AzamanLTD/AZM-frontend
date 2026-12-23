@@ -478,9 +478,14 @@ class _BalanceCardSelectorState extends ConsumerState<BalanceCardSelector>
                               key: const ValueKey('balance-card-apply'),
                               onPressed: _applying ? null : _apply,
                               style: FilledButton.styleFrom(
-                                backgroundColor: kCardPalettes[_preview]!.bright
-                                    .withValues(alpha: 1),
-                                foregroundColor: const Color(0xFFF7FAFF),
+                                backgroundColor: brandAccentFor(
+                                  _preview,
+                                  dark,
+                                ).accent,
+                                foregroundColor: brandAccentFor(
+                                  _preview,
+                                  dark,
+                                ).onAccent,
                                 disabledBackgroundColor: Colors.white24,
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(14),

@@ -62,7 +62,7 @@ const double _kGlowStrengthLight = 0.26;
 Color homeLowerFill(bool appIsDark, BalanceCardVariant variant) {
   switch (variant) {
     case BalanceCardVariant.sun:
-      return appIsDark ? const Color(0xFF32170D) : const Color(0xFFFFE9C4);
+      return appIsDark ? const Color(0xFF1D181A) : const Color(0xFFFFE9C4);
     case BalanceCardVariant.cyan:
       return appIsDark ? const Color(0xFF0B203A) : const Color(0xFFEEF6FF);
     case BalanceCardVariant.tide:
@@ -70,15 +70,15 @@ Color homeLowerFill(bool appIsDark, BalanceCardVariant variant) {
     case BalanceCardVariant.riso:
       return appIsDark ? const Color(0xFF17193B) : const Color(0xFFF1E9DA);
     case BalanceCardVariant.compass:
-      return appIsDark ? const Color(0xFF291B19) : const Color(0xFFF5F1EC);
+      return appIsDark ? const Color(0xFF201F22) : const Color(0xFFF5F1EC);
     case BalanceCardVariant.ember:
-      return appIsDark ? const Color(0xFF21100B) : const Color(0xFFFF9B3D);
+      return appIsDark ? const Color(0xFF1A0B07) : const Color(0xFFFF9B3D);
     case BalanceCardVariant.night:
-      return appIsDark ? const Color(0xFF0D1428) : const Color(0xFF92D9FF);
+      return appIsDark ? const Color(0xFF0F1218) : const Color(0xFF47C6FF);
     case BalanceCardVariant.blue:
       return appIsDark ? const Color(0xFF0E1D33) : const Color(0xFF6E9BE0);
     case BalanceCardVariant.green:
-      return appIsDark ? const Color(0xFF1C2116) : const Color(0xFF9AA66E);
+      return appIsDark ? const Color(0xFF1C2116) : const Color(0xFFDDE3D3);
     case BalanceCardVariant.dark:
       return appIsDark ? const Color(0xFF1A1D22) : const Color(0xFF8A929E);
     case BalanceCardVariant.red:
@@ -97,7 +97,14 @@ Color homeLowerFill(bool appIsDark, BalanceCardVariant variant) {
 /// shades, like paper cards on the coloured ground.
 AzamanColors homeLowerColors(ThemeProvider theme) {
   final base = theme.colors;
-  if (base.isDark) return base;
+  if (base.isDark) {
+    final lower = homeLowerFill(true, theme.cardVariant);
+    return base.copyWith(
+      background: lower,
+      scaffoldBackground: lower,
+      card: Color.alphaBlend(const Color(0x18ffffff), lower),
+    );
+  }
   final key = theme.cardVariant;
   final cached = _lowerCache;
   if (cached != null && cached.$1 == key) return cached.$2;
@@ -107,7 +114,7 @@ AzamanColors homeLowerColors(ThemeProvider theme) {
     scaffoldBackground: fill,
     surface: Color.alphaBlend(const Color(0x40FFFFFF), fill),
     softSurface: Color.alphaBlend(const Color(0x59FFFFFF), fill),
-    card: Color.alphaBlend(const Color(0x66FFFFFF), fill),
+    card: Color.alphaBlend(const Color(0xC0FFFFFF), fill),
     divider: const Color(0x2915181C),
     border: const Color(0x3315181C),
     accent: kHomeLowerInk,

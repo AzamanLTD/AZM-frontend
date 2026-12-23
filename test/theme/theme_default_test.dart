@@ -1,25 +1,14 @@
-// =============================================================================
-// EXPERIENCE PASS §3 — dark is the DEFAULT, but default != forced.
-//
-// A missing preference and an explicit choice are DIFFERENT states:
-//   • no saved preference        => dark   (the new default)
-//   • explicitly saved light (0) => light  (a deliberate choice always wins)
-//   • explicitly saved dark  (1) => dark
-//   • legacy midnight (2)        => dark   (existing migration stays safe)
-//   • corrupt out-of-range       => dark   (falls back to the default)
-// =============================================================================
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 
 void main() {
-  test('missing preference => dark (the default)', () async {
+  test('missing preference => light (the default)', () async {
     SharedPreferences.setMockInitialValues({});
     final provider = ThemeProvider();
     await Future<void>.delayed(Duration.zero);
-    expect(provider.currentTheme, AzamanTheme.dark);
+    expect(provider.currentTheme, AzamanTheme.light);
   });
 
   test('explicitly saved light => light (default != forced)', () async {
@@ -43,10 +32,10 @@ void main() {
     expect(provider.currentTheme, AzamanTheme.dark);
   });
 
-  test('corrupt out-of-range value falls back to the dark default', () async {
+  test('corrupt out-of-range value falls back to the light default', () async {
     SharedPreferences.setMockInitialValues({'azaman_theme': 99});
     final provider = ThemeProvider();
     await Future<void>.delayed(Duration.zero);
-    expect(provider.currentTheme, AzamanTheme.dark);
+    expect(provider.currentTheme, AzamanTheme.light);
   });
 }

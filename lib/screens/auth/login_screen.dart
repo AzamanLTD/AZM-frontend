@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'dart:math' as math;
+import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/router/pending_deep_link.dart';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,7 +19,21 @@ import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/config.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'package:azaman/onboarding_conversation/conversation_animation.dart'
+    show StaticAzamanMark;
+import 'package:azaman/visual/az_tier.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
+/// The login page's own fixed colours. The provider surfaces are
+/// brand artwork, so they never follow the member's accent.
+abstract final class LoginPalette {
+  /// The Apple pill, on light and dark pages alike.
+  static const Color ink = Color(0xFF101522);
+
+  /// The Google pill, and the ink written on it.
+  static const Color pale = Color(0xFFEAF2FC);
+  static const Color onPale = Color(0xFF131619);
+}
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -31,7 +47,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   // Pre-filled from an azaman.me/invite/<code> link (PendingDeepLink).
-  final _influencerController = TextEditingController(text: PendingDeepLink.referralCode ?? '');
+  final _influencerController = TextEditingController(
+    text: PendingDeepLink.referralCode ?? '',
+  );
   bool _passwordVisible = false;
 
   bool _isLoading = false;
@@ -41,6 +59,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   late AnimationController _fadeController;
   late Animation<double> _fadeAnimation;
   late Animation<Offset> _slideAnimation;
+
+  /// The tier the running entrance was started with. Null until the first one.
+  AzTier? _motionTier;
 
   // One page, three deliberate steps: provider choice → email form →
   // influencer code. Each step owns its own back affordance.
@@ -61,10 +82,35 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       curve: Curves.easeInOut,
     );
     _slideAnimation =
-        Tween<Offset>(begin: const Offset(0, 0.08), end: Offset.zero).animate(
+        Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero).animate(
           CurvedAnimation(parent: _fadeController, curve: Curves.easeOutCubic),
         );
-    _fadeController.forward();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The first entrance waits for a context, which reduced motion needs.
+    if (_motionTier != null) return;
+    _prepareMotion(_currentTier());
+    if (_motionTier == AzTier.still) {
+      _fadeController.value = 1;
+    } else {
+      _fadeController.forward();
+    }
+  }
+
+  AzTier _currentTier() =>
+      azReducedMotion(context) ? AzTier.still : ref.read(azBaseTierProvider);
+
+  /// Full fades and travels, Lite only fades (and faster), Still does neither.
+  void _prepareMotion(AzTier tier) {
+    _motionTier = tier;
+    _fadeController.duration = switch (tier) {
+      AzTier.full => const Duration(milliseconds: 420),
+      AzTier.lite => const Duration(milliseconds: 180),
+      AzTier.still => Duration.zero,
+    };
   }
 
   @override
@@ -78,8 +124,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   /// Fades out, swaps the step, fades back in. Guarded so a double tap or an
   /// in-flight sign-in can never land the UI on a half-transitioned step.
+  /// Still swaps the step in place.
   void _transitionTo(int step) {
     if (_step == step || _isLoading) return;
+    final tier = _currentTier();
+    if (tier == AzTier.still) {
+      setState(() {
+        _prepareMotion(tier);
+        _step = step;
+        _errorMessage = null;
+      });
+      _fadeController.value = 1;
+      return;
+    }
+    setState(() => _prepareMotion(tier));
     _fadeController.reverse().then((_) {
       if (!mounted) return;
       setState(() {
@@ -270,32 +328,60 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     context.go(AzRoutes.shell);
   }
 
+  // A preview is local to Welcome. It never overwrites a saved card.
+  static const _prints = [
+    BalanceCardVariant.night,
+    BalanceCardVariant.riso,
+    BalanceCardVariant.cyan,
+    BalanceCardVariant.tide,
+  ];
+  int _index = 0;
+  int _direction = 1;
+  double _drag = 0;
+  void _change(int direction) => setState(() {
+    _direction = direction;
+    _index = (_index + direction) % _prints.length;
+  });
+
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: SafeArea(
+    final tier = azTierOf(context, ref);
+    final duration = switch (tier) {
+      AzTier.full => const Duration(milliseconds: 460),
+      AzTier.lite => const Duration(milliseconds: 170),
+      AzTier.still => Duration.zero,
+    };
+    final variant = _prints[_index];
+    final inks = printInks[variant]!;
+    final night = variant == BalanceCardVariant.night;
+    final surface = colors.isDark
+        ? Color.lerp(
+            const Color(0xff090c14),
+            night ? inks.ground : inks.body,
+            .16,
+          )!
+        : variant == BalanceCardVariant.cyan
+        ? inks.ground
+        : inks.paper;
+    final step = switch (_step) {
+      _stepEmail => _buildEmailStep(colors),
+      _stepInfluencer => _buildInfluencerStep(colors),
+      _ => _buildProviderStep(colors, tier, duration),
+    };
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: surface),
+      duration: duration,
+      curve: Curves.easeOut,
+      builder: (context, color, child) =>
+          Scaffold(backgroundColor: color, body: child),
+      child: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: AnimatedBuilder(
-              animation: _fadeController,
-              builder: (context, child) {
-                return FadeTransition(
-                  opacity: _fadeAnimation,
-                  child: SlideTransition(
-                    position: _slideAnimation,
-                    child: child,
-                  ),
-                );
-              },
-              child: switch (_step) {
-                _stepEmail => _buildEmailStep(colors),
-                _stepInfluencer => _buildInfluencerStep(colors),
-                _ => _buildProviderStep(colors),
-              },
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: tier == AzTier.still ? step : _entrance(step),
             ),
           ),
         ),
@@ -303,205 +389,281 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     );
   }
 
-  // ===========================================================================
-  // P4 LOGIN — PROVIDER FIRST.
-  //
-  // The page a user lands on is the provider choice: brand, a heading, Apple,
-  // Google, and one quiet secondary route into the email form. The form is its
-  // own step with its own back affordance, never the main event it used to be.
-  // ===========================================================================
-  Widget _buildProviderStep(AzamanColors colors) {
+  Widget _deck(AzamanColors colors, AzTier tier, Duration duration) {
+    final variant = _prints[_index];
+    final inks = printInks[variant]!;
+    final night = variant == BalanceCardVariant.night;
+    final dot = night ? inks.ground : inks.highlight;
+    Widget card(Color color, Widget child) => AnimatedContainer(
+      duration: duration,
+      curve: Curves.easeOut,
+      width: 202,
+      height: 126,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(22),
+      ),
+      child: child,
+    );
+    return Column(
+      key: const Key('welcome-deck'),
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) => _drag = 0,
+          onHorizontalDragUpdate: (d) => _drag += d.delta.dx,
+          onHorizontalDragEnd: (d) {
+            final dx = d.primaryVelocity ?? 0;
+            if (dx.abs() > 350 || _drag.abs() > 32) {
+              _change((dx.abs() > 350 ? dx : _drag) < 0 ? 1 : -1);
+            }
+          },
+          child: SizedBox(
+            height: 180,
+            width: double.infinity,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(
+                width: 264,
+                height: 180,
+                child: TweenAnimationBuilder<double>(
+                  key: ValueKey(variant),
+                  tween: Tween(begin: tier == AzTier.still ? 1 : 0, end: 1),
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
+                  builder: (context, p, child) {
+                    final travel = tier == AzTier.full ? 1 - p : 0.0;
+                    return Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Transform.translate(
+                          offset: const Offset(-13, -6),
+                          child: Transform.rotate(
+                            angle: -.20 - travel * .11,
+                            child: card(
+                              night ? inks.highlight : inks.signal,
+                              const SizedBox.expand(),
+                            ),
+                          ),
+                        ),
+                        Transform.translate(
+                          offset: const Offset(13, -6),
+                          child: Transform.rotate(
+                            angle: .19 + travel * .11,
+                            child: card(dot, const SizedBox.expand()),
+                          ),
+                        ),
+                        Transform.translate(
+                          offset: Offset(44 * _direction * travel, 12 * travel),
+                          child: Transform.rotate(
+                            angle: .13 * _direction * travel,
+                            child: Opacity(
+                              opacity: .55 + .45 * p,
+                              child: card(
+                                inks.body,
+                                CustomPaint(
+                                  painter: WelcomePrintPainter(dot, travel),
+                                  child: Center(
+                                    child: Transform.scale(
+                                      scale: 1 - travel * .28,
+                                      child: Hero(
+                                        tag: 'azaman_logo',
+                                        child: StaticAzamanMark(
+                                          key: const Key('login-brand-mark'),
+                                          size: 57,
+                                          color: inks.paper,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (final dir in [-1, 1]) ...[
+              if (dir == 1)
+                Flexible(
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      variant.label.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 12,
+                        letterSpacing: 2,
+                        fontWeight: FontWeight.bold,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              IconButton(
+                tooltip: dir < 0 ? 'Previous card' : 'Next card',
+                visualDensity: VisualDensity.standard,
+                onPressed: () => _change(dir),
+                icon: Icon(
+                  dir < 0
+                      ? HugeIconsStroke.arrowLeft01
+                      : HugeIconsStroke.arrowRight01,
+                  size: 19,
+                  color: colors.textPrimary,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _entrance(Widget child) {
+    return FadeTransition(
+      opacity: _fadeAnimation,
+      child: _motionTier == AzTier.full
+          ? SlideTransition(position: _slideAnimation, child: child)
+          : child,
+    );
+  }
+
+  Widget _buildProviderStep(
+    AzamanColors colors,
+    AzTier tier,
+    Duration duration,
+  ) {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Center(
-          child: Hero(
-            tag: 'azaman_logo',
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: 100.0, end: 84.0),
-              duration: const Duration(milliseconds: 600),
-              curve: Curves.easeOutCubic,
-              builder: (context, size, _) {
-                return Image.asset(
-                  'assets/images/azaman_logo.png',
-                  width: size,
-                  height: size,
-                  fit: BoxFit.contain,
-                );
-              },
-            ),
-          ),
-        ),
-        const SizedBox(height: 26),
-        Text(
-              'Welcome to Azaman',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-                letterSpacing: -0.4,
-                color: colors.textPrimary,
-              ),
-            )
-            .animate()
-            .fadeIn(delay: 200.ms, duration: 400.ms)
-            .slideY(begin: 0.05, end: 0),
-        const SizedBox(height: 8),
-        Text(
-          'Sign in, or create your account in a few seconds.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 15,
-            height: 1.35,
-            color: colors.textSecondary,
-          ),
-        ).animate().fadeIn(delay: 300.ms, duration: 400.ms),
-        const SizedBox(height: 40),
+        if (MediaQuery.viewInsetsOf(context).bottom == 0)
+          _deck(colors, tier, duration),
+        const SizedBox(height: 12),
+        _heading(colors, 'Welcome to Azaman.', size: 46),
+        const SizedBox(height: 30),
 
         if (_errorMessage != null) _errorBanner(colors),
 
-        // APPLE FIRST — the platform convention, and the quieter of the two
-        // brand marks on a light surface.
+        // APPLE FIRST — the platform convention.
         _ssoButton(
           key: const Key('login-continue-apple'),
           label: 'Continue with Apple',
-          icon: Icons.apple,
-          iconColor: Colors.white,
-          bgColor: Colors.black,
-          borderColor: Colors.white.withValues(alpha: 0.15),
+          leading: const Icon(Icons.apple, size: 24, color: Colors.white),
+          bgColor: LoginPalette.ink,
+          fgColor: Colors.white,
+          // Ink on a black page needs an edge to read as a button.
+          borderColor: colors.isDark
+              ? Colors.white.withValues(alpha: 0.32)
+              : LoginPalette.ink,
           onTap: () => _signInWithSso(SsoProvider.apple),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 10),
         _ssoButton(
           key: const Key('login-continue-google'),
           label: 'Continue with Google',
           leading: const GoogleLogo(size: 22),
-          bgColor: Colors.white,
+          bgColor: LoginPalette.pale,
+          fgColor: LoginPalette.onPale,
           borderColor: colors.isDark
-              ? Colors.white.withValues(alpha: 0.16)
-              : Colors.black.withValues(alpha: 0.08),
+              ? LoginPalette.pale
+              : LoginPalette.ink.withValues(alpha: 0.10),
           onTap: () => _signInWithSso(SsoProvider.google),
         ),
-
-        const SizedBox(height: 14),
+        const SizedBox(height: 10),
 
         // THE SECONDARY ROUTE. Quiet, same width, clearly a different way in
         // rather than a third provider.
-        SizedBox(
-          height: 50,
-          child: TextButton.icon(
-            key: const Key('login-continue-email'),
-            onPressed: _isLoading ? null : _openEmailStep,
-            style: TextButton.styleFrom(
-              foregroundColor: colors.textPrimary,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            icon: Icon(
-              Icons.mail_outline,
-              size: 20,
-              color: colors.textSecondary,
-            ),
-            label: Text(
-              'Continue with email',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: colors.textPrimary,
-              ),
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 26),
-
-        // Wrap, not Row: the pair stays centred and reflows instead of
-        // overflowing on a narrow phone or with enlarged accessibility text.
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              'New to Azaman? ',
-              style: TextStyle(color: colors.textSecondary, fontSize: 14),
-            ),
-            GestureDetector(
-              onTap: _openSignUp,
-              child: Text(
-                'Create an account',
-                style: TextStyle(
-                  color: colors.accent,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
-              ),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: 26),
-        Divider(color: colors.divider, height: 1),
-        const SizedBox(height: 18),
-
-        // ── Demo mode entry ──────────────────────────────────────────
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton.icon(
-            onPressed: _enterDemoMode,
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              side: BorderSide(
-                color: colors.accent.withValues(alpha: 0.4),
-                width: 1.5,
-              ),
-            ),
-            icon: Icon(
-              Icons.play_circle_outline,
-              size: 22,
-              color: colors.accent,
-            ),
-            label: Text(
-              'Try Demo (No Account Needed)',
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: colors.accent,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Center(
-          child: Text(
-            'Explore the full Azaman experience with seeded demo data. No signup required.',
+        TextButton(
+          key: const Key('login-continue-email'),
+          onPressed: _isLoading ? null : _openEmailStep,
+          style: _linkStyle(colors.textPrimary),
+          child: const Text(
+            'Continue with email',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 11, color: colors.textTertiary),
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
         ),
-        const SizedBox(height: 16),
-        Center(
-          child: TextButton(
-            onPressed: _openInfluencerStep,
-            child: Text(
-              _influencerController.text.trim().isEmpty
-                  ? 'Have an influencer code? Tap here'
-                  : 'Influencer code ${_influencerController.text.trim()} · change',
-              style: TextStyle(
-                color: colors.textTertiary,
-                fontSize: 12,
-                decoration: TextDecoration.underline,
-              ),
+        _createAccountButton(colors),
+
+        // Two quieter ways on: a look around without an account, and the code
+        // that travels with an Apple or Google sign-up.
+        TextButton(
+          onPressed: _enterDemoMode,
+          style: _linkStyle(colors.textSecondary),
+          child: const Text(
+            'Try Demo (No Account Needed)',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13),
+          ),
+        ),
+        TextButton(
+          onPressed: _openInfluencerStep,
+          style: _linkStyle(colors.textSecondary),
+          child: Text(
+            _influencerController.text.trim().isEmpty
+                ? 'Have an influencer code? Tap here'
+                : 'Influencer code ${_influencerController.text.trim()} · change',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 13,
+              decoration: TextDecoration.underline,
             ),
           ),
         ),
       ],
     );
   }
+
+  /// The page headings, in the bundled display serif. Large text still grows
+  /// them, up to the point where a single word would no longer fit a phone.
+  Widget _heading(AzamanColors colors, String text, {required double size}) {
+    return Semantics(
+      header: true,
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3),
+        style: TextStyle(
+          fontFamily: 'DMSerifDisplay',
+          fontSize: size,
+          height: 1.02,
+          letterSpacing: -0.8,
+          fontWeight: FontWeight.w400,
+          color: colors.textPrimary,
+        ),
+      ),
+    );
+  }
+
+  /// Text routes: no surface, but a full 48 dp target.
+  ButtonStyle _linkStyle(Color color) => TextButton.styleFrom(
+    visualDensity: VisualDensity.standard,
+    foregroundColor: color,
+    minimumSize: const Size(48, 48),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    shape: const StadiumBorder(),
+  );
+
+  Widget _createAccountButton(AzamanColors colors) => TextButton(
+    key: const Key('login-create-account'),
+    onPressed: _openSignUp,
+    style: _linkStyle(colors.textPrimary),
+    child: const Text(
+      'Create an account',
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+    ),
+  );
 
   // ===========================================================================
   // THE EMAIL FORM — its own step, with a back affordance. Nothing is
@@ -518,22 +680,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             key: const Key('login-email-back'),
             onPressed: _isLoading ? null : _goBackStep,
             tooltip: 'Back',
-            icon: Icon(Icons.arrow_back, color: colors.textPrimary),
+            icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
           ),
         ),
         const SizedBox(height: 8),
-        Text(
-          'Sign in with email',
-          style: TextStyle(
-            fontSize: 26,
-            fontWeight: FontWeight.bold,
-            letterSpacing: -0.4,
-            color: colors.textPrimary,
-          ),
-        ),
+        _heading(colors, 'Sign in with email', size: 36),
         const SizedBox(height: 6),
         Text(
           'Use the email and password on your Azaman account.',
+          textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 14,
             height: 1.35,
@@ -554,7 +709,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           decoration: InputDecoration(
             labelText: 'Email',
             labelStyle: TextStyle(color: colors.textTertiary),
-            prefixIcon: Icon(Icons.mail_outline, color: colors.textTertiary),
+            prefixIcon: Icon(
+              HugeIconsStroke.mail01,
+              color: colors.textTertiary,
+            ),
             filled: true,
             fillColor: colors.card,
             border: OutlineInputBorder(
@@ -580,12 +738,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           decoration: InputDecoration(
             labelText: 'Password',
             labelStyle: TextStyle(color: colors.textTertiary),
-            prefixIcon: Icon(Icons.lock_outline, color: colors.textTertiary),
+            prefixIcon: Icon(
+              HugeIconsStroke.squareLock02,
+              color: colors.textTertiary,
+            ),
             suffixIcon: IconButton(
+              tooltip: _passwordVisible ? 'Hide password' : 'Show password',
               icon: Icon(
                 _passwordVisible
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
+                    ? HugeIconsStroke.viewOff
+                    : HugeIconsStroke.view,
                 color: colors.textTertiary,
                 size: 20,
               ),
@@ -607,17 +769,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           ),
         ),
         const SizedBox(height: 24),
-        SizedBox(
-          height: 52,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 54),
           child: ElevatedButton(
             key: const Key('login-email-submit'),
             onPressed: _isLoading ? null : _login,
             style: ElevatedButton.styleFrom(
+              visualDensity: VisualDensity.standard,
               backgroundColor: colors.accent,
               foregroundColor: colors.isDark ? Colors.black : Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+              shape: const StadiumBorder(),
               elevation: 0,
             ),
             child: _isLoading
@@ -645,7 +806,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             onPressed: _isLoading ? null : _openProviderStep,
             child: Text(
               'Use Apple or Google instead',
-              style: TextStyle(color: colors.textTertiary, fontSize: 13),
+              style: TextStyle(color: colors.textSecondary, fontSize: 13),
             ),
           ),
         ),
@@ -660,17 +821,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               'New to Azaman? ',
               style: TextStyle(color: colors.textSecondary, fontSize: 14),
             ),
-            GestureDetector(
-              onTap: _openSignUp,
-              child: Text(
-                'Create an account',
-                style: TextStyle(
-                  color: colors.accent,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                ),
-              ),
-            ),
+            _createAccountButton(colors),
           ],
         ),
       ],
@@ -687,10 +838,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: colors.danger.withValues(alpha: 0.4)),
       ),
-      child: Text(
-        _errorMessage!,
-        style: TextStyle(color: colors.danger),
-        textAlign: TextAlign.center,
+      child: Semantics(
+        liveRegion: true,
+        child: Text(
+          _errorMessage!,
+          style: TextStyle(color: colors.danger),
+          textAlign: TextAlign.center,
+        ),
       ),
     );
   }
@@ -708,19 +862,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             color: colors.accentSurface,
             shape: BoxShape.circle,
           ),
-          child: Icon(Icons.mic_none_outlined, size: 36, color: colors.accent),
+          child: Icon(HugeIconsStroke.mic01, size: 36, color: colors.accent),
         ),
         const SizedBox(height: 24),
-        Text(
-          'Where did you hear\nabout Azaman?',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.w700,
-            color: colors.textPrimary,
-            height: 1.2,
-          ),
-        ),
+        _heading(colors, 'Where did you hear\nabout Azaman?', size: 32),
         const SizedBox(height: 10),
         Text(
           'Enter an influencer referral code if you\nhave one — or skip to continue.',
@@ -739,7 +884,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           decoration: InputDecoration(
             hintText: 'Influencer Code',
             hintStyle: TextStyle(color: colors.textTertiary),
-            prefixIcon: Icon(Icons.tag, color: colors.textTertiary),
+            prefixIcon: Icon(HugeIconsStroke.tag01, color: colors.textTertiary),
             filled: true,
             fillColor: colors.card,
             border: OutlineInputBorder(
@@ -755,8 +900,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           ),
         ),
         const SizedBox(height: 20),
-        SizedBox(
-          height: 52,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 54),
           child: ElevatedButton(
             onPressed: () {
               // Nothing is applied here: the code goes with the Google or
@@ -776,11 +921,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               _openProviderStep();
             },
             style: ElevatedButton.styleFrom(
+              visualDensity: VisualDensity.standard,
               backgroundColor: colors.accent,
               foregroundColor: colors.isDark ? Colors.black : Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+              shape: const StadiumBorder(),
               elevation: 0,
             ),
             child: Text(
@@ -798,7 +942,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           onPressed: _openProviderStep,
           child: Text(
             'Back to sign in',
-            style: TextStyle(color: colors.textTertiary, fontSize: 13),
+            style: TextStyle(color: colors.textSecondary, fontSize: 13),
           ),
         ),
       ],
@@ -891,7 +1035,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: [
-            Icon(Icons.info_outline, color: colors.accent),
+            Icon(HugeIconsStroke.informationCircle, color: colors.accent),
             const SizedBox(width: 10),
             Text(
               '$providerLabel Sign-In',
@@ -921,47 +1065,42 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   Widget _ssoButton({
-    Key? key,
+    required Key key,
     required String label,
-    IconData? icon,
-    Color? iconColor,
-    Widget? leading,
+    required Widget leading,
     required Color bgColor,
+    required Color fgColor,
     required Color borderColor,
     required VoidCallback onTap,
   }) {
-    assert(icon != null || leading != null);
-    return SizedBox(
+    return KeyedSubtree(
       key: key,
-      height: 50,
       child: OutlinedButton(
         onPressed: onTap,
         style: OutlinedButton.styleFrom(
+          visualDensity: VisualDensity.standard,
           backgroundColor: bgColor,
-          foregroundColor: bgColor.computeLuminance() > 0.5
-              ? Colors.black87
-              : Colors.white,
+          foregroundColor: fgColor,
           side: BorderSide(color: borderColor, width: 1),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
+          shape: const StadiumBorder(),
           elevation: 0,
-          padding: const EdgeInsets.symmetric(vertical: 14),
+          minimumSize: const Size.fromHeight(54),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            leading ?? Icon(icon!, size: 22, color: iconColor),
+            leading,
             const SizedBox(width: 10),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 0.2,
-                color: bgColor.computeLuminance() > 0.5
-                    ? Colors.black87
-                    : Colors.white,
+            // Flexible, so enlarged text wraps inside the pill.
+            Flexible(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
@@ -969,4 +1108,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       ),
     );
   }
+}
+
+/// A printed wave runs along the right edge, leaving the brand mark clear.
+class WelcomePrintPainter extends CustomPainter {
+  const WelcomePrintPainter(this.ink, this.travel);
+  final Color ink;
+  final double travel;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = ink;
+    for (double y = 0; y < size.height + 8; y += 7) {
+      final edge = 151 + 13 * math.sin(y * .05 + travel * 3);
+      for (double x = 126; x < size.width + 6; x += 7) {
+        final t = ((x - edge) / 54).clamp(0.0, 1.0);
+        if (t > 0) canvas.drawCircle(Offset(x, y), t * 3.3, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(WelcomePrintPainter old) =>
+      old.ink != ink || old.travel != travel;
 }

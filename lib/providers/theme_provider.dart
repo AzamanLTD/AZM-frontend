@@ -36,7 +36,7 @@ enum AzamanTheme {
   // removed per founder request — the dark theme is now the true-black
   // night experience.
   //   • light — clean white surface with deep navy text + gold accent
-  //     (explicit choice only — the DEFAULT is dark, see _loadSavedTheme)
+  //     (default for new installations, see _loadSavedTheme)
   //   • dark  — true black with teal/emerald accent (NOT gold, NOT Binance)
   light,
   dark,
@@ -195,7 +195,7 @@ class ThemeProvider with ChangeNotifier {
   /// there is no independent accent choice any more. Persisted under its own
   /// key ([kBalanceCardVariantPrefKey]) so it can never be confused with the
   /// retired [kLegacyAccentPrefKey].
-  BalanceCardVariant _cardVariant = BalanceCardVariant.compass;
+  BalanceCardVariant _cardVariant = BalanceCardVariant.night;
 
   /// The wallet's material. It changes only the pouch, never the accent.
   WalletMaterial _walletMaterial = WalletMaterial.carbonLeather;
@@ -231,35 +231,15 @@ class ThemeProvider with ChangeNotifier {
   Future<void> _loadSavedTheme() async {
     final prefs = await SharedPreferences.getInstance();
 
-    // EXPERIENCE PASS §3 — dark is the DEFAULT, but default != forced.
-    // A MISSING preference and an EXPLICIT choice are different states and
-    // must stay distinguishable: `getInt(...) ?? 0` collapsed "never chose"
-    // into "explicitly light", so every first-time user landed on light and
-    // a deliberate light choice could never be told apart from an absent
-    // one. `containsKey` keeps them separate.
-    final hasSavedTheme = prefs.containsKey('azaman_theme');
     final savedIndex = prefs.getInt('azaman_theme');
-
-    if (!hasSavedTheme) {
-      // No preference on record → the default is DARK. The dark theme is
-      // the product's primary design surface (see QA §17).
-      _currentTheme = AzamanTheme.dark;
-    } else if (savedIndex == 2) {
-      // Migration: midnight (old index 2) → dark (new index 1).
-      _currentTheme = AzamanTheme.dark;
-    } else if (savedIndex != null &&
-        savedIndex >= 0 &&
-        savedIndex < AzamanTheme.values.length) {
-      // An explicit, valid choice always wins — light stays light.
-      _currentTheme = AzamanTheme.values[savedIndex];
-    } else {
-      // Present but out of range (corrupt value): fall back to the default.
-      _currentTheme = AzamanTheme.dark;
-    }
-    // Only unconfigured wallets start with Compass. Keep every saved colour.
+    // Legacy midnight (2) follows dark. Fresh installs start in light mode.
+    _currentTheme = savedIndex == 2 || savedIndex == AzamanTheme.dark.index
+        ? AzamanTheme.dark
+        : AzamanTheme.light;
+    // Only unconfigured wallets start with Night. Keep every saved colour.
     final savedCard = prefs.getString(kBalanceCardVariantPrefKey);
     _cardVariant = savedCard == null
-        ? BalanceCardVariant.compass
+        ? BalanceCardVariant.night
         : balanceCardVariantFromStorage(savedCard);
     // New key, nothing to migrate: a missing value is the original pouch.
     _walletMaterial = walletMaterialFromStorage(
@@ -407,7 +387,11 @@ class ThemeProvider with ChangeNotifier {
   // the user's selected identity. The STATIC getThemeData(theme) /
   // getColors(theme) remain the historical baseline so existing callers and
   // the TASK-004 permanent guard keep their exact visuals.
-  ThemeData get themeData => getThemeData(_currentTheme, variant: _cardVariant);
+  ThemeData get themeData => getThemeData(
+    _currentTheme,
+    variant: _cardVariant,
+    material: _walletMaterial,
+  );
   AzamanColors get colors =>
       getColors(_currentTheme).withBrand(brandAccent, variant: _cardVariant);
 
@@ -424,6 +408,7 @@ class ThemeProvider with ChangeNotifier {
     AzamanTheme theme, {
     BalanceCardVariant? variant,
     AzAccent? accentOverride,
+    WalletMaterial material = WalletMaterial.carbonLeather,
   }) {
     var c = getColors(theme);
     if (variant != null) {
@@ -440,7 +425,7 @@ class ThemeProvider with ChangeNotifier {
 
     return _buildComponentTheme(c, brightness).copyWith(
       brightness: brightness,
-      extensions: [PrintTheme(variant)],
+      extensions: [PrintTheme(variant, material)],
       primaryColor: c.accent,
       // Transparent so the ThemedAppBackdrop gradient shows through every
       // Scaffold. Screens that explicitly set backgroundColor: ... still
@@ -854,6 +839,17 @@ class AzamanColors {
   /// than looked up from the retired user-picked accent family.
   AzamanColors withBrand(BrandAccent brand, {BalanceCardVariant? variant}) {
     final paper = PrintTheme(variant).palette;
+    final inks = printInks[variant];
+    final page = inks == null
+        ? background
+        : isDark
+        ? Color.lerp(const Color(0xff08090c), inks.body, .18)!
+        : inks.paper;
+    final panel = inks == null
+        ? card
+        : isDark
+        ? Color.lerp(const Color(0xff14161b), inks.ground, .09)!
+        : Colors.white;
     Color tint(Color base, double weight, {bool alternate = false}) {
       if (paper == null) return base;
       final dye = alternate
@@ -866,10 +862,12 @@ class AzamanColors {
       isDark: isDark,
       name: name,
       icon: icon,
-      background: tint(background, .087),
-      surface: tint(surface, .069),
-      card: tint(card, .046),
-      softSurface: tint(softSurface, .105, alternate: true),
+      background: page,
+      surface: inks == null ? surface : Color.lerp(page, panel, .7)!,
+      card: panel,
+      softSurface: inks == null
+          ? softSurface
+          : Color.lerp(panel, inks.ground, isDark ? .13 : .3)!,
       divider: tint(divider, .18),
       accent: brand.accent,
       accentSecondary: brand.secondary,
@@ -881,7 +879,7 @@ class AzamanColors {
       textSecondary: textSecondary,
       textTertiary: textTertiary,
       glow: brand.accent,
-      scaffoldBackground: tint(scaffoldBackground, .087),
+      scaffoldBackground: inks == null ? scaffoldBackground : page,
       border: tint(border, .16),
     );
   }
