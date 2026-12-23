@@ -27,6 +27,7 @@ class FuelPresentation extends StatefulWidget {
 }
 
 class _FuelPresentationState extends State<FuelPresentation> {
+  final _expanded = <(bool, String), bool>{};
   String? selected, area;
   @override
   Widget build(BuildContext context) {
@@ -63,15 +64,24 @@ class _FuelPresentationState extends State<FuelPresentation> {
         stations.where((s) => s.place.id == selected).firstOrNull ??
         stations.firstOrNull;
     final filter = areas.contains(area) ? area : areas.firstOrNull;
-    Widget action(String label, VoidCallback press, {bool inverted = false}) =>
-        TextButton(
-          style: TextButton.styleFrom(
-            minimumSize: const Size(48, 48),
-            foregroundColor: inverted ? ink : null,
-          ),
-          onPressed: press,
-          child: Text(label),
-        );
+    final scheme = Theme.of(context).colorScheme;
+    final wash = Color.alphaBlend(tone.withAlpha(18), scheme.surface);
+    final accent =
+        (tone.computeLuminance() + .05) / (wash.computeLuminance() + .05);
+    final mark = accent >= 4.5 || accent <= 1 / 4.5 ? tone : scheme.onSurface;
+    Widget action(String label, VoidCallback press, {bool inverted = false}) {
+      final primary = label == 'Get directions';
+      final fg = inverted ? ink : mark;
+      final style = TextButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        foregroundColor: primary ? (inverted ? tone : ink) : fg,
+        backgroundColor: primary ? (inverted ? ink : tone) : null,
+        side: label == 'Call station' ? BorderSide(color: fg) : null,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      );
+      return TextButton(style: style, onPressed: press, child: Text(label));
+    }
+
     Widget label(StationDetails station, int index, Color ink) => Align(
       alignment: AlignmentDirectional.centerStart,
       child: storeLabel(
@@ -134,9 +144,20 @@ class _FuelPresentationState extends State<FuelPresentation> {
                 SizedBox(height: gap / 2),
                 hoursLine,
               ],
-              _ => [title, SizedBox(height: gap / 2), hoursLine, ?address],
+              _ => [
+                title,
+                SizedBox(height: gap / 2),
+                if (p.styling == null && MediaQuery.sizeOf(context).width < 380)
+                  _Hours(hours, foreground)
+                else
+                  hoursLine,
+                ?address,
+              ],
             },
+            SizedBox(height: gap / 2),
             Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 if (url != null)
                   action(
@@ -170,36 +191,92 @@ class _FuelPresentationState extends State<FuelPresentation> {
 
     final groups = <String, Set<StationDetails>>{};
     if (p.template == 'services') {
-      for (final s in stations) {
-        void offer(String label) => groups.putIfAbsent(label, () => {}).add(s);
-        if (s.place.directionsUrl != null) offer('Get directions');
-        if (s.dial != null) offer('Call a station');
-        if (s.hasWeek) offer('Check opening hours');
-        for (final product in widget.products) {
-          if (product.locationId == s.place.id &&
-              product.isActive &&
-              !product.stock.soldOut &&
-              product.name.trim().isNotEmpty) {
-            offer(product.name);
-          }
+      final byId = {for (final s in stations) s.place.id: s};
+      for (final product in widget.products) {
+        final branch = byId[product.locationId];
+        if (branch == null ||
+            branch.place.businessProfileId != product.businessProfileId ||
+            !product.orderable ||
+            product.stock.soldOut ||
+            product.name.trim().isEmpty) {
+          continue;
         }
+        groups.putIfAbsent(product.name.trim(), () => {}).add(branch);
       }
     }
+
+    final indexes = {for (final (i, station) in stations.indexed) station: i};
+    Widget directoryRow(
+      String title,
+      Iterable<StationDetails> entries,
+      IconData icon, {
+      bool all = false,
+    }) {
+      final places = entries.toList();
+      final detail = places.length == 1
+          ? '1 station'
+          : '${places.length} stations';
+      final row = (all, title);
+      final expanded =
+          _expanded[row] ?? (all ? groups.isEmpty : groups.keys.first == title);
+      return ExpansionTile(
+        key: ValueKey((all, title)),
+        tilePadding: EdgeInsets.zero,
+        leading: Icon(icon, color: mark),
+        title: Text(
+          title,
+          style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(detail),
+        trailing: Icon(
+          expanded ? HugeIconsStroke.arrowUp01 : HugeIconsStroke.arrowDown01,
+          color: mark,
+        ),
+        initiallyExpanded: expanded,
+        onExpansionChanged: (open) => setState(() => _expanded[row] = open),
+        children: [for (final s in places) panel(s, indexes[s]!)],
+      );
+    }
+
     return Padding(
       padding: EdgeInsets.all(gap),
       child: Column(
         key: ValueKey('fuel-${p.template}'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              heading,
-              style: storeHeading(
-                (text.headlineSmall ?? const TextStyle()).copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-                p.styling,
+          Container(
+            decoration: BoxDecoration(
+              color: p.template == 'station' ? tone : wash,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            padding: EdgeInsets.all(gap),
+            child: Semantics(
+              header: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    heading,
+                    style: storeHeading(
+                      (text.headlineSmall ?? const TextStyle()).copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: p.template == 'station' ? ink : mark,
+                      ),
+                      p.styling,
+                    ),
+                  ),
+                  if (active != null && p.template != 'station') ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      p.template == 'finder'
+                          ? 'Choose an area to see its stations.'
+                          : groups.isEmpty
+                          ? 'Find directions, phone numbers and hours by station.'
+                          : 'Choose a service to find a station.',
+                      style: text.bodyMedium?.copyWith(color: scheme.onSurface),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
@@ -234,6 +311,11 @@ class _FuelPresentationState extends State<FuelPresentation> {
               children: [
                 for (final city in areas)
                   ChoiceChip(
+                    selectedColor: tone,
+                    checkmarkColor: ink,
+                    labelStyle: TextStyle(
+                      color: city == filter ? ink : scheme.onSurface,
+                    ),
                     label: Text(city),
                     selected: city == filter,
                     onSelected: (_) => setState(() => area = city),
@@ -241,21 +323,16 @@ class _FuelPresentationState extends State<FuelPresentation> {
               ],
             ),
             SizedBox(height: gap),
-            for (final (i, s)
-                in stations.where((s) => areaOf(s) == filter).indexed)
-              panel(s, i),
+            for (final (i, s) in stations.indexed)
+              if (areaOf(s) == filter) panel(s, i),
           ] else ...[
             for (final g in groups.entries)
-              ExpansionTile(
-                title: Text(g.key),
-                trailing: const Icon(HugeIconsStroke.arrowDown01),
-                children: [for (final (i, s) in g.value.indexed) panel(s, i)],
-              ),
-            ExpansionTile(
-              title: const Text('All stations'),
-              trailing: const Icon(HugeIconsStroke.arrowDown01),
-              initiallyExpanded: groups.isEmpty,
-              children: [for (final (i, s) in stations.indexed) panel(s, i)],
+              directoryRow(g.key, g.value, HugeIconsStroke.fuelStation),
+            directoryRow(
+              'All stations',
+              stations,
+              HugeIconsStroke.mapsLocation01,
+              all: true,
             ),
           ],
         ],

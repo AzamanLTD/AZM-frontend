@@ -91,6 +91,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     if (template == 'services') {
+      expect(find.byKey(const ValueKey('station-Osu')), findsOneWidget);
+      await tester.tap(find.text('All stations'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('station-Osu')), findsNothing);
       await tester.tap(find.text('All stations'));
       await tester.pumpAndSettle();
     }
@@ -296,6 +300,13 @@ void main() {
                             'name': 'Car wash',
                           }),
                           BusinessProduct.fromJson({
+                            'id': 'sold',
+                            'businessProfileId': 'west',
+                            'locationId': 'Osu',
+                            'name': 'Sold out service',
+                            'soldOut': true,
+                          }),
+                          BusinessProduct.fromJson({
                             'id': 'other',
                             'businessProfileId': 'west',
                             'locationId': 'another',
@@ -314,6 +325,7 @@ void main() {
           expect(tester.takeException(), isNull);
           expect(find.text('Closed branch'), findsNothing);
           expect(find.text('Wrong branch'), findsNothing);
+          expect(find.text('Sold out service'), findsNothing);
         }
 
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -338,6 +350,10 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('Osu'), findsNothing);
         } else if (template == 'services') {
+          expect(find.text('Osu'), findsOneWidget);
+          await tester.tap(find.text('Car wash'));
+          await tester.pumpAndSettle();
+          expect(find.text('Osu'), findsNothing);
           await tester.tap(find.text('Car wash'));
           await tester.pumpAndSettle();
           expect(find.text('Osu'), findsOneWidget);
