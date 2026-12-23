@@ -9,6 +9,7 @@
 //   * rates are the live cedi ones, a total is the quote's own, and nothing is
 //     called free until the server says so;
 //   * Continue books the room that was opened;
+//   * the booking bar carries the stay a retreat shows, and From elsewhere;
 //   * everything is spoken, has a 48 dp target and fits a narrow phone at
 //     double text size.
 import 'dart:async';
@@ -165,12 +166,17 @@ void main() {
     String? initialRoomId,
     String? accent,
     String tier = 'still',
+    double width = 390,
+    double textScale = 1,
+    bool dark = true,
   }) async {
     SharedPreferences.setMockInitialValues({
       'azaman_visual_tier_override': tier,
+      // Dark is what a new guest gets.
+      'azaman_theme': dark ? 1 : 0,
     });
     // Tall enough that the whole page is laid out without scrolling.
-    await t.binding.setSurfaceSize(const Size(390, 6000));
+    await t.binding.setSurfaceSize(Size(width, 6000));
     addTearDown(() => t.binding.setSurfaceSize(null));
     await t.pumpWidget(
       ProviderScope(
@@ -181,6 +187,12 @@ void main() {
           ).overrideWith((ref) async => experience),
         ],
         child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
           home: StayHotelPage(
             initialRoomId: initialRoomId,
             business: _business(accent: accent),
@@ -535,6 +547,217 @@ void main() {
       expect(key('stay-design-position'), findsNothing);
       expect(key('stay-design-explore'), findsOneWidget);
     });
+  });
+
+  group('booking bar', () {
+    String price(WidgetTester t) =>
+        t.widget<Text>(key('stay-bar-price')).textSpan!.toPlainText();
+    String? carried(ProviderContainer c) =>
+        c.read(stayDecisionProvider(_biz)).roomId;
+
+    testWidgets('a retreat\'s bar speaks for the stay on show and books it', (
+      t,
+    ) async {
+      var booked = 0;
+      final c = await pump(
+        t,
+        _Hotel(villas),
+        _design('retreat'),
+        onBook: () => booked++,
+      );
+      expect(textOf(t, 'stay-bar-label'), 'Pool villa');
+      expect(price(t), contains('980.00 a night'));
+      await tap(t, 'stay-choose-dates');
+      expect(carried(c), 'rPool-villa');
+
+      await tap(t, 'stay-design-next');
+      expect(textOf(t, 'stay-bar-label'), 'Garden flat');
+      expect(price(t), contains('480.00 a night'));
+      await t.fling(key('stay-design-hero'), const Offset(-250, 0), 1200);
+      await settle(t);
+      expect(textOf(t, 'stay-bar-label'), 'Hill house');
+      await tap(t, 'stay-choose-dates');
+      expect(carried(c), 'rHill-house');
+      expect(booked, 2);
+    });
+
+    testWidgets('dates and guests are kept, and the total is the quote\'s', (
+      t,
+    ) async {
+      final c = await pump(
+        t,
+        _Hotel(
+          villas,
+          answer: () async => _quote(
+            free: 'rPool-villa',
+            total: '2100.00',
+            taken: 'rGarden-flat',
+          ),
+        ),
+        _design('retreat'),
+      );
+      chooseDates(c);
+      final n = c.read(stayDecisionProvider(_biz).notifier);
+      n.state = n.state.copyWith(guests: 2);
+      await settle(t);
+      // Not two nights at 980.
+      expect(price(t), contains('2,100.00 Total for 2 nights'));
+
+      final before = c.read(stayDecisionProvider(_biz));
+      await tap(t, 'stay-choose-dates');
+      expect(
+        c.read(stayDecisionProvider(_biz)),
+        before.copyWith(roomId: 'rPool-villa'),
+      );
+
+      // Taken for these dates: no total, and it is still the stay carried, so
+      // other dates can be tried on it.
+      await tap(t, 'stay-design-next');
+      expect(price(t), contains('480.00 a night'));
+      await tap(t, 'stay-choose-dates');
+      expect(carried(c), 'rGarden-flat');
+    });
+
+    testWidgets('a free stay with no cedi total shows a dash in the bar', (
+      t,
+    ) async {
+      final c = await pump(
+        t,
+        _Hotel(villas, answer: () async => _quote(free: 'rPool-villa')),
+        _design('retreat'),
+      );
+      chooseDates(c);
+      await settle(t);
+      expect(price(t), startsWith('—'));
+      expect(price(t), isNot(contains('980')));
+    });
+
+    testWidgets('a stay taken off the list is never carried', (t) async {
+      final hotel = _Hotel(villas);
+      final c = await pump(t, hotel, _design('retreat'));
+      await tap(t, 'stay-design-next');
+      await tap(t, 'stay-choose-dates');
+      expect(carried(c), 'rGarden-flat');
+
+      hotel.rooms = [villas.first, villas.last];
+      c.invalidate(storefrontHotelRoomsProvider(_biz));
+      await settle(t);
+      expect(textOf(t, 'stay-design-lead'), 'Pool villa');
+      expect(textOf(t, 'stay-bar-label'), 'Pool villa');
+      await tap(t, 'stay-choose-dates');
+      expect(carried(c), 'rPool-villa');
+    });
+
+    testWidgets('a stay kept through an empty list matches the bar', (t) async {
+      final hotel = _Hotel(villas);
+      final c = await pump(t, hotel, _design('retreat'));
+      await tap(t, 'stay-design-next');
+      for (final rooms in [<HotelRoom>[], villas]) {
+        hotel.rooms = rooms;
+        c.invalidate(storefrontHotelRoomsProvider(_biz));
+        await settle(t);
+      }
+      expect(textOf(t, 'stay-design-lead'), 'Garden flat');
+      expect(textOf(t, 'stay-bar-label'), 'Garden flat');
+    });
+
+    testWidgets('a closed stay is not carried and the bar says From', (
+      t,
+    ) async {
+      final c = await pump(
+        t,
+        _Hotel([
+          _room('Pool villa', type: 'VILLA', ghs: '980.00', status: 'CLOSED'),
+          villas[1],
+        ]),
+        _design('retreat'),
+      );
+      final n = c.read(stayDecisionProvider(_biz).notifier);
+      n.state = n.state.copyWith(roomId: 'rPool-villa');
+      await settle(t);
+      expect(textOf(t, 'stay-design-lead'), 'Pool villa');
+      expect(textOf(t, 'stay-bar-label'), 'From');
+      expect(price(t), contains('480.00 / night'));
+      await tap(t, 'stay-choose-dates');
+      expect(carried(c), isNull);
+    });
+
+    for (final template in ['tower', 'villas']) {
+      testWidgets('$template keeps From and books every room', (t) async {
+        final c = await pump(t, _Hotel(villas), _design(template));
+        final n = c.read(stayDecisionProvider(_biz).notifier);
+        n.state = n.state.copyWith(roomId: 'rPool-villa');
+        await settle(t);
+        expect(textOf(t, 'stay-bar-label'), 'From');
+        expect(price(t), contains('480.00 / night'));
+        await tap(t, 'stay-choose-dates');
+        expect(carried(c), isNull);
+      });
+    }
+
+    for (final (width, scale) in [
+      (320.0, 1.0),
+      (360.0, 1.0),
+      // Large enough that the button goes under the price.
+      (360.0, 1.4),
+      (390.0, 1.3),
+    ]) {
+      testWidgets('Next then Choose dates at $width wide, text x$scale', (
+        t,
+      ) async {
+        final c = await pump(
+          t,
+          _Hotel(villas),
+          _design('retreat'),
+          width: width,
+          textScale: scale,
+        );
+        await tap(t, 'stay-design-next');
+        expect(t.takeException(), isNull);
+
+        final bar = t.getRect(key('stay-sticky-bar'));
+        final button = t.getRect(key('stay-choose-dates'));
+        final amount = t.getRect(key('stay-bar-price'));
+        // The button keeps its margin on the bar and never touches the price.
+        expect(bar.right - button.right, closeTo(12, .1));
+        expect(bar.bottom - button.bottom, greaterThanOrEqualTo(11.9));
+        expect(button.height, greaterThanOrEqualTo(48));
+        expect(
+          button.left - amount.right >= 11.9 ||
+              button.top - amount.bottom >= 7.9,
+          isTrue,
+          reason: '$amount $button',
+        );
+
+        await tap(t, 'stay-choose-dates');
+        expect(carried(c), 'rGarden-flat');
+      });
+    }
+  });
+
+  testWidgets('the property\'s initial reads on its badge, light and dark', (
+    t,
+  ) async {
+    for (final dark in [false, true]) {
+      await t.pumpWidget(const SizedBox());
+      final c = await pump(t, _Hotel(villas), _design('retreat'), dark: dark);
+      final colors = c.read(themeProvider).colors;
+      expect(colors.isDark, dark);
+      for (final place in ['stay-design-head', 'stay-host']) {
+        final ink = t
+            .widget<Text>(
+              find.descendant(of: key(place), matching: find.text('P')),
+            )
+            .style!
+            .color!
+            .computeLuminance();
+        final ground = colors.accent.computeLuminance();
+        final ratio = ink > ground
+            ? (ink + .05) / (ground + .05)
+            : (ground + .05) / (ink + .05);
+        expect(ratio, greaterThanOrEqualTo(4.5), reason: '$place dark: $dark');
+      }
+    }
   });
 
   testWidgets('guests can be changed on a stay\'s page', (t) async {
