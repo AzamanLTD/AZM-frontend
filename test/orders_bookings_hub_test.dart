@@ -692,6 +692,16 @@ void main() {
     });
   });
 
+  testWidgets(
+    'an escrow expiry alone does not promise an order payment window',
+    (tester) async {
+      await _pumpHub(tester, orders: [_order(id: 'pay')]);
+      expect(find.text('Not paid yet.'), findsOneWidget);
+      expect(find.textContaining('24 hours'), findsNothing);
+      expect(find.byKey(const ValueKey('order-pay-pay')), findsOneWidget);
+    },
+  );
+
   group('captures', () {
     for (final dark in [true, false]) {
       testWidgets('hub ${dark ? 'dark' : 'light'}', (tester) async {
