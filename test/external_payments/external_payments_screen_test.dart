@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:azaman/external_payments/external_payments_api.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -18,6 +19,24 @@ Future<void> tap(WidgetTester tester, String label) async {
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
   await tester.tap(target);
+  await tester.pumpAndSettle();
+}
+
+Future<void> key(WidgetTester tester, String label) async {
+  await tester.tap(
+    find.descendant(of: find.byType(AmountKeypad), matching: find.text(label)),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> note(WidgetTester tester, String text) async {
+  final line = find.byKey(const ValueKey('pay-note-line'));
+  await tester.ensureVisible(line);
+  await tester.pumpAndSettle();
+  await tester.tap(line);
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byKey(const ValueKey('pay-note-field')), text);
+  await tester.tap(find.byKey(const ValueKey('pay-note-save')));
   await tester.pumpAndSettle();
 }
 
@@ -143,8 +162,11 @@ void main() {
       });
       await launch(tester, client, kind: 'SEND');
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField).at(0), '12');
-      await tester.enterText(find.byType(TextFormField).at(1), 'Lunch');
+      await key(tester, '1');
+      await key(tester, '2');
+      await note(tester, 'Lunch');
+      await tap(tester, 'Continue');
+      expect(attempts, isEmpty);
       await tap(tester, 'Create payment record');
       expect(
         find.textContaining('recipient needs to add receiving details'),
@@ -155,7 +177,9 @@ void main() {
       expect(attempts, hasLength(2));
       expect(attempts[0], attempts[1]);
       expect(attempts.first, containsPair('amount', '12.00'));
+      expect(attempts.first, containsPair('description', 'Lunch'));
       expect(attempts.first['clientRequestId'], matches(r'^[a-f0-9-]{36}$'));
+      await tap(tester, 'Continue to receipt');
       expect(find.text('Waiting for receipt'), findsOneWidget);
       expect(find.text('Upload receipt'), findsOneWidget);
       expect(find.text('Confirmed by recipient'), findsNothing);
@@ -221,6 +245,12 @@ void main() {
     expect(reviews, isEmpty);
     await tester.enterText(find.byType(TextFormField), '12.00');
     await tap(tester, 'Confirm payment received');
+    // A matching amount alone is not enough: the recipient must state that
+    // the money reached their account.
+    expect(find.textContaining('tick the box'), findsOneWidget);
+    expect(reviews, isEmpty);
+    await tap(tester, 'I checked my account and this money arrived.');
+    await tap(tester, 'Confirm payment received');
     expect(reviews, [
       {'version': 2, 'type': 'CONFIRM', 'received': '12.00'},
     ]);
@@ -230,5 +260,124 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Confirmed by recipient'), findsOneWidget);
     expect(find.text('Confirm amount received'), findsNothing);
+  });
+
+  const proof = {
+    'amount': '12.00',
+    'sender': 'Kojo',
+    'reference': 'TX-example',
+    'paidAt': '2026-12-20T12:00:00Z',
+  };
+
+  Future<void> open(WidgetTester tester, PaymentJson record) async {
+    await launch(
+      tester,
+      MockClient(
+        (request) async => request.url.path.endsWith('/record-1')
+            ? response({'success': true, 'record': record})
+            : response({
+                'success': true,
+                'records': [record],
+                'nextCursor': null,
+              }),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, 'Lunch');
+  }
+
+  testWidgets('the payer is told a sent receipt is not a confirmed payment', (
+    tester,
+  ) async {
+    final record = {
+      ...paymentRecord(status: 'AWAITING_RECIPIENT', version: 2),
+      'proof': proof,
+    };
+    await open(tester, record);
+    expect(
+      find.text(
+        'Receipt sent. Waiting for Ama to check their account. This payment is not confirmed yet.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Confirmed by recipient'), findsNothing);
+    expect(find.text('Confirm amount received'), findsNothing);
+    expect(find.text('Upload receipt'), findsNothing);
+    record
+      ..['status'] = 'RECIPIENT_CONFIRMED'
+      ..['version'] = 3
+      ..['received'] = '12.00';
+    await tap(tester, 'Check status');
+    expect(find.text('Confirmed by recipient'), findsOneWidget);
+    expect(find.textContaining('not confirmed yet'), findsNothing);
+  });
+
+  testWidgets('a disputed payment never reads as confirmed to the payer', (
+    tester,
+  ) async {
+    await open(tester, {
+      ...paymentRecord(status: 'DISPUTED', version: 3),
+      'proof': proof,
+      'dispute': {'reason': 'NOT_RECEIVED'},
+    });
+    expect(
+      find.textContaining('This payment is not confirmed. Contact Ama'),
+      findsOneWidget,
+    );
+    expect(find.text('Payment not received'), findsOneWidget);
+    expect(find.text('Amount confirmed'), findsNothing);
+  });
+
+  testWidgets('a receipt for another amount can only be reported', (
+    tester,
+  ) async {
+    await open(tester, {
+      ...paymentRecord(
+        role: 'RECIPIENT',
+        status: 'AWAITING_RECIPIENT',
+        version: 2,
+      ),
+      'proof': {...proof, 'amount': '11.00'},
+    });
+    expect(find.text('Confirm amount received'), findsNothing);
+    expect(find.textContaining('reports GH₵ 11.00'), findsOneWidget);
+    expect(find.text('Report an issue'), findsOneWidget);
+  });
+
+  testWidgets('a lost answer does not claim the decision was saved', (
+    tester,
+  ) async {
+    final pending = {
+      ...paymentRecord(
+        role: 'RECIPIENT',
+        status: 'AWAITING_RECIPIENT',
+        version: 2,
+      ),
+      'proof': proof,
+    };
+    await launch(
+      tester,
+      MockClient((request) async {
+        if (request.method == 'POST') throw http.ClientException('lost');
+        return request.url.path.endsWith('/record-1')
+            ? response({'success': true, 'record': pending})
+            : response({
+                'success': true,
+                'records': [pending],
+                'nextCursor': null,
+              });
+      }),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, 'Lunch');
+    await tap(tester, 'Confirm amount received');
+    await tester.enterText(find.byType(TextFormField), '12');
+    await tap(tester, 'I checked my account and this money arrived.');
+    await tap(tester, 'Confirm payment received');
+    expect(
+      find.textContaining('could not confirm this was saved'),
+      findsOneWidget,
+    );
+    expect(find.text('Confirmed by recipient'), findsNothing);
   });
 }

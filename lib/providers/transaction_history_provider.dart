@@ -71,6 +71,11 @@ String _categorize(String rawType) {
   return 'DEPOSIT';
 }
 
+/// A figure as the server sends it: a JSON number, or a decimal string such as
+/// "12.00" (cedi ledger entries). Null when there is none.
+double? _figure(Object? value) =>
+    value is num ? value.toDouble() : double.tryParse('${value ?? ''}');
+
 class TransactionRecord {
   final String id;
   final String
@@ -83,6 +88,10 @@ class TransactionRecord {
   final String? txHash;
   final String? providerRef;
 
+  /// The cedi amount in the ledger's own column. Cedi entries carry it here
+  /// with a USDC amount of zero.
+  final double? ledgerGhs;
+
   TransactionRecord({
     required this.id,
     required this.rawType,
@@ -93,6 +102,7 @@ class TransactionRecord {
     this.metadata,
     this.txHash,
     this.providerRef,
+    this.ledgerGhs,
   });
 
   /// UI-facing category: `DEPOSIT`, `WITHDRAWAL`, or `TRANSFER`.
@@ -104,12 +114,14 @@ class TransactionRecord {
   /// and actions (Send-Again eligibility). An explicit metadata
   /// `direction` flag wins ('out'/'outbound'/'in'/'inbound') so backends
   /// that normalise amounts to absolute values stay truthful; otherwise
-  /// the sign of [amountUsdc] decides. No consumer may re-derive this.
+  /// use the signed ledger amount for the recorded currency. No consumer may re-derive this.
   bool get isOutbound {
     final direction = metadata?['direction']?.toString().toLowerCase();
     if (direction == 'out' || direction == 'outbound') return true;
     if (direction == 'in' || direction == 'inbound') return false;
-    return amountUsdc < 0;
+    return amountUsdc == 0 && ledgerGhs != null
+        ? ledgerGhs! < 0
+        : amountUsdc < 0;
   }
 
   /// The complement of [isOutbound] — a record with no direction signal
@@ -117,9 +129,9 @@ class TransactionRecord {
   bool get isInbound => !isOutbound;
 
   String get provider => metadata?['provider']?.toString() ?? '';
-  double get amountGhs => (metadata?['amountGhs'] as num?)?.toDouble() ?? 0;
-  double get rateAtInitiation =>
-      (metadata?['rateAtInitiation'] as num?)?.toDouble() ?? 0;
+  double get amountGhs =>
+      _figure(metadata?['amountGhs']) ?? ledgerGhs?.abs() ?? 0;
+  double get rateAtInitiation => _figure(metadata?['rateAtInitiation']) ?? 0;
 
   /// Counterparty name or AZM-ID if available in metadata.
   String get counterparty =>
@@ -136,9 +148,10 @@ class TransactionRecord {
     return TransactionRecord(
       id: json['id']?.toString() ?? '',
       rawType: json['type']?.toString() ?? 'DEPOSIT_FIAT',
-      amountUsdc: (json['amountUsdc'] as num?)?.toDouble() ?? 0,
-      feeUsdc: (json['feeUsdc'] as num?)?.toDouble() ?? 0,
-      status: json['status']?.toString() ?? 'COMPLETED',
+      amountUsdc: _figure(json['amountUsdc']) ?? 0,
+      feeUsdc: _figure(json['feeUsdc']) ?? 0,
+      ledgerGhs: _figure(json['amountGhs']),
+      status: json['status']?.toString() ?? '',
       createdAt: json['createdAt'] != null
           ? DateTime.tryParse(json['createdAt'].toString()) ?? DateTime.now()
           : DateTime.now(),

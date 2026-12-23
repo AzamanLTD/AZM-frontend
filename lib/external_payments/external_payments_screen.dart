@@ -1,17 +1,31 @@
-import 'dart:typed_data';
 import 'package:azaman/widgets/home/money_route_guard.dart';
 
+import 'package:azaman/providers/transaction_history_provider.dart'
+    show TransactionRecord;
+import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/screens/activity/activity_entry.dart';
+import 'package:azaman/screens/activity/transaction_receipt_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/recipient_discovery_service.dart';
+import 'package:azaman/utils/amount_input.dart';
+import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/money_stage/money_stage.dart';
+import 'package:azaman/widgets/odometer_number.dart';
+import 'package:azaman/widgets/send/pay_note_sheet.dart';
+import 'package:azaman/widgets/send/recipient_selector_sheet.dart';
+import 'package:azaman/widgets/send/send_party.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
 import 'external_payments_api.dart';
 
+part 'external_payment_composer.dart';
 part 'external_payment_detail.dart';
 part 'external_payment_forms.dart';
 
@@ -54,63 +68,171 @@ class ExternalPaymentsScreen extends StatefulWidget {
 
 class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
   late final _api = widget.api ?? ExternalPaymentsApi();
+  final _shopRecords = <ExternalPayment>[];
+  String? _shopCursor;
   final _records = <ExternalPayment>[];
+  final _transactions = <TransactionRecord>[];
   String? _cursor;
+  String? _transactionsCursor;
   String? _error;
+  bool _errorOnMore = false;
   bool _loading = false;
+  int _generation = 0;
+
+  /// Azaman's own ledger is not split by friend, so a friend's page shows only
+  /// the records shared with that friend.
+  bool get _showsTransactions => widget.friendshipId == null;
+  bool get _hasMore =>
+      _shopCursor != null || _cursor != null || _transactionsCursor != null;
 
   @override
   void initState() {
     super.initState();
-    _load();
     final kind = widget.initialKind;
     if (kind != null && (kind == 'SEND' || kind == 'REQUEST')) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _compose(kind);
+        if (mounted) _compose(kind, direct: true);
       });
+    } else {
+      _load();
     }
   }
 
+  /// Loads all lists afresh, or the next page of whichever list is holding
+  /// the timeline back. One list failing never hides the other.
   Future<void> _load({bool more = false}) async {
-    if (_loading) return;
+    if (more && (_loading || !_hasMore)) return;
+    // A list that never loaded must not be passed over by paging the other.
+    if (_error != null && !_errorOnMore) more = false;
+    // A refresh replaces a load in progress, whose answer is then dropped.
+    final generation = ++_generation;
+    final floor = _pageBoundary;
+    final loadsRecords = !more || (_cursor != null && _recordsTail == floor);
+    final loadsShop =
+        _showsTransactions &&
+        (!more || (_shopCursor != null && _shopTail == floor));
+    final loadsTransactions =
+        _showsTransactions &&
+        (!more || (_transactionsCursor != null && _transactionsTail == floor));
     setState(() {
       _loading = true;
       _error = null;
     });
-    try {
-      final page = await _api.list(
-        friendshipId: widget.friendshipId,
-        cursor: more ? _cursor : null,
-      );
-      if (!mounted) return;
-      setState(() {
-        if (!more) _records.clear();
-        final existingIds = _records.map((record) => record.id).toSet();
-        _records.addAll(
-          page.records.where((record) => existingIds.add(record.id)),
-        );
-        _cursor = page.nextCursor;
-      });
-    } catch (error) {
-      if (mounted) {
-        setState(() => _error = _paymentError(error, 'load payment records'));
+    final errors = <String>{};
+
+    Future<void> run(String action, Future<void> Function() load) async {
+      try {
+        await load();
+      } catch (error) {
+        errors.add(_paymentError(error, action));
       }
-    } finally {
-      if (mounted) setState(() => _loading = false);
     }
+
+    await Future.wait([
+      if (loadsRecords)
+        run('load payment records', () async {
+          final page = await _api.list(
+            friendshipId: widget.friendshipId,
+            cursor: more ? _cursor : null,
+          );
+          if (!mounted || generation != _generation) return;
+          setState(() {
+            if (!more) _records.clear();
+            final existingIds = _records.map((record) => record.id).toSet();
+            _records.addAll(
+              page.records.where((record) => existingIds.add(record.id)),
+            );
+            _cursor = page.nextCursor;
+          });
+        }),
+      if (loadsShop)
+        run('load your store payments', () async {
+          final page = await _api.shopPayments.list(
+            cursor: more ? _shopCursor : null,
+          );
+          if (!mounted || generation != _generation) return;
+          setState(() {
+            if (!more) _shopRecords.clear();
+            final ids = _shopRecords.map((record) => record.id).toSet();
+            _shopRecords.addAll(
+              page.records.where(
+                (record) => record.kind == 'SHOP' && ids.add(record.id),
+              ),
+            );
+            _shopCursor = page.nextCursor;
+          });
+        }),
+      if (loadsTransactions)
+        run('load your other transactions', () async {
+          final page = await _api.transactions(
+            cursor: more ? _transactionsCursor : null,
+          );
+          if (!mounted || generation != _generation) return;
+          setState(() {
+            if (!more) _transactions.clear();
+            final existingIds = _transactions.map((entry) => entry.id).toSet();
+            _transactions.addAll(
+              page.records.where((entry) => existingIds.add(entry.id)),
+            );
+            _transactionsCursor = page.nextCursor;
+          });
+        }),
+    ]);
+    if (!mounted || generation != _generation) return;
+    setState(() {
+      _loading = false;
+      _error = errors.isEmpty ? null : errors.join('\n');
+      _errorOnMore = more;
+    });
   }
 
-  Future<void> _detail(String id) async {
-    await _openPaymentPage<void>(context, _PaymentDetail(api: _api, id: id));
+  /// How far back each unfinished list reaches; null once a list is complete.
+  DateTime? get _recordsTail =>
+      _cursor == null ? null : _records.lastOrNull?.createdAt;
+  DateTime? get _transactionsTail =>
+      _transactionsCursor == null ? null : _transactions.lastOrNull?.createdAt;
+
+  DateTime? get _shopTail =>
+      _shopCursor == null ? null : _shopRecords.lastOrNull?.createdAt;
+  DateTime? get _pageBoundary =>
+      ([?_recordsTail, ?_transactionsTail, ?_shopTail]..sort()).lastOrNull;
+
+  /// Older entries wait until every unfinished source has reached their date.
+  List<(DateTime, Object)> get _timeline {
+    final floor = _pageBoundary;
+    final rows = <(DateTime, Object)>[
+      for (final record in _shopRecords) (record.createdAt, record),
+      for (final record in _records) (record.createdAt, record),
+      for (final entry in _transactions) (entry.createdAt, entry),
+    ];
+    if (floor != null) rows.removeWhere((row) => row.$1.isBefore(floor));
+    return rows..sort((a, b) => b.$1.compareTo(a.$1));
+  }
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification is ScrollUpdateNotification &&
+        notification.metrics.axis == Axis.vertical &&
+        notification.metrics.extentAfter < 320 &&
+        _error == null) {
+      _load(more: true);
+    }
+    return false;
+  }
+
+  Future<void> _detail(String id, {bool shop = false}) async {
+    await _openPaymentPage<void>(
+      context,
+      _PaymentDetail(api: shop ? _api.shopPayments : _api, id: id),
+    );
     if (mounted) await _load();
   }
 
-  Future<void> _compose(String kind) async {
+  Future<void> _compose(String kind, {bool direct = false}) async {
     final record = await _openPaymentPage<ExternalPayment>(
       context,
-      _PaymentForm(
+      _PaymentComposer(
         api: _api,
-        mode: kind,
+        kind: kind,
         friendshipId: widget.friendshipId,
         friendName: widget.friendName,
       ),
@@ -118,13 +240,21 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
     if (!mounted) return;
     if (record != null) {
       await _detail(record.id);
+    } else if (direct && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
     } else {
       await _load();
     }
   }
 
   @override
-  Widget build(BuildContext context) => AzTwoToneFrame(
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: _page(context),
+      );
+
+  Widget _page(BuildContext context) => AzTwoToneFrame(
     title: 'Payment records',
     pinUpper:
         MediaQuery.sizeOf(context).height >= 600 &&
@@ -166,41 +296,119 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
       ),
     ]),
     lower: (context, tone) => _paymentContent([
-      if (_loading && _records.isEmpty)
+      if (_loading &&
+          _records.isEmpty &&
+          _shopRecords.isEmpty &&
+          _transactions.isEmpty)
         const Center(child: CircularProgressIndicator()),
       if (_error != null) ...[
         _PaymentError(_error!),
-        OutlinedButton(onPressed: () => _load(), child: const Text('Retry')),
-      ],
-      if (!_loading && _error == null && _records.isEmpty)
-        const Text('No payment records yet.'),
-      for (final record in _records)
-        AzFrameCard(
-          onTap: () => _detail(record.id),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'GH₵ ${record.amount}',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(color: tone.lowerInk),
-              ),
-              Text('${_paymentDirection(record)} ${record.otherName ?? '—'}'),
-              Text(record.description),
-              Text(
-                _paymentStatus(record),
-                style: TextStyle(color: tone.lowerSecondaryInk),
-              ),
-            ],
-          ),
+        OutlinedButton(
+          onPressed: () => _load(more: _errorOnMore),
+          child: const Text('Retry'),
         ),
-      if (_cursor != null)
+      ],
+      if (!_loading &&
+          _error == null &&
+          _records.isEmpty &&
+          _shopRecords.isEmpty &&
+          _transactions.isEmpty)
+        const Text('No payment records yet.'),
+      ..._rows(tone),
+      if (_hasMore)
         OutlinedButton(
           onPressed: _loading ? null : () => _load(more: true),
           child: Text(_loading ? 'Loading…' : 'Load more'),
         ),
+      if (_showsTransactions)
+        TextButton(
+          onPressed: () => context.push(AzRoutes.storefrontOrderHistory),
+          child: const Text('Shop order payments are in My orders'),
+        ),
     ]),
+  );
+
+  List<Widget> _rows(AzTwoTone tone) {
+    final widgets = <Widget>[];
+    String? day;
+    for (final (at, row) in _timeline) {
+      final local = at.toLocal();
+      final label = dayHeaderLabel(
+        DateTime(local.year, local.month, local.day),
+      );
+      if (label != day) {
+        day = label;
+        widgets.add(
+          Semantics(
+            header: true,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: tone.lowerInk,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        );
+      }
+      if (row is ExternalPayment) {
+        widgets.add(
+          _recordCard(
+            tone,
+            amount: 'GH₵ ${row.amount}',
+            title: '${_paymentDirection(row)} ${row.otherName ?? '—'}',
+            detail: row.description,
+            status: _paymentStatus(row),
+            onTap: () => _detail(row.id, shop: row.kind == 'SHOP'),
+          ),
+        );
+      } else if (row is TransactionRecord) {
+        final entry = ActivityEntry(row);
+        widgets.add(
+          _recordCard(
+            tone,
+            // The recorded cedi figure, or a dash when the ledger has none.
+            amount: cediLabel(entry.ghs),
+            title: entry.title,
+            detail: entry.subtitle == entry.title ? null : entry.subtitle,
+            status: entry.status == ActivityStatus.completed
+                ? 'Completed'
+                : entry.statusWord ?? '\u2014',
+            onTap: () => _openPaymentPage<void>(
+              context,
+              TransactionReceiptScreen(entry: entry),
+            ),
+          ),
+        );
+      }
+    }
+    return widgets;
+  }
+
+  Widget _recordCard(
+    AzTwoTone tone, {
+    required String amount,
+    required String title,
+    required String? detail,
+    required String status,
+    required VoidCallback onTap,
+  }) => AzFrameCard(
+    onTap: onTap,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          amount,
+          style: Theme.of(
+            context,
+          ).textTheme.titleLarge?.copyWith(color: tone.lowerInk),
+        ),
+        Text(title),
+        if (detail != null) Text(detail),
+        Text(status, style: TextStyle(color: tone.lowerSecondaryInk)),
+      ],
+    ),
   );
 }
 
@@ -289,6 +497,7 @@ String _paymentStatus(ExternalPayment record) => switch (record.status) {
 
 String _paymentDirection(ExternalPayment record) =>
     switch ((record.kind, record.role)) {
+      ('SHOP', 'PAYER') => 'Order from',
       ('SEND', 'PAYER') => 'Payment to',
       ('SEND', 'RECIPIENT') => 'Payment from',
       ('REQUEST', 'PAYER') => 'Requested by',

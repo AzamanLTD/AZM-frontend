@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:azaman/config.dart';
+import 'package:azaman/providers/transaction_history_provider.dart'
+    show TransactionRecord;
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/recipient_discovery_service.dart';
 import 'package:http/http.dart' as http;
@@ -78,6 +80,9 @@ class ExternalPayment {
   bool get isPayer => role == 'PAYER';
   bool get canUpload => isPayer && status == 'AWAITING_PROOF';
   bool get canReview => role == 'RECIPIENT' && status == 'AWAITING_RECIPIENT';
+
+  /// The server refuses to confirm a receipt that reports a different amount.
+  bool get canConfirm => canReview && proof?['amount'] == amount;
 }
 
 ReceivingMethod? _receivingMethod(Object? value) =>
@@ -119,7 +124,8 @@ class ExternalPaymentsApi {
   }
 
   Future<List<SendRecipient>> friends() async {
-    _requireLiveSession();
+    // The ordinary contacts endpoint already serves the local preview.
+    // Payment records and receiving accounts still require a live session.
     final response = await _client.get('/friends');
     final body = jsonDecode(utf8.decode(response.bodyBytes)) as PaymentJson;
     return RecipientDiscoveryService.fromFriendRows(
@@ -143,6 +149,9 @@ class ExternalPaymentsApi {
             as PaymentJson,
       );
 
+  ExternalPaymentsApi get shopPayments =>
+      ExternalPaymentsApi(client: _client, shop: true);
+
   Future<({List<ExternalPayment> records, String? nextCursor})> list({
     String? friendshipId,
     String? cursor,
@@ -152,7 +161,7 @@ class ExternalPaymentsApi {
       if (cursor != null) 'cursor': cursor,
     };
     final path = Uri(
-      path: _root,
+      path: shop ? '$_root/shop/records' : _root,
       queryParameters: query.isEmpty ? null : query,
     );
     final body = await _envelope(() => _client.get(path.toString()));
@@ -160,6 +169,25 @@ class ExternalPaymentsApi {
       records: (body['records'] as List<dynamic>)
           .cast<PaymentJson>()
           .map(ExternalPayment.fromJson)
+          .toList(),
+      nextCursor: body['nextCursor'] as String?,
+    );
+  }
+
+  /// The member's own transactions held by Azaman, newest first. They sit in a
+  /// separate ledger from the external records above.
+  Future<({List<TransactionRecord> records, String? nextCursor})> transactions({
+    String? cursor,
+  }) async {
+    final path = Uri(
+      path: '/finance/transactions',
+      queryParameters: cursor == null ? null : {'cursor': cursor},
+    );
+    final body = await _envelope(() => _client.get(path.toString()));
+    return (
+      records: (body['transactions'] as List<dynamic>)
+          .cast<PaymentJson>()
+          .map(TransactionRecord.fromJson)
           .toList(),
       nextCursor: body['nextCursor'] as String?,
     );
@@ -260,8 +288,22 @@ class ExternalPaymentsApi {
     return response.bodyBytes;
   }
 
-  Future<ExternalPayment> confirm(ExternalPayment record, String received) =>
-      _review(record, {'type': 'CONFIRM', 'received': received});
+  /// [checkedExternally] is the reviewer's own statement that they saw the
+  /// money in the receiving account. A Shop order cannot be confirmed without it.
+  Future<ExternalPayment> confirm(
+    ExternalPayment record,
+    String received, {
+    bool checkedExternally = false,
+  }) async {
+    if (shop && !checkedExternally) {
+      throw StateError('The receiving account must be checked first');
+    }
+    return _review(record, {
+      'type': 'CONFIRM',
+      'received': received,
+      if (shop) 'checkedExternally': true,
+    });
+  }
 
   Future<ExternalPayment> dispute(
     ExternalPayment record, {
