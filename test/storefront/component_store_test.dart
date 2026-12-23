@@ -121,6 +121,51 @@ Future<void> board(
 }
 
 void main() {
+  for (final form in ['swipeStack', 'swipeMosaic']) {
+    testWidgets('Swipe and open the selected product in $form', (t) async {
+      t.view
+        ..physicalSize = const Size(320, 2000)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final taps = <String>[];
+      await board(
+        t,
+        presets[0],
+        taps,
+        eat: form == 'swipeStack',
+        sections: {
+          'version': 1,
+          'flow': 'rail',
+          'price': 'below',
+          'paper': null,
+          'accent': null,
+          'forms': {'card': form},
+          'blocks': StoreSections.base,
+        },
+      );
+      await t.pumpAndSettle();
+      final banner = find.byKey(const Key('banner-p0'));
+      expect(banner, findsOneWidget);
+      await t.drag(banner, const Offset(-90, 0));
+      await t.pumpAndSettle();
+      final selected = find.descendant(
+        of: banner,
+        matching: find.text(form == 'swipeStack' ? 'Rice bowl' : 'Cotton tee'),
+      );
+      expect(selected, findsOneWidget);
+      await t.tap(selected);
+      await t.pumpAndSettle();
+      expect(taps.last, 'p1');
+      await t.tap(find.byTooltip('Next product'));
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(of: banner, matching: find.text('Sold out')),
+        findsOneWidget,
+      );
+      expect(t.takeException(), isNull);
+    });
+  }
+
   final exported = Platform.environment['STUDIO_EXPORT'];
   if (exported != null) {
     testWidgets('published Studio item banner opens its linked product', (

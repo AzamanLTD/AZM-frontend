@@ -1,3 +1,4 @@
+import 'ride_search_screen.dart';
 // lib/screens/marketplace/marketplace_home_screen.dart
 // =============================================================================
 // AZAMAN — MARKETPLACE HOME SCREEN (Redesign, 2026-07-04)
@@ -20,6 +21,7 @@
 // is no inline accordion in the feed.
 // =============================================================================
 
+import 'package:azaman/router/top_route_observer.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -43,6 +45,8 @@ import 'package:azaman/widgets/glass/az_glass_surface.dart';
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/widgets/marketplace/discovery/category_rooms.dart';
+import 'package:azaman/marketplace/portholes/category_art.dart';
 import 'package:azaman/providers/nearby_scan_triggers.dart';
 import 'package:azaman/providers/nearby_presence_controller.dart';
 import 'package:azaman/providers/business_provider.dart';
@@ -78,7 +82,6 @@ import 'package:azaman/providers/marketplace_mix_provider.dart';
 import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
 import 'package:azaman/marketplace/portholes/porthole_row.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
-import 'package:azaman/marketplace/portholes/vertical_entrance_chips.dart';
 import 'package:azaman/marketplace/portholes/vertical_entrance_hero.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/marketplace/marketplace_control_row.dart';
@@ -104,7 +107,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 enum _ViewMode { list, map }
 
-enum _SortMode { topRated, mostPopular, nearest, newest }
+enum _SortMode { nearest, newest }
 
 class MarketplaceHomeScreen extends ConsumerStatefulWidget {
   const MarketplaceHomeScreen({
@@ -203,21 +206,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   // View / sort / filter state
   _ViewMode _viewMode = _ViewMode.list;
-  // 2026-10-20 discovery refinement: the DEFAULT sort is Newest — a
-  // transparent, data-grounded ordering (the backend's createdAt). The
-  // old default (topRated) ranked by averageRating while the star
-  // widgets were being removed from the cards — ranking by a signal
-  // the surface no longer shows was silently dishonest. Top rated
-  // (Audit note: there is NO sort menu on this surface — the stale
-  // "_resultsBar: Sort ▼" comment predates its removal — so topRated
-  // was a hidden hard-wired ranking, which is exactly what the
-  // refinement forbids. mostPopular (completedEscrows) and nearest
-  // (map mode) are the other real, data-grounded modes.)
+  // Preserve chronological ordering for lists and distance ordering on maps.
   _SortMode _sort = _SortMode.newest;
 
   // MARKETPLACE MIX — the in-place cross-store mode. Toggled by the Mix
   // button INSIDE this screen; NO route is pushed. While active the feed
   // below the category selector is the cross-store discovery feed.
+  bool _tripsOpen = false;
   bool _mixActive = false;
 
   /// The category selection before Mix was entered — restored on exit so
@@ -449,6 +444,11 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   void _fireSearch() {
     if (!mounted || _showHub) return;
+    if (_mixActive) {
+      ref.read(marketplaceMixProvider.notifier).searchItems(_query);
+      if (_nearYouActive) _fireNearby();
+      return;
+    }
     // The proximity feed follows the SAME committed query + category —
     // a typed search inside Near You re-fires the nearby search, it does
     // not silently drop the user back to the plain list.
@@ -568,7 +568,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     AzamanHaptics.toggle();
     setState(() {
       _viewMode = mode;
-      if (mode == _ViewMode.map) _sort = _SortMode.nearest;
+      _sort = mode == _ViewMode.map ? _SortMode.nearest : _SortMode.newest;
     });
     if (mode == _ViewMode.map) {
       // The map is the geographic surface — it keeps the nearby
@@ -608,15 +608,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     }).toList();
 
     switch (_sort) {
-      case _SortMode.topRated:
-        list.sort((a, b) => b.averageRating.compareTo(a.averageRating));
-        break;
-      case _SortMode.mostPopular:
-        list.sort((a, b) => b.completedEscrows.compareTo(a.completedEscrows));
-        break;
       case _SortMode.newest:
-        // Real createdAt ordering — the previous `break` silently left
-        // the list in fetch order while the UI labelled it "Newest".
         list.sort((a, b) => b.createdOrEpoch.compareTo(a.createdOrEpoch));
         break;
       case _SortMode.nearest:
@@ -644,6 +636,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   // marketplace root lets the system back do its thing.
 
   void _handleBack() {
+    if (_tripsOpen) {
+      setState(() => _tripsOpen = false);
+      return;
+    }
     // In-place modes unwind from the inside out: Mix first, then the
     // committed search, then the system default.
     if (_mixActive) {
@@ -657,6 +653,12 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   /// vertical. From the Mix shuffle it narrows to the vertical in place.
   void _showItems() {
     if (_mixActive && _mixScoped) return;
+    if (_entranceVertical == PortholeVertical.stay &&
+        ref.read(businessSearchProvider).query.isNotEmpty) {
+      ref
+          .read(businessSearchProvider.notifier)
+          .search('', category: 'HOSPITALITY');
+    }
     if (!_mixActive) {
       _toggleMixMode(scoped: true);
       return;
@@ -668,7 +670,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     });
     ref
         .read(marketplaceMixProvider.notifier)
-        .selectCategory(MixDialCategoryBoundary.dialToMix(_selectedCategory));
+        .selectCategory(
+          MixDialCategoryBoundary.dialToMix(_selectedCategory),
+          query: _query,
+        );
     // While Near you rides along, it narrows with the feed.
     if (_nearYouActive) _fireNearby();
   }
@@ -690,7 +695,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       _mixScoped = false;
       _selectedCategory = null;
     });
-    ref.read(marketplaceMixProvider.notifier).selectCategory(null);
+    ref
+        .read(marketplaceMixProvider.notifier)
+        .selectCategory(null, query: _query);
     if (_nearYouActive) _fireNearby();
   }
 
@@ -717,6 +724,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               _mixScoped
                   ? MixDialCategoryBoundary.dialToMix(_selectedCategory)
                   : null,
+              query: _query,
             );
         // WORKSTREAM H — pressing Mix co-activates Near You when a valid
         // foreground location is ALREADY available. The resolve is SILENT:
@@ -767,6 +775,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         }
       });
       if (mixOwnedNearYou) _stopNearbyUpdates();
+      if (ref.read(businessSearchProvider).query != _query) _fireSearch();
     }
   }
 
@@ -775,7 +784,14 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   /// used (offer identity travels through the real events contract).
   void _openMixStore(MixOffer offer) {
     ref.read(marketplaceMixProvider.notifier).trackOfferTap(offer);
-    context.push('/business/${offer.bizId}');
+    context.push(
+      Uri(
+        pathSegments: ['', 'business', offer.bizId],
+        queryParameters: _mixScoped && offer.productId.isNotEmpty
+            ? {'product': offer.productId}
+            : null,
+      ).toString(),
+    );
   }
 
   /// Clears the AUTHORITATIVE provider — the top search field mirrors the
@@ -811,7 +827,15 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     final theme = ref.watch(themeProvider);
     final typing = _keyboardOpen || MediaQuery.viewInsetsOf(context).bottom > 0;
     final panelColors = homePanelColors(theme);
-    final panelFill = panelColors.background;
+    final vertical = _entranceVertical;
+    topRouteObserver.labelMarketRoute(ModalRoute.of(context), vertical?.label);
+    final panelFill = vertical == null
+        ? panelColors.background
+        : Color.lerp(
+            categoryTone(vertical),
+            Colors.black,
+            panelColors.isDark ? 0.64 : 0,
+          )!;
     final lowerFill = homeLowerFill(panelColors.isDark, theme.cardVariant);
     final colors = homeLowerColors(theme);
 
@@ -834,7 +858,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // Back semantics (correction H): the marketplace root is ONE result
     // screen. A committed search clears first; otherwise the system back
     // does its normal thing.
-    final canPop = !searchActive;
+    final canPop = !searchActive && !_mixActive && !_tripsOpen;
     final showHub =
         _hubRoot &&
         ref.watch(
@@ -924,24 +948,20 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                   // its element (and focus) when the hero
                                   // folds away during a search.
                                   !typing && _showEntranceHero()
-                                      ? _entranceHero(panelColors)
+                                      ? ClipRect(
+                                          child: Align(
+                                            alignment: Alignment.bottomCenter,
+                                            heightFactor: 1 - _fold,
+                                            child: Opacity(
+                                              opacity: 1 - _fold,
+                                              child: _entranceHero(panelColors),
+                                            ),
+                                          ),
+                                        )
                                       : const SizedBox.shrink(),
-                                  if (_entranceVertical ==
-                                      PortholeVertical.ride)
-                                    _rideRoute(panelColors)
-                                  else
-                                    _topSearch(panelColors),
-                                  !typing &&
-                                          _showEntranceHero() &&
-                                          _entranceVertical !=
-                                              PortholeVertical.ride
-                                      ? _entranceChips(panelColors)
-                                      : const SizedBox.shrink(),
-                                  // The five portholes: the marketplace's front
-                                  // door. Hidden once the screen is itself a
-                                  // vertical's entrance, while a search is
-                                  // committed, and in Mix and the map (those
-                                  // already own the whole screen).
+                                  if (vertical != null && !typing)
+                                    _categoryActions(vertical),
+                                  if (vertical == null) _topSearch(panelColors),
                                   if (!typing &&
                                       !widget.categoriesInNavigation &&
                                       widget.initialCategory == null &&
@@ -973,70 +993,119 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                                 true;
                           }
                         },
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // The two tones meet softly, like Home's blend: no
-                            // hard edge, no corner radius.
-                            Container(
-                              key: const ValueKey('marketplace-tone-blend'),
-                              height: 10,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [panelFill, lowerFill],
+                        child: _lowerSurface(
+                          vertical,
+                          panelFill,
+                          lowerFill,
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (vertical != null && !_tripsOpen)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 10),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: vertical == PortholeVertical.ride
+                                            ? _rideRoute(colors)
+                                            : _topSearch(colors),
+                                      ),
+                                      if (!widget.categoriesInNavigation &&
+                                          !typing)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            right: 12,
+                                          ),
+                                          child: TextButton(
+                                            key: const ValueKey(
+                                              'marketplace-mix-entry',
+                                            ),
+                                            style: TextButton.styleFrom(
+                                              minimumSize: const Size(56, 48),
+                                              foregroundColor:
+                                                  colors.textPrimary,
+                                            ),
+                                            onPressed: _showMix,
+                                            child: const Text('Mix'),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              if (vertical == null)
+                                Container(
+                                  key: const ValueKey('marketplace-tone-blend'),
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [panelFill, lowerFill],
+                                    ),
+                                  ),
+                                ),
+                              // ── LOWER AREA: the card colour's tone.
+                              Expanded(
+                                child: HomePanelScope(
+                                  key: const ValueKey('marketplace-lower-area'),
+                                  colors: colors,
+                                  child: showHub
+                                      ? _personalHub(colors)
+                                      : Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            // The portholes above are the category
+                                            // selector; this row holds Places | Items,
+                                            // Mix and Near you. No star/featured
+                                            // surface.
+                                            // ── I1: the follow-onboarding spotlight card.
+                                            //    Renders itself ONLY in the proven-
+                                            //    eligible state; every other state is an
+                                            //    honest SizedBox that takes no space.
+                                            //    Non-modal by construction.
+                                            FollowOnboardingSpotlight(
+                                              userId: ref
+                                                  .watch(authProvider)
+                                                  .user
+                                                  ?.id,
+                                              onStart: () =>
+                                                  FollowOnboardingSheet.open(
+                                                    context,
+                                                  ),
+                                            ),
+                                            if (!typing &&
+                                                !_hubRoot &&
+                                                vertical == null)
+                                              _controlRow(colors),
+                                            Expanded(
+                                              // Listings dissolve under the control row
+                                              // instead of being cut by a hard edge.
+                                              child: TopEdgeFade(
+                                                child: _mixActive || _tripsOpen
+                                                    ? NotificationListener<
+                                                        ScrollUpdateNotification
+                                                      >(
+                                                        onNotification:
+                                                            _followBoardScroll,
+                                                        child: _tripsOpen
+                                                            ? const RideSearchScreen(
+                                                                embedded: true,
+                                                              )
+                                                            : _mixMode(colors),
+                                                      )
+                                                    : (_viewMode ==
+                                                              _ViewMode.list
+                                                          ? _listMode(colors)
+                                                          : _mapMode(colors)),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                 ),
                               ),
-                            ),
-                            // ── LOWER AREA: the card colour's tone.
-                            Expanded(
-                              child: HomePanelScope(
-                                key: const ValueKey('marketplace-lower-area'),
-                                colors: colors,
-                                child: showHub
-                                    ? _personalHub(colors)
-                                    : Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          // The portholes above are the category
-                                          // selector; this row holds Places | Items,
-                                          // Mix and Near you. No star/featured
-                                          // surface.
-                                          // ── I1: the follow-onboarding spotlight card.
-                                          //    Renders itself ONLY in the proven-
-                                          //    eligible state; every other state is an
-                                          //    honest SizedBox that takes no space.
-                                          //    Non-modal by construction.
-                                          FollowOnboardingSpotlight(
-                                            userId: ref
-                                                .watch(authProvider)
-                                                .user
-                                                ?.id,
-                                            onStart: () =>
-                                                FollowOnboardingSheet.open(
-                                                  context,
-                                                ),
-                                          ),
-                                          if (!typing && !_hubRoot)
-                                            _controlRow(colors),
-                                          Expanded(
-                                            // Listings dissolve under the control row
-                                            // instead of being cut by a hard edge.
-                                            child: TopEdgeFade(
-                                              child: _mixActive
-                                                  ? _mixMode(colors)
-                                                  : (_viewMode == _ViewMode.list
-                                                        ? _listMode(colors)
-                                                        : _mapMode(colors)),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -1076,190 +1145,27 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         // from businesses the user actually follows on the server).
         // Real-data-only: a rail with nothing honest to show renders
         // nothing at all — no fabricated popularity, no guessed rows.
-        if (_nearYouActive)
+        if (_nearYouActive && !_mixScoped)
           MixLocalFirstRails(
             key: const ValueKey('mix_local_first_rails'),
             onOpenStore: _openMixStore,
           ),
         Expanded(
           key: const ValueKey('mix_inplace_feed'),
-          child: MixFeedSurface(
-            onOpenStore: _openMixStore,
-            bottomPadding: navBandClearance(context) + kNavBandGap,
-          ),
+          child: _mixScoped && _entranceVertical == PortholeVertical.stay
+              ? CategoryRooms(
+                  query: ref.watch(
+                    marketplaceSearchProvider.select((s) => s.text),
+                  ),
+                  bottomPadding: navBandClearance(context) + kNavBandGap,
+                )
+              : MixFeedSurface(
+                  productFirst: _mixScoped && _entranceVertical != null,
+                  onOpenStore: _openMixStore,
+                  bottomPadding: navBandClearance(context) + kNavBandGap,
+                ),
         ),
       ],
-    );
-  }
-
-  // ── Store management sheet (replaces old FAB) ──────────────────────────────
-  // The FAB was removed — store management now lives in the storefront
-  // button in the header. See _showStoreManagementSheet().
-  void _showStoreManagementSheet(AzamanColors colors) {
-    final bizState = ref.read(myBusinessProvider);
-    final isRegistered = bizState.profile != null;
-
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: colors.card,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetCtx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Drag handle
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  margin: const EdgeInsets.only(bottom: 16),
-                  decoration: BoxDecoration(
-                    color: colors.divider,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              Text(
-                'Your Stores',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
-                  color: colors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 16),
-              if (isRegistered) ...[
-                // Show existing store
-                GestureDetector(
-                  onTap: () {
-                    Navigator.pop(sheetCtx);
-                    AzamanHaptics.nav();
-                    // NEW-A: canonical business dashboard route.
-                    context.push(AzRoutes.businessMarketDashboard);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: colors.softSurface,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: colors.divider, width: 0.5),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: colors.accentSurface,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: bizState.profile?.logoUrl != null
-                              ? ClipRRect(
-                                  borderRadius: BorderRadius.circular(12),
-                                  child: AzamanNetworkImage(
-                                    imageUrl: bizState.profile!.logoUrl!,
-                                    fit: BoxFit.cover,
-                                  ),
-                                )
-                              : Icon(
-                                  Icons.store_rounded,
-                                  color: colors.accent,
-                                  size: 22,
-                                ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                bizState.profile?.businessName ?? 'My Store',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: colors.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Tap to manage',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: colors.textTertiary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          color: colors.textTertiary,
-                          size: 20,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-              // Add store button (always visible)
-              GestureDetector(
-                onTap: () {
-                  Navigator.pop(sheetCtx);
-                  AzamanHaptics.nav();
-                  // NEW-A: canonical /business/register route.
-                  context.push(AzRoutes.businessRegister);
-                },
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: colors.accentSurface,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: colors.accent.withValues(alpha: 0.3),
-                      width: 1.5,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: colors.accent,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.add_rounded,
-                          color: colors.isDark ? Colors.black : Colors.white,
-                          size: 24,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        isRegistered
-                            ? 'Add another store'
-                            : 'Register your business',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: colors.accent,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -1374,6 +1280,108 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
 
   // ── Header (title + actions) ────────────────────────────────────────────────
 
+  Widget _lowerSurface(
+    PortholeVertical? vertical,
+    Color panel,
+    Color lower,
+    Widget child,
+  ) {
+    if (vertical == null) return child;
+    return ColoredBox(
+      color: panel,
+      child: Material(
+        color: lower,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+        clipBehavior: Clip.antiAlias,
+        child: PrintField(child: child),
+      ),
+    );
+  }
+
+  double get _fold => (_scrollOffset / kEntranceHeroHeight).clamp(0.0, 1.0);
+  double _verticalOpacity(double normal) =>
+      _showEntranceHero() && !_keyboardOpen ? _fold : normal;
+
+  Widget _categoryActions(PortholeVertical v) {
+    final words = placesItemsWords(v);
+    Widget pill(bool items) {
+      final selected = items
+          ? _tripsOpen || (_mixActive && _mixScoped)
+          : !_mixActive && !_tripsOpen;
+      final label = items ? words.items : words.places;
+      final ink = selected ? Colors.white : const Color(0xff24262d);
+      void activate() {
+        if (items) {
+          if (v == PortholeVertical.ride) {
+            _openTrips();
+          } else {
+            _showItems();
+          }
+        } else if (_tripsOpen) {
+          setState(() => _tripsOpen = false);
+        } else if (_mixActive) {
+          _toggleMixMode();
+        }
+      }
+
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: items ? 'Items: $label' : 'Places: $label',
+          excludeSemantics: true,
+          onTap: activate,
+          child: GestureDetector(
+            key: ValueKey(items ? 'marketplace-items' : 'marketplace-places'),
+            onTap: activate,
+            child: Container(
+              height: 54,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: selected
+                    ? const Color(0xff24262d)
+                    : Color.lerp(categoryTone(v), Colors.white, .28),
+                borderRadius: BorderRadius.circular(30),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  children: [
+                    Icon(
+                      items
+                          ? HugeIconsStroke.shoppingCart01
+                          : HugeIconsStroke.store01,
+                      color: ink,
+                      size: 19,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                        color: ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+      child: Row(
+        key: const ValueKey('marketplace-places-items'),
+        children: [pill(false), const SizedBox(width: 10), pill(true)],
+      ),
+    );
+  }
+
   Widget _header(AzamanColors colors) {
     // The bold screen title, like the chat home. When the stories rail has
     // collapsed on scroll, the collapsed story avatars take the title's
@@ -1422,7 +1430,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 fit: StackFit.expand,
                 children: [
                   Opacity(
-                    opacity: titleOpacity,
+                    opacity: _verticalOpacity(titleOpacity),
                     child: Padding(
                       padding: const EdgeInsets.only(left: 20),
                       // Never truncated: on a narrow phone the title scales
@@ -1431,7 +1439,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                         fit: BoxFit.scaleDown,
                         alignment: AlignmentDirectional.centerStart,
                         child: Text(
-                          'Marketplace',
+                          _entranceVertical?.label ?? 'Marketplace',
                           key: const ValueKey('marketplace-title'),
                           maxLines: 1,
                           style: TextStyle(
@@ -1463,14 +1471,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                 ],
               ),
             ),
-          ),
-          // Store management — shows your stores + add button
-          _iconAction(
-            icon: HugeIconsStroke.store01,
-            semanticLabel: 'Your stores',
-            onTap: () =>
-                _showStoreManagementSheet(ref.read(themeProvider).colors),
-            colors: colors,
           ),
           _iconAction(
             icon: HugeIconsStroke.invoice01,
@@ -1521,14 +1521,13 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
   }
 
   bool _showEntranceHero() =>
-      _entranceVertical != null && !_mixActive && _viewMode == _ViewMode.list;
+      _entranceVertical != null && _viewMode == _ViewMode.list;
 
   Widget _entranceHero(AzamanColors colors) => VerticalEntranceHero(
+    categoryHome: true,
     vertical: _entranceVertical!,
     onExplore: switch (_entranceVertical) {
-      PortholeVertical.ride => () => context.pushNamed(
-        AzRouteNames.transitTrips,
-      ),
+      PortholeVertical.ride => _openTrips,
       PortholeVertical.stay => _showItems,
       PortholeVertical.shop => () => showShopFitNotes(context),
       _ => null,
@@ -1538,26 +1537,6 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     ink: colors.textPrimary,
     mutedInk: colors.textSecondary,
   );
-
-  static const List<_SortMode> _entranceSorts = [
-    _SortMode.newest,
-    _SortMode.topRated,
-    _SortMode.mostPopular,
-  ];
-
-  Widget _entranceChips(AzamanColors colors) {
-    final selected = _entranceSorts.indexOf(_sort);
-    return VerticalEntranceChips(
-      vertical: _entranceVertical!,
-      selected: selected < 0 ? 0 : selected,
-      isDark: colors.isDark,
-      ink: colors.textPrimary,
-      onSelected: (i) {
-        AzamanHaptics.selection();
-        setState(() => _sort = _entranceSorts[i]);
-      },
-    );
-  }
 
   Widget _portholes(AzamanColors colors) {
     // A constant height on purpose: the story rail's expansion pin
@@ -1579,8 +1558,22 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     );
   }
 
+  bool _followBoardScroll(ScrollUpdateNotification event) {
+    if (_entranceVertical != null &&
+        event.depth == 0 &&
+        event.metrics.axis == Axis.vertical &&
+        event.scrollDelta != null) {
+      final next =
+          (_scrollOffset.clamp(0.0, kEntranceHeroHeight) + event.scrollDelta!)
+              .clamp(0.0, kEntranceHeroHeight);
+      if (next != _scrollOffset) setState(() => _scrollOffset = next);
+    }
+    return false;
+  }
+
   void _openTrips() {
-    context.pushNamed(AzRouteNames.transitTrips);
+    if (_mixActive) _toggleMixMode();
+    setState(() => _tripsOpen = true);
   }
 
   Widget _rideRoute(AzamanColors colors) => Padding(
@@ -1838,7 +1831,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         borderRadius: const BorderRadius.all(
           Radius.circular(kTopSearchHeight / 2),
         ),
-        height: kTopSearchHeight,
+        height: _entranceVertical == null ? kTopSearchHeight : 48,
         padding: const EdgeInsets.only(left: 18, right: 8),
         child: Row(
           children: [
@@ -2008,7 +2001,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
         key: const ValueKey('marketplace-control-row'),
         colors: colors,
         tier: azTierOf(context, ref),
-        vertical: _entranceVertical,
+        vertical: null,
         itemsOn: _mixActive && _mixScoped,
         mixOn: _mixActive && !_mixScoped,
         nearYouOn: _nearYouActive,
@@ -2472,6 +2465,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           ),
           padding: const EdgeInsets.symmetric(vertical: 5),
           child: MarketplaceGridRowView(
+            vertical: _entranceVertical,
+            alternate: i.isOdd,
             row: row,
             onStory: (bizId) => _openBusinessStories(context, bizId),
           ),

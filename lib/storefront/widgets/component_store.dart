@@ -1,3 +1,4 @@
+import 'package:azaman/widgets/marketplace/product_banner.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -937,10 +938,43 @@ class _ComponentStoreState extends State<ComponentStore> {
           final shelf = form == 'classic' && !rows && style['cards'] == 'shelf';
           final count = rows ? 1 : math.max(2, (width / 170).floor());
           final tile = shelf ? 160.0 : (width - 12 * (count - 1)) / count;
-          final entries = [
-            for (final (index, p) in results.take(limit).indexed)
-              card(p, tile, rows, index),
-          ];
+          final swipe = form == 'swipeStack' || form == 'swipeMosaic';
+          final visible = results.take(limit).toList();
+          Widget productGroup(int start) {
+            final items = visible.skip(start).take(6).toList();
+            if (items.length == 1) return card(items.first, width, true, start);
+            final fill = Color.alphaBlend(accent.withValues(alpha: .18), paper);
+            return SizedBox(
+              width: width,
+              child: ProductBanner(
+                key: ValueKey('banner-${items.first.id}'),
+                store: widget.name,
+                fill: fill,
+                ink: contrast(fill),
+                mosaic: form == 'swipeMosaic',
+                items: [
+                  for (final p in items)
+                    BannerProduct(
+                      p.id,
+                      p.name,
+                      cataloguePriceLabel(p),
+                      photo(p, radius: 0),
+                      () => widget.onOpen(p),
+                      status:
+                          widget.unavailable[p.id] ??
+                          (p.soldOut || p.stock.soldOut ? 'Sold out' : null),
+                    ),
+                ],
+              ),
+            );
+          }
+
+          final entries = swipe
+              ? [for (int i = 0; i < visible.length; i += 6) productGroup(i)]
+              : [
+                  for (final (index, p) in results.take(limit).indexed)
+                    card(p, tile, rows, index),
+                ];
           final more = TextButton(
             onPressed: () => setState(() => limit += 18),
             style: TextButton.styleFrom(

@@ -1,17 +1,28 @@
+import 'package:azaman/theme/print_field.dart';
+import 'package:azaman/router/top_route_observer.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
+import 'package:azaman/theme/balance_card_brand.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:azaman/storefront/widgets/fuel_pump_journey.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/marketplace/portholes/category_art.dart';
+import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/nearby_location_resolver.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/widgets/marketplace/category_merchant_card.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/visual/az_tier.dart';
 
-const _gold = Color(0xffffcd60);
+const _gold = Color(0xffffd36a);
 const _ink = Color(0xff103739);
 
 /// Manual station selection and optional nearby lookup both retain the branch.
@@ -32,9 +43,15 @@ class FuelEntranceScreen extends StatefulWidget {
 class _FuelEntranceScreenState extends State<FuelEntranceScreen> {
   final search = TextEditingController();
   final focus = FocusNode();
+  final scroll = ScrollController();
   bool active = false;
   bool nearby = false;
   int revision = 0;
+
+  /// How far the header can fold. Short screens, and tall ones while the
+  /// keyboard is up, give that room to the results instead.
+  double foldExtent = 0;
+
   void start(bool near) {
     if (near) {
       focus.unfocus();
@@ -47,8 +64,20 @@ class _FuelEntranceScreenState extends State<FuelEntranceScreen> {
     });
   }
 
+  /// The pills stay pinned, so they can be pressed from deep in a list. The
+  /// new results then begin directly under the folded header.
+  void choose(bool near) {
+    focus.unfocus();
+    search.clear();
+    if (scroll.hasClients && scroll.offset > foldExtent) {
+      scroll.jumpTo(foldExtent);
+    }
+    start(near);
+  }
+
   @override
   void dispose() {
+    scroll.dispose();
     focus.dispose();
     search.dispose();
     super.dispose();
@@ -60,319 +89,427 @@ class _FuelEntranceScreenState extends State<FuelEntranceScreen> {
     final tier = MediaQuery.disableAnimationsOf(context)
         ? AzTier.still
         : widget.tier;
-    final compact = active || MediaQuery.sizeOf(context).height < 480;
-    final surface = dark ? const Color(0xff101c20) : const Color(0xfff6f5ef);
+    final visibleHeight =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).bottom;
+    foldExtent = (visibleHeight - 400).clamp(0.0, _FuelHeader.fullFold);
+    topRouteObserver.labelMarketRoute(ModalRoute.of(context), 'Fuel');
+    final variant = Theme.of(context).extension<PrintTheme>()?.variant;
+    final surface = variant != null
+        ? homeLowerFill(dark, variant)
+        : dark
+        ? const Color(0xff101c20)
+        : const Color(0xfff6f5ef);
     final ink = dark ? Colors.white : _ink;
     final panel = dark ? const Color(0xff223338) : Colors.white;
-    final duration = Duration(
-      milliseconds: switch (tier) {
-        AzTier.full => 320,
-        AzTier.lite => 180,
-        AzTier.still => 0,
-      },
-    );
-    return Scaffold(
-      key: const ValueKey('fuel-entrance'),
-      backgroundColor: surface,
-      body: SafeArea(
-        top: false,
-        child: CustomScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            SliverToBoxAdapter(
-              child: Stack(
-                children: [
-                  AnimatedContainer(
-                    key: const ValueKey('entrance-hero-fuel'),
-                    duration: duration,
-                    curve: Curves.easeOutCubic,
-                    height:
-                        MediaQuery.paddingOf(context).top +
-                        (compact ? 108 : 238),
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomLeft,
-                        end: Alignment.topRight,
-                        colors: [
-                          Color(0xff09282e),
-                          Color(0xff155051),
-                          Color(0xff296663),
-                        ],
-                      ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // The upper tone is light in both modes, so the status icons are dark.
+      value: SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        key: const ValueKey('fuel-entrance'),
+        backgroundColor: surface,
+        body: PrintField(
+          child: SafeArea(
+            top: false,
+            child: CustomScrollView(
+              controller: scroll,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              slivers: [
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _FuelHeader(
+                    topInset: MediaQuery.paddingOf(context).top,
+                    pillHeight: math.max(
+                      52.0,
+                      MediaQuery.textScalerOf(context).scale(15) * 1.3 + 24,
                     ),
-                    child: SafeArea(
-                      bottom: false,
-                      child: Stack(
-                        children: [
-                          Positioned.fill(
-                            child: ExcludeSemantics(
-                              child: TweenAnimationBuilder<double>(
-                                tween: Tween(
-                                  begin: tier == AzTier.full ? 0 : 1,
-                                  end: 1,
-                                ),
-                                duration: tier == AzTier.full
-                                    ? const Duration(milliseconds: 850)
-                                    : Duration.zero,
-                                builder: (_, t, child) =>
-                                    CustomPaint(painter: _Road(t)),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            right: 0,
-                            top: compact ? 0 : 16,
-                            bottom: compact ? 23 : 19,
-                            width:
-                                MediaQuery.sizeOf(context).width *
-                                (compact ? .38 : .61),
-                            child: ExcludeSemantics(
-                              child: Image.asset(
-                                'assets/visual/vehicles/fuel_station.webp',
-                                fit: compact ? BoxFit.contain : BoxFit.cover,
-                                errorBuilder: (_, error, stack) => const Icon(
-                                  HugeIconsStroke.fuelStation,
-                                  size: 56,
-                                  color: _gold,
-                                ),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            left: 12,
-                            top: 12,
-                            child: Semantics(
-                              button: true,
-                              label: 'Back to the marketplace',
-                              child: IconButton(
-                                constraints: const BoxConstraints.tightFor(
-                                  width: 48,
-                                  height: 48,
-                                ),
-                                style: IconButton.styleFrom(
-                                  backgroundColor: Colors.white12,
-                                  foregroundColor: Colors.white,
-                                ),
-                                onPressed: () => Navigator.maybePop(context),
-                                icon: const Icon(HugeIconsStroke.arrowLeft01),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            left: compact ? 72 : 22,
-                            top: compact ? 16 : 75,
-                            width: MediaQuery.sizeOf(context).width * .34,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'Fuel',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: compact ? 28 : 54,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -1.7,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (!compact)
-                            Positioned(
-                              left: 24,
-                              top: 150,
-                              width: MediaQuery.sizeOf(context).width * .35,
-                              child: const FittedBox(
-                                fit: BoxFit.scaleDown,
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  'Station finder',
-                                  style: TextStyle(
-                                    color: _gold,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
+                    fold: foldExtent,
+                    surface: surface,
+                    tier: tier,
+                    selection: active ? (nearby ? 1 : 0) : null,
+                    onChoose: choose,
                   ),
-                  AnimatedPadding(
-                    duration: duration,
-                    curve: Curves.easeOutCubic,
-                    padding: EdgeInsets.fromLTRB(
-                      16,
-                      MediaQuery.paddingOf(context).top + (compact ? 78 : 208),
-                      16,
-                      5,
-                    ),
-                    child: Material(
-                      color: panel,
-                      elevation: 3,
-                      shadowColor: Colors.black26,
-                      borderRadius: BorderRadius.circular(22),
-                      child: TextField(
-                        controller: search,
-                        focusNode: focus,
-                        style: TextStyle(color: ink),
-                        textInputAction: TextInputAction.search,
-                        onTap: () {
-                          if (!active || nearby) start(false);
-                        },
-                        onChanged: (_) => setState(() {
-                          active = true;
-                          nearby = false;
-                        }),
-                        onSubmitted: (_) => start(false),
-                        decoration: InputDecoration(
-                          hintText: 'Find a station',
-                          hintStyle: TextStyle(
-                            color: ink.withValues(alpha: .75),
+                ),
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    4,
+                    16,
+                    32 + navBandClearance(context),
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Material(
+                          color: panel,
+                          elevation: 3,
+                          shadowColor: Colors.black26,
+                          borderRadius: BorderRadius.circular(22),
+                          child: TextField(
+                            controller: search,
+                            focusNode: focus,
+                            style: TextStyle(color: ink),
+                            textInputAction: TextInputAction.search,
+                            onTap: () {
+                              if (!active || nearby) start(false);
+                            },
+                            onChanged: (_) => setState(() {
+                              active = true;
+                              nearby = false;
+                            }),
+                            onSubmitted: (_) => start(false),
+                            decoration: InputDecoration(
+                              hintText: 'Find a station',
+                              hintStyle: TextStyle(
+                                color: ink.withValues(alpha: .75),
+                              ),
+                              prefixIcon: Icon(
+                                HugeIconsStroke.search01,
+                                color: ink,
+                              ),
+                              suffixIcon: search.text.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      tooltip: 'Clear search',
+                                      onPressed: () {
+                                        search.clear();
+                                        start(false);
+                                      },
+                                      icon: Icon(
+                                        HugeIconsStroke.cancel01,
+                                        color: ink,
+                                      ),
+                                    ),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: 18,
+                              ),
+                            ),
                           ),
-                          prefixIcon: Icon(
-                            HugeIconsStroke.search01,
+                        ),
+                        const SizedBox(height: 22),
+                        if (active)
+                          _Directory(
+                            resolver: widget.resolver,
+                            nearby: nearby,
+                            term: search.text.trim(),
+                            revision: revision,
+                            ink: ink,
+                            panel: panel,
+                            onClear: () {
+                              search.clear();
+                              start(false);
+                            },
+                          )
+                        else ...[
+                          Text(
+                            'At the pump?',
+                            style: TextStyle(
+                              color: ink,
+                              fontSize: 23,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Choose your station, enter the pump number and show your request to the attendant. Near me uses your location once.',
+                            style: TextStyle(
+                              color: ink.withValues(alpha: .81),
+                              height: 1.5,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 22),
+                        Divider(color: ink.withValues(alpha: .14)),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Price per litre: \u2014',
+                          style: TextStyle(
                             color: ink,
-                          ),
-                          suffixIcon: search.text.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: 'Clear search',
-                                  onPressed: () {
-                                    search.clear();
-                                    start(false);
-                                  },
-                                  icon: Icon(
-                                    HugeIconsStroke.cancel01,
-                                    color: ink,
-                                  ),
-                                ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          filled: false,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 18,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-              sliver: SliverList.list(
-                children: [
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: _gold,
-                          foregroundColor: _ink,
-                          minimumSize: const Size(48, 48),
+                        Text(
+                          'In-app fuel payments are not open yet.',
+                          style: TextStyle(color: ink.withValues(alpha: .76)),
                         ),
-                        onPressed: () {
-                          focus.unfocus();
-                          search.clear();
-                          start(false);
-                        },
-                        icon: const Icon(HugeIconsStroke.fuelStation),
-                        label: const Text('All stations'),
-                      ),
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: ink,
-                          minimumSize: const Size(48, 48),
-                        ),
-                        onPressed: () => start(true),
-                        icon: const Icon(HugeIconsStroke.location01),
-                        label: const Text('Near me'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 22),
-                  if (active)
-                    _Directory(
-                      resolver: widget.resolver,
-                      nearby: nearby,
-                      term: search.text.trim(),
-                      revision: revision,
-                      ink: ink,
-                      panel: panel,
-                      onClear: () {
-                        search.clear();
-                        start(false);
-                      },
-                    )
-                  else ...[
-                    Text(
-                      'At the pump?',
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: 23,
-                        fontWeight: FontWeight.w800,
-                      ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Choose your station, enter the pump number and show your request to the attendant. Near me uses your location once.',
-                      style: TextStyle(
-                        color: ink.withValues(alpha: .81),
-                        height: 1.5,
-                        fontSize: 15,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 22),
-                  Divider(color: ink.withValues(alpha: .14)),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Price per litre: \u2014',
-                    style: TextStyle(color: ink, fontWeight: FontWeight.w600),
                   ),
-                  Text(
-                    'In-app fuel payments are not open yet.',
-                    style: TextStyle(color: ink.withValues(alpha: .76)),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _Road extends CustomPainter {
-  const _Road(this.progress);
-  final double progress;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    final path = Path()
-      ..moveTo(-8, h * .93)
-      ..cubicTo(w * .4, h * .63, w * .52, h * 1.05, w + 15, h * .60);
-    final pen = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 30
-      ..color = const Color(0xff102f35);
-    canvas.drawPath(path, pen);
-    pen
-      ..strokeWidth = 2
-      ..color = _gold;
-    final m = path.computeMetrics().first;
-    for (double d = 0; d < m.length * progress; d += 20) {
-      canvas.drawPath(m.extractPath(d, d + 10), pen);
-    }
-  }
+/// The golden upper tone. Scrolling folds the title beside Back and clears the
+/// artwork; Back and the two station pills never leave the screen.
+class _FuelHeader extends SliverPersistentHeaderDelegate {
+  const _FuelHeader({
+    required this.topInset,
+    required this.pillHeight,
+    required this.fold,
+    required this.surface,
+    required this.tier,
+    required this.selection,
+    required this.onChoose,
+  });
+
+  static const fullFold = 150.0;
+  static const _lip = 22.0;
+  static const _gap = 12.0;
+
+  final double topInset, pillHeight, fold;
+  final Color surface;
+  final AzTier tier;
+
+  /// 0 for all stations, 1 for nearby, null until the customer picks one.
+  final int? selection;
+  final ValueChanged<bool> onChoose;
 
   @override
-  bool shouldRepaint(_Road old) => progress != old.progress;
+  double get minExtent => topInset + 8 + 48 + _gap + pillHeight + _gap + _lip;
+
+  @override
+  double get maxExtent => minExtent + fold;
+
+  @override
+  bool shouldRebuild(_FuelHeader old) =>
+      topInset != old.topInset ||
+      pillHeight != old.pillHeight ||
+      fold != old.fold ||
+      surface != old.surface ||
+      tier != old.tier ||
+      selection != old.selection ||
+      onChoose != old.onChoose;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlaps) {
+    final open = ((fold - shrinkOffset) / fullFold).clamp(0.0, 1.0);
+    final fade = (open / .4).clamp(0.0, 1.0);
+    final row = topInset + 8;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        return ColoredBox(
+          key: const ValueKey('entrance-hero-fuel'),
+          color: _gold,
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              if (fade > 0) ...[
+                Positioned(
+                  right: 8,
+                  bottom: _lip + _gap + pillHeight + 6,
+                  width: math.min(width * .48, 260),
+                  height: 48 + fullFold * open,
+                  child: ExcludeSemantics(
+                    child: Opacity(
+                      opacity: fade,
+                      // The artwork carries its own stars and dashed line.
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(
+                          begin: switch (tier) {
+                            AzTier.full => 48,
+                            AzTier.lite => 16,
+                            AzTier.still => 0,
+                          },
+                          end: 0,
+                        ),
+                        duration: Duration(
+                          milliseconds: switch (tier) {
+                            AzTier.full => 600,
+                            AzTier.lite => 240,
+                            AzTier.still => 0,
+                          },
+                        ),
+                        curve: Curves.easeOutCubic,
+                        builder: (_, dx, child) => Transform.translate(
+                          offset: Offset(dx, 0),
+                          child: child,
+                        ),
+                        child: const CategoryArt(
+                          vertical: PortholeVertical.fuel,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 24,
+                  top: row + lerpDouble(41, 140, open)!,
+                  width: width * .4,
+                  height: 22,
+                  child: Opacity(
+                    opacity: fade,
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Station finder',
+                        style: TextStyle(
+                          color: _ink,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              Positioned(
+                left: lerpDouble(76, 24, open),
+                top: row + lerpDouble(7, 62, open)!,
+                width: width * .42,
+                height: lerpDouble(34, 74, open),
+                child: Semantics(
+                  header: true,
+                  child: const FittedBox(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Fuel',
+                      style: TextStyle(
+                        color: _ink,
+                        fontSize: 60,
+                        height: 1.15,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -2,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 16,
+                top: row,
+                child: Semantics(
+                  button: true,
+                  label: 'Back to the marketplace',
+                  child: IconButton(
+                    constraints: const BoxConstraints.tightFor(
+                      width: 48,
+                      height: 48,
+                    ),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.white54,
+                      foregroundColor: _ink,
+                    ),
+                    onPressed: () => Navigator.maybePop(context),
+                    icon: const Icon(HugeIconsStroke.arrowLeft01),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: _lip + _gap,
+                height: pillHeight,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _Pill(
+                        label: 'All stations',
+                        icon: HugeIconsStroke.fuelStation,
+                        selected: selection == 0,
+                        onTap: () => onChoose(false),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _Pill(
+                        label: 'Near me',
+                        icon: HugeIconsStroke.location01,
+                        selected: selection == 1,
+                        onTap: () => onChoose(true),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: _lip,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: surface,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(_lip),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? Colors.white : _ink;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: Material(
+          color: selected ? _ink : Colors.white54,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 20, color: color),
+                      const SizedBox(width: 8),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Directory extends ConsumerStatefulWidget {
@@ -524,6 +661,10 @@ class _DirectoryState extends ConsumerState<_Directory> {
   @override
   Widget build(BuildContext context) {
     final empty = branches.isEmpty && stations.isEmpty;
+    final link = TextButton.styleFrom(
+      foregroundColor: widget.ink,
+      minimumSize: const Size(48, 48),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -536,27 +677,33 @@ class _DirectoryState extends ConsumerState<_Directory> {
           ),
         ),
         const SizedBox(height: 12),
-        for (final b in stations.values)
-          Card(
+        for (final (i, b) in stations.values.indexed)
+          _Stop(
             key: ValueKey(b.bizId),
-            color: widget.panel,
-            elevation: 0,
-            margin: const EdgeInsets.only(bottom: 10),
-            child: _Stop(station: b),
+            station: b,
+            alternate: i.isOdd,
+            ink: widget.ink,
+            panel: widget.panel,
           ),
-        for (final b in branches.values)
-          Card(
-            color: widget.panel,
-            elevation: 0,
-            child: _Branch(stop: b, near: true),
+        for (final (i, b) in branches.values.indexed)
+          _NearbyStop(
+            key: ValueKey(b.id),
+            stop: b,
+            alternate: i.isOdd,
+            ink: widget.ink,
+            panel: widget.panel,
           ),
         if (loading)
-          const LinearProgressIndicator()
+          const _Loading(label: 'Loading stations')
         else if (error != null) ...[
           Text(error!, style: TextStyle(color: widget.ink)),
-          TextButton(onPressed: _load, child: const Text('Retry')),
+          TextButton(style: link, onPressed: _load, child: const Text('Retry')),
         ] else if (more)
-          TextButton(onPressed: _load, child: const Text('More stations'))
+          TextButton(
+            style: link,
+            onPressed: _load,
+            child: const Text('More stations'),
+          )
         else if (empty)
           Text(
             widget.nearby
@@ -568,6 +715,7 @@ class _DirectoryState extends ConsumerState<_Directory> {
           ),
         if (widget.nearby || widget.term.isNotEmpty)
           TextButton(
+            style: link,
             onPressed: widget.onClear,
             child: const Text('Show all stations'),
           ),
@@ -576,15 +724,55 @@ class _DirectoryState extends ConsumerState<_Directory> {
   }
 }
 
+class _Loading extends StatelessWidget {
+  const _Loading({required this.label});
+  final String label;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: LinearProgressIndicator(
+      semanticsLabel: label,
+      color: const Color(0xffb97a00),
+      backgroundColor: _gold.withValues(alpha: .35),
+    ),
+  );
+}
+
+/// The lower half of a station: its branches, on the plain panel colour.
+class _BranchPanel extends StatelessWidget {
+  const _BranchPanel({required this.color, required this.child});
+  final Color color;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: Material(
+      color: color,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    ),
+  );
+}
+
 class _Stop extends ConsumerStatefulWidget {
-  const _Stop({required this.station});
+  const _Stop({
+    super.key,
+    required this.station,
+    required this.alternate,
+    required this.ink,
+    required this.panel,
+  });
   final BusinessProfile station;
+  final bool alternate;
+  final Color ink, panel;
   @override
   ConsumerState<_Stop> createState() => _StopState();
 }
 
 class _StopState extends ConsumerState<_Stop> {
   Future<List<BusinessLocation>>? locations;
+  bool open = false;
   void load() {
     final request = ref
         .read(businessServiceProvider)
@@ -594,57 +782,169 @@ class _StopState extends ConsumerState<_Stop> {
     });
   }
 
+  void toggle() {
+    setState(() => open = !open);
+    if (open && locations == null) load();
+  }
+
   @override
-  Widget build(BuildContext context) => ExpansionTile(
-    leading: const Icon(HugeIconsStroke.fuelStation),
-    title: Text(widget.station.businessName),
-    subtitle: const Text('View branches'),
-    onExpansionChanged: (open) {
-      if (open && locations == null) load();
-    },
-    children: [
-      FutureBuilder<List<BusinessLocation>>(
-        future: locations,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return TextButton(
-              onPressed: load,
-              child: const Text('Retry locations'),
-            );
-          }
-          if (!snapshot.hasData) return const LinearProgressIndicator();
-          final stops =
-              snapshot.requireData
-                  .where(
-                    (s) =>
-                        s.isActive && s.businessProfileId == widget.station.id,
-                  )
-                  .toList()
-                ..sort(
-                  (a, b) => a.isPrimary == b.isPrimary
-                      ? a.label.compareTo(b.label)
-                      : a.isPrimary
-                      ? -1
-                      : 1,
-                );
-          if (stops.isEmpty) {
-            return const ListTile(title: Text('No public outlets listed.'));
-          }
-          return Column(
-            children: [
-              for (final stop in stops)
-                _Branch(stop: stop, brand: widget.station.storefrontAccent),
-            ],
-          );
-        },
+  Widget build(BuildContext context) {
+    final station = widget.station;
+    final about = station.description?.trim() ?? '';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CategoryMerchantCard(
+            title: station.businessName,
+            description: about.isEmpty ? 'Fuel station' : about,
+            eyebrow: 'Verified',
+            coverUrl: station.coverImageUrl,
+            logoUrl: station.logoUrl,
+            vertical: PortholeVertical.fuel,
+            alternate: widget.alternate,
+            onTap: toggle,
+          ),
+          MergeSemantics(
+            child: Semantics(
+              expanded: open,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: widget.ink,
+                  minimumSize: const Size(48, 48),
+                ),
+                onPressed: toggle,
+                iconAlignment: IconAlignment.end,
+                icon: Icon(
+                  open
+                      ? HugeIconsStroke.arrowUp01
+                      : HugeIconsStroke.arrowDown01,
+                  size: 20,
+                ),
+                label: Text(open ? 'Hide branches' : 'View branches'),
+              ),
+            ),
+          ),
+          if (open)
+            _BranchPanel(
+              color: widget.panel,
+              child: FutureBuilder<List<BusinessLocation>>(
+                future: locations,
+                builder: (context, snapshot) {
+                  // A retry keeps the old error in the snapshot until it ends.
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: _Loading(label: 'Loading branches'),
+                    );
+                  }
+                  if (snapshot.hasError) {
+                    return TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: widget.ink,
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: load,
+                      child: const Text('Retry locations'),
+                    );
+                  }
+                  final stops =
+                      snapshot.requireData
+                          .where(
+                            (s) =>
+                                s.isActive && s.businessProfileId == station.id,
+                          )
+                          .toList()
+                        ..sort(
+                          (a, b) => a.isPrimary == b.isPrimary
+                              ? a.label.compareTo(b.label)
+                              : a.isPrimary
+                              ? -1
+                              : 1,
+                        );
+                  if (stops.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'No public outlets listed.',
+                        style: TextStyle(color: widget.ink),
+                      ),
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final stop in stops)
+                        _Branch(
+                          stop: stop,
+                          ink: widget.ink,
+                          brand: station.storefrontAccent,
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+        ],
       ),
-    ],
+    );
+  }
+}
+
+/// A nearby row is already one branch, so its pump action needs no expanding.
+class _NearbyStop extends StatelessWidget {
+  const _NearbyStop({
+    super.key,
+    required this.stop,
+    required this.alternate,
+    required this.ink,
+    required this.panel,
+  });
+  final BusinessLocation stop;
+  final bool alternate;
+  final Color ink, panel;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CategoryMerchantCard(
+          title: stop.businessName ?? '\u2014',
+          description: 'Fuel station',
+          eyebrow: 'Verified',
+          coverUrl: null,
+          logoUrl: stop.businessLogoUrl,
+          vertical: PortholeVertical.fuel,
+          alternate: alternate,
+          onTap: () => _openStation(context, stop, null),
+        ),
+        _BranchPanel(
+          color: panel,
+          child: _Branch(stop: stop, ink: ink, near: true),
+        ),
+      ],
+    ),
   );
 }
 
+void _openStation(BuildContext context, BusinessLocation stop, Color? brand) =>
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _AtStation(stop: stop, brand: brand),
+      ),
+    );
+
 class _Branch extends StatelessWidget {
-  const _Branch({required this.stop, this.near = false, this.brand});
+  const _Branch({
+    required this.stop,
+    required this.ink,
+    this.near = false,
+    this.brand,
+  });
   final Color? brand;
+  final Color ink;
   final BusinessLocation stop;
   final bool near;
   @override
@@ -654,34 +954,37 @@ class _Branch extends StatelessWidget {
       stop.city?.trim() ?? '',
       stop.region?.trim() ?? '',
     }.where((s) => s.isNotEmpty).join(', ');
+    final detail = TextStyle(color: ink.withValues(alpha: .8), height: 1.4);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (near)
-            Text(
-              stop.businessName ?? '\u2014',
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
-            ),
           Text(
             stop.label.isEmpty ? '\u2014' : stop.label,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+            style: TextStyle(
+              color: ink,
+              fontWeight: FontWeight.w600,
+              fontSize: 16,
+            ),
           ),
           if (near)
-            Text('${stop.distanceKmOrNull!.toStringAsFixed(1)} km away'),
-          if (address.isNotEmpty) Text(address),
+            Text(
+              '${stop.distanceKmOrNull!.toStringAsFixed(1)} km away',
+              style: detail,
+            ),
+          if (address.isNotEmpty) Text(address, style: detail),
           const SizedBox(height: 8),
           FilledButton.icon(
-            style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
+            style: FilledButton.styleFrom(
+              backgroundColor: _gold,
+              foregroundColor: _ink,
+              minimumSize: const Size(48, 52),
+            ),
             icon: const Icon(HugeIconsStroke.fuelStation),
             label: const Text('Choose pump'),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => _AtStation(stop: stop, brand: brand),
-              ),
-            ),
+            onPressed: () => _openStation(context, stop, brand),
           ),
         ],
       ),
@@ -695,12 +998,16 @@ class _AtStation extends ConsumerWidget {
   final Color? brand;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    topRouteObserver.labelMarketRoute(ModalRoute.of(context), 'Fuel');
     final provider = storefrontExperienceProvider(stop.businessProfileId);
     final experience = ref.watch(provider);
     return Scaffold(
       appBar: AppBar(title: Text(stop.businessName ?? stop.label)),
       body: SafeArea(
         child: SingleChildScrollView(
+          padding: EdgeInsets.only(
+            bottom: navBandClearance(context) + kNavBandGap,
+          ),
           child: experience.when(
             data: (data) => FuelPumpJourney(
               design: StorePresentation.fromExperience(data, 'FUEL'),

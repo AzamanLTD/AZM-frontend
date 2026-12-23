@@ -46,6 +46,7 @@ class StaySummaryBar extends StatelessWidget {
   /// The room cannot be booked for these dates (quote said so).
   final String? unavailableReason;
 
+  final VoidCallback? onChooseDates, onChooseRoom;
   final String ctaLabel;
   final bool cediOnly;
 
@@ -61,6 +62,8 @@ class StaySummaryBar extends StatelessWidget {
     required this.isBooking,
     required this.onReserve,
     required this.colors,
+    this.onChooseDates,
+    this.onChooseRoom,
     this.quotedTotal,
     this.pricing = false,
     this.unavailableReason,
@@ -71,6 +74,16 @@ class StaySummaryBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final needsDates = nights <= 0 && onChooseDates != null;
+    final needsRoom =
+        !needsDates &&
+        onChooseRoom != null &&
+        (room == null || !room!.isBookable || unavailableReason != null);
+    final next = needsDates
+        ? onChooseDates
+        : needsRoom
+        ? onChooseRoom
+        : null;
     final canBook =
         room != null &&
         room!.isBookable &&
@@ -124,8 +137,12 @@ class StaySummaryBar extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    room == null
-                        ? 'Choose a room and dates'
+                    needsDates
+                        ? 'Check-in and check-out'
+                        : room == null
+                        ? (needsRoom
+                              ? '$nights ${nights == 1 ? "night" : "nights"}'
+                              : 'Choose a room and dates')
                         : '${room!.displayType} · Room ${room!.roomNumber}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -156,7 +173,8 @@ class StaySummaryBar extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (unavailableReason != null || note != null) ...[
+                  if (unavailableReason != null ||
+                      (next == null && note != null)) ...[
                     const SizedBox(height: 2),
                     Text(
                       unavailableReason ?? note!,
@@ -175,17 +193,22 @@ class StaySummaryBar extends StatelessWidget {
             ),
             const SizedBox(width: AzSpace.md),
             SizedBox(
-              height: 44,
+              height: 48,
               child: FilledButton(
-                onPressed: canBook
-                    ? () {
-                        AzamanHaptics.confirm();
-                        onReserve();
-                      }
-                    : null,
+                onPressed: isBooking || pricing
+                    ? null
+                    : next ??
+                          (canBook
+                              ? () {
+                                  AzamanHaptics.confirm();
+                                  onReserve();
+                                }
+                              : null),
                 style: FilledButton.styleFrom(
                   backgroundColor: colors.accent,
-                  foregroundColor: Colors.white,
+                  foregroundColor: colors.accent.computeLuminance() > .18
+                      ? Colors.black
+                      : Colors.white,
                   disabledBackgroundColor: colors.softSurface,
                   disabledForegroundColor: colors.textTertiary,
                   shape: const RoundedRectangleBorder(
@@ -202,7 +225,14 @@ class StaySummaryBar extends StatelessWidget {
                           color: Colors.white,
                         ),
                       )
-                    : Text(ctaLabel, style: AzText.button),
+                    : Text(
+                        needsDates
+                            ? 'Choose dates'
+                            : needsRoom
+                            ? 'Find a room'
+                            : ctaLabel,
+                        style: AzText.button,
+                      ),
               ),
             ),
           ],

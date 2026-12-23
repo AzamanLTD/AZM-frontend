@@ -23,6 +23,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
@@ -47,8 +48,16 @@ BusinessProfile _biz(
   Map<String, dynamic>? hours,
   bool? featured,
   BusinessStoryState? story,
+  BusinessCardFacts? facts,
+  String? phone,
+  String? description,
+  String? address,
 }) => BusinessProfile(
   storyState: story,
+  cardFacts: facts,
+  phoneNumber: phone,
+  description: description,
+  address: address,
   brandAccentColor: accent,
   featured: featured,
   id: 'bp-$n',
@@ -210,6 +219,43 @@ void _testCard(String name, Future<void> Function(WidgetTester) body) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  _testCard('Ride shows upcoming routes and the public phone at 320dp', (
+    tester,
+  ) async {
+    final operator = _biz(
+      1,
+      category: 'LOGISTICS',
+      phone: '+233 20 555 0199',
+      description: 'Old detail',
+      address: 'Single station',
+      facts: BusinessCardFacts.fromJson({
+        'routes': [
+          {'origin': 'Tamale', 'destination': 'Kumasi'},
+          {'origin': 'Accra', 'destination': 'Ho'},
+          null,
+          {'origin': '', 'destination': 'Ho'},
+        ],
+      }),
+    );
+    await _pumpWidget(
+      tester,
+      MarketplaceGridRowView(
+        row: marketplaceGridRows([operator]).first,
+        vertical: PortholeVertical.ride,
+        shopBuilder: _shop,
+      ),
+      width: 320,
+    );
+    expect(find.text('TL \u2192 KS  \u00b7  AC \u2192 HO'), findsOneWidget);
+    expect(find.text('Old detail'), findsNothing);
+    expect(find.textContaining('SINGLE STATION'), findsNothing);
+    final call = find.widgetWithText(TextButton, '+233 20 555 0199');
+    expect(tester.getSize(call).height, greaterThanOrEqualTo(48));
+    await tester.tap(find.text('Business 1'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('shop')), findsOneWidget);
+  });
+
   group('rhythm', () {
     test('pairs, every 5th business a banner, order kept (the view stacks '
         'each card full width)', () {
@@ -287,6 +333,53 @@ void main() {
       expect(parse({'featured': true}).withProducts(const []).featured, isTrue);
     });
 
+    _testCard(
+      'category merchants scroll under pinned actions and restore the hero',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final client = _BookmarkClient();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              apiClientProvider.overrideWithValue(client),
+              businessSearchProvider.overrideWith(
+                (ref) => _FixedSearch([
+                  for (var i = 1; i <= 6; i++)
+                    _biz(i, category: 'RETAIL', featured: i == 3),
+                ]),
+              ),
+              followingListProvider.overrideWith(
+                (ref) => _NoopFollowing(client),
+              ),
+              adFeedProvider.overrideWith((ref) => _NoopAds(client)),
+            ],
+            child: const MaterialApp(
+              home: MarketplaceHomeScreen(initialCategory: 'RETAIL'),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 600));
+
+        final actions = find.byKey(const ValueKey('marketplace-places-items'));
+        final start = tester.getTopLeft(actions).dy;
+        final first = find.byKey(const ValueKey('business-grid-card-BIZ-1'));
+        expect(first, findsOneWidget);
+        await tester.drag(first, const Offset(0, -260));
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(actions).dy, lessThan(start - 90));
+        for (final key in ['marketplace-places', 'marketplace-items']) {
+          expect(find.byKey(ValueKey(key)).hitTestable(), findsOneWidget);
+        }
+        await tester.drag(
+          find.byKey(const ValueKey('marketplace_results_list')),
+          const Offset(0, 500),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(actions).dy, closeTo(start, 1));
+      },
+    );
     _testCard('on the screen, the featured business is the banner', (
       tester,
     ) async {

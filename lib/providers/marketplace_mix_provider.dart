@@ -230,8 +230,25 @@ class MarketplaceMixNotifier extends StateNotifier<MarketplaceMixState> {
   /// Resets any taxonomy filters (chips are category-scoped) and reloads
   /// the first page — stale cross-category content never survives the
   /// switch.
-  Future<void> selectCategory(String? wire) async {
-    if (state.categoryWire == wire &&
+  String? _query;
+  Future<void> searchItems(String text) async {
+    final next = text.trim().isEmpty ? null : text.trim();
+    if (next == _query) return;
+    _query = next;
+    state = MarketplaceMixState(
+      categoryWire: state.categoryWire,
+      taxonomies: state.taxonomies,
+      phase: MixPhase.loading,
+    );
+    await _loadFirstPage();
+  }
+
+  Future<void> selectCategory(String? wire, {String query = ''}) async {
+    final next = query.trim().isEmpty ? null : query.trim();
+    final sameQuery = _query == next;
+    _query = next;
+    if (sameQuery &&
+        state.categoryWire == wire &&
         state.taxonomies.isEmpty &&
         state.phase != MixPhase.idle &&
         state.phase != MixPhase.failed &&
@@ -316,6 +333,7 @@ class MarketplaceMixNotifier extends StateNotifier<MarketplaceMixState> {
     state = state.copyWith(loadingMore: true, continuationStalled: false);
     try {
       var page = await _gateway.fetchItems(
+        q: _query,
         category: state.categoryWire,
         taxonomies: state.taxonomies,
         limit: kPageSize,
@@ -334,6 +352,7 @@ class MarketplaceMixNotifier extends StateNotifier<MarketplaceMixState> {
         _consumedCursors.add(page.nextCursor!);
         state = state.copyWith(searchingWide: true);
         page = await _gateway.fetchItems(
+          q: _query,
           category: state.categoryWire,
           taxonomies: state.taxonomies,
           limit: kPageSize,
@@ -408,6 +427,7 @@ class MarketplaceMixNotifier extends StateNotifier<MarketplaceMixState> {
     _consumedCursors.clear();
     try {
       var page = await _gateway.fetchItems(
+        q: _query,
         category: state.categoryWire,
         taxonomies: state.taxonomies,
         limit: kPageSize,
@@ -433,6 +453,7 @@ class MarketplaceMixNotifier extends StateNotifier<MarketplaceMixState> {
         _consumedCursors.add(page.nextCursor!);
         state = state.copyWith(searchingWide: true);
         page = await _gateway.fetchItems(
+          q: _query,
           category: state.categoryWire,
           taxonomies: state.taxonomies,
           limit: kPageSize,

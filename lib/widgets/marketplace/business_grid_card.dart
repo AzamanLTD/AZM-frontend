@@ -1,3 +1,4 @@
+import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
 import 'package:azaman/theme/merchant_identity.dart';
 // =============================================================================
 // AZAMAN — MARKETPLACE GRID CARDS (owner reference, Dec 2026)
@@ -42,6 +43,8 @@ import 'package:azaman/theme/merchant_identity.dart';
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
+import 'category_merchant_card.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -339,6 +342,7 @@ void openBusinessShop(
 
 class _ShopOpener extends StatelessWidget {
   const _ShopOpener({
+    super.key,
     required this.business,
     required this.radius,
     required this.fill,
@@ -1245,7 +1249,11 @@ class BusinessBannerCard extends ConsumerWidget {
 /// One grid row, laid out: a banner, or two equal-height columns.
 class MarketplaceGridRowView extends StatelessWidget {
   final ValueChanged<String>? onStory;
+  final PortholeVertical? vertical;
+  final bool alternate;
   const MarketplaceGridRowView({
+    this.vertical,
+    this.alternate = false,
     this.onStory,
     super.key,
     required this.row,
@@ -1253,12 +1261,91 @@ class MarketplaceGridRowView extends StatelessWidget {
     this.gap = 10,
   });
 
+  Widget _merchant(BusinessProfile b, PortholeVertical v, bool light) {
+    final cat = BusinessCategories.fromWire(b.category);
+    final story = b.storyState?.hasActiveStory == true ? onStory : null;
+    final logo = _maybeHero(
+      enabled: row.heroFor(b),
+      tag: gridLogoHeroTag(b.id),
+      child: _Logo(
+        business: b,
+        cat: cat,
+        size: 48,
+        edge: Colors.white,
+        ringColor: const Color(0xffff9966),
+      ),
+    );
+    final cover = _coverUrl(b);
+    return _ShopOpener(
+      key: ValueKey(b.bizId),
+      business: b,
+      radius: 34,
+      fill: Colors.transparent,
+      shopBuilder: shopBuilder,
+      builder: (context, open) => CategoryMerchantCard(
+        key: ValueKey('business-grid-card-${b.bizId}'),
+        vertical: v,
+        alternate: light,
+        title: b.businessName,
+        eyebrow: v == PortholeVertical.ride
+            ? rideRouteLabels(b.cardFacts?.routes ?? const [])
+            : b.address ?? '',
+        routeNames: v == PortholeVertical.ride
+            ? b.cardFacts?.routes.map((r) => '${r.$1} to ${r.$2}').join(', ')
+            : null,
+        phone: v == PortholeVertical.ride ? b.phoneNumber : null,
+        description: v == PortholeVertical.ride
+            ? ''
+            : (b.description ?? '').trim().isEmpty
+            ? businessGridSubtitle(b, follows: false)
+            : b.description!,
+        onTap: open,
+        cover: v == PortholeVertical.ride && (cover == null || isArtUrl(cover))
+            ? null
+            : _maybeHero(
+                enabled: row.heroFor(b),
+                tag: gridCoverHeroTag(b.id),
+                child: _Cover(business: b, cat: cat),
+              ),
+        badge: story == null
+            ? logo
+            : Semantics(
+                button: true,
+                label: 'View stories from ${b.businessName}',
+                child: GestureDetector(
+                  onTap: () => story(b.bizId),
+                  child: logo,
+                ),
+              ),
+        action: _BookmarkButton(
+          business: b,
+          size: 48,
+          glass: false,
+          fill: Colors.white,
+          ink: const Color(0xff23262d),
+        ),
+      ),
+    );
+  }
+
   final MarketplaceGridRow row;
   final ShopPageBuilder? shopBuilder;
   final double gap;
 
   @override
   Widget build(BuildContext context) {
+    final v = vertical;
+    if (v != null) {
+      final merchants = row.isBanner ? [row.banner!] : row.cards;
+      return Column(
+        children: [
+          for (var j = 0; j < merchants.length; j++) ...[
+            if (j > 0) SizedBox(height: gap),
+            _merchant(merchants[j], v, j.isOdd != alternate),
+          ],
+        ],
+      );
+    }
     if (row.isBanner) {
       return BusinessBannerCard(
         key: ValueKey(row.banner!.bizId),

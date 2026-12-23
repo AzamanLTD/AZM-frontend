@@ -42,13 +42,13 @@ import 'package:azaman/screens/marketplace/storefront_frame.dart'
         StoreIdentityPill,
         StoreCoverClipper,
         StorePortrait,
-        StorefrontFrame,
         storefrontCoverHeroTag;
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart'
     show storefrontExperienceProvider;
 import 'package:azaman/theme/az_radius.dart';
+import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -237,7 +237,8 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
     final size = MediaQuery.sizeOf(context);
     final safeTop = MediaQuery.paddingOf(context).top;
     final galleryHeight = math.min(size.height * 0.5, size.width * 1.08);
-    final clearance = StorefrontFrame.bandClearance(context);
+    // The shell already includes its navigation band in the bottom inset.
+    final clearance = navBandClearance(context);
     final tier = azTierOf(context, ref);
     // Where the top bar turns solid: past the photo, or, with a design, as
     // soon as the design starts to move under the buttons.
@@ -257,7 +258,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
       key: const Key('stay-hotel-page'),
       backgroundColor: colors.background,
       bottomNavigationBar: Padding(
-        padding: EdgeInsets.fromLTRB(12, 8, 12, clearance - 8),
+        padding: EdgeInsets.fromLTRB(12, 4, 12, clearance + 6),
         child: _StickyBar(
           colors: colors,
           price: rooms.valueOrNull == null

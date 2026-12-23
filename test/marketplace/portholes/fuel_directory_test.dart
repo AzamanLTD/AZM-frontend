@@ -71,6 +71,8 @@ void main() {
       for (final name in ['Wrong', 'Unverified', 'Closed']) {
         expect(find.text(name), findsNothing);
       }
+      await tester.ensureVisible(find.text('North'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('North'));
       await tester.pumpAndSettle();
       expect(stations.requests.last, 'BIZ-North');
@@ -86,4 +88,107 @@ void main() {
       expect(stations.requests.last, 'FUEL/true/north');
     },
   );
+
+  testWidgets('a station card opens and closes its branches', (tester) async {
+    final stations = _Stations();
+    await _phone(tester, stations);
+    await tester.tap(find.text('All stations'));
+    await tester.pumpAndSettle();
+    expect(find.text('North'), findsOneWidget);
+    expect(find.text('Choose pump'), findsNothing);
+    for (final label in ['View branches', 'Hide branches', 'View branches']) {
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Choose pump'),
+        label == 'View branches' ? findsNWidgets(2) : findsNothing,
+      );
+    }
+    // Reopening keeps the branches that were already loaded.
+    expect(stations.requests.where((r) => r == 'BIZ-North'), hasLength(1));
+  });
+
+  testWidgets('scrolling folds the golden header but keeps back and pills', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await _phone(tester, _Stations());
+    final hero = find.byKey(const ValueKey('entrance-hero-fuel'));
+    final all = find.ancestor(
+      of: find.text('All stations'),
+      matching: find.byType(InkWell),
+    );
+    final near = find.ancestor(
+      of: find.text('Near me'),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.widget<ColoredBox>(hero).color, const Color(0xffffd36a));
+    expect(tester.getSize(all), tester.getSize(near));
+    expect(tester.getSize(all).height, greaterThanOrEqualTo(48));
+    // Nothing has been looked up yet, so neither filter claims to be on.
+    expect(_selected(tester, 'All stations'), isFalse);
+    expect(_selected(tester, 'Near me'), isFalse);
+
+    await tester.tap(all);
+    await tester.pumpAndSettle();
+    expect(_selected(tester, 'All stations'), isTrue);
+    expect(_selected(tester, 'Near me'), isFalse);
+    await tester.ensureVisible(find.text('View branches'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('View branches'));
+    await tester.pumpAndSettle();
+    tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position
+        .jumpTo(0);
+    await tester.pumpAndSettle();
+    final expanded = tester.getSize(hero).height;
+
+    await tester.dragFrom(const Offset(180, 500), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(hero), Offset.zero);
+    expect(tester.getSize(hero).height, expanded - 150);
+    expect(find.text('Station finder'), findsNothing);
+    expect(find.text('Fuel').hitTestable(), findsOneWidget);
+    expect(all.hitTestable(), findsOneWidget);
+    expect(near.hitTestable(), findsOneWidget);
+    expect(
+      find.bySemanticsLabel('Back to the marketplace').hitTestable(),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+  });
+}
+
+bool _selected(WidgetTester tester, String label) => tester
+    .widget<Semantics>(
+      find
+          .ancestor(
+            of: find.text(label),
+            matching: find.byWidgetPredicate(
+              (w) => w is Semantics && w.properties.selected != null,
+            ),
+          )
+          .first,
+    )
+    .properties
+    .selected!;
+
+Future<void> _phone(WidgetTester tester, _Stations stations) async {
+  tester.view.physicalSize = const Size(360, 640);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [businessServiceProvider.overrideWithValue(stations)],
+      child: const MaterialApp(
+        home: FuelEntranceScreen(isDark: false, tier: AzTier.still),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
 }

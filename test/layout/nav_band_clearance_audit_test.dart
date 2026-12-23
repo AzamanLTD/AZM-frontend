@@ -16,10 +16,12 @@
 
 import 'dart:io';
 
+import 'package:flutter/widgets.dart' show Key;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/demo/demo_catalog.dart';
 import 'package:azaman/demo/demo_catalog_pushed.dart';
+import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/contextual_nav_band.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 
@@ -212,9 +214,8 @@ void main() {
   );
 }
 
-/// The screens the app pushes with Navigator.push. The band is hidden above
-/// them (an imperative route owns the screen), so the measure is that nothing
-/// is under the keyboard or off the screen, and that the band really is gone.
+/// Pushed pages own their navigation except for the Fuel entrance, which
+/// keeps its category title and back button until the keyboard opens.
 void pushedScreenAudits() {
   final groups = <String, List<DemoScreen>>{};
   for (final e in demoPushedCatalog.where((s) => s.builder != null)) {
@@ -226,7 +227,7 @@ void pushedScreenAudits() {
     if (screens == null) continue;
     if (only != null && only.isNotEmpty && !group.contains(only)) continue;
     testWidgets(
-      'pushed screens keep every control reachable and the band away: $group',
+      'pushed screens keep every control reachable and the correct band visibility: $group',
       timeout: const Timeout(Duration(minutes: 15)),
       (tester) async {
         final app = await BandAuditApp.boot(tester);
@@ -243,16 +244,40 @@ void pushedScreenAudits() {
             await app.openPushed(entry.builder!);
             for (final device in _devices) {
               await app.useDevice(device);
+              final fuel = entry.id == 'fuel-entrance';
+              if (fuel) {
+                // useDevice starts the keyboard transition on its first frame.
+                await tester.pump(MotionTokens.control);
+              }
               final out = await auditTopPage(tester, keyboard: device.keyboard);
               tester.takeException();
               if (out.skipped != null) {
+                if (fuel) fail(out.skipped!);
                 say('SKIP ${entry.id} ${device.name}: ${out.skipped}');
                 continue;
               }
               measured++;
-              if (out.bandShowing) {
+              final expectBand = fuel && device.keyboard == 0;
+              if (out.bandShowing != expectBand) {
                 screenFailed = true;
-                say('FAIL ${entry.id} ${device.name}: the band shows over it');
+                say(
+                  'FAIL ${entry.id} ${device.name}: expected band visibility $expectBand',
+                );
+              }
+              if (expectBand) {
+                final title = find.descendant(
+                  of: find.byKey(const Key('contextual-nav-title')),
+                  matching: find.text('Fuel'),
+                );
+                final back = find
+                    .byKey(const Key('contextual-nav-back'))
+                    .hitTestable();
+                expect(title, findsOneWidget);
+                expect(back, findsOneWidget);
+                expect(
+                  tester.getRect(back).right,
+                  lessThanOrEqualTo(tester.getRect(title).left),
+                );
               }
               if (out.violations.isNotEmpty) {
                 screenFailed = true;
@@ -271,6 +296,7 @@ void pushedScreenAudits() {
               }
             }
           } catch (e) {
+            if (entry.id == 'fuel-entrance') rethrow;
             say(
               'SKIP ${entry.id}: threw while opening: ${e.toString().split('\n').first}',
             );

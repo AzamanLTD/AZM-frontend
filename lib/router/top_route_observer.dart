@@ -1,33 +1,8 @@
-// =============================================================================
-// AZAMAN — TOP-ROUTE KIND OBSERVER  (NEW-C)
-//
-// The contextual nav band (see widgets/contextual_nav_band.dart) must be
-// VISIBLE exactly when the topmost route on the root navigator is a
-// router-owned page at depth ≥ 1 — and hidden whenever anything else owns
-// the screen above it:
-//
-//   * a sanctioned imperative screen pushed above a router page (the
-//     routing contract keeps sibling-to-sibling navigation imperative),
-//   * a sheet, a dialog or a drawer route.
-//
-// The band lives in the MaterialApp builder, ABOVE the navigator, so it
-// cannot rely on its own position to know what covers the page. This
-// observer is the single honest answer: GoRouter renders every route it
-// owns as a Page-backed route (its pageBuilder families wrap each screen
-// in a MaterialPage / CustomTransitionPage), while every imperative push
-// (MaterialPageRoute, showModalBottomSheet, showDialog, …) creates a
-// route whose `settings` is a plain RouteSettings. So:
-//
-//     route.settings is Page   →  router-owned page
-//     otherwise                →  imperative overlay route
-//
-// The observer records only the KIND of the current topmost route. It
-// never touches navigation, never inspects contents, and notifies
-// (coalesced to one microtask) so chrome can rebuild after the navigator
-// has finished mutating — notifying synchronously from didPush/didPop
-// would rebuild listeners DURING the navigator's build frame.
-// =============================================================================
+// The bottom navigation follows router pages and explicitly labelled
+// marketplace routes. A sheet or dialog covering either hides the band.
+// Notifications are coalesced so navigation can finish before rebuilding.
 
+import 'package:azaman/router/route_registry.dart';
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -39,6 +14,26 @@ import 'package:flutter/widgets.dart';
 /// see router/app_router.dart) and listened to by the contextual nav band.
 class TopRouteKindObserver extends NavigatorObserver with ChangeNotifier {
   TopRouteKindObserver();
+
+  // Category pages may be pushed imperatively. Keep their label on the
+  // route so covering sheets hide the band and popping restores it.
+  final _labels = Expando<String>();
+  Route<dynamic>? _top;
+  String? get marketLabel => _top == null ? null : _labels[_top!];
+
+  void labelMarketRoute(Route<dynamic>? route, String? label) {
+    if (route == null || _labels[route] == label) return;
+    _labels[route] = label;
+    if (identical(route, _top)) _scheduleNotify();
+  }
+
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    final previous = marketLabel;
+    _top = topRoute;
+    _update(_isPage(topRoute));
+    if (previous != marketLabel) _scheduleNotify();
+  }
 
   /// The kind of the topmost route the observer has seen so far. Starts
   /// `true` (the navigator's initial route is always a router page).
@@ -70,6 +65,10 @@ class TopRouteKindObserver extends NavigatorObserver with ChangeNotifier {
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route.settings.name == AzRouteNames.businessProfile &&
+        previousRoute != null) {
+      labelMarketRoute(route, _labels[previousRoute]);
+    }
     _update(route.settings is Page);
   }
 

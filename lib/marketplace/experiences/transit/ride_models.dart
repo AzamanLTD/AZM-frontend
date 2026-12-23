@@ -302,3 +302,52 @@ String rideClock(DateTime t) {
   final l = t.toUtc();
   return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
 }
+
+/// Short labels for the Ride cards. Preserve unfamiliar terminal names.
+/// These are display labels only. Queries always use the full server name.
+String rideTownLabel(String name) {
+  const towns = {
+    'tamale': 'TL',
+    'kumasi': 'KS',
+    'accra': 'AC',
+    'cape coast': 'CC',
+    'ho': 'HO',
+    'takoradi': 'TK',
+    'sekondi': 'SK',
+    'sunyani': 'SY',
+    'bolgatanga': 'BG',
+    'wa': 'WA',
+    'tema': 'TM',
+    'koforidua': 'KF',
+    'techiman': 'TC',
+    'hohoe': 'HH',
+    'tarkwa': 'TW',
+    'obuasi': 'OB',
+    'winneba': 'WN',
+    'kintampo': 'KT',
+  };
+  final lower = name.trim().toLowerCase();
+  for (final entry in towns.entries) {
+    if (lower == entry.key ||
+        lower.startsWith('${entry.key} ') ||
+        lower.startsWith('${entry.key},')) {
+      return entry.value;
+    }
+  }
+  return name.trim();
+}
+
+String rideRouteLabels(List<(String, String)> routes) {
+  final pairs = {
+    for (final (a, b) in routes) (rideTownLabel(a), rideTownLabel(b)),
+  };
+  final seen = <(String, String)>{};
+  final labels = <String>[];
+  for (final (a, b) in pairs) {
+    if (!seen.add((a, b)) || a == b) continue;
+    final both = pairs.contains((b, a));
+    if (both) seen.add((b, a));
+    labels.add('$a ${both ? "\u2194" : "\u2192"} $b');
+  }
+  return labels.join('  \u00b7  ');
+}
