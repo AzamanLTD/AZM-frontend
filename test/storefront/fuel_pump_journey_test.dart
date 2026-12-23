@@ -89,12 +89,18 @@ void main() {
 
           expect(find.textContaining('Closed'), findsNothing);
           await hit('Airport · Accra · 14 High Street');
+          expect(t.getSize(find.text('Airport')).height, lessThan(30 * scale));
+          expect(find.byKey(const ValueKey('pump-plate')), findsOneWidget);
           await shot('entry');
           if (layout == 'pump_board') {
             await hit('1');
             await hit('2');
             await hit(scale == 1 ? 'Delete' : 'Del');
             await hit('3');
+            expect(
+              t.widget<Text>(find.byKey(const ValueKey('pump-plate'))).data,
+              '13',
+            );
             await shot('number');
             await hit('Continue with pump 13');
           } else {
