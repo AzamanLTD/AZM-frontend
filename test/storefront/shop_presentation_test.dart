@@ -753,8 +753,29 @@ void main() {
   });
 
   group('boutique', () {
+    testWidgets(
+      'unpictured pieces keep their order and open from compact rows',
+      (tester) async {
+        await pump(tester, 'boutique', products: _stock);
+        for (final p in _stock) {
+          expect(tester.getSize(item(p.id)).height, inInclusiveRange(48, 150));
+        }
+        await pump(
+          tester,
+          'boutique',
+          products: [_stock.first, _pictured[1], _stock[2]],
+        );
+        expect(top(tester, 'tee'), lessThan(top(tester, 'runner')));
+        expect(top(tester, 'runner'), lessThan(top(tester, 'watch')));
+        expect(tester.getSize(item('runner')).height, greaterThan(150));
+        await tester.tap(item('tee'));
+        await tester.pumpAndSettle();
+        expect(opened, ['tee']);
+      },
+    );
+
     testWidgets('opens a piece from its price tag', (tester) async {
-      await pump(tester, 'boutique');
+      await pump(tester, 'boutique', products: _pictured);
       // The press surface lies over the tag, so press where the tag is.
       final tag = find.descendant(
         of: item('watch'),
@@ -769,7 +790,7 @@ void main() {
       tester,
     ) async {
       double left(String id) => tester.getTopLeft(item(id)).dx;
-      await pump(tester, 'boutique');
+      await pump(tester, 'boutique', products: _pictured);
       expect(left('tee'), lessThan(left('runner')));
       expect(left('bag'), greaterThan(left('denim')));
       expect(
@@ -777,7 +798,7 @@ void main() {
         greaterThan(tester.getSize(item('runner')).height),
       );
 
-      await pump(tester, 'boutique', textScale: 2);
+      await pump(tester, 'boutique', products: _pictured, textScale: 2);
       expect(left('tee'), left('runner'));
       expect(top(tester, 'runner'), greaterThan(top(tester, 'tee')));
     });
@@ -1128,7 +1149,12 @@ void main() {
     const palettes = ['forest', 'ink', 'clay', 'ocean', 'plum', 'brand'];
 
     /// `<template>_<light|dark>` as before; styled shots add their style.
-    void capture(String template, {String? name, Map<String, dynamic>? style}) {
+    void capture(
+      String template, {
+      String? name,
+      Map<String, dynamic>? style,
+      List<BusinessProduct>? products,
+    }) {
       for (final dark in [false, true]) {
         final shot = [
           template,
@@ -1157,7 +1183,7 @@ void main() {
                         presentation: _design(template, {
                           'palette': palettes[_templates.indexOf(template)],
                         }, style),
-                        products: _pictured,
+                        products: products ?? _pictured,
                         onOpen: (_) {},
                         brand: const Color(0xFF6A4A1E),
                         storeName: 'Osu Objects',
@@ -1187,6 +1213,12 @@ void main() {
     }
 
     _templates.forEach(capture);
+    capture('boutique', name: 'no_photos', products: _stock);
+    capture(
+      'boutique',
+      name: 'mixed',
+      products: [_stock.first, _pictured[1], _pictured[2], _stock[3]],
+    );
 
     for (final (template, name, style) in [
       (

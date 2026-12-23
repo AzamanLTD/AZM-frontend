@@ -2122,23 +2122,55 @@ class _Boutique extends StatelessWidget {
             // A collage needs pictures; without them the pieces are a list.
             builder: (shown) => s.hidesPhotos
                 ? _Grid(s, shown, width: s.width - s.gap * 2)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < shown.length; i += 3) ...[
-                        if (i > 0) SizedBox(height: s.gap + 6),
-                        _board(
-                          shown.skip(i).take(3).toList(),
-                          mirrored: (i ~/ 3).isOdd,
-                        ),
-                      ],
-                    ],
-                  ),
+                : _collection(shown),
           ),
         ],
       ),
     ),
   );
+
+  // Keep the merchant's sequence, including unpictured featured items.
+  Widget _collection(List<BusinessProduct> shown) {
+    final children = <Widget>[];
+    var mirrored = false;
+    for (var i = 0; i < shown.length;) {
+      final product = shown[i];
+      if (!_hasPhoto(product)) {
+        children.add(
+          _Item(
+            s,
+            product,
+            key: ValueKey('shop-item-${product.id}'),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: s.line)),
+              ),
+              child: _cardWords(
+                s,
+                product,
+                s.priceAt(product, s.width - 2 * s.gap),
+              ),
+            ),
+          ),
+        );
+        i++;
+        continue;
+      }
+      final start = i;
+      while (i < shown.length && i - start < 3 && _hasPhoto(shown[i])) {
+        i++;
+      }
+      if (start > 0) children.add(SizedBox(height: s.gap));
+      children.add(_board(shown.sublist(start, i), mirrored: mirrored));
+      mirrored = !mirrored;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+  }
 
   /// One tall piece beside two small ones; the next board is mirrored. With
   /// large text the pieces stack, so every tag has the full width.
