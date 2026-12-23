@@ -7,7 +7,6 @@
 // the seat map, which refits when the dock arrives, keeps the passenger's seat
 // in view.
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -170,15 +169,16 @@ Future<_FakeService> _pump(
     overrides: [
       // The full edition: the Add money action exists.
       launchEditionServerProvider.overrideWith((ref) => false),
-      // These tests are about booking, holds and money: the classic top view
-      // (no vehicle body) keeps them on the seat grid.
+      // These tests are about booking, holds and money: a vehicle with
+      // no body keeps them on the drawn seat plan.
       seat3dCatalogueProvider.overrideWith(
         (ref) async => Seat3dCatalogue.empty,
       ),
       unlockedMoneyAccess(),
       tripDetailProvider('trip-1').overrideWith((ref) async => _trip()),
-      seatAvailabilityProvider('trip-1')
-          .overrideWith((ref) async => _availability()),
+      seatAvailabilityProvider(
+        'trip-1',
+      ).overrideWith((ref) async => _availability()),
       marketplaceBookingServiceProvider.overrideWithValue(svc),
     ],
   );
@@ -387,7 +387,9 @@ void main() {
       await tester.tap(seat);
       await _settle(tester);
 
-      final viewer = tester.getRect(find.byType(InteractiveViewer));
+      final viewer = tester.getRect(
+        find.byKey(const ValueKey('seat-deck-scroll')),
+      );
       final rect = tester.getRect(seat);
       expect(rect.top, greaterThanOrEqualTo(viewer.top));
       expect(rect.bottom, lessThanOrEqualTo(viewer.bottom));

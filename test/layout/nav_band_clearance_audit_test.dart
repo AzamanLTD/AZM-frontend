@@ -42,23 +42,7 @@ const _notOverTheShell = <String>{
 /// the code and not in anybody's head.
 bool _cannotBeAudited(DemoScreen s) => false;
 
-/// Screens whose primary button is still under the soft keyboard on a small
-/// phone, found by the keyboard-open measure and not yet fixed. Each is
-/// reported as KNOWN, not hidden, and the entry must be removed when the
-/// screen is fixed (the test fails if a listed screen turns out clean).
-const Map<String, String> _knownKeyboardIssues = {
-  'group-create': 'Create Group sits 29 px under the keyboard on 320x568.',
-  'market-home': 'Mix / Near you chips sit under the keyboard on 320x568.',
-  'susu-contract': 'Accept Contract is under the keyboard on small phones.',
-  'vault-create':
-      'The rules card is a fixed overlay; the field behind it '
-      'cannot take focus, so the keyboard cannot open there in practice.',
-};
-
-bool _knownKeyboard(String id, AuditDevice d) =>
-    d.keyboard > 0 && _knownKeyboardIssues.containsKey(id);
-
-/// The devices to run: all eight, or the first three with NAV_AUDIT_DEVICES=first.
+/// Exercise all eight layouts unless the caller requests the short set.
 List<AuditDevice> get _devices =>
     Platform.environment['NAV_AUDIT_DEVICES'] == 'first'
     ? AuditDevice.all
@@ -125,12 +109,7 @@ void main() {
                   continue;
                 }
                 measured++;
-                if (out.violations.isNotEmpty &&
-                    _knownKeyboard(entry.id, device)) {
-                  say(
-                    'KNOWN ${entry.id} ${device.name}: ${out.violations.length} control(s) under the keyboard',
-                  );
-                } else if (out.violations.isNotEmpty) {
+                if (out.violations.isNotEmpty) {
                   screenFailed = true;
                   say(
                     'FAIL ${entry.id} ${device.name} '
@@ -202,12 +181,7 @@ void main() {
             }
             continue;
           }
-          if (out.violations.isNotEmpty &&
-              _knownKeyboard('market-home', device) &&
-              names[tab] == 'Market') {
-            // ignore: avoid_print
-            print('KNOWN tab Market ${device.name}');
-          } else if (out.violations.isNotEmpty) {
+          if (out.violations.isNotEmpty) {
             failing.add('${names[tab]} ${device.name}');
             // ignore: avoid_print
             print(
@@ -280,12 +254,7 @@ void pushedScreenAudits() {
                 screenFailed = true;
                 say('FAIL ${entry.id} ${device.name}: the band shows over it');
               }
-              if (out.violations.isNotEmpty &&
-                  _knownKeyboard(entry.id, device)) {
-                say(
-                  'KNOWN ${entry.id} ${device.name}: ${out.violations.length} control(s) under the keyboard',
-                );
-              } else if (out.violations.isNotEmpty) {
+              if (out.violations.isNotEmpty) {
                 screenFailed = true;
                 say(
                   'FAIL ${entry.id} ${device.name} '

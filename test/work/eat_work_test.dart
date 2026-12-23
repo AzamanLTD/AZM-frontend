@@ -3,6 +3,9 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/work/shop/work_till_tab.dart';
+import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/eat/service_scene.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +15,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
-import 'package:azaman/models/floor_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/work/work_tabs.dart';
@@ -79,6 +81,37 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(secureStorage, (call) async => null);
   });
+
+  test(
+    'rush first within each kitchen queue, with holds kept out of cooking',
+    () {
+      KitchenTicket ticket(
+        String id,
+        String status,
+        int hour, {
+        bool rush = false,
+      }) => KitchenTicket(
+        id: id,
+        number: hour,
+        status: status,
+        items: const [],
+        isRush: rush,
+        sentAt: DateTime.utc(2026, 12, 1, hour),
+      );
+      final board = KitchenBoardState(
+        tickets: AsyncValue.data([
+          ticket('old', 'NEW', 8),
+          ticket('rush', 'NEW', 10, rush: true),
+          ticket('first', 'NEW', 9, rush: true),
+          ticket('hold', 'HELD', 6),
+          ticket('wait', 'PENDING', 7),
+        ]),
+      );
+      expect(board.inStatus('NEW').map((t) => t.id), ['first', 'rush', 'old']);
+      expect(board.inStatus('HELD').single.id, 'hold');
+      expect(board.inStatus('PENDING').single.id, 'wait');
+    },
+  );
 
   group('ticket ages', () {
     final sent = DateTime(2026, 12, 16, 10, 0);
@@ -381,6 +414,30 @@ void main() {
       expect(find.byKey(const ValueKey('kitchen-ticket-k412')), findsOneWidget);
     });
 
+    testWidgets(
+      'the ready shortcut opens the exact table for review without serving',
+      (tester) async {
+        await pump(tester, WorkFloorTab(tone: WorkTone.of(null)));
+        tester.view.physicalSize = const Size(360, 640);
+        await tester.pump();
+        final open = find.byKey(const ValueKey('floor-ready-review'));
+        expect(open.hitTestable(), findsOneWidget);
+        await tester.tap(open);
+        await _frames(tester);
+        expect(find.byKey(const ValueKey('table-sheet-sub')), findsOneWidget);
+        expect(
+          tester
+              .widget<WorkButton>(find.byKey(const ValueKey('table-serve')))
+              .onTap,
+          isNotNull,
+        );
+        await tester.tapAt(const Offset(5, 5));
+        await _frames(tester);
+        expect(find.byKey(const ValueKey('table-sheet-sub')), findsNothing);
+        expect(find.text('3 dishes ready to serve'), findsOneWidget);
+      },
+    );
+
     testWidgets('floor: a colour per table, Serve ready clears the pass', (
       tester,
     ) async {
@@ -449,6 +506,113 @@ void main() {
     );
 
     testWidgets(
+      'a kitchen reader sees tickets without a false empty state or staff actions',
+      (tester) async {
+        await pump(
+          tester,
+          SizedBox(
+            height: 1500,
+            child: WorkToolsTab(
+              workplace: const Workplace(
+                id: 'eat',
+                businessName: "Chef Abby's",
+                vertical: 'Eat',
+                roleLabel: 'Cook',
+              ),
+              tone: WorkTone.of(null),
+              bottomInset: 0,
+            ),
+          ),
+          extra: [
+            staffAccessProvider.overrideWith(
+              (ref) async => StaffAccess(
+                business: BusinessProfile.fromJson({
+                  'id': 'b1',
+                  'businessName': "Chef Abby's",
+                  'category': 'FOOD_BEVERAGE',
+                }),
+                permissions: const {'restaurant.kitchen.view'},
+              ),
+            ),
+          ],
+        );
+        await _frames(tester);
+        expect(find.text('New 2'), findsOneWidget);
+        expect(find.byKey(const ValueKey('eat-view-floor')), findsNothing);
+        expect(find.byKey(const ValueKey('kitchen-start-k412')), findsNothing);
+        expect(find.textContaining('No tools'), findsNothing);
+        expect(find.text('MORE TOOLS'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a restaurant cashier can add a dish without floor or kitchen access',
+      (tester) async {
+        await pump(
+          tester,
+          SizedBox(
+            height: 1500,
+            child: WorkToolsTab(
+              workplace: const Workplace(
+                id: 'eat',
+                businessName: "Chef Abby's",
+                vertical: 'Eat',
+                roleLabel: 'General manager',
+              ),
+              tone: WorkTone.of(null),
+              bottomInset: 0,
+            ),
+          ),
+          extra: [
+            workShelfProvider.overrideWith((ref, key) async {
+              expect(key.workplaceId, 'b1');
+              return const [
+                TillProduct(
+                  id: 'rice',
+                  name: 'Jollof',
+                  pesewas: 2050,
+                  soldOut: false,
+                ),
+              ];
+            }),
+            staffAccessProvider.overrideWith(
+              (ref) async => StaffAccess(
+                business: BusinessProfile.fromJson({
+                  'id': 'b1',
+                  'businessName': "Chef Abby's",
+                  'category': 'FOOD_BEVERAGE',
+                }),
+                permissions: const {'orders.manage', 'restaurant.menu.view'},
+              ),
+            ),
+          ],
+        );
+        await _frames(tester);
+        expect(find.text('Search the menu'), findsOneWidget);
+        expect(find.byKey(const ValueKey('till-scan')), findsNothing);
+        expect(find.byKey(const ValueKey('eat-view-floor')), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('till-tile-rice')));
+        await tester.pump();
+        expect(find.byKey(const ValueKey('till-line-rice')), findsOneWidget);
+      },
+    );
+    test(
+      'a menu viewer or order manager alone cannot open the takeaway till',
+      () {
+        for (final right in ['orders.manage', 'restaurant.menu.view']) {
+          expect(
+            canTakeaway(
+              StaffAccess(
+                business: BusinessProfile.fromJson({'id': 'b1'}),
+                permissions: {right},
+              ),
+            ),
+            isFalse,
+          );
+        }
+      },
+    );
+    testWidgets(
       'the Eat Work tab shows Floor and Kitchen for a role with both',
       (tester) async {
         await pump(
@@ -467,6 +631,16 @@ void main() {
             ),
           ),
           extra: [
+            workShelfProvider.overrideWith(
+              (ref, key) async => const [
+                TillProduct(
+                  id: 'rice',
+                  name: 'Jollof',
+                  pesewas: 2050,
+                  soldOut: false,
+                ),
+              ],
+            ),
             staffAccessProvider.overrideWith(
               (ref) async => StaffAccess(
                 business: BusinessProfile.fromJson({
@@ -489,6 +663,17 @@ void main() {
         );
         await _frames(tester);
         expect(find.text('New 2'), findsOneWidget);
+        Future<void> station(String name) async {
+          await tester.tap(find.byKey(ValueKey('eat-view-$name')));
+          await _frames(tester);
+        }
+
+        await station('till');
+        await tester.tap(find.byKey(const ValueKey('till-tile-rice')));
+        await tester.pump();
+        await station('floor');
+        await station('till');
+        expect(find.byKey(const ValueKey('till-line-rice')), findsOneWidget);
       },
     );
 
@@ -496,6 +681,8 @@ void main() {
       await pump(tester, WorkFloorTab(tone: WorkTone.of(null)));
       await tester.tap(find.byKey(const ValueKey('floor-table-t1')));
       await _frames(tester);
+      expect(find.byTooltip('Add one guest'), findsOneWidget);
+      expect(find.byTooltip('Remove one guest'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('seat-plus')));
       await tester.pump();
       expect(find.byKey(const ValueKey('seat-count')), findsOneWidget);

@@ -32,6 +32,49 @@ class FakeCrewService implements RideCrewService {
     return trips;
   }
 
+  /// Counter tickets the server knows: booking ref -> code.
+  final tickets = <String, String>{};
+
+  /// The answer to a counter ticket is lost after it reached the server.
+  bool loseTicketAnswer = false;
+  int tripReads = 0;
+
+  /// Runs while a trip's list is being read.
+  void Function()? onTripRead;
+
+  @override
+  Future<CrewTrip> trip(String tripId) async {
+    tripReads++;
+    onTripRead?.call();
+    if (!online) throw const RideCrewUnreachable('no signal');
+    final t = trips.where((t) => t.id == tripId).firstOrNull;
+    if (t == null) {
+      throw const RideCrewRefused('Trip not found.', statusCode: 404);
+    }
+    return t;
+  }
+
+  @override
+  Future<void> boardCounterTicket({
+    required String bookingRef,
+    required String code,
+    required String bookingId,
+    required String tripId,
+  }) async {
+    if (!online) throw const RideCrewUnreachable('no signal');
+    final r = refuse[bookingRef];
+    if (r != null) throw r;
+    if (tickets[bookingRef] != code) {
+      throw const RideCrewRefused(
+        'No ticket matches that code.',
+        code: 'TICKET_NOT_FOUND',
+        statusCode: 404,
+      );
+    }
+    sent.add('ticket:$bookingRef');
+    if (loseTicketAnswer) throw const RideCrewUnreachable('no answer');
+  }
+
   @override
   Future<int> status(CrewTap tap) async {
     if (!online) throw const RideCrewUnreachable('no signal');
@@ -71,6 +114,26 @@ String crewPass(String bid, {String tid = 'trip-1', DateTime? exp}) {
       )
       .replaceAll('=', '');
   return '$body.abcdef0123';
+}
+
+/// The trip with a walk-up passenger who bought at the counter.
+CrewTrip crewTripWithCounterSale({String booking = 'CONFIRMED'}) {
+  final t = crewTrip();
+  return t.copyWith(
+    passengers: [
+      ...t.passengers,
+      CrewPassenger.fromJson({
+        'id': 'b-counter',
+        'bookingRef': 'TRN-1A2B3C4D',
+        'status': booking,
+        'channel': 'COUNTER',
+        'buyerName': 'Esi Owusu',
+        'seats': [
+          {'seatId': '9A'},
+        ],
+      }),
+    ],
+  );
 }
 
 CrewTrip crewTrip({String status = 'SCHEDULED'}) => CrewTrip.fromManifest({

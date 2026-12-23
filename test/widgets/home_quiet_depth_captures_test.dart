@@ -326,6 +326,7 @@ Future<ProviderContainer> _pumpHome(
   ResumeIntent? intent,
 }) async {
   SharedPreferences.setMockInitialValues({
+    kBalanceCardVariantPrefKey: BalanceCardVariant.blue.storageValue,
     'has_seen_flippable_card_hint': true,
     'azaman_theme': theme == AzamanTheme.dark ? 1 : 0,
   });
@@ -334,6 +335,8 @@ Future<ProviderContainer> _pumpHome(
 
   final container = ProviderContainer(
     overrides: [
+      // Exercise the retained full-edition card deck.
+      homeExternalRecordsProvider.overrideWithValue(false),
       authProvider.overrideWith((ref) => AuthProvider()),
       // This suite's subject is the launcher/captures, so money starts
       // unlocked; the privacy gate has its own suites.
@@ -453,7 +456,7 @@ const _rootKey = ValueKey('qd-capture-root');
 // THE INK IS THE BRAND ACCENT, NOT GOLD (P2 of the card identity program).
 // The pill glyphs paint in the applied card identity's accent, so "accent
 // pixel" means "within tolerance of the accent this capture was taken with".
-// The default identity is the Blue card, whose accents are 0xFF0B4A9E (light)
+// The capture identity is the Blue card, whose accents are 0xFF0B4A9E (light)
 // and 0xFF4F9BF0 (dark) — see brandAccentFor().
 // ─────────────────────────────────────────────────────────────────────────
 
@@ -536,7 +539,7 @@ void _expectRealGlyphsAndLabels(
       ? (r < 80 && g < 80 && b < 80) // dark text on the light surface
       : (r > 190 && g > 190 && b > 190); // white text on the dark glass
 
-  // The identity the capture was taken with: the default Blue card, whose
+  // The identity the capture was taken with: the saved Blue card, whose
   // accent flips with the theme exactly as the live app does.
   final accent = brandAccentFor(BalanceCardVariant.blue, !lightLabels).accent;
   // The surface the ink is composited over, per theme.

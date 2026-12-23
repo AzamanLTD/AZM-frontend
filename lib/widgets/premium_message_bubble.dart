@@ -1,3 +1,5 @@
+import 'package:azaman/widgets/sticker_sheet.dart';
+import 'package:azaman/azaman_id/chat_identity.dart';
 // lib/widgets/premium_message_bubble.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -424,12 +426,14 @@ class _State extends ConsumerState<PremiumMessageBubble>
   }
 
   void _showContextMenu(BuildContext ctx, AzamanColors c) {
+    final forward = ChatForwardScope.maybeOf(ctx);
     HapticFeedback.mediumImpact();
     final msg = widget.message;
     showModalBottomSheet(
       context: ctx,
       backgroundColor: Colors.transparent,
       builder: (_) => _ContextMenuSheet(
+        onForward: forward,
         message: msg,
         colors: c,
         isMe: _isMe,
@@ -547,11 +551,10 @@ class _State extends ConsumerState<PremiumMessageBubble>
         isMe: _isMe,
         contactName: !_isMe ? (msg.senderUsername ?? 'Unknown') : '',
         contactAvatar: msg.senderAvatar,
-        status:
-            msg.metadata?['status']?.toString().toLowerCase() ?? 'completed',
+        status: msg.metadata?['status']?.toString().toLowerCase() ?? '',
         isRequest: msg.kind == MessageKind.transferRequest,
         reference: msg.metadata?['reference']?.toString(),
-        memo: msg.text.isNotEmpty ? msg.text : null,
+        memo: msg.metadata?['memo']?.toString(),
         timestamp: msg.timestamp,
         skinId: msg.metadata?['cardSkin']?.toString(),
         deliveryKey: 'transfer:${msg.localId}',
@@ -571,12 +574,13 @@ class _State extends ConsumerState<PremiumMessageBubble>
       onHorizontalDragUpdate: (d) {
         final dir = _isMe ? -1.0 : 1.0;
         final delta = d.primaryDelta ?? 0;
-        if ((dir > 0 && delta > 0) || (dir < 0 && delta < 0)) {
+        if (widget.onReply != null && !msg.isDeleted) {
           setState(() {
             _swipeDx = (_swipeDx + delta * dir).clamp(0.0, 60.0);
           });
         }
       },
+      onHorizontalDragCancel: () => setState(() => _swipeDx = 0),
       onHorizontalDragEnd: (_) {
         if (_swipeDx > 38 && !_swipeTriggered) {
           _swipeTriggered = true;
@@ -590,7 +594,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
         });
       },
       child: Transform.translate(
-        offset: Offset(_isMe ? -_swipeDx : _swipeDx, 0),
+        offset: MediaQuery.disableAnimationsOf(context)
+            ? Offset.zero
+            : Offset(_isMe ? -_swipeDx : _swipeDx, 0),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
           child: Row(
@@ -706,13 +712,44 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                           CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
+                                        if (msg.forwardedFromUser != null &&
+                                            !msg.isDeleted)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              bottom: 4,
+                                            ),
+                                            child: Text(
+                                              'Forwarded',
+                                              style: TextStyle(
+                                                fontStyle: FontStyle.italic,
+                                                fontSize: 12,
+                                                color: _isMe
+                                                    ? tone.outgoingInk
+                                                    : tone.incomingInk,
+                                              ),
+                                            ),
+                                          ),
+                                        if (msg.kind == MessageKind.sticker &&
+                                            (msg.mediaUrl ?? '').isEmpty &&
+                                            !msg.isDeleted)
+                                          PersonalSticker(msg.stickerAssetPath),
                                         // Media bubble
                                         if (msg.mediaUrl != null &&
                                             msg.mediaUrl!.isNotEmpty) ...[
                                           ChatMediaBubble(
                                             payload: ChatMediaPayload(
-                                              type: (msg.mediaType ?? 'IMAGE')
-                                                  .toUpperCase(),
+                                              type: switch (msg.kind) {
+                                                MessageKind.image => 'IMAGE',
+                                                MessageKind.video => 'VIDEO',
+                                                MessageKind.audio => 'AUDIO',
+                                                MessageKind.document =>
+                                                  'DOCUMENT',
+                                                MessageKind.link => 'LINK',
+                                                _ =>
+                                                  (msg.mediaType ?? 'IMAGE')
+                                                      .toUpperCase(),
+                                              },
+                                              size: msg.mediaSize,
                                               url: msg.mediaUrl,
                                               mimeType: msg.mediaMimeType,
                                               duration: msg.mediaDuration,
@@ -766,6 +803,17 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                               ),
                                             ],
                                           ),
+                                        if (msg.mediaUrl == null &&
+                                            !msg.isDeleted)
+                                          for (final number in chatIdentities(
+                                            msg.text,
+                                          ))
+                                            ChatIdentity(
+                                              number,
+                                              _isMe
+                                                  ? tone.outgoingInk
+                                                  : tone.incomingInk,
+                                            ),
                                         if (msg.text.isNotEmpty &&
                                             msg.mediaUrl == null)
                                           InlineLinkPreview(
@@ -865,7 +913,9 @@ class _ContextMenuSheet extends StatelessWidget {
   final OnEditCallback? onEdit;
   final OnDeleteCallback? onDelete;
 
+  final void Function(ChatMessage)? onForward;
   const _ContextMenuSheet({
+    this.onForward,
     required this.message,
     required this.colors,
     required this.isMe,
@@ -938,6 +988,16 @@ class _ContextMenuSheet extends StatelessWidget {
               onReply?.call(message);
             },
           ),
+          if (onForward != null && chatMessageCanForward(message))
+            _ActionRow(
+              icon: HugeIconsSolid.arrowTurnForward,
+              label: 'Forward',
+              colors: colors,
+              onTap: () {
+                Navigator.pop(context);
+                onForward!(message);
+              },
+            ),
           if (isMe && !message.isDeleted) ...[
             _ActionRow(
               icon: HugeIconsSolid.pencilEdit01,

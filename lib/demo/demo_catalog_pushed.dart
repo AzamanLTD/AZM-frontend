@@ -34,7 +34,6 @@ import 'package:azaman/screens/marketplace/receipt_screen.dart';
 import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/screens/susu/susu_warning_screen.dart';
 import 'package:azaman/screens/susu/vouch_form_screen.dart';
-import 'package:azaman/screens/trade_summary_screen.dart';
 import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
 
 import 'package:azaman/azaman_id/azaman_id_screen.dart';
@@ -65,7 +64,6 @@ import 'package:azaman/screens/group_chat/group_profile_screen.dart';
 import 'package:azaman/screens/kyc_verification_screen.dart';
 import 'package:azaman/screens/labs_screen.dart';
 import 'package:azaman/screens/marketplace/table_booking_screen.dart';
-import 'package:azaman/screens/p2p/p2p_marketplace_screen.dart';
 import 'package:azaman/screens/person_profile_screen.dart';
 import 'package:azaman/screens/pouch_preview_screen.dart';
 import 'package:azaman/screens/profile_screen.dart';
@@ -82,7 +80,6 @@ import 'package:azaman/screens/theme_picker_screen.dart';
 import 'package:azaman/screens/tickets/ticket_dashboard_screen.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
 import 'package:azaman/screens/trade_accounts_screen.dart';
-import 'package:azaman/screens/trades_tab_screen.dart';
 import 'package:azaman/screens/vault/shared_vault_screen.dart';
 import 'package:azaman/screens/vault/vault_create_screen.dart';
 import 'package:azaman/screens/vault/vault_detail_screen.dart';
@@ -359,25 +356,11 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     (_) => const SavedWalletsScreen(),
   ),
   _p(
-    'p2p',
-    'Trade market',
-    DemoGroups.money,
-    'p2p_marketplace_screen.dart',
-    (_) => const P2PMarketplaceScreen(),
-  ),
-  _p(
     'trade-accounts',
     'Trade accounts',
     DemoGroups.money,
     'trade_accounts_screen.dart',
     (_) => const TradeAccountsScreen(),
-  ),
-  _p(
-    'trades-tab',
-    'My trades',
-    DemoGroups.money,
-    'trades_tab_screen.dart',
-    (_) => const TradesTabScreen(),
   ),
   _p(
     'smart-route-list',
@@ -698,13 +681,6 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     'voucher_code_screen.dart',
     (_) => VoucherCodeScreen(voucher: DemoFixtures.voucher()),
     depth: DemoDepth.live,
-  ),
-  _p(
-    'trade-summary',
-    'Trade summary',
-    DemoGroups.money,
-    'trade_summary_screen.dart',
-    (_) => TradeSummaryScreen(tradeData: DemoFixtures.trade()),
   ),
   _p(
     'photo-studio',

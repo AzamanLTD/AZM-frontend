@@ -44,6 +44,11 @@ class SocketService {
   final Set<void Function(Map<String, dynamic>)> _tradeUpdateListeners =
       <void Function(Map<String, dynamic>)>{};
   void Function()? _onMarketUpdate;
+  // A support event is a hint to reload the customer's own thread. Never
+  // forward message bodies across shop screens.
+  final _supportUpdates = StreamController<void>.broadcast();
+  Stream<void> get supportUpdates => _supportUpdates.stream;
+
   final Set<void Function(Map<String, dynamic>)> _newNotificationListeners =
       <void Function(Map<String, dynamic>)>{};
   final Set<void Function(Map<String, dynamic>)>
@@ -66,6 +71,7 @@ class SocketService {
   final Set<void Function(Map<String, dynamic>, String)> _shopOrderListeners =
       <void Function(Map<String, dynamic>, String)>{};
   bool _businessOrdersJoined = false;
+  String? _businessOrdersWorkplace;
   void Function(Map<String, dynamic>)? _onBusinessOrderDelivered;
   void Function(Map<String, dynamic>)? _onOrderLocation;
   void Function(Map<String, dynamic>)? _onOrderStatus;
@@ -328,6 +334,9 @@ class SocketService {
   bool get businessOrdersJoinedForTesting => _businessOrdersJoined;
 
   @visibleForTesting
+  String? get businessOrdersWorkplaceForTesting => _businessOrdersWorkplace;
+
+  @visibleForTesting
   Set<String> get joinedDineInTabRoomsForTesting =>
       Set.unmodifiable(_joinedDineInTabRooms);
 
@@ -395,8 +404,9 @@ class SocketService {
   }
 
   Future<void> _connect() async {
-    if (AppConfig.demoMode || _socket != null || _connecting || _authBlocked)
+    if (AppConfig.demoMode || _socket != null || _connecting || _authBlocked) {
       return;
+    }
     _connecting = true;
 
     try {
@@ -502,6 +512,7 @@ class SocketService {
       (data) =>
           _dispatchMapListeners(_tradeUpdateListeners, data, 'trade_update'),
     );
+    socket.on('biz_new_message', (_) => _supportUpdates.add(null));
     socket.on('market_update', (_) => _safeVoidCallback(_onMarketUpdate));
     socket.on(
       'new_notification',
@@ -661,7 +672,9 @@ class SocketService {
       socket.emit('join_user_room', {'userId': _currentUserId});
       socket.emit('join_balance_room', _currentUserId);
     }
-    for (final id in _joinedTradeRooms) socket.emit('join_trade', id);
+    for (final id in _joinedTradeRooms) {
+      socket.emit('join_trade', id);
+    }
     for (final id in _joinedFriendRooms) {
       socket.emit('join_friend_chat', {
         'friendshipId': id,
@@ -671,8 +684,9 @@ class SocketService {
     for (final id in _joinedGroupRooms) {
       socket.emit('join_group', {'groupId': id, 'userId': _currentUserId});
     }
-    for (final id in _joinedOrderRooms)
+    for (final id in _joinedOrderRooms) {
       socket.emit('join_order', {'orderId': id});
+    }
     // Rooms do not survive a reconnect: rejoin every open table bill.
     for (final id in _joinedDineInTabRooms) {
       _emitTabRoom(socket, 'join_dinein_tab', id);
@@ -741,9 +755,15 @@ class SocketService {
   /// The store's orders room, while the staff orders screen is open. The
   /// server picks the room from the signed-in person's own business and
   /// their orders rights; a refused join leaves the screen on its refresh.
-  void joinBusinessOrdersRoom() {
-    if (_businessOrdersJoined) return;
+  /// [workplaceId] names the store (BusinessProfile.id) for a person with
+  /// more than one. Null leaves the choice to the server.
+  void joinBusinessOrdersRoom({String? workplaceId}) {
+    if (_businessOrdersJoined && _businessOrdersWorkplace == workplaceId) {
+      return;
+    }
+    if (_businessOrdersJoined) leaveBusinessOrdersRoom();
     _businessOrdersJoined = true;
+    _businessOrdersWorkplace = workplaceId;
     final socket = _socket;
     if (socket != null) _emitOrdersRoom(socket, 'join_business_orders');
   }
@@ -753,13 +773,28 @@ class SocketService {
     _businessOrdersJoined = false;
     final socket = _socket;
     if (socket != null) _emitOrdersRoom(socket, 'leave_business_orders');
+    _businessOrdersWorkplace = null;
   }
 
   void _emitOrdersRoom(io.Socket socket, String event) {
+    final store = _businessOrdersWorkplace;
     socket.emitWithAck(
       event,
-      <String, dynamic>{},
+      <String, dynamic>{if (store != null) 'businessProfileId': store},
       ack: ([dynamic reply]) {
+        // A server that ignores the named store answers with the person's
+        // default store's room. Leave it: the open screen has its own refresh,
+        // and must not follow another store.
+        if (event == 'join_business_orders' &&
+            store != null &&
+            _businessOrdersJoined &&
+            _businessOrdersWorkplace == store &&
+            reply is Map &&
+            reply['ok'] == true &&
+            !(reply['rooms'] is List &&
+                (reply['rooms'] as List).contains('biz_${store}_orders'))) {
+          _emitOrdersRoom(socket, 'leave_business_orders');
+        }
         if (!AppConfig.enableNetworkLogs) return;
         final ok = reply is Map && reply['ok'] == true;
         if (!ok) debugPrint('[SocketService] $event refused: $reply');
@@ -810,8 +845,9 @@ class SocketService {
   void emit(String event, dynamic data) {
     final socket = _socket;
     if (socket == null || !socket.connected) {
-      if (AppConfig.enableNetworkLogs)
+      if (AppConfig.enableNetworkLogs) {
         debugPrint('[SocketService] emit skipped: $event');
+      }
       return;
     }
     socket.emit(event, data);

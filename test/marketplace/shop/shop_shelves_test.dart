@@ -2,6 +2,37 @@ import 'package:azaman/marketplace/shop/shop_shelves.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a listing takes its seller from the public shelf response', () {
+    const data = {
+      'business': {'id': 'shop'},
+      'products': [
+        {'id': 'p'},
+      ],
+    };
+    expect(
+      ShopWall.fromJson(
+        data,
+        expectedOwner: 'shop',
+      ).products.single.businessProfileId,
+      'shop',
+    );
+    expect(
+      ShopShelf.fromJson(data, owner: 'shop').products.single.businessProfileId,
+      'shop',
+    );
+    expect(
+      () => ShopWall.fromJson(data, expectedOwner: 'other'),
+      throwsFormatException,
+    );
+    expect(
+      () => ShopShelf.fromJson(const {
+        'products': [
+          {'id': 'p', 'businessProfileId': 'other'},
+        ],
+      }, owner: 'shop'),
+      throwsFormatException,
+    );
+  });
   test(
     'a shelf from the server: its products carry cedi price, stock and cut-out',
     () {

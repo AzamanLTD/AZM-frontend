@@ -6,6 +6,8 @@
 // Writing '/api/business-os/...' doubles to '/api/api/...' → 404.
 // =============================================================================
 
+import 'package:azaman/config.dart';
+import 'package:azaman/services/workplace_headers.dart';
 import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/services/api_client.dart';
@@ -126,7 +128,22 @@ final currentWorkplaceProvider = Provider<Workplace?>((ref) {
   final all = ref.watch(myWorkplacesProvider).valueOrNull ?? const [];
   if (all.isEmpty) return null;
   final id = ref.watch(activeWorkplaceProvider);
-  return all.firstWhere((w) => w.id == id, orElse: () => all.first);
+  if (id == null) return all.first;
+  for (final workplace in all) {
+    if (workplace.id == id) return workplace;
+  }
+  return null;
+});
+
+/// The business whose shifts the worker screens show: the picked workplace,
+/// else the first listed. Null while the workplaces are unknown, when shifts
+/// from several jobs cannot be told apart.
+final scheduleBusinessIdProvider = Provider<String?>((ref) {
+  final id =
+      ref.watch(activeWorkplaceProvider) ??
+      ref.watch(currentWorkplaceProvider)?.id;
+  // The demo names a job and its business differently; the server does not.
+  return id != null && AppConfig.demoMode ? 'biz-$id' : id;
 });
 
 /// Adds the picked workplace to a worker path; nothing is added when none is
@@ -143,124 +160,160 @@ String _at(Ref ref, String path) {
 final staffAccessProvider = FutureProvider.autoDispose<StaffAccess?>((
   ref,
 ) async {
-  try {
-    return await ref
-        .watch(businessServiceProvider)
-        .getStaffAccess(workplaceId: ref.watch(activeWorkplaceProvider));
-  } catch (_) {
-    // A failed lookup shows no work tiles; the server refuses anyway.
-    return null;
-  }
+  // A network error is distinct from a confirmed absence of staff access.
+  return ref
+      .watch(businessServiceProvider)
+      .getStaffAccess(workplaceId: ref.watch(activeWorkplaceProvider));
 });
 
 final workerDashboardProvider = FutureProvider<WorkerDashboard?>((ref) async {
   final client = ref.read(apiClientProvider);
-  try {
-    final res = await client.get(
-      _at(ref, '/business-os/employees/my-dashboard'),
-    );
-    if (res.statusCode != 200) return null;
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    if (body['success'] != true) return null;
-    final dash = body['dashboard'];
-    if (dash == null) return null;
-    return WorkerDashboard.fromJson(dash as Map<String, dynamic>);
-  } catch (_) {
+  final selected = ref.watch(activeWorkplaceProvider);
+  if (selected != null &&
+      !RegExp(r'^[A-Za-z0-9_-]{1,64}$').hasMatch(selected)) {
     return null;
   }
+  final res = await client.get(
+    _at(ref, '/business-os/employees/my-dashboard'),
+    headers: workplaceHeaders(selected),
+  );
+  final body = jsonDecode(res.body) as Map<String, dynamic>;
+  if (res.statusCode != 200 ||
+      body['success'] != true ||
+      !body.containsKey('dashboard')) {
+    throw const FormatException('Could not check your workplace.');
+  }
+  final dash = body['dashboard'];
+  if (dash == null) return null;
+  return WorkerDashboard.fromJson(dash as Map<String, dynamic>);
 });
 
 final myEmployeeProvider = FutureProvider<BusinessEmployee?>((ref) async {
   final client = ref.read(apiClientProvider);
   try {
-    final res = await client.get(_at(ref, '/business-os/employees/me'));
+    final res = await client.get(
+      _at(ref, '/business-os/employees/me'),
+      headers: workplaceHeaders(ref.watch(activeWorkplaceProvider)),
+    );
     if (res.statusCode != 200) return null;
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     if (body['success'] != true) return null;
     final emp = body['employee'];
-    if (emp == null) return null;
-    return BusinessEmployee.fromJson(emp as Map<String, dynamic>);
+    // The generic employee model defaults an unknown status to active.
+    // A navigation entitlement requires an explicit server answer.
+    if (emp is! Map<String, dynamic> ||
+        emp['status'] != 'ACTIVE' ||
+        (emp['businessProfileId']?.toString().trim() ?? '').isEmpty ||
+        (emp['id']?.toString().trim() ?? '').isEmpty) {
+      return null;
+    }
+    return BusinessEmployee.fromJson(emp);
   } catch (_) {
     return null;
   }
 });
 
+/// Every shift the member holds, at all their workplaces together: the server
+/// does not narrow this list, so a screen keeps only the rows of
+/// [scheduleBusinessIdProvider]. A failed read, or a row that cannot be read,
+/// is an error and never an empty or shorter schedule.
 final myShiftsProvider = FutureProvider<List<Shift>>((ref) async {
   final client = ref.read(apiClientProvider);
-  try {
-    final res = await client.get(_at(ref, '/business-os/employees/my-shifts'));
-    if (res.statusCode != 200) return [];
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    final list = body['shifts'] as List<dynamic>? ?? [];
-    return list.map((s) => Shift.fromJson(s as Map<String, dynamic>)).toList();
-  } catch (_) {
-    return [];
+  final res = await client.get(
+    _at(ref, '/business-os/employees/my-shifts'),
+    headers: workplaceHeaders(ref.watch(activeWorkplaceProvider)),
+  );
+  final Object? body = jsonDecode(res.body);
+  if (res.statusCode != 200 ||
+      body is! Map ||
+      body['success'] != true ||
+      body['shifts'] is! List) {
+    throw const FormatException('Schedule unavailable.');
   }
+  return [
+    for (final raw in body['shifts'] as List)
+      Shift.tryParse(raw) ??
+          (throw const FormatException('A shift could not be read.')),
+  ];
 });
 
-final myPayrollProvider = FutureProvider<List<PayrollRecord>>((ref) async {
-  final client = ref.read(apiClientProvider);
-  try {
-    final res = await client.get(_at(ref, '/business-os/employees/my-payroll'));
-    if (res.statusCode != 200) return [];
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    final list = body['records'] as List<dynamic>? ?? [];
-    return list
-        .map((r) => PayrollRecord.fromJson(r as Map<String, dynamic>))
-        .toList();
-  } catch (_) {
-    return [];
+Future<Map<String, dynamic>> _workerRead(Ref ref, String path) async {
+  final client = ref.watch(apiClientProvider);
+  final workplace = ref.watch(activeWorkplaceProvider);
+  final res = await client.get(
+    _at(ref, path),
+    headers: workplaceHeaders(workplace),
+  );
+  final data = jsonDecode(res.body);
+  if (res.statusCode != 200 ||
+      data is! Map<String, dynamic> ||
+      data['success'] != true) {
+    throw const FormatException('Work records unavailable.');
   }
-});
+  return data;
+}
+
+Future<List<T>> _personalRows<T>(
+  Ref ref,
+  String path,
+  String key,
+  T Function(Map<String, dynamic>) parse,
+) async {
+  final workplace = ref.watch(activeWorkplaceProvider);
+  final body = await _workerRead(ref, path);
+  final rows = body[key];
+  if (rows is! List) throw const FormatException('Work records unavailable.');
+  return rows.map<T>((row) {
+    if (row is! Map<String, dynamic> ||
+        row['id'] is! String ||
+        (row['id'] as String).isEmpty ||
+        (workplace != null &&
+            !AppConfig.demoMode &&
+            row['businessProfileId'] != null &&
+            row['businessProfileId'] != workplace)) {
+      throw const FormatException('Check your selected workplace.');
+    }
+    return parse(row);
+  }).toList();
+}
+
+final myPayrollProvider = FutureProvider<List<PayrollRecord>>(
+  (ref) => _personalRows(
+    ref,
+    '/business-os/employees/my-payroll',
+    'records',
+    PayrollRecord.fromJson,
+  ),
+);
 
 final myEwaProvider = FutureProvider<Map<String, dynamic>>((ref) async {
-  final client = ref.read(apiClientProvider);
-  try {
-    final res = await client.get(
-      _at(ref, '/business-os/employees/my-earnings'),
-    );
-    if (res.statusCode != 200) return {};
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    return {
-      'ewaAvailable': (body['ewaAvailable'] as num?)?.toDouble() ?? 0,
-      'accruedWages': (body['accruedWages'] as num?)?.toDouble() ?? 0,
-      'withdrawnEarly': (body['withdrawnEarly'] as num?)?.toDouble() ?? 0,
-      'ewaEligible': body['ewaEligible'] ?? false,
-      'ewaHistory': body['ewaHistory'] ?? [],
-    };
-  } catch (_) {
-    return {};
+  final body = await _workerRead(ref, '/business-os/employees/my-earnings');
+  final eligibility = body['ewaEligible'];
+  if (body['ewaHistory'] is! List) {
+    throw const FormatException('Earnings unavailable.');
   }
+  return {
+    ...body,
+    'ewaEligible': eligibility is Map
+        ? eligibility['eligible'] == true
+        : eligibility == true,
+  };
 });
 
-final myFeedbackProvider = FutureProvider<List<EmployeeFeedback>>((ref) async {
-  final client = ref.read(apiClientProvider);
-  try {
-    final res = await client.get(
-      _at(ref, '/business-os/employees/my-feedback'),
-    );
-    if (res.statusCode != 200) return [];
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    final list = body['feedback'] as List<dynamic>? ?? [];
-    return list
-        .map((f) => EmployeeFeedback.fromJson(f as Map<String, dynamic>))
-        .toList();
-  } catch (_) {
-    return [];
-  }
-});
+final myFeedbackProvider = FutureProvider<List<EmployeeFeedback>>(
+  (ref) => _personalRows(
+    ref,
+    '/business-os/employees/my-feedback',
+    'feedback',
+    EmployeeFeedback.fromJson,
+  ),
+);
 
-final myTimeOffProvider = FutureProvider<List<TimeOffRequest>>((ref) async {
-  final client = ref.read(apiClientProvider);
-  try {
-    final res = await client.get(_at(ref, '/business-os/time-off/my-requests'));
-    if (res.statusCode != 200) return [];
-    final body = jsonDecode(res.body) as Map<String, dynamic>;
-    final list = body['requests'] as List<dynamic>? ?? [];
-    return list
-        .map((t) => TimeOffRequest.fromJson(t as Map<String, dynamic>))
-        .toList();
-  } catch (_) {
-    return [];
-  }
-});
+final myTimeOffProvider = FutureProvider<List<TimeOffRequest>>(
+  (ref) => _personalRows(
+    ref,
+    '/business-os/time-off/my-requests',
+    'requests',
+    TimeOffRequest.fromJson,
+  ),
+);

@@ -10,6 +10,9 @@
 ///
 /// The pickup code is the customer's: staff reads never carry it. Money is
 /// cedis only for staff; an order kept in USDC shows no amount to them.
+///
+/// The staff calls name the store they act for (x-azaman-business), because
+/// one person may work at several. The customer calls never do.
 library;
 
 import 'dart:convert';
@@ -17,6 +20,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/utils/az_money.dart';
 
 /// A saved delivery address, or the copy an order keeps.
@@ -266,8 +270,20 @@ String handoverRefusal(Object error) {
 }
 
 class ShopFulfilmentApi {
-  ShopFulfilmentApi(this._client);
+  ShopFulfilmentApi(this._client, {this.workplaceId});
   final ApiClient _client;
+
+  /// The store the staff calls act for (BusinessProfile.id). Null names none:
+  /// the server then uses the caller's own default store.
+  final String? workplaceId;
+
+  /// This API acting for one store. The customer calls are unchanged.
+  ShopFulfilmentApi forWorkplace(String? id) =>
+      id == workplaceId ? this : ShopFulfilmentApi(_client, workplaceId: id);
+
+  /// Read inside each staff call, so a malformed id fails that call and is
+  /// never sent as "no store named".
+  Map<String, String>? get _staffHeaders => workplaceHeaders(workplaceId);
 
   Future<List<SavedAddress>> addresses() async {
     final data = _body(await _client.get('/me/addresses'));
@@ -327,6 +343,7 @@ class ShopFulfilmentApi {
     final data = _body(
       await _client.get(
         '/business-os/shop/orders?view=${done ? 'done' : 'open'}',
+        headers: _staffHeaders,
       ),
     );
     return (data['orders'] as List? ?? const [])
@@ -340,6 +357,7 @@ class ShopFulfilmentApi {
       await _client.post(
         '/business-os/shop/orders/${Uri.encodeComponent(orderId)}/stage',
         {'stage': stage},
+        headers: _staffHeaders,
       ),
     );
     return ShopOrderView.fromJson(
@@ -356,7 +374,10 @@ class ShopFulfilmentApi {
         ? '/business-os/shop/orders/handover'
         : '/business-os/shop/orders/${Uri.encodeComponent(orderId)}/handover';
     final data = _body(
-      await _client.post(path, {'code': code, 'collected': collected}),
+      await _client.post(path, {
+        'code': code,
+        'collected': collected,
+      }, headers: _staffHeaders),
     );
     return ShopOrderView.fromJson(
       Map<String, dynamic>.from(data['order'] as Map),
@@ -401,6 +422,22 @@ final myShopOrderProvider = FutureProvider.autoDispose
       (ref, orderId) => ref.read(shopFulfilmentApiProvider).myOrder(orderId),
     );
 
-final staffShopOrdersProvider = FutureProvider.autoDispose<List<ShopOrderView>>(
-  (ref) => ref.read(shopFulfilmentApiProvider).staffOrders(),
-);
+/// The staff side for one store, by BusinessProfile.id. Keyed by store, so
+/// changing store never shows or acts on the last one's orders.
+final staffShopApiProvider = Provider.autoDispose
+    .family<ShopFulfilmentApi, String?>(
+      (ref, workplaceId) =>
+          ref.watch(shopFulfilmentApiProvider).forWorkplace(workplaceId),
+    );
+
+final staffShopOrdersProvider = FutureProvider.autoDispose
+    .family<List<ShopOrderView>, String?>(
+      (ref, workplaceId) =>
+          ref.watch(staffShopApiProvider(workplaceId)).staffOrders(),
+    );
+
+final staffDoneShopOrdersProvider = FutureProvider.autoDispose
+    .family<List<ShopOrderView>, String?>(
+      (ref, workplaceId) =>
+          ref.watch(staffShopApiProvider(workplaceId)).staffOrders(done: true),
+    );

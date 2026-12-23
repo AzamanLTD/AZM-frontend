@@ -13,7 +13,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/handlers/work_shop_handlers.dart';
-import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
@@ -69,6 +68,16 @@ StaffAccess _access(Set<String> rights) => StaffAccess(
 );
 
 void main() {
+  test('reservations are already deducted and unknown holds stay unknown', () {
+    StockItem row(int? held, {int? stock = 3}) =>
+        StockItem.fromJson({'id': 'a', 'stockQty': stock, 'reservedQty': held});
+    expect(row(5).stock, 3);
+    expect(row(5).reservationLabel, 'Set aside for orders: 5');
+    expect(row(0).reserved, 0);
+    expect(row(null).reserved, isNull);
+    expect(row(5, stock: null).reserved, isNull);
+    expect(row(-1).reserved, isNull);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   const secureStorage = MethodChannel(
     'plugins.it_nomads.com/flutter_secure_storage',
@@ -281,7 +290,7 @@ void main() {
     test(
       'a count is applied with the right, and sent to a manager without it',
       () async {
-        final saved = await _svc().setCount('sp5', 12);
+        final saved = await _svc().setCount('sp5', 12, expectedStockQty: null);
         expect(saved.stock, 12);
         expect((await _svc().lowStock()).length, 4);
         await _svc().sendCount('sp2', 20);
@@ -324,10 +333,49 @@ void main() {
       await _frames(tester, 6);
     }
 
+    testWidgets('till: search finds an item outside the rendered tiles', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        ProviderScope(
+          overrides: [
+            workShelfProvider.overrideWith(
+              (ref, key) async => [
+                for (var i = 1; i <= 51; i++)
+                  TillProduct(
+                    id: 'item$i',
+                    name: 'Food $i',
+                    pesewas: 1500,
+                    soldOut: false,
+                  ),
+              ],
+            ),
+          ],
+          child: WorkTillTab(tone: WorkTone.of(null), bizId: _biz),
+        ),
+      );
+      expect(find.text('Show more (24 of 51)'), findsOneWidget);
+      expect(find.byKey(const ValueKey('till-tile-item51')), findsNothing);
+      await tester.tap(find.text('Show more (24 of 51)'));
+      await tester.pump();
+      expect(find.text('Show more (48 of 51)'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('till-search')),
+        'Food 51',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('till-tile-item51')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('till-line-item51')), findsOneWidget);
+    });
     testWidgets(
       'till: tiles add to the basket and cash records a sale with change',
       (tester) async {
-        await pump(tester, WorkTillTab(tone: WorkTone.of(null), bizId: _biz));
+        await pump(
+          tester,
+          WorkTillTab(demo: true, tone: WorkTone.of(null), bizId: _biz),
+        );
         expect(find.text('Bottled water 75cl'), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('till-tile-sp1')));
         await tester.tap(find.byKey(const ValueKey('till-tile-sp1')));
@@ -371,7 +419,10 @@ void main() {
     testWidgets(
       'till: a sold-out product and an unknown code say so and add nothing',
       (tester) async {
-        await pump(tester, WorkTillTab(tone: WorkTone.of(null), bizId: _biz));
+        await pump(
+          tester,
+          WorkTillTab(demo: true, tone: WorkTone.of(null), bizId: _biz),
+        );
         await tester.tap(find.byKey(const ValueKey('till-tile-sp12')));
         await tester.pump();
         expect(find.text('Bread is sold out.'), findsOneWidget);
@@ -391,7 +442,10 @@ void main() {
     );
 
     testWidgets('till: a typed barcode adds the product', (tester) async {
-      await pump(tester, WorkTillTab(tone: WorkTone.of(null), bizId: _biz));
+      await pump(
+        tester,
+        WorkTillTab(demo: true, tone: WorkTone.of(null), bizId: _biz),
+      );
       await tester.enterText(
         find.byKey(const ValueKey('till-search')),
         '6001003',
@@ -403,12 +457,63 @@ void main() {
     });
 
     testWidgets(
+      'till: icon-only controls have spoken names and steppers are 48 points',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        await pump(
+          tester,
+          WorkTillTab(demo: true, tone: WorkTone.of(null), bizId: _biz),
+        );
+        // The scan button is only an icon, so it must say what it does.
+        expect(find.bySemanticsLabel('Scan a barcode'), findsOneWidget);
+        // A tile reads as one phrase: the name, then the price or the reason.
+        expect(
+          find.bySemanticsLabel('Bottled water 75cl, GH\u20B5\u00A05.00'),
+          findsOneWidget,
+        );
+        expect(find.bySemanticsLabel('Bread, sold out'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('till-tile-sp1')));
+        await tester.pump();
+        expect(
+          find.bySemanticsLabel('Add one Bottled water 75cl'),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel('Remove one Bottled water 75cl'),
+          findsOneWidget,
+        );
+        for (final key in const ['till-minus-sp1', 'till-plus-sp1']) {
+          final size = tester.getSize(find.byKey(ValueKey(key)));
+          expect(size.width, greaterThanOrEqualTo(kMinInteractiveDimension));
+          expect(size.height, greaterThanOrEqualTo(kMinInteractiveDimension));
+        }
+        await tester.tap(find.byKey(const ValueKey('till-plus-sp1')));
+        await tester.pump();
+        expect(find.text('Bottled water 75cl ×2'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('till-minus-sp1')));
+        await tester.pump();
+        expect(find.text('Bottled water 75cl ×1'), findsOneWidget);
+
+        // The tender sheet's close and back arrows say where they go.
+        await tester.tap(find.byKey(const ValueKey('till-charge')));
+        await _frames(tester);
+        expect(find.byTooltip('Close, keep the basket'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('tender-cash')));
+        await _frames(tester);
+        expect(find.byTooltip('Back to payment methods'), findsOneWidget);
+        semantics.dispose();
+      },
+    );
+
+    testWidgets(
       'till: a MoMo prompt waits (not paid) and turns to Paid only when the server says',
       (tester) async {
         demoApproveAfter = const Duration(milliseconds: 600);
         await pump(
           tester,
           WorkTillTab(
+            demo: true,
             tone: WorkTone.of(null),
             bizId: _biz,
             poll: const Duration(milliseconds: 100),
@@ -439,7 +544,10 @@ void main() {
     );
 
     testWidgets('till: cancelling a prompt charges nothing', (tester) async {
-      await pump(tester, WorkTillTab(tone: WorkTone.of(null), bizId: _biz));
+      await pump(
+        tester,
+        WorkTillTab(demo: true, tone: WorkTone.of(null), bizId: _biz),
+      );
       await tester.tap(find.byKey(const ValueKey('till-tile-sp9')));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('till-charge')));
@@ -460,7 +568,7 @@ void main() {
       (tester) async {
         await pump(
           tester,
-          WorkStockTab(tone: WorkTone.of(null), canCount: true),
+          WorkStockTab(demo: true, tone: WorkTone.of(null), canCount: true),
         );
         expect(find.text('Low 4'), findsOneWidget);
         expect(
@@ -495,6 +603,21 @@ void main() {
         await _real(tester);
         await _frames(tester, 3);
         expect(find.text('Not counted yet'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('stock-found')));
+        await _frames(tester);
+        final field = find.byKey(const ValueKey('count-value'));
+        expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+        await tester.enterText(field, '1000001');
+        await tester.pump();
+        expect(find.text('Up to 1,000,000'), findsOneWidget);
+        await tester.enterText(field, '120');
+        await tester.pump();
+        expect(tester.widget<TextField>(field).controller!.text, '120');
+        await tester.tap(find.byKey(const ValueKey('count-minus')));
+        await tester.pump();
+        expect(tester.widget<TextField>(field).controller!.text, '119');
+        Navigator.of(tester.element(field)).pop();
+        await _frames(tester);
         expect(
           tester.widget<Text>(find.byKey(const ValueKey('stock-qty-sp5'))).data,
           '—',
@@ -507,7 +630,7 @@ void main() {
       (tester) async {
         await pump(
           tester,
-          WorkStockTab(tone: WorkTone.of(null), canCount: false),
+          WorkStockTab(demo: true, tone: WorkTone.of(null), canCount: false),
         );
         await tester.tap(find.byKey(const ValueKey('stock-row-sp4')));
         await _frames(tester);

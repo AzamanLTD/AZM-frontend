@@ -457,26 +457,44 @@ class _QuickActionsGrid extends StatelessWidget {
 /// rest are in the business portal.
 class WorkToolsSection extends ConsumerWidget {
   final dynamic colors;
-  const WorkToolsSection({super.key, required this.colors});
+  final bool hideRooms;
+  final bool hideFloor;
+  final bool hideDesk;
+  const WorkToolsSection({
+    super.key,
+    required this.colors,
+    this.hideRooms = false,
+    this.hideFloor = false,
+    this.hideDesk = false,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(staffAccessProvider).asData?.value;
-    if (access == null || !access.hasWorkInApp) return const SizedBox.shrink();
+    if (access == null ||
+        !access.hasWorkShortcuts(
+          hideRooms: hideRooms,
+          hideFloor: hideFloor,
+          hideDesk: hideDesk,
+        )) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Work at ${access.business.businessName}',
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
+          if (!hideFloor && !hideDesk) ...[
+            Text(
+              'Work at ${access.business.businessName}',
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
+            const SizedBox(height: 8),
+          ],
           // One gap between tiles, however many of the jobs are theirs.
           ...[
             if (access.canRunTrips)
@@ -489,7 +507,7 @@ class WorkToolsSection extends ConsumerWidget {
                     'Passenger lists, boarding by scan, and departed, delayed or arrived for every passenger. Works without a signal.',
                 onTap: () => context.push('/marketplace/business/trips'),
               ),
-            if (access.canRunFrontDesk)
+            if (access.canRunFrontDesk && !hideDesk)
               _WorkTile(
                 tileKey: const ValueKey('work-front-desk'),
                 colors: colors,
@@ -502,7 +520,7 @@ class WorkToolsSection extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (access.canKeepRooms)
+            if (access.canKeepRooms && !hideRooms)
               _WorkTile(
                 tileKey: const ValueKey('work-my-rooms'),
                 colors: colors,
@@ -515,7 +533,7 @@ class WorkToolsSection extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (access.canWaitTables)
+            if (access.canWaitTables && !hideFloor)
               _WorkTile(
                 tileKey: const ValueKey('work-floor'),
                 colors: colors,
@@ -567,6 +585,7 @@ class WorkToolsSection extends ConsumerWidget {
                   MaterialPageRoute<void>(
                     builder: (_) => ShopStaffOrdersScreen(
                       canWork: access.canWorkOrders,
+                      workplaceId: access.business.id,
                       storeName: access.business.businessName,
                     ),
                   ),

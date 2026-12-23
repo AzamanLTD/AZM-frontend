@@ -8,6 +8,8 @@
 // figure, and the board says "Fare at booking" rather than showing USDC.
 // =============================================================================
 
+import 'dart:ui' show Color;
+
 import 'package:azaman/utils/az_money.dart';
 
 String? _ghs(dynamic v) {
@@ -52,6 +54,17 @@ class RideDeparture {
   final String businessProfileId;
   final String? operatorName;
   final String? operatorLogoUrl;
+  final String? operatorAccentHex;
+  final String? operatorLiveryName;
+  final String? vehiclePhoto;
+
+  Color? get operatorAccent => parseOperatorAccent(operatorAccentHex);
+
+  static Color? parseOperatorAccent(String? hex) {
+    if (hex == null || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex)) return null;
+    return Color(0xff000000 | int.parse(hex.substring(1), radix: 16));
+  }
+
   final String routeName;
   final String origin;
   final String destination;
@@ -86,6 +99,9 @@ class RideDeparture {
     required this.bookable,
     this.operatorName,
     this.operatorLogoUrl,
+    this.operatorAccentHex,
+    this.operatorLiveryName,
+    this.vehiclePhoto,
     this.arrivalAt,
     this.durationMins,
     this.delayReason,
@@ -123,6 +139,11 @@ class RideDeparture {
       businessProfileId: '${json['businessProfileId'] ?? ''}',
       operatorName: op?['name']?.toString(),
       operatorLogoUrl: op?['logoUrl']?.toString(),
+      operatorAccentHex: op?['accentColor']?.toString(),
+      operatorLiveryName: op?['liveryName']?.toString().trim(),
+      vehiclePhoto: vehicle?['generic'] == true
+          ? null
+          : vehicle?['imageUrl']?.toString().trim(),
       routeName: '${json['routeName'] ?? ''}',
       origin: '${json['origin'] ?? ''}',
       destination: '${json['destination'] ?? ''}',
@@ -171,6 +192,16 @@ class RideDay {
     withSeats: _int(json['withSeats']) ?? 0,
     fromGhs: _ghs(json['fromGhs']),
   );
+}
+
+/// The soonest departure with seats over the days searched, or none.
+class RideNext {
+  final RideDeparture? departure;
+
+  /// The last Ghana day the server answered for.
+  final DateTime searchedTo;
+
+  const RideNext({this.departure, required this.searchedTo});
 }
 
 /// A town on the from / to pickers.
@@ -239,6 +270,18 @@ DateTime rideDayOf(String key) {
   return d == null ? DateTime(1970) : DateTime(d.year, d.month, d.day);
 }
 
+/// Whether [place] names [town] as whole words: "Accra Circle" is in Accra,
+/// but "Hohoe" is not Ho. The server matches any part of a name.
+bool ridePlaceIsIn(String place, String? town) {
+  final want = town?.trim() ?? '';
+  if (want.isEmpty) return true;
+  return RegExp(
+    '(^|[^\\p{L}\\p{N}])${RegExp.escape(want)}(\$|[^\\p{L}\\p{N}])',
+    caseSensitive: false,
+    unicode: true,
+  ).hasMatch(place);
+}
+
 /// "4h 30m", "45m"; null when unknown (never a guess).
 String? rideDurationText(int? mins) {
   if (mins == null || mins <= 0) return null;
@@ -248,8 +291,14 @@ String? rideDurationText(int? mins) {
   return m == 0 ? '${h}h' : '${h}h ${m}m';
 }
 
-/// "06:00" in the phone's own time.
+/// Ghana service dates use UTC even when the passenger is abroad.
+DateTime rideToday(DateTime instant) {
+  final g = instant.toUtc();
+  return DateTime.utc(g.year, g.month, g.day);
+}
+
+/// "06:00" on the Ghana timetable.
 String rideClock(DateTime t) {
-  final l = t.toLocal();
+  final l = t.toUtc();
   return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
 }

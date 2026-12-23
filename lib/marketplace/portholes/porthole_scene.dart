@@ -42,8 +42,16 @@ class PortholeScenePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.scale(size.width / box, size.height / box);
-    canvas.clipRect(const Rect.fromLTWH(0, 0, box, box));
+    // Wide cards extend the roadside, keeping the vehicle and pump in proportion.
+    final wide =
+        (vertical == PortholeVertical.ride ||
+            vertical == PortholeVertical.fuel) &&
+        size.width > size.height &&
+        size.height > 0;
+    final margin = wide ? (size.width / size.height - 1) * box / 2 : 0.0;
+    canvas.scale((wide ? size.height : size.width) / box, size.height / box);
+    canvas.translate(margin, 0);
+    canvas.clipRect(Rect.fromLTWH(-margin, 0, box + 2 * margin, box));
     switch (vertical) {
       case PortholeVertical.eat:
         _eat(canvas);
@@ -52,9 +60,9 @@ class PortholeScenePainter extends CustomPainter {
       case PortholeVertical.stay:
         _stay(canvas);
       case PortholeVertical.ride:
-        _ride(canvas);
+        _ride(canvas, margin);
       case PortholeVertical.fuel:
-        _fuel(canvas);
+        _fuel(canvas, margin);
     }
     canvas.restore();
   }
@@ -410,14 +418,15 @@ class PortholeScenePainter extends CustomPainter {
 
   // ── Ride: a tro-tro on a moving road ──────────────────────────────────────
 
-  void _ride(Canvas c) {
-    _rect(c, 0, 0, 56, 56, _fill(0xFF0F4A2A, .25));
-    _rect(c, 0, 43, 56, 13, _fill(0xFF2A2F2C));
-    _rect(c, 0, 43, 56, 1.6, _fill(0xFFFFFFFF, .3));
+  void _ride(Canvas c, double margin) {
+    _rect(c, -margin, 0, 56 + margin * 2, 56, _fill(0xFF0F4A2A, .25));
+    _rect(c, -margin, 43, 56 + margin * 2, 13, _fill(0xFF2A2F2C));
+    _rect(c, -margin, 43, 56 + margin * 2, 1.6, _fill(0xFFFFFFFF, .3));
     // moving dashes
     final shift = animated ? ((_t / .5) % 1.0) * 16 : 0.0;
     final dash = _fill(0xFFFFE8A0);
-    for (var i = -1; i < 4; i++) {
+    final extra = (margin / 16).ceil();
+    for (var i = -1 - extra; i < 4 + extra; i++) {
       _rect(c, i * 16 + shift, 50, 9, 1.8, dash, .9);
     }
     // headlight beam
@@ -494,10 +503,10 @@ class PortholeScenePainter extends CustomPainter {
 
   // ── Fuel: a forecourt with a canopy and a pump ────────────────────────────
 
-  void _fuel(Canvas c) {
-    _rect(c, 0, 0, 56, 56, _fill(0xFF4A3900, .3));
-    _rect(c, 0, 46, 56, 10, _fill(0xFF3A3426));
-    _rect(c, 0, 46, 56, 1.6, _fill(0xFFFFFFFF, .28));
+  void _fuel(Canvas c, double margin) {
+    _rect(c, -margin, 0, 56 + margin * 2, 56, _fill(0xFF4A3900, .3));
+    _rect(c, -margin, 46, 56 + margin * 2, 10, _fill(0xFF3A3426));
+    _rect(c, -margin, 46, 56 + margin * 2, 1.6, _fill(0xFFFFFFFF, .28));
     // canopy
     _rect(c, 0, 6, 56, 7, _fill(0xFFFFFFFF));
     _rect(c, 0, 6, 56, 2.2, _fill(0xFFE0A100));

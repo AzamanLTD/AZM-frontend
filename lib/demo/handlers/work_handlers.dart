@@ -102,10 +102,10 @@ const _commonRights = [
   'analytics.view',
 ];
 
+const _storeOrderRights = ['orders.view', 'orders.manage', 'orders.refund'];
+
 const _orderRights = [
-  'orders.view',
-  'orders.manage',
-  'orders.refund',
+  ..._storeOrderRights,
   'reservations.view',
   'reservations.manage',
   'reservations.override_price',
@@ -267,7 +267,7 @@ const _jobs = <_Job>[
     category: 'RETAIL',
     title: 'General manager',
     department: 'Store',
-    rights: [..._commonRights, ..._orderRights, ..._retailRights],
+    rights: [..._commonRights, ..._storeOrderRights, ..._retailRights],
     team: [
       ('Yaw Darko', 'STAFF', 'Till'),
       ('Ama Sarpong', 'STAFF', 'Stock'),
@@ -484,6 +484,7 @@ List<Map<String, dynamic>> _payroll(_Job j) => [
       'id': 'pay-${j.id}-${i + 1}',
       'employeeId': 'emp-${j.id}',
       'period': '$month 2026',
+      'currency': 'GHS',
       'grossAmount': j.salary,
       'netAmount': j.salary - 220 - i * 40,
       'ewaDeducted': i == 0 ? 200.0 : 160.0,
@@ -557,6 +558,7 @@ Map<String, dynamic> _dashboard(_Job j, DemoState state) => {
     'shiftLabel': j.shiftLabels[2],
   },
   'salaryInfo': {
+    'currency': 'GHS',
     'type': 'SALARY',
     'monthlySalary': j.salary,
     'expectedAccrued': j.salary * 0.47,
@@ -601,6 +603,13 @@ Map<String, dynamic> _stay(
   'room': room,
 };
 
+String _arrivalRoomStatus(DemoState state, String id) {
+  final bucket = state.bucket(_bucketName);
+  if (bucket['stay-$id'] == 'CHECKED_IN') return 'OCCUPIED';
+  if (id == 's11' && bucket['hk-t3'] != 'COMPLETED') return 'CLEANING';
+  return 'AVAILABLE';
+}
+
 Map<String, dynamic> _frontDesk(DemoState state) {
   final b = state.bucket(_bucketName);
   String statusOf(String id, String fallback) =>
@@ -610,7 +619,7 @@ Map<String, dynamic> _frontDesk(DemoState state) {
       's11',
       statusOf('s11', 'CONFIRMED'),
       'ama.k',
-      _room('r-204', '204', 2, 'AVAILABLE'),
+      _room('r-204', '204', 2, _arrivalRoomStatus(state, 's11')),
       0,
       3,
     ),
@@ -618,7 +627,7 @@ Map<String, dynamic> _frontDesk(DemoState state) {
       's12',
       statusOf('s12', 'CONFIRMED'),
       'kojo.m',
-      _room('r-305', '305', 3, 'AVAILABLE'),
+      _room('r-305', '305', 3, _arrivalRoomStatus(state, 's12')),
       0,
       2,
     ),
@@ -676,6 +685,10 @@ Map<String, dynamic> _housekeeping(DemoState state) {
     'priority': priority,
     'mine': mine || b['hk-$id'] == 'IN_PROGRESS',
     'forGuest': false,
+    if (id == 't3' && b['hk-t3'] != 'COMPLETED') ...{
+      'needsRework': true,
+      'inspectionReason': 'Replace the hand towels by the sink.',
+    },
     'description': description,
     'room': room,
   };
@@ -683,7 +696,7 @@ Map<String, dynamic> _housekeeping(DemoState state) {
     task(
       't1',
       'CHECKOUT_CLEAN',
-      _room('r-112', '112', 1, 'DIRTY'),
+      _room('r-110', '110', 1, 'DIRTY'),
       'PENDING',
       priority: 2,
       description: 'Guest checked out at 11:00',
@@ -691,13 +704,13 @@ Map<String, dynamic> _housekeeping(DemoState state) {
     task(
       't2',
       'DAILY_REFRESH',
-      _room('r-305', '305', 3, 'AVAILABLE'),
+      _room('r-308', '308', 3, 'OCCUPIED'),
       'PENDING',
     ),
     task(
       't3',
       'DEEP_CLEAN',
-      _room('r-204', '204', 2, 'DIRTY'),
+      _room('r-204', '204', 2, _arrivalRoomStatus(state, 's11')),
       'IN_PROGRESS',
       mine: true,
     ),
@@ -1016,6 +1029,18 @@ Map<String, dynamic> _workToday(_Job j) {
 DemoReply? workHandler(DemoCall call) {
   final state = DemoState.instance;
   final path = call.path;
+  if (call.method == 'GET' && path == '/direct-messages/my-inbox') {
+    return const DemoReply.ok({'success': true, 'conversations': []});
+  }
+  if (!state.workMode &&
+      call.method == 'GET' &&
+      path == '/business-os/employees/team/inbox') {
+    return const DemoReply.ok({
+      'success': true,
+      'canChat': false,
+      'conversations': [],
+    });
+  }
   final isWorkerPath =
       path.startsWith('/business-os/employees/') ||
       path == '/business-os/time-off/my-requests';
@@ -1023,7 +1048,7 @@ DemoReply? workHandler(DemoCall call) {
   if (!state.workMode) {
     // Not an employee: the answer the real server gives a customer.
     if (path == '/business-os/employees/me') {
-      return DemoReply.ok({'success': true, 'employee': null});
+      return const DemoReply.ok({'success': true, 'employee': null});
     }
     return null;
   }
@@ -1042,6 +1067,169 @@ DemoReply? workHandler(DemoCall call) {
   final job = _jobFor(call);
   final get = call.method == 'GET';
 
+  final coverId = 'cover-${job.id}';
+  final colleagueShift = _shift(
+    job,
+    'peer',
+    3,
+    10,
+    18,
+    'SCHEDULED',
+    job.shiftLabels.first,
+  );
+  final offer = <String, dynamic>{
+    'id': coverId,
+    'status': 'PENDING',
+    'canClaim': true,
+    'isMine': false,
+    'businessProfileId': job.bizId,
+    'requestingShiftId': colleagueShift['id'],
+    'requestingShift': {...colleagueShift, 'employeeId': 'peer-${job.id}'},
+    'requestingEmployee': {
+      'user': {'username': job.team.first.$1},
+    },
+  };
+  if (get && path == '/business-os/employees/my-shift-swaps') {
+    return DemoReply.ok({
+      'success': true,
+      'swaps': state.shiftCovers.values
+          .where((s) => s['businessProfileId'] == job.bizId)
+          .toList(),
+    });
+  }
+  if (call.method == 'POST' &&
+      path == '/business-os/shifts/swaps/$coverId/claim') {
+    if (state.shiftCovers.containsKey(coverId) ||
+        call.body['expectedStartTime'] != colleagueShift['startTime'] ||
+        call.body['expectedEndTime'] != colleagueShift['endTime']) {
+      return DemoReply.error(409, 'Refresh the shift before claiming.');
+    }
+    final swap = {
+      ...offer,
+      'canClaim': false,
+      'claimingEmployeeId': 'emp-${job.id}',
+    };
+    state.shiftCovers[coverId] = swap;
+    return DemoReply.ok({'success': true, 'swap': swap});
+  }
+  if (call.method == 'POST' &&
+      path.startsWith('/business-os/employees/shifts/') &&
+      path.endsWith('/request-swap')) {
+    final id = path.split('/').reversed.elementAt(1);
+    final shift = _shifts(
+      job,
+      state,
+    ).where((row) => row['id'] == id).firstOrNull;
+    if (shift == null ||
+        shift['status'] != 'SCHEDULED' ||
+        !DateTime.parse(shift['startTime']).isAfter(DateTime.now()) ||
+        state.shiftCovers.containsKey(id)) {
+      return DemoReply.error(
+        409,
+        'Refresh your shifts before requesting cover.',
+      );
+    }
+    final swap = <String, dynamic>{
+      'id': 'request-$id',
+      'businessProfileId': job.bizId,
+      'requestingShiftId': id,
+      'requestingShift': shift,
+      'status': 'PENDING',
+      'isMine': true,
+      'canClaim': false,
+    };
+    state.shiftCovers[id] = swap;
+    return DemoReply.ok({'success': true, 'swap': swap});
+  }
+  const roster = '/business-os/employees/team';
+  if (get && path == '$roster/inbox') {
+    final jobs = _heldJobs().where((j) => _currentShift(j, state) != null);
+    final conversations = <Map<String, dynamic>>[];
+    for (final j in jobs) {
+      final members = [...j.team, ('Esi Boateng', 'Staff', '')];
+      for (final (i, (name, role, station)) in members.indexed) {
+        final id = '${j.id}-$i';
+        final last = state.teamThreads[id]?.lastOrNull;
+        if (last != null) {
+          conversations.add({
+            'businessId': j.id,
+            'businessName': j.name,
+            'member': {
+              'id': id,
+              'name': name,
+              'role': station.isEmpty ? role : station,
+              'onDuty': i < j.team.length,
+              'lastMessageAt': last['createdAt'],
+            },
+            'lastMessage': last,
+          });
+        }
+      }
+    }
+    conversations.sort(
+      (a, b) => (b['lastMessage']['createdAt'] as String).compareTo(
+        a['lastMessage']['createdAt'],
+      ),
+    );
+    return DemoReply.ok({
+      'success': true,
+      'canChat': jobs.isNotEmpty,
+      'conversations': conversations,
+    });
+  }
+  if (path == roster || path.startsWith('$roster/')) {
+    if (call.query['workplace'] != job.id) {
+      return DemoReply.error(403, 'Select a workplace.');
+    }
+    final members = [...job.team, ('Esi Boateng', 'Staff', '')];
+    if (get && path == roster) {
+      return DemoReply.ok({
+        'success': true,
+        'canChat': _currentShift(job, state) != null,
+        'members': [
+          for (final (i, (name, role, station)) in members.indexed)
+            {
+              'id': '${job.id}-$i',
+              'name': name,
+              'role': station.isEmpty ? role : station,
+              'onDuty': i < job.team.length,
+              'lastMessageAt':
+                  state.teamThreads['${job.id}-$i']?.lastOrNull?['createdAt'],
+            },
+        ],
+      });
+    }
+    final id = path.split('/').reversed.elementAt(1);
+    if (!members.indexed.any((p) => id == '${job.id}-${p.$1}') ||
+        path != '$roster/$id/messages') {
+      return DemoReply.error(404, 'No team member.');
+    }
+    if (_currentShift(job, state) == null) {
+      return DemoReply.error(403, 'Clock in to chat.');
+    }
+    final rows = state.teamThreads.putIfAbsent(id, () => []);
+    if (get) return DemoReply.ok({'success': true, 'messages': rows});
+    final key = call.body['requestId'];
+    final text = call.body['text']?.toString().trim() ?? '';
+    if (call.method != 'POST' ||
+        key is! String ||
+        text.isEmpty ||
+        text.length > 1000) {
+      return DemoReply.error(400, 'Check the message.');
+    }
+    if (!rows.any((r) => r['id'] == key)) {
+      rows.add({
+        'id': key,
+        'mine': true,
+        'text': text,
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+      });
+    }
+    return DemoReply.ok({
+      'success': true,
+      'message': rows.firstWhere((r) => r['id'] == key),
+    });
+  }
   if (get && path == '/business-os/employees/my-workplaces') {
     return DemoReply.ok({
       'success': true,
@@ -1085,6 +1273,7 @@ DemoReply? workHandler(DemoCall call) {
         return DemoReply.ok({'success': true, 'records': _payroll(job)});
       case '/business-os/employees/my-earnings':
         return DemoReply.ok({
+          'currency': 'GHS',
           'success': true,
           'ewaAvailable': 460.0,
           'accruedWages': job.salary * 0.47,
@@ -1100,7 +1289,10 @@ DemoReply? workHandler(DemoCall call) {
           'requests': _timeOff(job, state),
         });
       case '/business-os/employees/shifts/open':
-        return DemoReply.ok({'success': true, 'swaps': const []});
+        return DemoReply.ok({
+          'success': true,
+          'swaps': [if (!state.shiftCovers.containsKey(coverId)) offer],
+        });
       case '/business-os/employees/work/open-items':
         return DemoReply.ok(_openItems(job, state));
       case '/business-os/employees/work/today':
@@ -1112,8 +1304,8 @@ DemoReply? workHandler(DemoCall call) {
         return DemoReply.ok({
           'success': true,
           'rooms': [
-            _room('r-204', '204', 2, 'AVAILABLE'),
-            _room('r-305', '305', 3, 'AVAILABLE'),
+            _room('r-204', '204', 2, _arrivalRoomStatus(state, 's11')),
+            _room('r-305', '305', 3, _arrivalRoomStatus(state, 's12')),
             _room('r-310', '310', 3, 'AVAILABLE'),
           ],
         });
@@ -1195,7 +1387,7 @@ DemoReply? workHandler(DemoCall call) {
       'createdAt': DateTime.now().toIso8601String(),
     };
     state.poke();
-    return const DemoReply.created({'success': true});
+    return DemoReply.created({'success': true, 'request': b[id]});
   }
   if (call.method == 'POST' &&
       path == '/business-os/employees/my-ewa-request') {
@@ -1205,7 +1397,15 @@ DemoReply? workHandler(DemoCall call) {
   // Stay: check in and out, take and finish a room.
   final checkIn = RegExp(r'^/reservations/([^/]+)/checkin-by-id$');
   if (call.method == 'POST' && checkIn.hasMatch(path)) {
-    b['stay-${checkIn.firstMatch(path)!.group(1)}'] = 'CHECKED_IN';
+    final id = checkIn.firstMatch(path)!.group(1)!;
+    if (_arrivalRoomStatus(state, id) != 'AVAILABLE') {
+      return DemoReply.error(
+        409,
+        'The room is not ready.',
+        code: 'ROOM_NOT_READY',
+      );
+    }
+    b['stay-$id'] = 'CHECKED_IN';
     state.poke();
     return const DemoReply.ok({'success': true, 'paymentHeld': false});
   }

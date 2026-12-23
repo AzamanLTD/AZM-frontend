@@ -50,11 +50,11 @@
 			</dict>
 		</dict>
 		<key>NSCameraUsageDescription</key>
-		<string>Azaman uses your camera to scan QR codes and upload identity documents for KYC verification.</string>
+		<string>Use the camera to capture stories, chat photos and videos, payment receipts, QR codes and identity documents.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
 		<string>Azaman uses your photo library to upload proof of payment and your profile photo.</string>
 		<key>NSMicrophoneUsageDescription</key>
-		<string>Azaman uses your microphone to send voice messages in trade and group chats.</string>
+		<string>Use the microphone for story videos, video messages and chat voice notes.</string>
 		<key>NSFaceIDUsageDescription</key>
 		<string>Azaman uses Face ID to authenticate financial transactions securely.</string>
 		<key>NSBluetoothAlwaysUsageDescription</key>

@@ -180,177 +180,199 @@ class _ContractBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        if (banner != null)
-          Container(
-            width: double.infinity,
-            margin: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.warning.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: colors.warning.withValues(alpha: 0.30),
-                width: 0.7,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact =
+            constraints.maxHeight < 475 ||
+            MediaQuery.textScalerOf(context).scale(1) > 1.3;
+        final content = Column(
+          mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+          children: [
+            if (banner != null)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colors.warning.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: colors.warning.withValues(alpha: 0.30),
+                    width: 0.7,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.refresh, color: colors.warning, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        banner!,
+                        style: TextStyle(
+                          color: colors.warning,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.refresh, color: colors.warning, size: 16),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    banner!,
-                    style: TextStyle(
-                      color: colors.warning,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.danger.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: colors.danger.withValues(alpha: 0.30),
+                  width: 0.7,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.gavel, color: colors.danger, size: 16),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Defaulting on a Susu authorises automatic seizure of '
+                      'available USDC, AZM deduction from your inviter, and a '
+                      'permanent trust-rating penalty.',
+                      style: TextStyle(
+                        color: colors.danger,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        Container(
-          margin: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: colors.danger.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: colors.danger.withValues(alpha: 0.30),
-              width: 0.7,
-            ),
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.gavel, color: colors.danger, size: 16),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Defaulting on a Susu authorises automatic seizure of '
-                  'available USDC, AZM deduction from your inviter, and a '
-                  'permanent trust-rating penalty.',
-                  style: TextStyle(
-                    color: colors.danger,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Row(
+                children: [
+                  Text(
+                    'Version ${contract.version}',
+                    style: TextStyle(
+                      color: colors.textTertiary,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.8,
+                    ),
                   ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Row(
-            children: [
-              Text(
-                'Version ${contract.version}',
-                style: TextStyle(
-                  color: colors.textTertiary,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.8,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Hash ${_short(contract.contractHash)}',
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: colors.textTertiary,
-                    fontSize: 10,
-                    fontFamily: 'monospace',
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Hash ${_short(contract.contractHash)}',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: colors.textTertiary,
+                        fontSize: 10,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-            child: SelectableText(
-              contract.body,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontSize: 13,
-                height: 1.55,
+                ],
               ),
             ),
-          ),
-        ),
-        Container(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            10,
-            16,
-            MediaQuery.of(context).padding.bottom + 14,
-          ),
-          decoration: BoxDecoration(
-            color: colors.surface,
-            border: Border(top: BorderSide(color: colors.divider)),
-          ),
-          child: Column(
-            children: [
-              CheckboxListTile.adaptive(
-                value: agreed,
-                onChanged: busy ? null : (v) => onToggle(v ?? false),
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: colors.warning,
-                title: Text(
-                  'I have read and agree to the terms of this contract.',
+            if (compact)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                child: SelectableText(
+                  contract.body,
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    height: 1.55,
+                  ),
+                ),
+              )
+            else
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                  child: SelectableText(
+                    contract.body,
+                    style: TextStyle(
+                      color: colors.textPrimary,
+                      fontSize: 13,
+                      height: 1.55,
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(height: 6),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: agreed && !busy ? onAccept : null,
-                  icon: busy
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.black,
-                          ),
-                        )
-                      : const Icon(Icons.check_circle_outline, size: 16),
-                  label: Text(
-                    busy ? 'Recording…' : 'Accept Contract',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colors.warning,
-                    foregroundColor: Colors.black,
-                    disabledBackgroundColor: colors.warning.withValues(
-                      alpha: 0.30,
-                    ),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    elevation: 0,
-                  ),
-                ),
+            Container(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                10,
+                16,
+                MediaQuery.of(context).padding.bottom + 14,
               ),
-            ],
-          ),
-        ),
-      ],
+              decoration: BoxDecoration(
+                color: colors.surface,
+                border: Border(top: BorderSide(color: colors.divider)),
+              ),
+              child: Column(
+                children: [
+                  CheckboxListTile.adaptive(
+                    value: agreed,
+                    onChanged: busy ? null : (v) => onToggle(v ?? false),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    activeColor: colors.warning,
+                    title: Text(
+                      'I have read and agree to the terms of this contract.',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: agreed && !busy ? onAccept : null,
+                      icon: busy
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.black,
+                              ),
+                            )
+                          : const Icon(Icons.check_circle_outline, size: 16),
+                      label: Text(
+                        busy ? 'Recording…' : 'Accept Contract',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: colors.warning,
+                        foregroundColor: Colors.black,
+                        disabledBackgroundColor: colors.warning.withValues(
+                          alpha: 0.30,
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        elevation: 0,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+        return compact ? SingleChildScrollView(child: content) : content;
+      },
     );
   }
 

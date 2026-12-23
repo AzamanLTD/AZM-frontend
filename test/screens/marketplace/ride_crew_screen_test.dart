@@ -2,7 +2,6 @@
 // next step, the delay sheet, scanning a family's pass without a signal, and
 // the captures (light and dark).
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -106,7 +105,11 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('crew-scan')));
     await tester.pumpAndSettle();
-    expect(find.text('Boarded: 3A · 3B · 3C'), findsOneWidget);
+    expect(
+      find.text('Awaiting confirmation for 3A \u00b7 3B \u00b7 3C'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Boarded:'), findsNothing);
     expect(find.text('3 of 4 boarded'), findsOneWidget);
     expect(find.text('No signal · 1 to send'), findsOneWidget);
     expect(find.textContaining('waiting to send'), findsWidgets);
@@ -116,7 +119,29 @@ void main() {
     await tester.tap(find.byKey(const Key('crew-send-now')));
     await tester.pumpAndSettle();
     expect(svc.sent.single, startsWith('board:b-mother@'));
+    expect(find.text('Boarded: 3A \u00b7 3B \u00b7 3C'), findsOneWidget);
+    expect(find.textContaining('Awaiting confirmation'), findsNothing);
     expect(find.text('All sent'), findsOneWidget);
+  });
+
+  testWidgets('a counter ticket boards once the server confirms it', (
+    tester,
+  ) async {
+    final (svc, _) = await _pump(
+      tester,
+      home: RideCrewTripScreen(
+        tripId: 'trip-1',
+        openScanner: (_) async => 'AZT1.TRN-1A2B3C4D.K7PQ2M',
+      ),
+    );
+    svc.trips = [crewTripWithCounterSale()];
+    svc.tickets['TRN-1A2B3C4D'] = 'K7PQ2M';
+    await tester.tap(find.byKey(const Key('crew-scan')));
+    await tester.pumpAndSettle();
+    expect(svc.sent, ['ticket:TRN-1A2B3C4D']);
+    expect(find.text('Boarded: 9A'), findsOneWidget);
+    expect(find.text('Scan a pass'), findsOneWidget);
+    expect(find.textContaining('K7PQ2M'), findsNothing);
   });
 
   testWidgets('a delay needs how long and why, then every passenger is told', (

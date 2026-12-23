@@ -7,6 +7,11 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/config.dart';
+import 'team_chat.dart';
+import 'package:azaman/widgets/chat_unread_badge.dart';
+import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -19,175 +24,19 @@ import 'package:azaman/screens/worker/worker_hub_screen.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/work/eat/work_eat_tab.dart';
+import 'package:azaman/work/eat/service_scene.dart';
+import 'package:azaman/work/eat/kitchen_data.dart';
+import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
 import 'package:azaman/work/fuel/work_fuel_tab.dart';
+import 'package:azaman/work/fuel/fuel_station_data.dart';
 import 'package:azaman/work/ride/work_ride_tab.dart';
+import 'package:azaman/work/ride/my_journeys.dart';
+import 'package:azaman/work/ride/ride_live_section.dart'
+    show rideStationProvider;
 import 'package:azaman/work/stay/work_stay_tab.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_ui.dart';
-
-// ── Today: the upper-tone hero ───────────────────────────────────────────────
-
-/// The shift card in the upper tone: hours, progress and the vertical's three
-/// numbers while on shift; the next shift when off.
-class WorkTodayHero extends ConsumerWidget {
-  const WorkTodayHero({super.key, required this.workplace, required this.tone});
-
-  final Workplace workplace;
-  final WorkTone tone;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final session = ref.watch(workSessionProvider);
-    final dash = ref.watch(workerDashboardProvider).valueOrNull;
-    final today = ref.watch(workTodayProvider).valueOrNull ?? WorkToday.none;
-    final current = dash?.currentShift;
-    final start = current?.startTime ?? workplace.todayShift?.start;
-    final end = current?.endTime ?? workplace.todayShift?.end;
-
-    if (!session.isOnShift) {
-      final next = start != null
-          ? 'Today ${workClock(start)} to ${workClock(end!)}'
-          : (dash?.nextShift == null
-                ? 'No shift scheduled today'
-                : 'Next: ${_dayLabel(dash!.nextShift!.startTime)} '
-                      '${workClock(dash.nextShift!.startTime)} to ${workClock(dash.nextShift!.endTime)}');
-      return _HeroCard(
-        tone: tone,
-        child: Row(
-          children: [
-            Icon(
-              HugeIconsStroke.calendar03,
-              color: tone.onUpperMuted,
-              size: 20,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                next,
-                style: TextStyle(
-                  color: tone.onUpper,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return _HeroCard(
-      tone: tone,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  start == null || end == null
-                      ? 'Unscheduled shift'
-                      : 'Shift ${workClock(start)} to ${workClock(end)}'
-                            '${current?.breakMinutes != null ? ' · ${current!.breakMinutes} min break' : ''}',
-                  style: TextStyle(color: tone.onUpperMuted, fontSize: 12),
-                ),
-              ),
-              Text(
-                session.confirmedAt == null
-                    ? 'In at —'
-                    : 'In at ${workClock(session.confirmedAt!)}',
-                style: TextStyle(
-                  color: tone.onUpper,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          WorkTicker(
-            builder: (_, now) {
-              final from = session.confirmedAt;
-              double? p;
-              if (from != null && start != null && end != null) {
-                final total = end.difference(start).inSeconds;
-                if (total > 0) {
-                  p = (now.difference(from).inSeconds / total).clamp(0.0, 1.0);
-                }
-              }
-              return ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  key: const ValueKey('work-shift-progress'),
-                  value: p ?? 0,
-                  minHeight: 6,
-                  backgroundColor: Colors.white.withValues(alpha: 0.14),
-                  valueColor: const AlwaysStoppedAnimation(Colors.white),
-                ),
-              );
-            },
-          ),
-          if (today.metrics.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                for (final m in today.metrics.take(3))
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          m.$2 ?? '—',
-                          style: TextStyle(
-                            color: m.$2 == null
-                                ? tone.onUpperMuted
-                                : tone.onUpper,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w800,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        Text(
-                          m.$1,
-                          style: TextStyle(
-                            color: tone.onUpperMuted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.tone, required this.child});
-  final WorkTone tone;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
-    child: Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: tone.upperSoft,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: child,
-    ),
-  );
-}
-
-// ── Shared lower-tone parts ──────────────────────────────────────────────────
 
 class _Page extends StatelessWidget {
   const _Page({
@@ -202,6 +51,7 @@ class _Page extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final list = ListView(
+      physics: onRefresh == null ? null : const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.fromLTRB(16, 20, 16, bottomInset),
       children: children,
     );
@@ -353,6 +203,7 @@ String _initials(String? name) {
 Future<void> _refresh(WidgetRef ref) async {
   ref.invalidate(workerDashboardProvider);
   ref.invalidate(myShiftsProvider);
+  ref.invalidate(workScheduleProvider);
   ref.invalidate(workTodayProvider);
   ref.invalidate(myWorkplacesProvider);
 }
@@ -380,25 +231,72 @@ class WorkTodayTab extends ConsumerWidget {
     final colors = ref.watch(themeProvider).colors;
     final session = ref.watch(workSessionProvider);
     final today = ref.watch(workTodayProvider).valueOrNull ?? WorkToday.none;
-    final shifts = ref.watch(myShiftsProvider).valueOrNull ?? const <Shift>[];
+    final employee =
+        !AppConfig.demoMode && workplace.vertical.toLowerCase() == 'ride'
+        ? ref.watch(workerDashboardProvider).asData?.value?.employee
+        : null;
+    final job = employee != null && drivesAt(employee, workplace.id)
+        ? (businessId: workplace.id, employeeId: employee.id)
+        : null;
+    final roster = ref.watch(myShiftsProvider);
+    final shifts = roster.asData?.value ?? const <Shift>[];
+    final schedule = ref.watch(workScheduleProvider);
+    final selected = AppConfig.demoMode ? 'biz-${workplace.id}' : workplace.id;
     final now = DateTime.now();
     final upcoming =
         shifts
             .where(
               (s) =>
-                  s.status == ShiftStatus.scheduled && s.startTime.isAfter(now),
+                  // The server lists every job's shifts together.
+                  s.businessProfileId == selected &&
+                  s.status == ShiftStatus.scheduled &&
+                  s.startTime.isAfter(now),
             )
             .toList()
           ..sort((a, b) => a.startTime.compareTo(b.startTime));
 
     return _Page(
       bottomInset: bottomInset,
-      onRefresh: () => _refresh(ref),
+      onRefresh: () {
+        if (job != null) {
+          ref.invalidate(driverJourneysProvider(job));
+        }
+        return _refresh(ref);
+      },
       children: [
         if (!session.isOnShift)
-          _offShift(colors, session)
+          _offShift(colors, schedule)
         else
           _onShift(colors, session),
+        if (session.isOnShift && today.metrics.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _Plain(
+            colors: colors,
+            child: Row(
+              children: [
+                for (final m in today.metrics.take(3))
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Text(
+                          m.$2 ?? '\u2014',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 19,
+                          ),
+                        ),
+                        Text(
+                          m.$1,
+                          style: TextStyle(color: colors.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
         if (today.announcement != null) ...[
           _Section('Manager announcement', colors: colors),
           _Announcement(a: today.announcement!, colors: colors, tone: tone),
@@ -407,12 +305,22 @@ class WorkTodayTab extends ConsumerWidget {
           _Section('My target', colors: colors),
           _Target(t: today.target!, colors: colors, tone: tone),
         ],
+        if (job != null) ...[
+          const SizedBox(height: 14),
+          MyJourneys(key: ValueKey(job), job: job),
+        ],
         _Section('My schedule', colors: colors),
         if (upcoming.isEmpty)
           _Plain(
             colors: colors,
             child: Text(
-              'Nothing scheduled yet.',
+              roster.hasError
+                  ? 'Your schedule could not be read. Pull down to try again.'
+                  : roster.isLoading || schedule.isLoading
+                  ? 'Reading your schedule...'
+                  : (schedule.valueOrNull?.known == true
+                        ? 'Nothing scheduled yet.'
+                        : 'Your schedule could not be read. Pull down to try again.'),
               style: TextStyle(color: colors.textSecondary, fontSize: 14),
             ),
           )
@@ -462,8 +370,31 @@ class WorkTodayTab extends ConsumerWidget {
     );
   }
 
-  Widget _offShift(AzamanColors colors, WorkSession session) {
-    final shift = workplace.todayShift;
+  Widget _offShift(AzamanColors colors, AsyncValue<WorkSchedule> schedule) {
+    final planned = schedule.valueOrNull?.startableAt(
+      workplace.id,
+      DateTime.now(),
+    );
+    final hint = workplace.todayShift;
+    final upcoming = hint != null && hint.end.isAfter(DateTime.now())
+        ? hint
+        : null;
+    final start = planned?.startTime ?? upcoming?.start;
+    final end = planned?.endTime ?? upcoming?.end;
+    final String plan;
+    if (start != null && end != null) {
+      plan =
+          'Your shift today is ${workClock(start)} to ${workClock(end)}. Clock in when you arrive.';
+    } else if (schedule.isLoading) {
+      plan = 'Reading your schedule...';
+    } else if (schedule.valueOrNull?.known == true) {
+      plan = hint == null
+          ? 'No shift scheduled today'
+          : 'Your scheduled shift has ended.';
+    } else {
+      plan =
+          'Your schedule could not be read, so today\'s shift is unknown. Pull down to try again.';
+    }
     final noDevice = workplace.hasPresenceDevice == false;
     return Container(
       padding: const EdgeInsets.all(18),
@@ -503,9 +434,7 @@ class WorkTodayTab extends ConsumerWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            shift != null
-                ? 'Your shift today is ${workClock(shift.start)} to ${workClock(shift.end)}. Start it when you arrive. Your hours count once the server confirms.'
-                : 'No shift is scheduled for you today. You can still start a shift, and your manager sees it.',
+            plan,
             style: TextStyle(
               color: colors.textSecondary,
               fontSize: 13.5,
@@ -709,19 +638,47 @@ class WorkToolsTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
-    final access = ref.watch(staffAccessProvider).valueOrNull;
+    final rights = ref.watch(staffAccessProvider);
+    if (rights.isLoading || rights.hasError) {
+      return _Page(
+        bottomInset: bottomInset,
+        children: [
+          if (rights.isLoading)
+            const LinearProgressIndicator(
+              semanticsLabel: 'Checking work permissions',
+            )
+          else
+            _Plain(
+              colors: colors,
+              child: Column(
+                children: [
+                  const Text(
+                    'Could not check your permissions for this workplace.',
+                  ),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: () => ref.invalidate(staffAccessProvider),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      );
+    }
+    final access = rights.asData?.value;
     final eatTools =
         workplace.vertical.toLowerCase() == 'eat' &&
         access != null &&
-        (access.canWaitTables || access.canViewKitchen);
+        (access.canWaitTables || access.canViewKitchen || canTakeaway(access));
     final shopTools =
         workplace.vertical.toLowerCase() == 'shop' &&
         access != null &&
         shopViewsFor(access).isNotEmpty;
     final fuelTools =
-        workplace.vertical.toLowerCase() == 'fuel' &&
-        access != null &&
-        fuelViewsFor(access).isNotEmpty;
+        workplace.vertical.toLowerCase() == 'fuel' && access != null;
     final rideTools =
         workplace.vertical.toLowerCase() == 'ride' &&
         access != null &&
@@ -729,30 +686,76 @@ class WorkToolsTab extends ConsumerWidget {
     final stayTools =
         workplace.vertical.toLowerCase() == 'stay' &&
         access != null &&
-        stayViewsFor(access).isNotEmpty;
+        (AppConfig.demoMode ? stayViewsFor(access) : liveStayViewsFor(access))
+            .isNotEmpty;
+    final hasTask =
+        eatTools || shopTools || rideTools || stayTools || fuelTools;
+    final inlineRooms = stayTools && access.canKeepRooms;
+    final showingRooms =
+        stayTools && stayStation(access, ref) == StayView.rooms;
+    final hasExtras =
+        access?.hasWorkShortcuts(
+          hideRooms: inlineRooms,
+          hideFloor: eatTools,
+          hideDesk: stayTools,
+        ) ??
+        false;
     return _Page(
       bottomInset: bottomInset,
+      onRefresh: shopTools || (eatTools && showingTakeaway(access, ref))
+          ? () => refreshShopWork(context, access)
+          : fuelTools &&
+                !access.permissions.contains('fuel.pumps.attend') &&
+                !access.permissions.contains('fuel.shifts.manage')
+          ? () async {
+              try {
+                final _ = await ref.refresh(
+                  stationsProvider((
+                    businessId: access.business.id,
+                    bizId: access.business.bizId,
+                    manage: access.can('locations.manage'),
+                  )).future,
+                );
+              } catch (_) {
+                // The station shows the failed refresh and preserves the last read.
+              }
+            }
+          : stayTools
+          ? () async {
+              final now = DateTime.now();
+              final day = frontDeskDayProvider(
+                DateTime(now.year, now.month, now.day),
+              );
+              // Refresh only the station currently mounted by this worker.
+              try {
+                if (showingRooms) {
+                  ref.invalidate(myRoomsProvider);
+                  await ref.read(myRoomsProvider.future);
+                } else if (access.canRunFrontDesk) {
+                  ref.invalidate(day);
+                  await ref.read(day.future);
+                }
+              } catch (_) {
+                // Each station renders its own retry state.
+              }
+            }
+          : null,
       children: [
         if (eatTools) ...[
           WorkEatSection(access: access, tone: tone),
-          const SizedBox(height: 8),
-          _Section('More tools', colors: colors),
         ] else if (fuelTools) ...[
           WorkFuelSection(access: access, tone: tone),
-          const SizedBox(height: 8),
-          _Section('More tools', colors: colors),
         ] else if (rideTools) ...[
           WorkRideSection(access: access, tone: tone),
-          const SizedBox(height: 8),
-          _Section('More tools', colors: colors),
         ] else if (stayTools) ...[
-          WorkStaySection(access: access, tone: tone),
-          const SizedBox(height: 8),
-          _Section('More tools', colors: colors),
+          WorkStaySection(
+            inShell: true,
+            demo: AppConfig.demoMode,
+            access: access,
+            tone: tone,
+          ),
         ] else if (shopTools) ...[
           WorkShopSection(access: access, tone: tone),
-          const SizedBox(height: 8),
-          _Section('More tools', colors: colors),
         ] else
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 4),
@@ -765,7 +768,7 @@ class WorkToolsTab extends ConsumerWidget {
               ),
             ),
           ),
-        if (access == null || !access.hasWorkInApp)
+        if (!hasTask && !hasExtras)
           _Plain(
             colors: colors,
             child: Text(
@@ -777,8 +780,15 @@ class WorkToolsTab extends ConsumerWidget {
               ),
             ),
           )
-        else
-          WorkToolsSection(colors: colors),
+        else if (hasExtras) ...[
+          if (hasTask) _Section('More tools', colors: colors),
+          WorkToolsSection(
+            colors: colors,
+            hideRooms: inlineRooms,
+            hideFloor: eatTools,
+            hideDesk: stayTools,
+          ),
+        ],
       ],
     );
   }
@@ -789,6 +799,7 @@ class WorkToolsTab extends ConsumerWidget {
 class WorkTeamTab extends ConsumerWidget {
   const WorkTeamTab({
     super.key,
+    this.openCover,
     required this.workplace,
     required this.tone,
     required this.bottomInset,
@@ -797,123 +808,137 @@ class WorkTeamTab extends ConsumerWidget {
   final Workplace workplace;
   final WorkTone tone;
   final double bottomInset;
+  final VoidCallback? openCover;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
-    final dash = ref.watch(workerDashboardProvider).valueOrNull;
-    final team = dash?.teamOnDuty ?? const <TeamMember>[];
+    final directory = ref.watch(colleaguesProvider(workplace.id));
+    final people = directory.asData?.value ?? const <Colleague>[];
     return _Page(
       bottomInset: bottomInset,
-      onRefresh: () => _refresh(ref),
+      onRefresh: () async {
+        ref.invalidate(workerDashboardProvider);
+        try {
+          ref.invalidate(colleaguesProvider(workplace.id));
+          await ref.read(colleaguesProvider(workplace.id).future);
+        } catch (_) {
+          /* Error state below. */
+        }
+      },
       children: [
-        _Section('On duty now', colors: colors),
-        if (team.isEmpty)
-          _Plain(
-            colors: colors,
-            child: Text(
-              dash == null
-                  ? 'The team could not be loaded.'
-                  : 'Nobody else is on duty right now.',
-              style: TextStyle(color: colors.textSecondary, fontSize: 14),
-            ),
-          )
-        else
-          _Plain(
-            colors: colors,
-            child: Column(
-              children: [
-                for (var i = 0; i < team.length; i++) ...[
-                  Row(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: ShapeDecoration(
-                          color: tone.seed.withValues(alpha: 0.14),
-                          shape: ContinuousRectangleBorder(
-                            borderRadius: BorderRadius.circular(26),
-                          ),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          _initials(team[i].name),
-                          style: TextStyle(
-                            color: tone.seed,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          team[i].name,
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14.5,
-                          ),
-                        ),
-                      ),
-                      if (team[i].shiftLabel != null)
-                        Text(
-                          team[i].shiftLabel!,
-                          style: TextStyle(
-                            color: colors.textTertiary,
-                            fontSize: 12,
-                          ),
-                        ),
-                    ],
-                  ),
-                  if (i < team.length - 1)
-                    Divider(height: 22, color: colors.divider),
-                ],
-              ],
-            ),
-          ),
-        if (dash?.upcomingTeam != null) ...[
-          _Section('Coming on next', colors: colors),
-          _Plain(
-            colors: colors,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    dash!.upcomingTeam!.name,
-                    style: TextStyle(
-                      color: colors.textPrimary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (dash.upcomingTeam!.shiftLabel != null)
-                  Text(
-                    dash.upcomingTeam!.shiftLabel!,
-                    style: TextStyle(color: colors.textTertiary, fontSize: 12),
-                  ),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 16),
-        _RowTile(
-          colors: colors,
-          tone: tone,
-          icon: HugeIconsStroke.userMultiple,
-          title: 'Full team',
-          body: 'Everyone at ${workplace.businessName}',
-          tileKey: const ValueKey('work-open-team'),
-          onTap: () => context.push('/worker/team'),
-        ),
         _RowTile(
           colors: colors,
           tone: tone,
           icon: HugeIconsStroke.arrowDataTransferHorizontal,
-          title: 'Open shift swaps',
-          body: 'Take a shift a teammate is giving up',
-          onTap: () => context.push('/worker/swaps'),
+          title: 'Shift swaps',
+          body: 'See shifts available for cover',
+          tileKey: const ValueKey('work-open-swaps'),
+          onTap: openCover ?? () => context.push('/worker/swaps'),
         ),
+        if (people.isNotEmpty && !people.first.canChat)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text('Clock in here to message your team.'),
+          ),
+        if (directory.hasError) ...[
+          TextButton(
+            onPressed: () => ref.invalidate(colleaguesProvider(workplace.id)),
+            child: const Text('Could not load team. Retry'),
+          ),
+          _RowTile(
+            colors: colors,
+            tone: tone,
+            icon: HugeIconsStroke.userMultiple,
+            title: 'On duty',
+            body: 'View the shift list',
+            tileKey: const ValueKey('work-open-team'),
+            onTap: () => context.push('/worker/team'),
+          ),
+        ] else if (directory.isLoading && people.isEmpty)
+          const LinearProgressIndicator()
+        else if (people.isEmpty)
+          const Text('No teammates to message yet.')
+        else
+          for (final duty in <bool?>[true, false, null])
+            if (people.any((p) => p.onDuty == duty)) ...[
+              _Section(
+                duty == null
+                    ? 'Duty unknown'
+                    : duty
+                    ? 'On duty now'
+                    : 'Off duty',
+                colors: colors,
+              ),
+              _Plain(
+                colors: colors,
+                child: Column(
+                  children: [
+                    for (final p in people.where((p) => p.onDuty == duty))
+                      Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          key: ValueKey('message-${p.id}'),
+                          contentPadding: EdgeInsets.zero,
+                          leading: p.avatar != null
+                              ? ChatAvatar(
+                                  name: p.name,
+                                  imageUrl: p.avatar,
+                                  size: 40,
+                                )
+                              : Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: ShapeDecoration(
+                                    color: colors.accent.withValues(alpha: .12),
+                                    shape: ContinuousRectangleBorder(
+                                      borderRadius: BorderRadius.circular(26),
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    _initials(p.name),
+                                    style: TextStyle(
+                                      color: colors.textPrimary,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                          title: Text(
+                            p.name,
+                            style: TextStyle(
+                              color: colors.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            p.role.isEmpty
+                                ? '\u2014'
+                                : '${p.role[0].toUpperCase()}${p.role.substring(1)}',
+                            style: TextStyle(color: colors.textSecondary),
+                          ),
+                          trailing: !p.canChat
+                              ? null
+                              : (p.unreadCount ?? 0) > 0
+                              ? ChatUnreadBadge(
+                                  count: p.unreadCount!,
+                                  glow: false,
+                                  entrance: false,
+                                )
+                              : Icon(
+                                  HugeIconsStroke.message01,
+                                  semanticLabel: 'Message ${p.name}',
+                                  color: colors.textPrimary,
+                                ),
+                          onTap: !p.canChat
+                              ? null
+                              : () => openTeamChat(context, workplace, p),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
       ],
     );
   }
@@ -944,55 +969,80 @@ class WorkMeTab extends ConsumerWidget {
       bottomInset: bottomInset,
       onRefresh: () => _refresh(ref),
       children: [
-        _Plain(
-          colors: colors,
-          child: Row(
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: ShapeDecoration(
-                  color: tone.seed,
-                  shape: ContinuousRectangleBorder(
-                    borderRadius: BorderRadius.circular(36),
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  _initials(emp?.username),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 18,
-                  ),
-                ),
+        if (const {'eat', 'stay'}.contains(workplace.vertical.toLowerCase()))
+          _ServiceLinks(
+            tone: tone,
+            links: const [
+              (
+                'My shifts',
+                HugeIconsStroke.calendar03,
+                '/worker/shifts',
+                'work-me-shifts',
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      emp?.username == null ? '—' : '@${emp!.username}',
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 17,
-                      ),
-                    ),
-                    Text(
-                      '${workplace.roleLabel} · ${workplace.businessName}',
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
-                ),
+              (
+                'Payroll',
+                HugeIconsStroke.wallet01,
+                '/worker/payroll',
+                'work-me-payroll',
+              ),
+              (
+                'Time off',
+                HugeIconsStroke.sun03,
+                '/worker/time-off',
+                'work-me-time-off',
               ),
             ],
+          )
+        else
+          _Plain(
+            colors: colors,
+            child: Row(
+              children: [
+                Container(
+                  width: 56,
+                  height: 56,
+                  decoration: ShapeDecoration(
+                    color: tone.seed,
+                    shape: ContinuousRectangleBorder(
+                      borderRadius: BorderRadius.circular(36),
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    _initials(emp?.username),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        emp?.username == null ? '—' : '@${emp!.username}',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 17,
+                        ),
+                      ),
+                      Text(
+                        '${workplace.roleLabel} · ${workplace.businessName}',
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
         _Section('Pay', colors: colors),
         _Plain(
           colors: colors,
@@ -1005,7 +1055,9 @@ class WorkMeTab extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                salary == null ? 'GH₵ —' : AzMoney.ghs(salary.netAccrued),
+                salary == null || !salary.inCedis
+                    ? 'GH₵ —'
+                    : AzMoney.ghs(salary.netAccrued),
                 key: const ValueKey('work-me-accrued'),
                 style: TextStyle(
                   color: colors.textPrimary,
@@ -1014,86 +1066,49 @@ class WorkMeTab extends ConsumerWidget {
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              if (salary != null)
+              if (salary != null && salary.hasPayday)
                 Text(
                   '${salary.daysUntilPayday} days until payday'
-                  '${salary.monthlySalary == null ? '' : ' · of ${AzMoney.ghs(salary.monthlySalary!, decimals: 0)} a month'}',
+                  '${!salary.inCedis || salary.monthlySalary == null ? '' : ' · of ${AzMoney.ghs(salary.monthlySalary!, decimals: 0)} a month'}',
                   style: TextStyle(color: colors.textSecondary, fontSize: 13),
                 ),
-              const SizedBox(height: 12),
-              Divider(height: 1, color: colors.divider),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Early access available',
-                          style: TextStyle(
-                            color: colors.textSecondary,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                        Text(
-                          dash == null
-                              ? 'GH₵ —'
-                              : AzMoney.ghs(dash.ewaAvailable),
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (dash != null && dash.ewaAvailable > 0)
-                    TextButton(
-                      key: const ValueKey('work-me-ewa'),
-                      onPressed: () => context.push('/worker/ewa'),
-                      child: Text(
-                        'Withdraw',
-                        style: TextStyle(
-                          color: tone.seed,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
             ],
           ),
         ),
-        _Section('My work', colors: colors),
-        _RowTile(
-          colors: colors,
-          tone: tone,
-          icon: HugeIconsStroke.calendar03,
-          title: 'My shifts',
-          body: 'Your week and past shifts',
-          tileKey: const ValueKey('work-me-shifts'),
-          onTap: () => context.push('/worker/shifts'),
-        ),
-        _RowTile(
-          colors: colors,
-          tone: tone,
-          icon: HugeIconsStroke.wallet01,
-          title: 'Payroll',
-          body: 'Pay slips and deductions',
-          tileKey: const ValueKey('work-me-payroll'),
-          onTap: () => context.push('/worker/payroll'),
-        ),
-        _RowTile(
-          colors: colors,
-          tone: tone,
-          icon: HugeIconsStroke.sun03,
-          title: 'Time off',
-          body: 'Ask for leave and see answers',
-          tileKey: const ValueKey('work-me-time-off'),
-          onTap: () => context.push('/worker/time-off'),
-        ),
+        if (!const {
+          'eat',
+          'stay',
+        }.contains(workplace.vertical.toLowerCase())) ...[
+          _Section('My work', colors: colors),
+          _RowTile(
+            colors: colors,
+            tone: tone,
+            icon: HugeIconsStroke.calendar03,
+            title: 'My shifts',
+            body: 'Your week and past shifts',
+            tileKey: const ValueKey('work-me-shifts'),
+            onTap: () => context.push('/worker/shifts'),
+          ),
+          _RowTile(
+            colors: colors,
+            tone: tone,
+            icon: HugeIconsStroke.wallet01,
+            title: 'Payroll',
+            body: 'Pay slips and deductions',
+            tileKey: const ValueKey('work-me-payroll'),
+            onTap: () => context.push('/worker/payroll'),
+          ),
+          _RowTile(
+            colors: colors,
+            tone: tone,
+            icon: HugeIconsStroke.sun03,
+            title: 'Time off',
+            body: 'Ask for leave and see answers',
+            tileKey: const ValueKey('work-me-time-off'),
+            onTap: () => context.push('/worker/time-off'),
+          ),
+        ] else
+          const SizedBox(height: 14),
         _RowTile(
           colors: colors,
           tone: tone,
@@ -1161,6 +1176,8 @@ class WorkMeTab extends ConsumerWidget {
 
 // ── My Business (highest role) ───────────────────────────────────────────────
 
+enum WorkStation { floor, kitchen, desk, rooms, tools }
+
 class WorkMyBusinessTab extends ConsumerWidget {
   const WorkMyBusinessTab({
     super.key,
@@ -1168,58 +1185,205 @@ class WorkMyBusinessTab extends ConsumerWidget {
     required this.tone,
     required this.bottomInset,
     required this.onStartShift,
+    required this.openStation,
+    required this.openTeam,
   });
 
   final Workplace workplace;
   final WorkTone tone;
   final double bottomInset;
   final VoidCallback onStartShift;
+  final ValueChanged<WorkStation> openStation;
+  final VoidCallback openTeam;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
     final dash = ref.watch(workerDashboardProvider).valueOrNull;
     final session = ref.watch(workSessionProvider);
+    final schedule = ref.watch(workScheduleProvider);
+    final shift = schedule.valueOrNull?.startableAt(
+      workplace.id,
+      DateTime.now(),
+    );
+    final hint = workplace.todayShift;
+    final time = hint != null && hint.end.isAfter(DateTime.now()) ? hint : null;
     final team = dash?.teamOnDuty ?? const <TeamMember>[];
+    final eat = workplace.vertical.toLowerCase() == 'eat';
+    final access = ref.watch(staffAccessProvider).asData?.value;
+    final stay = workplace.vertical.toLowerCase() == 'stay';
+    final shop = workplace.vertical.toLowerCase() == 'shop';
+    final ride = workplace.vertical.toLowerCase() == 'ride';
+    final day = stay && access?.canRunFrontDesk == true
+        ? ref
+              .watch(frontDeskDayProvider(DateUtils.dateOnly(DateTime.now())))
+              .valueOrNull
+        : null;
+    final rooms = stay && access?.canKeepRooms == true
+        ? ref.watch(myRoomsProvider).valueOrNull
+        : null;
+    final ready = eat && access?.canWaitTables == true
+        ? ref.watch(floorControllerProvider).asData?.value.readyForMe
+        : null;
+    final board = eat && access?.canViewKitchen == true
+        ? ref.watch(kitchenBoardProvider)
+        : null;
     return _Page(
       bottomInset: bottomInset,
       onRefresh: () => _refresh(ref),
       children: [
-        _Plain(
-          colors: colors,
-          child: Row(
-            children: [
-              WorkBadge(
-                vertical: workplace.vertical,
-                size: 52,
-                fill: tone.upper,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      workplace.businessName,
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      '${workplace.vertical} · ${workplace.roleLabel}',
-                      style: TextStyle(
-                        color: colors.textSecondary,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
+        if (shop && access != null) ...[
+          for (final view in shopViewsFor(access))
+            _RowTile(
+              colors: colors,
+              tone: tone,
+              tileKey: ValueKey('manage-shop-${view.name}'),
+              icon: switch (view) {
+                ShopView.till => HugeIconsStroke.store01,
+                ShopView.stock => HugeIconsStroke.package,
+                ShopView.pickups => HugeIconsStroke.shoppingBag01,
+              },
+              title: switch (view) {
+                ShopView.till => 'Till',
+                ShopView.stock => 'Stock',
+                ShopView.pickups => 'Pickups',
+              },
+              body: switch (view) {
+                ShopView.till => 'Record a counter sale',
+                ShopView.stock =>
+                  access.canCountStock
+                      ? 'Check stock and update counts'
+                      : 'Review low stock',
+                ShopView.pickups =>
+                  access.canWorkOrders
+                      ? 'Pack and hand over orders'
+                      : 'View pickup orders',
+              },
+              onTap: () {
+                ref
+                        .read(shopStationProvider(access.business.id).notifier)
+                        .state =
+                    view;
+                openStation(WorkStation.tools);
+              },
+            ),
+        ] else if (ride && access != null) ...[
+          for (final view in rideViewsFor(access))
+            _RowTile(
+              colors: colors,
+              tone: tone,
+              tileKey: ValueKey('manage-ride-${view.name}'),
+              icon: switch (view) {
+                RideView.trip => HugeIconsStroke.bus01,
+                RideView.seats => HugeIconsStroke.ticket01,
+                RideView.counter => HugeIconsStroke.store01,
+                RideView.vehicle => HugeIconsStroke.bus01,
+              },
+              title: switch (view) {
+                RideView.trip => 'Boarding',
+                RideView.seats => 'Seats',
+                RideView.counter => 'Trip summary',
+                RideView.vehicle => 'Fleet',
+              },
+              body: switch (view) {
+                RideView.trip => 'Open the passenger list',
+                RideView.seats => 'Choose a departure and seat',
+                RideView.counter => 'Check passenger and counter totals',
+                RideView.vehicle => 'View vehicles',
+              },
+              onTap: () {
+                ref
+                    .read(rideStationProvider(access.business.id).notifier)
+                    .state = rideStationFor(
+                  view,
+                );
+                openStation(WorkStation.tools);
+              },
+            ),
+        ] else if (stay) ...[
+          if (access?.canRunFrontDesk == true)
+            _RowTile(
+              colors: colors,
+              tone: tone,
+              icon: HugeIconsStroke.key01,
+              title: 'Front desk',
+              body: day == null
+                  ? 'Open arrivals and departures'
+                  : '${day.arrivals.length} arriving  /  ${day.departures.length} leaving',
+              onTap: () => openStation(WorkStation.desk),
+            ),
+          if (access?.canKeepRooms == true)
+            _RowTile(
+              colors: colors,
+              tone: tone,
+              icon: HugeIconsStroke.bedSingle01,
+              title: 'My rooms',
+              body: rooms == null
+                  ? 'Open housekeeping'
+                  : '${rooms.mine.length} assigned to you  /  ${rooms.open.length} to take',
+              onTap: () => openStation(WorkStation.rooms),
+            ),
+        ] else if (eat) ...[
+          if (access?.canWaitTables == true)
+            _RowTile(
+              colors: colors,
+              tone: tone,
+              icon: HugeIconsStroke.diningTable,
+              title: 'Floor',
+              body: ready == null
+                  ? 'Open the table map'
+                  : ready == 0
+                  ? 'No dishes waiting'
+                  : '$ready ready to serve',
+              onTap: () => openStation(WorkStation.floor),
+            ),
+          if (board != null)
+            _RowTile(
+              colors: colors,
+              tone: tone,
+              icon: HugeIconsStroke.chefHat,
+              title: 'Kitchen',
+              body: !board.tickets.hasValue
+                  ? 'Open tickets'
+                  : '${board.inStatus("NEW").length} new  /  ${board.inStatus("PREPARING").length} cooking',
+              onTap: () => openStation(WorkStation.kitchen),
+            ),
+        ] else
+          _Plain(
+            colors: colors,
+            child: Row(
+              children: [
+                WorkBadge(
+                  vertical: workplace.vertical,
+                  size: 52,
+                  fill: tone.upper,
                 ),
-              ),
-            ],
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        workplace.businessName,
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        '${workplace.vertical} · ${workplace.roleLabel}',
+                        style: TextStyle(
+                          color: colors.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
         const SizedBox(height: 12),
         _RowTile(
           colors: colors,
@@ -1228,48 +1392,123 @@ class WorkMyBusinessTab extends ConsumerWidget {
           title: session.isOnShift ? 'You are on shift' : 'Start a shift',
           body: session.isOnShift
               ? 'Open Today and the tools'
-              : 'Clock in and work the floor. One tap from here.',
+              : shift != null
+              ? '${workClock(shift.startTime)} to ${workClock(shift.endTime)}'
+              : time != null
+              ? '${workClock(time.start)} to ${workClock(time.end)}'
+              : schedule.isLoading
+              ? 'Reading your schedule...'
+              : schedule.valueOrNull?.known == true
+              ? 'No shift scheduled for the rest of today'
+              : 'Schedule unavailable',
           tileKey: const ValueKey('work-business-start-shift'),
           onTap: onStartShift,
         ),
-        _Section('Run the business', colors: colors),
+        if (!eat && !stay && !shop && !ride)
+          _Section('Run the business', colors: colors),
         _RowTile(
           colors: colors,
           tone: tone,
           icon: HugeIconsStroke.userMultiple,
           title: 'Team and shifts',
           body: team.isEmpty
-              ? 'Who is on duty and who is next'
+              ? 'Message a teammate or find cover'
               : '${team.length} on duty now',
-          onTap: () => context.push('/worker/team'),
+          onTap: openTeam,
         ),
-        _RowTile(
+        if (!eat && !stay && !shop && !ride) ...[
+          _RowTile(
+            colors: colors,
+            tone: tone,
+            icon: HugeIconsStroke.calendar03,
+            title: 'My shifts',
+            body: 'Your own week',
+            onTap: () => context.push('/worker/shifts'),
+          ),
+          _RowTile(
+            colors: colors,
+            tone: tone,
+            icon: HugeIconsStroke.sun03,
+            title: 'Time off',
+            body: 'Your leave requests',
+            onTap: () => context.push('/worker/time-off'),
+          ),
+          _RowTile(
+            colors: colors,
+            tone: tone,
+            icon: HugeIconsStroke.wallet01,
+            title: 'My pay',
+            body: 'Pay slips and deductions',
+            onTap: () => context.push('/worker/payroll'),
+          ),
+        ],
+        if (access?.hasWorkShortcuts(
+              hideFloor: eat,
+              hideRooms: stay,
+              hideDesk: stay,
+            ) ==
+            true)
+          _Section('Tools', colors: colors),
+        WorkToolsSection(
           colors: colors,
-          tone: tone,
-          icon: HugeIconsStroke.calendar03,
-          title: 'My shifts',
-          body: 'Your own week',
-          onTap: () => context.push('/worker/shifts'),
+          hideFloor: eat,
+          hideRooms: stay,
+          hideDesk: stay,
         ),
-        _RowTile(
-          colors: colors,
-          tone: tone,
-          icon: HugeIconsStroke.sun03,
-          title: 'Time off',
-          body: 'Your leave requests',
-          onTap: () => context.push('/worker/time-off'),
-        ),
-        _RowTile(
-          colors: colors,
-          tone: tone,
-          icon: HugeIconsStroke.wallet01,
-          title: 'My pay',
-          body: 'Payroll and early access',
-          onTap: () => context.push('/worker/payroll'),
-        ),
-        _Section('Tools', colors: colors),
-        WorkToolsSection(colors: colors),
       ],
+    );
+  }
+}
+
+class _ServiceLinks extends ConsumerWidget {
+  const _ServiceLinks({required this.tone, required this.links});
+  final WorkTone tone;
+  final List<(String, IconData, String, String)> links;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = ref.watch(themeProvider).colors;
+    return Material(
+      color: colors.surface,
+      borderRadius: BorderRadius.circular(26),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final link in links)
+            Expanded(
+              child: InkWell(
+                key: ValueKey(link.$4),
+                onTap: () => context.push(link.$3),
+                borderRadius: BorderRadius.circular(24),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 14,
+                    horizontal: 3,
+                  ),
+                  child: Column(
+                    children: [
+                      CircleAvatar(
+                        backgroundColor: tone.seed.withValues(alpha: .14),
+                        foregroundColor: colors.textPrimary,
+                        radius: 23,
+                        child: Icon(link.$2, size: 23),
+                      ),
+                      const SizedBox(height: 7),
+                      Text(
+                        link.$1,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

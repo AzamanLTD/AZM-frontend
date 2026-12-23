@@ -107,7 +107,10 @@ void main() {
       final label = tester.widget<Text>(
         find.byKey(const ValueKey('themes_card_identity_label')),
       );
-      expect(label.data, contains('Blue card'));
+      expect(label.data, contains('Compass Field card'));
+      await p.setCardVariant(BalanceCardVariant.blue);
+      await tester.pumpAndSettle();
+      expect(find.text('Blue card \u00b7 your app accent'), findsOneWidget);
     });
 
     testWidgets('NO independent accent swatch survives', (tester) async {
@@ -159,11 +162,11 @@ void main() {
         find.byKey(const ValueKey('themes_active_summary')),
         findsOneWidget,
       );
-      expect(find.textContaining('Dark · Blue card'), findsOneWidget);
+      expect(find.textContaining('Dark · Compass Field card'), findsOneWidget);
 
       await tapVisible(tester, find.text('Light').first);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Light · Blue card'), findsOneWidget);
+      expect(find.textContaining('Light · Compass Field card'), findsOneWidget);
     });
 
     testWidgets('the context preview is still rendered', (tester) async {

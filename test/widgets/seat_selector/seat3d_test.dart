@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/marketplace/experiences/transit/demo_seat_repository.dart';
+import 'package:azaman/models/marketplace_booking_models.dart'
+    show SeatStatus, SeatTier, SeatType, TransitSeat;
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_flow.dart';
@@ -17,7 +19,8 @@ import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_geometry.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat_stage_geometry.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat_stage_painter.dart';
-import 'package:azaman/widgets/seat_selector/seat_layout_models.dart';
+import 'package:azaman/widgets/seat_selector/seat_layout_models.dart'
+    hide SeatTier;
 
 Seat3dBody _body(
   String key, {
@@ -61,6 +64,28 @@ VehicleLayout _layoutFor(String tripId, {Set<String>? taken}) {
   return vehicleLayoutFromSeats(layoutId: tripId, seats: a.seats);
 }
 
+/// Ten rows of 2+2 as the server sends them: columns 1, 2, 4 and 5, with the
+/// walkway at 3. Row 1 is VIP and 2B is booked.
+VehicleLayout _coach({List<int> cols = const [1, 2, 4, 5]}) =>
+    vehicleLayoutFromSeats(
+      layoutId: 'coach',
+      seats: [
+        for (var r = 1; r <= 10; r++)
+          for (final c in cols)
+            TransitSeat(
+              seatId: '$r${String.fromCharCode(64 + c)}',
+              row: r,
+              col: c,
+              type: SeatType.window,
+              status: r == 2 && c == 2
+                  ? SeatStatus.occupied
+                  : SeatStatus.available,
+              tier: r == 1 ? SeatTier.vip : SeatTier.standard,
+              fareGhs: '120.00',
+            ),
+      ],
+    );
+
 const _colors = RideSeatPickerColors(
   accent: Color(0xFF0A499E),
   onAccent: Colors.white,
@@ -73,6 +98,79 @@ const _colors = RideSeatPickerColors(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('every packaged shell fits its own rotating seat stage', () async {
+    final catalogue = await Seat3dCatalogue.load();
+    expect(
+      catalogue.bodies.map((b) => b.key),
+      containsAll([
+        'sedan_corolla',
+        'van_hiace',
+        'van_h1',
+        'van_sprinter',
+        'mpv_voxy',
+        'van_urvan',
+        'coach_intercity',
+      ]),
+    );
+    for (final b in catalogue.bodies) {
+      expect(b.shell.any((f) => f.glass), isTrue, reason: b.key);
+      expect(b.shell.any((f) => !f.glass), isTrue, reason: b.key);
+      final layout = _layoutFor(
+        b.key == 'sedan_corolla'
+            ? 'demo-trip-4'
+            : b.key == 'mpv_voxy'
+            ? 'demo-trip-7'
+            : 'demo-trip-14',
+      );
+      for (final size in const [Size(320, 220), Size(390, 400)]) {
+        final plan = SeatStagePlan(
+          body: b,
+          seats: placeSeats(layout, b),
+          size: size,
+        );
+        final seats = placeSeats(layout, b);
+        final height = SeatStagePlan.deckHeight(b, seats, size);
+        final deck = SeatStagePlan(
+          body: b,
+          seats: seats,
+          size: Size(size.width, height),
+        );
+        final offset = height - size.height;
+        final tilted = SeatStagePlan(
+          body: b,
+          seats: seats,
+          size: size,
+          planHeight: height,
+          planOffset: offset,
+        );
+        for (final s in seats) {
+          // The first moving frame starts exactly at the scrolled seat.
+          expect(
+            tilted.cellFor(s).center.dy,
+            closeTo(deck.cellFor(s).center.dy - offset, .001),
+          );
+        }
+        for (var i = 0; i < b.frames; i++) {
+          final yaw = i * 360.0 / b.frames;
+          final cam = plan.cameraAt(1, yaw);
+          final finalCamera = tilted.cameraAt(1, yaw);
+          expect(finalCamera.pxPerMetre, cam.pxPerMetre);
+          expect(finalCamera.shiftY, 0);
+          for (final face in b.shell) {
+            for (final (x, y, z) in face.vertices) {
+              final pt = cam.project(x, y, z);
+              if (!(Offset.zero & size).contains(pt)) {
+                fail('Clipped roof on ${b.key} frame $i');
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
   group('which body a vehicle gets', () {
     test('a real model gets its own body', () {
       expect(
@@ -106,7 +204,7 @@ void main() {
     });
 
     test('a real model is never given another vehicle\'s body', () {
-      // A Yutong coach has no body: the top view only.
+      // A Yutong coach has no body: the drawn cabin.
       expect(
         _catalogue.bodyFor(make: 'Yutong', model: 'ZK6', passengerSeats: 14),
         isNull,
@@ -119,7 +217,7 @@ void main() {
       expect(k(7), 'mpv_voxy');
       expect(k(14), 'van_hiace');
       expect(k(19), 'van_sprinter');
-      // Too many seats for any body, or none known: top view only.
+      // Too many seats for any body, or none known: the drawn cabin.
       expect(k(40), isNull);
       expect(k(0), isNull);
       expect(Seat3dCatalogue.empty.bodyFor(passengerSeats: 4), isNull);
@@ -247,6 +345,69 @@ void main() {
         lookOf(seats.firstWhere((s) => s.id == '1C'), const {}),
         Seat3dLook.vip,
       );
+    });
+  });
+
+  group('the drawn cabin of a vehicle with no body', () {
+    test('holds exactly the seats the server sent, in their own places', () {
+      final layout = _coach();
+      final body = drawnCabinFor(layout);
+      expect(body.drawn, isTrue);
+      expect(body.shell, isEmpty);
+      expect(body.doors, isEmpty);
+      final seats = placeSeats(layout, body);
+      final sold = seats.where((s) => s.isBookable).toList();
+      expect(sold, hasLength(40));
+      expect(
+        sold.map((s) => s.id).toSet(),
+        layout.allSeats.map((s) => s.seatId).toSet(),
+      );
+      Seat3dSeat at(String id) => sold.singleWhere((s) => s.id == id);
+      // Rows run back from the nose; columns run left (+y) to right.
+      expect(at('1A').x, greaterThan(at('2A').x));
+      expect(at('1A').x, closeTo(at('1E').x, 1e-9));
+      final ys = [
+        for (final c in ['A', 'B', 'D', 'E']) at('1$c').y,
+      ];
+      expect(ys[0] - ys[1], closeTo(ys[2] - ys[3], 1e-9));
+      // The walkway is a real gap between B and D.
+      expect(ys[1] - ys[2], greaterThan((ys[0] - ys[1]) * 1.4));
+      for (final s in seats) {
+        expect(s.x.abs() + s.sizeX / 2, lessThan(body.outerLength / 2));
+        expect(s.y.abs() + s.sizeY / 2, lessThan(body.outerWidth / 2));
+      }
+    });
+
+    test('every seat is a separate 48 dp target on a 320 dp phone', () {
+      // 2+2 and 3+2, each with its walkway.
+      for (final cols in const [
+        [1, 2, 4, 5],
+        [1, 2, 3, 5, 6],
+      ]) {
+        final layout = _coach(cols: cols);
+        final body = drawnCabinFor(layout);
+        final seats = placeSeats(layout, body);
+        const view = Size(320, 300);
+        final plan = SeatStagePlan(
+          body: body,
+          seats: seats,
+          size: Size(view.width, SeatStagePlan.deckHeight(body, seats, view)),
+        );
+        final cells = [
+          for (final s in seats.where((s) => s.isBookable)) plan.cellFor(s),
+        ];
+        for (var i = 0; i < cells.length; i++) {
+          expect(cells[i].shortestSide, greaterThanOrEqualTo(47.99));
+          expect(cells[i].left, greaterThanOrEqualTo(0));
+          expect(cells[i].right, lessThanOrEqualTo(320));
+          for (var j = i + 1; j < cells.length; j++) {
+            expect(
+              cells[i].deflate(0.5).overlaps(cells[j].deflate(0.5)),
+              isFalse,
+            );
+          }
+        }
+      }
     });
   });
 
@@ -414,7 +575,11 @@ void main() {
         for (final s in seats.where((s) => s.isBookable)) {
           final r = plan.cellFor(s);
           expect(r.width, greaterThanOrEqualTo(47.99), reason: '$trip ${s.id}');
-          expect(r.height, greaterThanOrEqualTo(47.99), reason: '$trip ${s.id}');
+          expect(
+            r.height,
+            greaterThanOrEqualTo(47.99),
+            reason: '$trip ${s.id}',
+          );
           expect(r.center.dx, inInclusiveRange(0, size.width));
           expect(r.center.dy, inInclusiveRange(0, size.height));
         }
@@ -463,7 +628,6 @@ void main() {
                 colors: _colors,
                 onConfirmedChanged: confirmed.add,
                 priceFor: (id) => id == '1C' ? '—' : 'GH₵ 120.00',
-                topView: const Center(child: Text('top-view-stand-in')),
               ),
             ),
           ),
@@ -478,6 +642,33 @@ void main() {
         await tester.pump(const Duration(milliseconds: 200));
       }
     }
+
+    testWidgets(
+      'A tall deck scrolls to the rear and restores the row after 3D',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(390, 350));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final result = await pump(
+          tester,
+          tripId: 'demo-trip-14',
+          body: _catalogue.bodies[2],
+        );
+        final scroll = find.byKey(const ValueKey('seat-deck-scroll'));
+        final seat = find.byKey(const ValueKey('seat-pick-4B'));
+        expect(tester.getSize(seat).height, greaterThanOrEqualTo(58));
+        expect(seat.hitTestable(), findsNothing);
+        await tester.drag(scroll, const Offset(0, -410));
+        await settle(tester);
+        final y = tester.getCenter(seat).dy;
+        await tester.tap(seat);
+        await settle(tester);
+        expect(result.controller.selectedSeats, {'4B'});
+        expect(scroll, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('seat-change')));
+        await settle(tester);
+        expect(tester.getCenter(seat).dy, closeTo(y, 1));
+      },
+    );
 
     testWidgets('opens on the plan: seats to tap, a legend, no 3D toggle', (
       tester,
@@ -500,7 +691,7 @@ void main() {
       expect(r.controller.selectedSeats, {'2A'});
       expect(r.confirmed, [true]);
       await settle(tester);
-      expect(find.text('Your seat is 2A'), findsOneWidget);
+      expect(find.text('Selected seat 2A'), findsOneWidget);
       expect(find.byKey(const ValueKey('seat-change')), findsOneWidget);
       expect(find.byKey(const ValueKey('seat-add')), findsOneWidget);
       // The pick targets are gone: 3D is for confirming, not choosing.
@@ -606,7 +797,7 @@ void main() {
       await tester.tap(find.bySemanticsLabel(RegExp(r'^Seat 2A,')));
       await tester.pump();
       await settle(tester);
-      expect(find.text('Your seat is 2A'), findsOneWidget);
+      expect(find.text('Selected seat 2A'), findsOneWidget);
       handle.dispose();
     });
 
@@ -629,25 +820,133 @@ void main() {
       }
     });
 
-    testWidgets('no body: the classic top view alone, nothing else', (
-      tester,
-    ) async {
+    Future<SeatSelectorController> pumpDrawn(
+      WidgetTester tester,
+      VehicleLayout layout, {
+      List<bool>? confirmed,
+      List<Set<String>>? changes,
+      Size size = const Size(320, 420),
+    }) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final controller = SeatSelectorController();
       addTearDown(controller.dispose);
       await tester.pumpWidget(
         MaterialApp(
-          home: RideSeatFlow(
-            body: null,
-            layout: _layoutFor('demo-trip-7'),
-            controller: controller,
-            colors: _colors,
-            priceFor: (_) => '—',
-            topView: const Text('top-view-stand-in'),
+          home: Scaffold(
+            body: RideSeatFlow(
+              body: null,
+              layout: layout,
+              controller: controller,
+              colors: _colors,
+              frameLoader: (_) => fail('a drawn cabin has no frames to load'),
+              onConfirmedChanged: confirmed?.add,
+              onSelectionChanged: changes?.add,
+              priceFor: (_) => 'GH\u20b5\u00a0120.00',
+            ),
           ),
         ),
       );
-      expect(find.text('top-view-stand-in'), findsOneWidget);
+      await tester.pump();
+      return controller;
+    }
+
+    SeatStagePainter painterOf(WidgetTester tester) =>
+        tester
+                .widget<CustomPaint>(
+                  find.byKey(const ValueKey('seat-stage-paint')),
+                )
+                .painter!
+            as SeatStagePainter;
+
+    testWidgets('no body: the modern plan, confirmed by the selection, no 3D', (
+      tester,
+    ) async {
+      final confirmed = <bool>[];
+      final changes = <Set<String>>[];
+      final controller = await pumpDrawn(
+        tester,
+        _coach(),
+        confirmed: confirmed,
+        changes: changes,
+      );
+      expect(find.byKey(const ValueKey('seat3d-surface')), findsOneWidget);
+      expect(find.byType(BusSeatSelector), findsNothing);
+      expect(find.byKey(const ValueKey('seat-legend')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('seat-pick-1A')));
+      await settle(tester);
+      expect(find.text('Selected seat 1A'), findsOneWidget);
+      // The plan stays: another seat can be added, and one let go, in place.
+      await tester.tap(find.byKey(const ValueKey('seat-pick-1B')));
+      await settle(tester);
+      expect(controller.selectedSeats, {'1A', '1B'});
+      final painter = painterOf(tester);
+      expect(painter.body.drawn, isTrue);
+      expect(painter.frame, isNull);
+      expect(painter.morph.value, 0);
+      expect(find.text('Drag to turn the vehicle'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('seat-pick-1A')));
+      await settle(tester);
+      await tester.tap(find.byKey(const ValueKey('seat-pick-1B')));
+      await settle(tester);
+      expect(controller.selectedSeats, isEmpty);
+      expect(confirmed, [true, false]);
+      expect(changes, [
+        {'1A'},
+        {'1A', '1B'},
+        {'1B'},
+        <String>{},
+      ]);
+      expect(find.text('Tap a seat'), findsOneWidget);
+    });
+
+    testWidgets('a drawn cabin keeps the chosen seat in view as room shrinks', (
+      tester,
+    ) async {
+      await pumpDrawn(tester, _coach());
+      final seat = find.byKey(const ValueKey('seat-pick-3E'));
+      await tester.ensureVisible(seat);
+      await tester.pump();
+      await tester.tap(seat);
+      await settle(tester);
+      await tester.binding.setSurfaceSize(const Size(320, 180));
+      await settle(tester);
+      final view = tester.getRect(
+        find.byKey(const ValueKey('seat-deck-scroll')),
+      );
+      final rect = tester.getRect(seat);
+      expect(rect.top, greaterThanOrEqualTo(view.top));
+      expect(rect.bottom, lessThanOrEqualTo(view.bottom));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a drawn cabin announces tier, state, price and the crew', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pumpDrawn(tester, _coach());
+      expect(
+        find.bySemanticsLabel('Seat 1A, VIP, Available, GH\u20b5 120.00'),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('Seat 2B, Occupied'), findsOneWidget);
+      expect(find.bySemanticsLabel('Driver'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^Mate, crew seat')), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('a trip with no seats says so instead of drawing some', (
+      tester,
+    ) async {
+      await pumpDrawn(
+        tester,
+        vehicleLayoutFromSeats(layoutId: 'none', seats: const []),
+      );
+      expect(find.byKey(const ValueKey('seat-map-missing')), findsOneWidget);
       expect(find.byKey(const ValueKey('seat3d-surface')), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('Still cuts straight to 3D and does not turn', (tester) async {
@@ -655,7 +954,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('seat-pick-2A')));
       await tester.pump();
       await tester.pump();
-      expect(find.text('Your seat is 2A'), findsOneWidget);
+      expect(find.text('Selected seat 2A'), findsOneWidget);
       expect(find.text('Drag to turn the vehicle'), findsNothing);
       double yaw() => tester
           .widgetList<CustomPaint>(
@@ -766,7 +1065,7 @@ void main() {
     });
   });
 
-  test('BusSeatSelector is still exported for the top view', () {
+  test('BusSeatSelector is still exported for the other seat maps', () {
     expect(BusSeatSelector, isNotNull);
   });
 }

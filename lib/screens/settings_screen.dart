@@ -743,13 +743,6 @@ class _LowerSection extends ConsumerWidget {
               ),
               _ToggleRow(
                 tone: tone,
-                icon: HugeIconsStroke.exchange01,
-                title: 'Trade Alerts',
-                value: settings.tradeAlerts,
-                onChanged: settings.setTradeAlerts,
-              ),
-              _ToggleRow(
-                tone: tone,
                 icon: HugeIconsStroke.bubbleChat,
                 title: 'Chat Messages',
                 value: settings.chatNotifications,
@@ -910,7 +903,7 @@ class _LowerSection extends ConsumerWidget {
                     fit: BoxFit.contain,
                   ),
                   children: const [
-                    Text('The premier P2P crypto remittance engine.'),
+                    Text('Your money, your people and your marketplace in one app.'),
                   ],
                 ),
               ),

@@ -2,9 +2,8 @@
 // FRONT DESK — the hotel's day on a receptionist's phone, in the work hub.
 //
 //   • Arriving: check a guest in by scanning their code (the check-in
-//     scanner), or by looking at their photo ID and typing their AZM-ID. A
-//     stay paid in the app keeps its payment held until the guest confirms
-//     it was them.
+//     scanner), or by looking at their photo ID and typing their AZM-ID.
+//     A booking still pending is confirmed first (stay_confirm.dart).
 //   • Leaving: check out. An open room bill stops it; the server says so.
 //   • In the hotel: move a guest to another room, or report a problem with
 //     the room.
@@ -19,12 +18,25 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/screens/worker/hotel/hotel_work_pieces.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/work/stay/stay_confirm.dart';
+import 'package:azaman/work/work_ui.dart';
+
+String arrivalRoomLabel(String? status) => switch (status) {
+  'AVAILABLE' => 'Ready',
+  'OCCUPIED' => 'Occupied',
+  'DIRTY' => 'Needs cleaning',
+  'CLEANING' => 'Cleaning',
+  'MAINTENANCE' => 'Maintenance',
+  'RESERVED' => 'Reserved',
+  _ => '\u2014',
+};
 
 const _scanner = '/marketplace/business/checkin';
 
@@ -45,6 +57,66 @@ const _months = [
 
 String _date(DateTime? d) =>
     d == null ? '' : '${d.day} ${_months[d.month - 1]}';
+
+Future<void> openStayCheckIn(
+  BuildContext context,
+  FrontDeskStay stay,
+  VoidCallback reload, {
+  Color? accent,
+}) async {
+  final scope = ProviderScope.containerOf(context, listen: false);
+  final how = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    shape: const ContinuousRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
+    ),
+    builder: (ctx) => UncontrolledProviderScope(
+      container: scope,
+      child: stayActionSheet(ctx, accent, _CheckInSheet(stay: stay)),
+    ),
+  );
+  if (!context.mounted) return;
+  if (how == 'scan') {
+    await context.push(_scanner);
+    if (context.mounted) reload();
+  } else if (how != null) {
+    showStaffNote(context, how, aboveWorkNav: accent != null);
+    reload();
+  }
+}
+
+/// The rights the server accepts for confirming a booking.
+const _confirmRights = ['reservations.manage', 'hotel.front_desk.manage'];
+
+/// Whether [service] was replaced for this desk alone, as when an owner opens
+/// their own hotel instead of the workplace selected in Work.
+bool _boundToDesk(BuildContext context, ProviderBase<Object?> service) {
+  final here = ProviderScope.containerOf(context, listen: false);
+  final app = ProviderScope.containerOf(
+    Navigator.of(context, rootNavigator: true).context,
+    listen: false,
+  );
+  return !identical(here.read(service), app.read(service));
+}
+
+/// Whether bookings can be confirmed from this desk. The confirmation must go
+/// to the hotel whose guests are listed, so a desk opened for a named business
+/// offers it only when the confirmation is bound there too. Otherwise the call
+/// would name the workplace selected in Work.
+bool _canConfirmStays(BuildContext context, WidgetRef ref) {
+  final id = ref.watch(hotelStaffServiceProvider).workplaceId;
+  if (id != ref.watch(stayConfirmServiceProvider).workplaceId) return false;
+  if (_boundToDesk(context, hotelStaffServiceProvider)) {
+    if (id == null || id.isEmpty) return false;
+    return _boundToDesk(context, stayConfirmServiceProvider);
+  }
+  // Unknown while the rights load or when they did not: nothing is offered.
+  final access = ref.watch(staffAccessProvider).asData?.value;
+  return access != null &&
+      (id == null || access.business.id == id) &&
+      access.canAny(_confirmRights);
+}
 
 class FrontDeskScreen extends ConsumerStatefulWidget {
   const FrontDeskScreen({super.key, this.today});
@@ -77,7 +149,14 @@ class _FrontDeskScreenState extends ConsumerState<FrontDeskScreen> {
       title: 'Front desk',
       titleKey: const ValueKey('front-desk-title'),
       scrollKey: const ValueKey('front-desk-scroll'),
-      onRefresh: () async => ref.refresh(frontDeskDayProvider(_day).future),
+      onRefresh: () async {
+        // Rights that did not load would keep Confirm booking hidden.
+        if (ref.exists(staffAccessProvider) &&
+            ref.read(staffAccessProvider).hasError) {
+          ref.invalidate(staffAccessProvider);
+        }
+        final _ = await ref.refresh(frontDeskDayProvider(_day).future);
+      },
       upper: (context, tone) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
         child: Column(
@@ -245,24 +324,18 @@ class _StayCardState extends ConsumerState<_StayCard> {
 
   void _reload() => ref.invalidate(frontDeskDayProvider(widget.day));
 
-  Future<void> _checkIn() async {
-    final how = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      shape: const ContinuousRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
-      ),
-      builder: (_) => _CheckInSheet(stay: widget.stay),
-    );
-    if (!mounted) return;
-    if (how == 'scan') {
-      await context.push(_scanner);
-      if (mounted) _reload();
-    } else if (how != null) {
-      showStaffNote(context, how);
-      _reload();
-    }
-  }
+  Future<void> _checkIn() => openStayCheckIn(context, widget.stay, _reload);
+
+  Future<void> _confirm() => openStayConfirm(
+    context,
+    widget.stay,
+    _reload,
+    tone: WorkTone.of(
+      _boundToDesk(context, hotelStaffServiceProvider)
+          ? null
+          : ref.read(currentWorkplaceProvider),
+    ),
+  );
 
   Future<void> _checkOut() async {
     final s = widget.stay;
@@ -310,13 +383,17 @@ class _StayCardState extends ConsumerState<_StayCard> {
   }
 
   Future<void> _move() async {
+    final scope = ProviderScope.containerOf(context, listen: false);
     final moved = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       shape: const ContinuousRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(48)),
       ),
-      builder: (_) => _MoveSheet(stay: widget.stay),
+      builder: (_) => UncontrolledProviderScope(
+        container: scope,
+        child: _MoveSheet(stay: widget.stay),
+      ),
     );
     if (moved != null && mounted) {
       showStaffNote(context, '${widget.stay.guest} is now in room $moved.');
@@ -331,8 +408,14 @@ class _StayCardState extends ConsumerState<_StayCard> {
     final c = tone.lower;
     final confirmed = s.status == 'CONFIRMED';
     final inHouse = s.status == 'CHECKED_IN';
+    final canConfirm =
+        widget.kind == _Kind.arriving &&
+        stayNeedsConfirming(s) &&
+        _canConfirmStays(context, ref);
     final lines = <String>[
       s.roomLabel,
+      if (widget.kind == _Kind.arriving && s.room != null)
+        arrivalRoomLabel(s.room?.status),
       if (s.partySize != null && s.partySize! > 1) '${s.partySize} guests',
       if (s.start != null && s.end != null)
         '${_date(s.start)} – ${_date(s.end)}',
@@ -370,7 +453,17 @@ class _StayCardState extends ConsumerState<_StayCard> {
               spacing: AzSpace.sm,
               runSpacing: AzSpace.sm,
               children: [
-                if (widget.kind == _Kind.arriving && confirmed)
+                if (canConfirm)
+                  StaffPill(
+                    key: ValueKey('stay-confirm-${s.id}'),
+                    label: 'Confirm booking',
+                    tone: tone,
+                    strong: true,
+                    onTap: _confirm,
+                  ),
+                if (widget.kind == _Kind.arriving &&
+                    confirmed &&
+                    (s.room?.status == null || s.room?.status == "AVAILABLE"))
                   StaffPill(
                     key: ValueKey('stay-checkin-${s.id}'),
                     label: 'Check in',
@@ -444,7 +537,7 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
       if (!mounted) return;
       Navigator.of(context).pop(
         held
-            ? '${widget.stay.guest} is checked in. They are asked to confirm it was them before the payment comes to the hotel.'
+            ? '${widget.stay.guest} is checked in. They are asked to confirm it was them.'
             : '${widget.stay.guest} is checked in.',
       );
     } catch (e) {
@@ -462,7 +555,7 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
     final scheme = Theme.of(context).colorScheme;
     final s = widget.stay;
     final ready = _looked && _id.text.trim().isNotEmpty && !_busy;
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         AzSpace.lg,
         AzSpace.lg,
@@ -483,6 +576,10 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
           FilledButton.icon(
             key: const Key('checkin-scan'),
             style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 52),
+              visualDensity: VisualDensity.standard,
+              backgroundColor: scheme.primary,
+              foregroundColor: scheme.onPrimary,
               shape: ContinuousRectangleBorder(
                 borderRadius: BorderRadius.circular(28),
               ),
@@ -532,6 +629,9 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
           OutlinedButton(
             key: const Key('checkin-by-id'),
             style: OutlinedButton.styleFrom(
+              minimumSize: const Size(48, 52),
+              visualDensity: VisualDensity.standard,
+              foregroundColor: scheme.primary,
               shape: ContinuousRectangleBorder(
                 borderRadius: BorderRadius.circular(28),
               ),

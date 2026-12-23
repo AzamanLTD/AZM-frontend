@@ -1,3 +1,4 @@
+import 'package:azaman/services/workplace_headers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
@@ -24,29 +25,40 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
   // the backend replays the committed outcome (or executes it once if the
   // first attempt never committed) instead of minting a second payout. A new
   // key is minted when the amount changes or after a confirmed success.
-  String? _idempotencyKey;
-  double? _keyAmount;
+  // Keep an unanswered request with its workplace if the worker switches
+  // jobs and comes back. The amount field itself is always cleared.
+  final _pending = <String?, ({double amount, String key})>{};
 
   Future<void> _requestEwa() async {
-    final amount = double.tryParse(_amountController.text);
-    if (amount == null || amount <= 0) return;
-    if (_idempotencyKey == null || _keyAmount != amount) {
-      _idempotencyKey = IdempotencyKey.generate();
-      _keyAmount = amount;
+    final job = ref.read(activeWorkplaceProvider);
+    final summary = ref.read(myEwaProvider).asData?.value;
+    if (_submitting ||
+        summary?['currency'] != 'GHS' ||
+        summary?['ewaEligible'] != true) {
+      return;
     }
+    final amount = double.tryParse(_amountController.text);
+    if (amount == null || !amount.isFinite || amount <= 0) return;
+    final previous = _pending[job];
+    final key = previous != null && previous.amount == amount
+        ? previous.key
+        : IdempotencyKey.generate();
+    _pending[job] = (amount: amount, key: key);
     setState(() => _submitting = true);
     try {
       final client = ref.read(apiClientProvider);
       final res = await client.post('/business-os/employees/my-ewa-request', {
         'amount': amount,
-        'clientRequestId': _idempotencyKey,
-      });
-      if (res.statusCode == 200) {
-        ref.refresh(myEwaProvider);
-        ref.refresh(workerDashboardProvider);
+        'clientRequestId': key,
+      }, headers: workplaceHeaders(job));
+      final confirmed =
+          res.statusCode == 200 && jsonDecode(res.body)['success'] == true;
+      if (confirmed) _pending.remove(job);
+      if (!mounted || ref.read(activeWorkplaceProvider) != job) return;
+      if (confirmed) {
+        ref.invalidate(myEwaProvider);
+        ref.invalidate(workerDashboardProvider);
         _amountController.clear();
-        _idempotencyKey = null;
-        _keyAmount = null;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -67,10 +79,12 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
         }
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && ref.read(activeWorkplaceProvider) == job) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Request failed'),
+            content: Text(
+              'Withdrawal unconfirmed. Check your history before retrying.',
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -81,7 +95,18 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
   }
 
   @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    ref.listen(activeWorkplaceProvider, (old, next) {
+      if (old != next) {
+        _amountController.clear();
+      }
+    });
     final colors = ref.watch(themeProvider).colors;
     final ewaAsync = ref.watch(myEwaProvider);
 
@@ -99,12 +124,20 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
         loading: () =>
             Center(child: CircularProgressIndicator(color: colors.accent)),
         error: (_, __) => Center(
-          child: Text(
-            'Unable to load',
-            style: TextStyle(color: colors.textSecondary),
+          child: TextButton(
+            onPressed: () => ref.invalidate(myEwaProvider),
+            child: const Text('Could not load earnings. Try again'),
           ),
         ),
         data: (ewa) {
+          if (ewa['currency'] != 'GHS' ||
+              [
+                ewa['ewaAvailable'],
+                ewa['accruedWages'],
+                ewa['withdrawnEarly'],
+              ].any((v) => v is! num || !v.isFinite)) {
+            return const Center(child: Text('Cedi earnings unavailable'));
+          }
           final available = (ewa['ewaAvailable'] as num?)?.toDouble() ?? 0;
           final accrued = (ewa['accruedWages'] as num?)?.toDouble() ?? 0;
           final withdrawn = (ewa['withdrawnEarly'] as num?)?.toDouble() ?? 0;
@@ -206,7 +239,7 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              if (available > 0) ...[
+              if (available > 0 && ewa['ewaEligible'] == true) ...[
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
@@ -302,7 +335,13 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                 const SizedBox(height: 12),
                 ...history.map((h) {
                   final entry = h as Map<String, dynamic>;
-                  final amount = (entry['amount'] as num?)?.toDouble() ?? 0;
+                  final amount = double.tryParse(
+                    (entry['amountGhs'] ??
+                            (entry['currency'] == 'GHS'
+                                ? entry['amount']
+                                : null))
+                        .toString(),
+                  );
                   return Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(12),
@@ -330,7 +369,9 @@ class _WorkerEwaScreenState extends ConsumerState<WorkerEwaScreen> {
                           ),
                         ),
                         Text(
-                          'GH₵ ${amount.abs().toStringAsFixed(2)}',
+                          amount == null
+                              ? '\u2014'
+                              : 'GH₵ ${amount.abs().toStringAsFixed(2)}',
                           style: TextStyle(
                             color: colors.accentSecondary,
                             fontSize: 14,

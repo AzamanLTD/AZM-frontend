@@ -41,11 +41,15 @@ http.Response _json(int status, Map<String, dynamic> body) => http.Response(
 BusinessProfile _biz(
   int n, {
   String category = 'FOOD_BEVERAGE',
+  String? accent,
   double rating = 0,
   int reviews = 0,
   Map<String, dynamic>? hours,
   bool? featured,
+  BusinessStoryState? story,
 }) => BusinessProfile(
+  storyState: story,
+  brandAccentColor: accent,
   featured: featured,
   id: 'bp-$n',
   bizId: 'BIZ-$n',
@@ -497,6 +501,59 @@ void main() {
       );
     });
 
+    _testCard(
+      'a portrait with a live story opens that story instead of the shop',
+      (tester) async {
+        String? opened;
+        await _pumpWidget(
+          tester,
+          SizedBox(
+            width: 320,
+            height: 360,
+            child: BusinessGridCard(
+              business: _biz(
+                1,
+                story: const BusinessStoryState(hasActiveStory: true),
+              ),
+              shopBuilder: _shop,
+              onStory: (id) => opened = id,
+            ),
+          ),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('business-grid-logo-BIZ-1')),
+        );
+        await tester.pump();
+        expect(opened, 'BIZ-1');
+        expect(find.text('shop-BIZ-1'), findsNothing);
+      },
+    );
+
+    _testCard('uses saved paint and readable ink for missing logos', (
+      tester,
+    ) async {
+      await _pumpWidget(
+        tester,
+        SizedBox(
+          width: 170,
+          height: 320,
+          child: BusinessGridCard(
+            business: _biz(1, accent: '#ffcc00'),
+            shopBuilder: _shop,
+          ),
+        ),
+      );
+      final logo = find.byKey(const ValueKey('business-grid-logo-BIZ-1'));
+      final box = tester.widget<Container>(logo).decoration! as BoxDecoration;
+      expect((box.border! as Border).top.color, const Color(0xffffcc00));
+      expect(
+        tester
+            .widget<Text>(find.descendant(of: logo, matching: find.text('B1')))
+            .style!
+            .color,
+        Colors.black,
+      );
+    });
     _testCard('squircle logo with no glow or shadow', (tester) async {
       await _pumpWidget(
         tester,
@@ -527,6 +584,11 @@ void main() {
         lessThanOrEqualTo(BusinessGridCard.logoSize + 3),
         reason: 'the logo is not wrapped in a thick page-coloured band',
       );
+      final cover = tester.getRect(
+        find.byWidgetPredicate((w) => w is Hero && w.tag == 'biz-cover-bp-1'),
+      );
+      expect(rect.left - cover.left, closeTo(1, .5));
+      expect(rect.top - cover.top, closeTo(1, .5));
       expect(d.borderRadius, isNotNull);
       expect(
         find.descendant(

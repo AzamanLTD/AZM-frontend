@@ -21,6 +21,7 @@ import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/onboarding_conversation/conversation_action_bar.dart';
+import 'package:azaman/theme/print_field.dart';
 import 'package:azaman/onboarding_conversation/conversation_animation.dart';
 import 'package:azaman/onboarding_conversation/conversation_controller.dart';
 import 'package:azaman/onboarding_conversation/conversation_copy.dart';
@@ -243,8 +244,7 @@ class _ConversationOnboardingScreenState
     // empty while it is still short (the name and sign-in questions); later
     // the thread needs the room. Decided from the full height, not the
     // keyboard's, so the mark never jumps when the keyboard opens.
-    final tall =
-        mq.size.height > 720 && s.step.index <= ConvStep.signIn.index;
+    final tall = mq.size.height > 720 && s.step.index <= ConvStep.signIn.index;
 
     final mood = switch (s.handlePhase) {
       HandleCheckPhase.free => 1,
@@ -341,26 +341,28 @@ class _ConversationOnboardingScreenState
                     ),
                   ),
                 ),
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        // Finishes the lines still arriving. Never touches
-                        // focus, so the keyboard stays where it is.
-                        onTap: _skip.finishAll,
-                        child: ConvThread(
-                          state: s,
-                          colors: colors,
-                          tier: tier,
-                          skip: _skip,
-                          choices: _choices(context, s, colors, tier),
-                          onEdit: _ctrl.editAnswer,
+                child: PrintField(
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          // Finishes the lines still arriving. Never touches
+                          // focus, so the keyboard stays where it is.
+                          onTap: _skip.finishAll,
+                          child: ConvThread(
+                            state: s,
+                            colors: colors,
+                            tier: tier,
+                            skip: _skip,
+                            choices: _choices(context, s, colors, tier),
+                            onEdit: _ctrl.editAnswer,
+                          ),
                         ),
                       ),
-                    ),
-                    _bar(context, s, colors, tier, anim),
-                  ],
+                      _bar(context, s, colors, tier, anim),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -803,7 +805,10 @@ class _ConversationOnboardingScreenState
         actions = [
           BarAction(
             id: 'allow',
-            label: 'Allow',
+            // Contacts opens a picker, so the button says so.
+            label: s.step == ConvStep.permContacts
+                ? ConversationCopy.chooseContact
+                : 'Allow',
             primary: true,
             busy: s.busy,
             onPressed: s.busy

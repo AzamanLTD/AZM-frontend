@@ -1,0 +1,252 @@
+// The composer's sticker button: a 48 dp target inside the field, offered only
+// where the chat takes stickers, sending exactly the sticker that was chosen.
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/providers/premium_chat_provider.dart';
+import 'package:azaman/screens/friends/friend_chat_screen.dart';
+import 'package:azaman/screens/group_chat/group_chat_screen.dart';
+import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/widgets/premium_chat_input.dart';
+import 'package:azaman/widgets/sticker_sheet.dart';
+
+final _button = find.byKey(const ValueKey('chat_composer_sticker'));
+
+Widget _composer({
+  void Function(String)? onSendSticker,
+  ChatMessage? replyTo,
+  double width = 390,
+}) => ProviderScope(
+  child: MaterialApp(
+    home: Scaffold(
+      body: Align(
+        alignment: Alignment.bottomCenter,
+        child: SizedBox(
+          width: width,
+          child: PremiumChatInput(
+            replyTo: replyTo,
+            onSendText: (_) {},
+            onSendSticker: onSendSticker,
+            onSendMedia:
+                ({
+                  required mediaUrl,
+                  required mediaType,
+                  required messageType,
+                  mimeType,
+                  size,
+                  duration,
+                  waveformPeaks,
+                  linkPreview,
+                  caption,
+                }) {},
+            onTypingChanged: (_) {},
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
+class _FixedAuth extends AuthProvider {
+  @override
+  User? get user => User(
+    id: '7',
+    username: 'me',
+    email: 'me@example.com',
+    token: 'tok',
+    role: 'USER',
+    availableBalance: 0,
+  );
+  @override
+  Future<void> fetchUserDetails() async {}
+}
+
+/// Records what the screen asks to send; nothing leaves the test.
+class _RecordingChat extends PremiumChatNotifier {
+  _RecordingChat(super.ref, super.params, this.sent);
+  final List<String> sent;
+
+  @override
+  Future<void> loadMessages({bool loadMore = false}) async {
+    if (loadMore) return;
+    state = state.copyWith(
+      messages: const [],
+      isLoading: false,
+      hasMore: false,
+    );
+  }
+
+  @override
+  bool sendSticker(
+    String assetPath, {
+    String? replyToId,
+    String? replyToText,
+    String? replyToSenderName,
+  }) {
+    sent.add(assetPath);
+    return true;
+  }
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+          (call) async => null,
+        );
+    SocketService.instance.rawSocketForTesting = null;
+  });
+
+  testWidgets('a chat that takes no stickers shows no button', (tester) async {
+    await tester.pumpWidget(_composer());
+    await _settle(tester);
+    expect(_button, findsNothing);
+    expect(find.byTooltip('Stickers'), findsNothing);
+  });
+
+  for (final width in [320.0, 390.0]) {
+    testWidgets('at $width the button is a full 48 dp target in the field', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_composer(onSendSticker: (_) {}, width: width));
+      await _settle(tester);
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(_button), const Size(48, 48));
+      expect(find.byTooltip('Stickers').hitTestable(), findsOneWidget);
+
+      final field = tester.getRect(
+        find.byKey(const ValueKey('chat_composer_field')),
+      );
+      final button = tester.getRect(_button);
+      expect(field.height, 48);
+      expect(button.left, greaterThan(field.left));
+      expect(button.right, lessThanOrEqualTo(field.right));
+      expect(
+        button.overlaps(
+          tester.getRect(find.byKey(const ValueKey('chat_composer_mic'))),
+        ),
+        isFalse,
+      );
+    });
+  }
+
+  testWidgets('choosing a sticker sends that one, once; closing sends none', (
+    tester,
+  ) async {
+    final sent = <String>[];
+    await tester.pumpWidget(_composer(onSendSticker: sent.add));
+    await _settle(tester);
+
+    await tester.tap(_button);
+    await _settle(tester);
+    expect(find.byType(StickerSheet), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await _settle(tester);
+    expect(find.byType(StickerSheet), findsNothing);
+    expect(sent, isEmpty);
+
+    await tester.tap(_button);
+    await _settle(tester);
+    await tester.tap(find.byTooltip('Send Hello sticker'));
+    await _settle(tester);
+    expect(find.byType(StickerSheet), findsNothing);
+    expect(sent, ['assets/stickers/static/wave.png']);
+  });
+
+  testWidgets('sending a sticker leaves a draft alone', (tester) async {
+    final sent = <String>[];
+    await tester.pumpWidget(_composer(onSendSticker: sent.add));
+    await tester.enterText(find.byType(TextField), 'Half a thought');
+    await _settle(tester);
+    await tester.tap(_button);
+    await _settle(tester);
+    await tester.tap(find.byTooltip('Send Fire sticker'));
+    await _settle(tester);
+    expect(sent, ['assets/stickers/static/fire.png']);
+    expect(find.text('Half a thought'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('a reply to a sticker names it', (tester) async {
+    await tester.pumpWidget(
+      _composer(
+        replyTo: ChatMessage(
+          id: 's1',
+          localId: 's1',
+          senderId: '2',
+          senderUsername: 'ama',
+          isMe: false,
+          text: '',
+          kind: MessageKind.sticker,
+          timestamp: DateTime(2025, 12, 20),
+          stickerAssetPath: 'assets/stickers/static/wave.png',
+        ),
+      ),
+    );
+    await _settle(tester);
+    expect(find.text('Sticker'), findsOneWidget);
+  });
+
+  for (final (name, screen) in <(String, Widget)>[
+    (
+      'friend',
+      const FriendChatScreen(
+        friendshipId: 'fs-1',
+        friendUsername: 'ama',
+        friendId: 2,
+      ),
+    ),
+    ('group', const GroupChatScreen(groupId: 'g-1')),
+  ]) {
+    testWidgets('the $name chat offers stickers and sends the chosen one', (
+      tester,
+    ) async {
+      final sent = <String>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith((ref) => _FixedAuth()),
+            premiumChatProvider.overrideWith(
+              (ref, p) => _RecordingChat(ref, p, sent),
+            ),
+            groupDetailProvider.overrideWith(
+              (ref, id) async => GroupSummary(
+                id: id,
+                name: 'Market Mamas',
+                status: 'ACTIVE',
+                members: const [],
+                updatedAt: DateTime(2025, 12, 1),
+              ),
+            ),
+            susuInitiationStatusProvider.overrideWith((ref, id) async => null),
+          ],
+          child: MaterialApp(home: screen),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(_button);
+      await _settle(tester);
+      await tester.tap(find.byTooltip('Send Laughing sticker'));
+      await _settle(tester);
+      expect(sent, ['assets/stickers/static/laugh.png']);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 8));
+    });
+  }
+}

@@ -13,13 +13,13 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
+import 'package:azaman/router/pending_deep_link.dart';
+import 'package:azaman/widgets/chat_product_preview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_media_service.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 
 // ── URL Detection ───────────────────────────────────────────────────────────
@@ -33,7 +33,11 @@ final _urlRegex = RegExp(
 /// Extract the first URL from a text string, or null if none found.
 String? extractUrl(String text) {
   final match = _urlRegex.firstMatch(text);
-  return match?.group(0);
+  final url = match?.group(0);
+  if (url == null) return null;
+  final trimmed = url.replaceFirst(RegExp(r'[.,!?;:)]+$'), '');
+  final parsed = Uri.tryParse(trimmed);
+  return parsed != null && marketplaceLocation(parsed) != null ? trimmed : url;
 }
 
 // ── In-Memory Cache ──────────────────────────────────────────────────────────
@@ -60,7 +64,38 @@ class _InlineLinkPreviewState extends ConsumerState<InlineLinkPreview> {
   @override
   void initState() {
     super.initState();
+    _reset();
+  }
+
+  @override
+  void didUpdateWidget(covariant InlineLinkPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) _reset();
+  }
+
+  void _reset() {
+    _preview = null;
+    _loading = true;
     _url = extractUrl(widget.text);
+    final uri = Uri.tryParse(_url ?? '');
+    final listing = uri == null ? null : marketplaceLocation(uri);
+    if (listing != null) {
+      final target = Uri.parse(listing);
+      final label = target.pathSegments.first == 'ride'
+          ? 'departure'
+          : target.queryParameters.containsKey('room')
+          ? 'room'
+          : target.queryParameters.containsKey('product')
+          ? 'item'
+          : 'store';
+      _preview = LinkPreview(
+        url: _url!,
+        siteName: 'Azaman',
+        title: 'Preview $label',
+      );
+      _loading = false;
+      return;
+    }
     if (_url != null) {
       _fetchPreview();
     } else {
@@ -69,7 +104,8 @@ class _InlineLinkPreviewState extends ConsumerState<InlineLinkPreview> {
   }
 
   Future<void> _fetchPreview() async {
-    if (_url == null) return;
+    final url = _url;
+    if (url == null) return;
 
     // Check cache first
     if (_previewCache.containsKey(_url)) {
@@ -84,7 +120,8 @@ class _InlineLinkPreviewState extends ConsumerState<InlineLinkPreview> {
 
     try {
       final apiClient = ApiClient();
-      final res = await apiClient.post('/chat/link-preview', {'url': _url});
+      final res = await apiClient.post('/chat/link-preview', {'url': url});
+      if (!mounted || _url != url) return;
       if (res.statusCode == 200) {
         final body = jsonDecode(res.body);
         final previewData = body['preview'];
@@ -104,6 +141,7 @@ class _InlineLinkPreviewState extends ConsumerState<InlineLinkPreview> {
       _previewCache[_url!] = null;
       if (mounted) setState(() => _loading = false);
     } catch (_) {
+      if (!mounted || _url != url) return;
       _previewCache[_url!] = null;
       if (mounted) setState(() => _loading = false);
     }
@@ -119,7 +157,7 @@ class _InlineLinkPreviewState extends ConsumerState<InlineLinkPreview> {
       return const SizedBox.shrink();
     }
 
-    return _buildPreviewCard(context).animate().fadeIn(duration: 300.ms);
+    return _buildPreviewCard(context);
   }
 
   Widget _buildSkeleton(BuildContext context) {
@@ -187,6 +225,10 @@ class _InlineLinkPreviewState extends ConsumerState<InlineLinkPreview> {
       onTap: () async {
         final uri = Uri.tryParse(_url!);
         if (uri != null) {
+          if (await openChatListing(context, uri)) return;
+          if (!context.mounted || !['https', 'http'].contains(uri.scheme)) {
+            return;
+          }
           await launchUrl(uri, mode: LaunchMode.externalApplication);
         }
       },
@@ -220,9 +262,9 @@ class _InlineLinkPreviewState extends ConsumerState<InlineLinkPreview> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (preview.siteName != null && preview.siteName!.isNotEmpty)
+                  if (_url != null)
                     Text(
-                      preview.siteName!.toUpperCase(),
+                      Uri.tryParse(_url!)?.host.toUpperCase() ?? _url!,
                       style: TextStyle(
                         color: theme.colorScheme.onSurfaceVariant,
                         fontSize: 9,

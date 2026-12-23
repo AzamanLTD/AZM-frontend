@@ -519,6 +519,7 @@ DemoReply _cashSale(_Shop m, DemoCall call) {
     'success': true,
     'order': {'id': 'o-$ref', 'orderRef': ref, 'status': 'COMPLETED'},
     'duplicate': false,
+    'currency': 'GHS',
     'computedSubtotal': _ghs(total),
     'computedTax': '0.00',
     'computedGrand': _ghs(total),

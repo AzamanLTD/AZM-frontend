@@ -38,9 +38,7 @@ abstract final class AzRouteNames {
   static const notifications = 'notifications';
 
   // Trade lifecycle
-  static const trade = 'trade';
   static const dispute = 'dispute';
-  static const queue = 'queue';
 
   // Settings & account
   static const settings = 'settings';
@@ -60,7 +58,6 @@ abstract final class AzRouteNames {
   static const azmAuction = 'azm-auction';
 
   // Marketplace + savings
-  static const marketplace = 'marketplace';
   static const savings = 'savings';
   static const bills = 'bills';
   static const billsAdd = 'bills-add';
@@ -182,22 +179,7 @@ abstract final class AzRoutes {
   static const notifications = '/notifications';
 
   // ── Trade lifecycle ─────────────────────────────────────────────────────
-  /// `/trade/:tradeId` — the route stores the raw id; the screen wants the
-  /// '#'-prefixed order ref. Single place that knows the convention.
-  static String trade(String tradeId) => '/trade/$tradeId';
   static String dispute(String disputeId) => '/dispute/$disputeId';
-
-  /// `/queue` — the waiting room's queue id, position and ad id travel as
-  /// query parameters (this is how the FCM `OPEN_QUEUE` deep link addresses
-  /// it, so imperative navigation uses the same shape).
-  static String queue({String? queueId, int? position, String? adId}) {
-    final params = <String>[
-      if (queueId != null) 'queueId=${_encode(queueId)}',
-      if (position != null) 'position=$position',
-      if (adId != null) 'adId=${_encode(adId)}',
-    ];
-    return params.isEmpty ? '/queue' : '/queue?${params.join('&')}';
-  }
 
   // ── Settings & account ──────────────────────────────────────────────────
   static const settings = '/settings';
@@ -219,8 +201,6 @@ abstract final class AzRoutes {
   static String comingSoon(String featureId) => '/coming-soon/$featureId';
 
   // ── Marketplace + savings ────────────────────────────────────────────────
-  /// The P2P crypto market — the FCM `OPEN_AD` target.
-  static const marketplace = '/marketplace';
   static const savings = '/savings';
 
   /// Bills hub — the Home Bills bubble's canonical destination.

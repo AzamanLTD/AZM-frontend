@@ -1,108 +1,722 @@
-// =============================================================================
-// FUEL: the entrance while the vertical is not open
-//
-// The server has no Fuel business category yet, so there are no stations to
-// list. This page says so plainly instead of showing an empty list that looks
-// broken. It shows no prices and no figures. The upper tone carries the Fuel
-// hero (the forecourt canopy and the pump disc the user just tapped); when the
-// stations arrive, the lower tone is replaced by the forecourt.
-// =============================================================================
+import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/storefront/widgets/fuel_pump_journey.dart';
+import 'package:azaman/storefront/models/store_presentation.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/services/nearby_location_resolver.dart';
+import 'package:azaman/models/business_models.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
-
-import 'package:azaman/config.dart';
-import 'package:azaman/demo/demo_fuel_screen.dart';
-import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
-import 'package:azaman/marketplace/portholes/vertical_entrance_hero.dart';
 import 'package:azaman/visual/az_tier.dart';
 
-class FuelEntranceScreen extends StatelessWidget {
+const _gold = Color(0xffffcd60);
+const _ink = Color(0xff103739);
+
+/// Manual station selection and optional nearby lookup both retain the branch.
+class FuelEntranceScreen extends StatefulWidget {
   const FuelEntranceScreen({
     super.key,
     required this.isDark,
     this.tier = AzTier.lite,
+    this.resolver = const PlatformNearbyLocationResolver(),
   });
-
   final bool isDark;
-
-  /// The effect tier the dive already resolved (reduced motion gives Still).
   final AzTier tier;
+  final NearbyLocationResolver resolver;
+  @override
+  State<FuelEntranceScreen> createState() => _FuelEntranceScreenState();
+}
+
+class _FuelEntranceScreenState extends State<FuelEntranceScreen> {
+  final search = TextEditingController();
+  final focus = FocusNode();
+  bool active = false;
+  bool nearby = false;
+  int revision = 0;
+  void start(bool near) {
+    if (near) {
+      focus.unfocus();
+      search.clear();
+    }
+    setState(() {
+      active = true;
+      nearby = near;
+      revision++;
+    });
+  }
+
+  @override
+  void dispose() {
+    focus.dispose();
+    search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    // Demo mode shows demo stations; the real app keeps the honest page.
-    if (AppConfig.demoMode) return DemoFuelScreen(isDark: isDark, tier: tier);
-    final upper = isDark ? const Color(0xFF0B0D12) : Colors.white;
-    final ink = isDark ? Colors.white : const Color(0xFF14171F);
-    final lower = Color.lerp(PortholeVertical.fuel.color, Colors.black, .35)!;
+    final dark = widget.isDark;
+    final tier = MediaQuery.disableAnimationsOf(context)
+        ? AzTier.still
+        : widget.tier;
+    final compact = active || MediaQuery.sizeOf(context).height < 480;
+    final surface = dark ? const Color(0xff101c20) : const Color(0xfff6f5ef);
+    final ink = dark ? Colors.white : _ink;
+    final panel = dark ? const Color(0xff223338) : Colors.white;
+    final duration = Duration(
+      milliseconds: switch (tier) {
+        AzTier.full => 320,
+        AzTier.lite => 180,
+        AzTier.still => 0,
+      },
+    );
     return Scaffold(
       key: const ValueKey('fuel-entrance'),
-      backgroundColor: lower,
-      body: Column(
-        children: [
-          ColoredBox(
-            color: upper,
-            child: SafeArea(
-              bottom: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      backgroundColor: surface,
+      body: SafeArea(
+        top: false,
+        child: CustomScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverToBoxAdapter(
+              child: Stack(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-                    child: Semantics(
-                      button: true,
-                      label: 'Back to the marketplace',
-                      child: IconButton(
-                        constraints: const BoxConstraints(
-                          minWidth: 48,
-                          minHeight: 48,
-                        ),
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        icon: Icon(HugeIconsStroke.arrowLeft01, color: ink),
+                  AnimatedContainer(
+                    key: const ValueKey('entrance-hero-fuel'),
+                    duration: duration,
+                    curve: Curves.easeOutCubic,
+                    height:
+                        MediaQuery.paddingOf(context).top +
+                        (compact ? 108 : 238),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomLeft,
+                        end: Alignment.topRight,
+                        colors: [
+                          Color(0xff09282e),
+                          Color(0xff155051),
+                          Color(0xff296663),
+                        ],
+                      ),
+                    ),
+                    child: SafeArea(
+                      bottom: false,
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: ExcludeSemantics(
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween(
+                                  begin: tier == AzTier.full ? 0 : 1,
+                                  end: 1,
+                                ),
+                                duration: tier == AzTier.full
+                                    ? const Duration(milliseconds: 850)
+                                    : Duration.zero,
+                                builder: (_, t, child) =>
+                                    CustomPaint(painter: _Road(t)),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            right: 0,
+                            top: compact ? 0 : 16,
+                            bottom: compact ? 23 : 19,
+                            width:
+                                MediaQuery.sizeOf(context).width *
+                                (compact ? .38 : .61),
+                            child: ExcludeSemantics(
+                              child: Image.asset(
+                                'assets/visual/vehicles/fuel_station.webp',
+                                fit: compact ? BoxFit.contain : BoxFit.cover,
+                                errorBuilder: (_, error, stack) => const Icon(
+                                  HugeIconsStroke.fuelStation,
+                                  size: 56,
+                                  color: _gold,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: 12,
+                            top: 12,
+                            child: Semantics(
+                              button: true,
+                              label: 'Back to the marketplace',
+                              child: IconButton(
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 48,
+                                  height: 48,
+                                ),
+                                style: IconButton.styleFrom(
+                                  backgroundColor: Colors.white12,
+                                  foregroundColor: Colors.white,
+                                ),
+                                onPressed: () => Navigator.maybePop(context),
+                                icon: const Icon(HugeIconsStroke.arrowLeft01),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            left: compact ? 72 : 22,
+                            top: compact ? 16 : 75,
+                            width: MediaQuery.sizeOf(context).width * .34,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                'Fuel',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: compact ? 28 : 54,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -1.7,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (!compact)
+                            Positioned(
+                              left: 24,
+                              top: 150,
+                              width: MediaQuery.sizeOf(context).width * .35,
+                              child: const FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  'Station finder',
+                                  style: TextStyle(
+                                    color: _gold,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
-                  VerticalEntranceHero(
-                    vertical: PortholeVertical.fuel,
-                    isDark: isDark,
-                    tier: tier,
-                    ink: ink,
-                    mutedInk: ink.withValues(alpha: .7),
+                  AnimatedPadding(
+                    duration: duration,
+                    curve: Curves.easeOutCubic,
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      MediaQuery.paddingOf(context).top + (compact ? 78 : 208),
+                      16,
+                      5,
+                    ),
+                    child: Material(
+                      color: panel,
+                      elevation: 3,
+                      shadowColor: Colors.black26,
+                      borderRadius: BorderRadius.circular(22),
+                      child: TextField(
+                        controller: search,
+                        focusNode: focus,
+                        style: TextStyle(color: ink),
+                        textInputAction: TextInputAction.search,
+                        onTap: () {
+                          if (!active || nearby) start(false);
+                        },
+                        onChanged: (_) => setState(() {
+                          active = true;
+                          nearby = false;
+                        }),
+                        onSubmitted: (_) => start(false),
+                        decoration: InputDecoration(
+                          hintText: 'Find a station',
+                          hintStyle: TextStyle(
+                            color: ink.withValues(alpha: .75),
+                          ),
+                          prefixIcon: Icon(
+                            HugeIconsStroke.search01,
+                            color: ink,
+                          ),
+                          suffixIcon: search.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Clear search',
+                                  onPressed: () {
+                                    search.clear();
+                                    start(false);
+                                  },
+                                  icon: Icon(
+                                    HugeIconsStroke.cancel01,
+                                    color: ink,
+                                  ),
+                                ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          filled: false,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 18,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 8),
                 ],
               ),
             ),
-          ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              sliver: SliverList.list(
                 children: [
-                  Text(
-                    'Fuel stations are not open yet. Prices and pumps will '
-                    'show here when they are, and not before.',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: .85),
-                      fontSize: 15,
-                      height: 1.4,
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _gold,
+                          foregroundColor: _ink,
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: () {
+                          focus.unfocus();
+                          search.clear();
+                          start(false);
+                        },
+                        icon: const Icon(HugeIconsStroke.fuelStation),
+                        label: const Text('All stations'),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: ink,
+                          minimumSize: const Size(48, 48),
+                        ),
+                        onPressed: () => start(true),
+                        icon: const Icon(HugeIconsStroke.location01),
+                        label: const Text('Near me'),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 22),
+                  if (active)
+                    _Directory(
+                      resolver: widget.resolver,
+                      nearby: nearby,
+                      term: search.text.trim(),
+                      revision: revision,
+                      ink: ink,
+                      panel: panel,
+                      onClear: () {
+                        search.clear();
+                        start(false);
+                      },
+                    )
+                  else ...[
+                    Text(
+                      'At the pump?',
+                      style: TextStyle(
+                        color: ink,
+                        fontSize: 23,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Choose your station, enter the pump number and show your request to the attendant. Near me uses your location once.',
+                      style: TextStyle(
+                        color: ink.withValues(alpha: .81),
+                        height: 1.5,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 22),
+                  Divider(color: ink.withValues(alpha: .14)),
                   const SizedBox(height: 8),
                   Text(
-                    'Price per litre: —',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: .7),
-                      fontSize: 13,
-                    ),
+                    'Price per litre: \u2014',
+                    style: TextStyle(color: ink, fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    'In-app fuel payments are not open yet.',
+                    style: TextStyle(color: ink.withValues(alpha: .76)),
                   ),
                 ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Road extends CustomPainter {
+  const _Road(this.progress);
+  final double progress;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final path = Path()
+      ..moveTo(-8, h * .93)
+      ..cubicTo(w * .4, h * .63, w * .52, h * 1.05, w + 15, h * .60);
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 30
+      ..color = const Color(0xff102f35);
+    canvas.drawPath(path, pen);
+    pen
+      ..strokeWidth = 2
+      ..color = _gold;
+    final m = path.computeMetrics().first;
+    for (double d = 0; d < m.length * progress; d += 20) {
+      canvas.drawPath(m.extractPath(d, d + 10), pen);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Road old) => progress != old.progress;
+}
+
+class _Directory extends ConsumerStatefulWidget {
+  const _Directory({
+    required this.resolver,
+    required this.nearby,
+    required this.term,
+    required this.revision,
+    required this.ink,
+    required this.panel,
+    required this.onClear,
+  });
+  final NearbyLocationResolver resolver;
+  final bool nearby;
+  final String term;
+  final int revision;
+  final Color ink, panel;
+  final VoidCallback onClear;
+  @override
+  ConsumerState<_Directory> createState() => _DirectoryState();
+}
+
+class _DirectoryState extends ConsumerState<_Directory> {
+  final stations = <String, BusinessProfile>{};
+  final branches = <String, BusinessLocation>{};
+  Timer? debounce;
+  int generation = 0;
+  String? cursor;
+  int? next;
+  ({double lat, double lng})? origin;
+  bool loading = false;
+  String? error;
+  bool get more => widget.nearby ? next != null : cursor != null;
+  @override
+  void initState() {
+    super.initState();
+    _reset(false);
+  }
+
+  @override
+  void didUpdateWidget(_Directory old) {
+    super.didUpdateWidget(old);
+    if (widget.revision != old.revision ||
+        widget.term != old.term ||
+        widget.nearby != old.nearby) {
+      _reset(widget.revision == old.revision && widget.term.isNotEmpty);
+    }
+  }
+
+  @override
+  void dispose() {
+    debounce?.cancel();
+    super.dispose();
+  }
+
+  void _reset(bool delay) {
+    generation++;
+    debounce?.cancel();
+    stations.clear();
+    branches.clear();
+    cursor = null;
+    next = null;
+    origin = null;
+    error = null;
+    loading = true;
+    if (delay) {
+      debounce = Timer(const Duration(milliseconds: 300), _load);
+    } else {
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final id = ++generation;
+    final api = ref.read(businessServiceProvider);
+    bool current() => mounted && generation == id;
+    if (!loading) {
+      setState(() {
+        loading = true;
+        error = null;
+      });
+    }
+    try {
+      if (widget.nearby) {
+        if (origin == null) {
+          final pos = await widget.resolver.resolve().timeout(
+            const Duration(seconds: 15),
+          );
+          if (!current()) return;
+          origin = (lat: pos.latitude, lng: pos.longitude);
+        }
+        final page = next ?? 0;
+        final result = await api.searchNearby(
+          lat: origin!.lat,
+          lng: origin!.lng,
+          category: 'FUEL',
+          verified: true,
+          page: page,
+          radiusKm: 10,
+        );
+        if (!current()) return;
+        for (final b in result.locations) {
+          final km = b.distanceKmOrNull;
+          if (b.isActive &&
+              b.id.isNotEmpty &&
+              b.businessCategory == 'FUEL' &&
+              b.businessVerified == true &&
+              km != null &&
+              km >= 0 &&
+              km <= 10) {
+            branches[b.id] = b;
+          }
+        }
+        next = result.hasMore && (result.nextPage ?? 0) > page
+            ? result.nextPage
+            : null;
+      } else {
+        final result = await api.searchBusinesses(
+          q: widget.term,
+          category: 'FUEL',
+          verified: true,
+          cursor: cursor,
+        );
+        if (!current()) return;
+        for (final b in result.businesses) {
+          if (b.category == 'FUEL' &&
+              b.isVerified &&
+              !b.isSuspended &&
+              b.bizId.isNotEmpty &&
+              b.id.isNotEmpty) {
+            stations[b.bizId] = b;
+          }
+        }
+        cursor = result.hasMore && result.nextCursor != cursor
+            ? result.nextCursor
+            : null;
+      }
+    } catch (_) {
+      if (current()) {
+        error = widget.nearby && origin == null
+            ? 'Location unavailable. Check location access or search by name.'
+            : 'Could not load stations.';
+      }
+    } finally {
+      if (current()) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = branches.isEmpty && stations.isEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          widget.nearby ? 'Mapped branches within 10 km' : 'Verified stations',
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: widget.ink,
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final b in stations.values)
+          Card(
+            key: ValueKey(b.bizId),
+            color: widget.panel,
+            elevation: 0,
+            margin: const EdgeInsets.only(bottom: 10),
+            child: _Stop(station: b),
+          ),
+        for (final b in branches.values)
+          Card(
+            color: widget.panel,
+            elevation: 0,
+            child: _Branch(stop: b, near: true),
+          ),
+        if (loading)
+          const LinearProgressIndicator()
+        else if (error != null) ...[
+          Text(error!, style: TextStyle(color: widget.ink)),
+          TextButton(onPressed: _load, child: const Text('Retry')),
+        ] else if (more)
+          TextButton(onPressed: _load, child: const Text('More stations'))
+        else if (empty)
+          Text(
+            widget.nearby
+                ? 'No verified branches mapped within 10 km.'
+                : widget.term.isEmpty
+                ? 'No verified stations listed yet.'
+                : 'No verified station matched that name.',
+            style: TextStyle(color: widget.ink, height: 1.45),
+          ),
+        if (widget.nearby || widget.term.isNotEmpty)
+          TextButton(
+            onPressed: widget.onClear,
+            child: const Text('Show all stations'),
+          ),
+      ],
+    );
+  }
+}
+
+class _Stop extends ConsumerStatefulWidget {
+  const _Stop({required this.station});
+  final BusinessProfile station;
+  @override
+  ConsumerState<_Stop> createState() => _StopState();
+}
+
+class _StopState extends ConsumerState<_Stop> {
+  Future<List<BusinessLocation>>? locations;
+  void load() {
+    final request = ref
+        .read(businessServiceProvider)
+        .getPublicLocations(widget.station.bizId);
+    setState(() {
+      locations = request;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    leading: const Icon(HugeIconsStroke.fuelStation),
+    title: Text(widget.station.businessName),
+    subtitle: const Text('View branches'),
+    onExpansionChanged: (open) {
+      if (open && locations == null) load();
+    },
+    children: [
+      FutureBuilder<List<BusinessLocation>>(
+        future: locations,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return TextButton(
+              onPressed: load,
+              child: const Text('Retry locations'),
+            );
+          }
+          if (!snapshot.hasData) return const LinearProgressIndicator();
+          final stops =
+              snapshot.requireData
+                  .where(
+                    (s) =>
+                        s.isActive && s.businessProfileId == widget.station.id,
+                  )
+                  .toList()
+                ..sort(
+                  (a, b) => a.isPrimary == b.isPrimary
+                      ? a.label.compareTo(b.label)
+                      : a.isPrimary
+                      ? -1
+                      : 1,
+                );
+          if (stops.isEmpty) {
+            return const ListTile(title: Text('No public outlets listed.'));
+          }
+          return Column(
+            children: [
+              for (final stop in stops)
+                _Branch(stop: stop, brand: widget.station.storefrontAccent),
+            ],
+          );
+        },
+      ),
+    ],
+  );
+}
+
+class _Branch extends StatelessWidget {
+  const _Branch({required this.stop, this.near = false, this.brand});
+  final Color? brand;
+  final BusinessLocation stop;
+  final bool near;
+  @override
+  Widget build(BuildContext context) {
+    final address = {
+      stop.address.trim(),
+      stop.city?.trim() ?? '',
+      stop.region?.trim() ?? '',
+    }.where((s) => s.isNotEmpty).join(', ');
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (near)
+            Text(
+              stop.businessName ?? '\u2014',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
+            ),
+          Text(
+            stop.label.isEmpty ? '\u2014' : stop.label,
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+          ),
+          if (near)
+            Text('${stop.distanceKmOrNull!.toStringAsFixed(1)} km away'),
+          if (address.isNotEmpty) Text(address),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 52)),
+            icon: const Icon(HugeIconsStroke.fuelStation),
+            label: const Text('Choose pump'),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => _AtStation(stop: stop, brand: brand),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _AtStation extends ConsumerWidget {
+  const _AtStation({required this.stop, this.brand});
+  final BusinessLocation stop;
+  final Color? brand;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = storefrontExperienceProvider(stop.businessProfileId);
+    final experience = ref.watch(provider);
+    return Scaffold(
+      appBar: AppBar(title: Text(stop.businessName ?? stop.label)),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          child: experience.when(
+            data: (data) => FuelPumpJourney(
+              design: StorePresentation.fromExperience(data, 'FUEL'),
+              branches: [stop],
+              brand: brand ?? const Color(0xff103d33),
+              retry: () => ref.invalidate(provider),
+            ),
+            loading: () => const LinearProgressIndicator(),
+            error: (_, _) => Center(
+              child: TextButton(
+                onPressed: () => ref.invalidate(provider),
+                child: const Text('Retry station'),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

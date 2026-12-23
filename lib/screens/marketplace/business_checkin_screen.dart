@@ -950,9 +950,15 @@ class _TripBoardingCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            b.isPaid ? 'Paid in Azaman' : 'Not paid in the app',
+            b.payment == 'REPORTED'
+                ? 'Payment under review'
+                : b.isPaid
+                ? 'Payment recorded'
+                : 'No payment recorded',
             style: TextStyle(
-              color: b.isPaid ? colors.success : colors.textTertiary,
+              color: b.isPaid && b.payment != 'REPORTED'
+                  ? colors.success
+                  : colors.textSecondary,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -1049,58 +1055,6 @@ class _BoardingRulesSheetState extends State<_BoardingRulesSheet> {
               ),
             if (_error != null)
               Text(_error!, style: TextStyle(color: c.danger, fontSize: 13)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ── MODE TAB WIDGET ──────────────────────────────────────────────────────────
-
-class _ModeTab extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool isActive;
-  final VoidCallback onTap;
-  final dynamic colors;
-
-  const _ModeTab({
-    required this.label,
-    required this.icon,
-    required this.isActive,
-    required this.onTap,
-    required this.colors,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          color: isActive
-              ? colors.accent.withValues(alpha: 0.1)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          children: [
-            Icon(
-              icon,
-              color: isActive ? colors.accent : colors.textSecondary,
-              size: 24,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                color: isActive ? colors.accent : colors.textSecondary,
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
-                fontSize: 12,
-              ),
-            ),
           ],
         ),
       ),

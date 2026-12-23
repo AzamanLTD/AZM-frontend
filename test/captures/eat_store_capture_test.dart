@@ -13,6 +13,10 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'catalogue_connection.dart';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
+import 'package:azaman/storefront/widgets/eat_presentation.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -139,6 +143,7 @@ class _Client extends ApiClient {
   _Client({this.withTab = false});
 
   final bool withTab;
+  int menuStatus = 200;
 
   @override
   Future<http.Response> get(
@@ -147,6 +152,7 @@ class _Client extends ApiClient {
     bool requireAuth = true,
   }) async {
     if (endpoint == '/business/BIZ-EAT01/menu') {
+      if (menuStatus != 200) return _json(menuStatus, {'success': false});
       return _json(200, {
         'success': true,
         'sections': _sections,
@@ -243,6 +249,7 @@ Future<void> _capturePage(
   WidgetTester tester, {
   required bool dark,
   required String shot,
+  bool interrupt = false,
 }) async {
   SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
   // A Monday at 12:40 in Accra: lunch is being served.
@@ -255,6 +262,9 @@ Future<void> _capturePage(
   await tester.runAsync(() async {
     await loadGoldenFonts();
     for (final (family, path) in const [
+      ('serif', kGoldenFontPath),
+      ('Georgia', kGoldenFontPath),
+      ('Inter', kGoldenFontPath),
       ('MaterialIcons', 'test/goldens/fonts/MaterialIcons-Regular.otf'),
       (
         'packages/hugeicons_pro/HugeIconsSolid',
@@ -278,6 +288,21 @@ Future<void> _capturePage(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (templates.contains(shot))
+          storefrontExperienceProvider('biz-1').overrideWith(
+            (_) async => {
+              'presentation': {
+                'version': 1,
+                'template': shot,
+                'heading': 'The weekly edit',
+                'palette': 'forest',
+                'density': 'airy',
+                'media': 'square',
+                'selection': [],
+                'showDescription': true,
+              },
+            },
+          ),
         apiClientProvider.overrideWithValue(client),
         storefrontServiceProvider.overrideWithValue(
           StorefrontService(apiClient: client),
@@ -287,7 +312,13 @@ Future<void> _capturePage(
         key: const Key('capture-root'),
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: ThemeData(fontFamily: kGoldenFontFamily, useMaterial3: true),
+          theme: ThemeData(
+            brightness: templates.contains(shot) && dark
+                ? Brightness.dark
+                : Brightness.light,
+            fontFamily: kGoldenFontFamily,
+            useMaterial3: true,
+          ),
           home: BusinessProfileScreen(
             bizId: 'BIZ-EAT01',
             service: _Service(client),
@@ -303,6 +334,14 @@ Future<void> _capturePage(
   }
 
   await settle();
+  if (interrupt) {
+    await checkCatalogueConnection(
+      tester,
+      'connection',
+      find.byType(EatPresentation),
+      (status) => client.menuStatus = status,
+    );
+  }
   if (shot == 'scrolled') {
     await tester.drag(
       find.byKey(const Key('storefront-scroll')),
@@ -317,6 +356,49 @@ Future<void> _capturePage(
     await tester.tap(header);
     await settle();
   }
+  if (templates.contains(shot)) {
+    expect(find.byType(EatPresentation), findsOneWidget);
+    final initials = find.text('AM').first;
+    final badge = tester.widget<ColoredBox>(
+      find.ancestor(of: initials, matching: find.byType(ColoredBox)).first,
+    );
+    final ink = tester.widget<Text>(initials).style!.color!;
+    final a = badge.color.computeLuminance() + 0.05;
+    final b = ink.computeLuminance() + 0.05;
+    expect(badge.color.a, 1.0);
+    expect(a > b ? a / b : b / a, greaterThanOrEqualTo(4.5));
+    expect(
+      Theme.of(tester.element(find.byType(EatPresentation))).brightness,
+      dark ? Brightness.dark : Brightness.light,
+    );
+    expect(
+      find
+              .textContaining('weekly edit', findRichText: true)
+              .evaluate()
+              .isNotEmpty ||
+          find
+              .textContaining('WEEKLY EDIT', findRichText: true)
+              .evaluate()
+              .isNotEmpty,
+      isTrue,
+    );
+    if (const bool.fromEnvironment('STORE_CAPTURE')) {
+      final b = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(const Key('capture-root')),
+      );
+      await tester.runAsync(() async {
+        final img = await b.toImage();
+        final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+        final file = File(
+          '.screenshots/templates/page-$shot${dark ? '-dark' : ''}.png',
+        );
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(bytes!.buffer.asUint8List());
+        img.dispose();
+      });
+    }
+    return;
+  }
   await expectLater(
     find.byKey(const Key('capture-root')),
     matchesGoldenFile(
@@ -325,7 +407,30 @@ Future<void> _capturePage(
   );
 }
 
+const templates = [
+  'dishbook',
+  'counter',
+  'tasting',
+  'market',
+  'combos',
+  'cafe',
+];
 void main() {
+  testWidgets(
+    'customer menu warns on failed resume and recovers on retry',
+    (tester) =>
+        _capturePage(tester, dark: false, shot: 'counter', interrupt: true),
+  );
+  for (final design in templates) {
+    testWidgets(
+      'customer profile loads $design',
+      (tester) => _capturePage(tester, dark: false, shot: design),
+    );
+    testWidgets(
+      'customer profile loads $design in dark mode',
+      (tester) => _capturePage(tester, dark: true, shot: design),
+    );
+  }
   for (final shot in ['top', 'scrolled', 'section', 'table']) {
     for (final dark in [false, true]) {
       testWidgets(

@@ -70,16 +70,24 @@ abstract final class ConversationCopy {
   ];
   static const String notificationsHint =
       'Only about your orders and chats. You can change this in Settings.';
-  static const List<String> sayContacts = ['Find friends already on Azaman?'];
+  static const List<String> sayContacts = [
+    'Find friends already on Azaman?',
+    'Choose one person and we check only them.',
+  ];
   static const String contactsHint =
-      'We match phone numbers only. Names and emails are never read.';
+      'We match phone numbers only. Names and emails are never sent.';
   static const String notNow = 'Not now';
   static const String notificationsOn = 'Notifications on';
-  static const String contactsAllowed = 'Contacts allowed';
+  static const String chooseContact = 'Choose';
+  static const String contactsAllowed = 'Choose a contact';
+  static const String contactsLater =
+      'No problem. You can find friends any time from Chats.';
+  static const String contactHasNoNumber =
+      'That contact has no phone number we can check.';
   static const String permissionLater =
       'No problem. You can turn it on later in Settings.';
   static String friendsFound(int n) => n == 0
-      ? 'None of your contacts are on Azaman yet.'
+      ? 'We could not find that person on Azaman.'
       : (n == 1
             ? '1 of your contacts is already on Azaman.'
             : '$n of your contacts are already on Azaman.');

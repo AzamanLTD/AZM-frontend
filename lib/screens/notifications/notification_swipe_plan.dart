@@ -28,6 +28,7 @@ enum NotificationKind {
   paymentRequest,
   bill,
   order,
+  orderCancelled,
   chat,
   susu,
   friendRequest,
@@ -119,6 +120,10 @@ abstract final class NotificationSwipePlanner {
       case 'OPEN_PAYMENT_REQUESTS':
       case 'OPEN_FRIEND_TRANSFER_REQUEST':
         return NotificationKind.paymentRequest;
+      case 'ORDER_EXPIRED':
+      case 'ORDER_CANCELLED':
+      case 'BOOKING_RELEASED':
+        return NotificationKind.orderCancelled;
       case 'OPEN_ORDER':
         return NotificationKind.order;
       case 'OPEN_SUSU':
@@ -229,6 +234,10 @@ abstract final class NotificationSwipePlanner {
         return NotificationSwipePlan(
           start: opens ? NotificationSwipeAction.review : null,
         );
+      // An order or booking the server let go of because it was not paid in
+      // time. There is nothing left to track or pay, so it is read, then
+      // deleted; Open appears only when the payload really routes somewhere.
+      case NotificationKind.orderCancelled:
       case NotificationKind.money:
       case NotificationKind.social:
       case NotificationKind.system:

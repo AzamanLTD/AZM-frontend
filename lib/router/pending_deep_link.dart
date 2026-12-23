@@ -27,6 +27,7 @@ class PendingDeepLink {
   /// The paths a shared link can open.
   static const deepLinkablePrefixes = <String>[
     '/business/',
+    '/ride/',
     '/storefront/',
     '/susu/invite/',
     '/invite/',
@@ -63,4 +64,51 @@ class PendingDeepLink {
     _location = null;
     _referralCode = null;
   }
+}
+
+bool validDepartureId(String id) =>
+    RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id);
+
+/// Only public Marketplace pages from our verified domain open inside chat.
+/// Reconstruct the location from public identifiers, dropping unrelated data.
+String? marketplaceLocation(Uri uri) {
+  if (uri.scheme != 'https' ||
+      uri.host != kAzamanLinkHost ||
+      uri.userInfo.isNotEmpty ||
+      uri.port != 443) {
+    return null;
+  }
+  final parts = uri.pathSegments;
+  if (parts.length == 2 &&
+      parts.first == 'ride' &&
+      validDepartureId(parts.last)) {
+    return '/ride/${parts.last}';
+  }
+  if (parts.length != 2 ||
+      parts.first != 'business' ||
+      !RegExp(r'^BIZ-[a-zA-Z0-9_-]+$').hasMatch(parts.last)) {
+    return null;
+  }
+  final targets = ['product', 'room'].where(uri.queryParametersAll.containsKey);
+  if (targets.isEmpty) return uri.path;
+  if (targets.length != 1) return null;
+  final kind = targets.single;
+  final ids = uri.queryParametersAll[kind]!;
+  if (ids.length != 1 ||
+      !RegExp(r'^[a-zA-Z0-9_-]{1,128}$').hasMatch(ids.single)) {
+    return null;
+  }
+  final id = ids.single;
+  return Uri(
+    path: '/business/${parts.last}',
+    queryParameters: {kind: id},
+  ).toString();
+}
+
+/// Plain store links never contain a product, booking or checkout action.
+String? storefrontLink(String text) {
+  final uri = Uri.tryParse(text);
+  if (uri == null || uri.hasQuery || uri.hasFragment) return null;
+  final path = marketplaceLocation(uri);
+  return path != null && path.startsWith('/business/') ? path : null;
 }

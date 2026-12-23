@@ -33,8 +33,29 @@ void main() {
         .map((d) => RideDeparture.fromJson(d as Map<String, dynamic>))
         .toList();
     expect(deps, isNotEmpty);
-    expect(deps.first.fromGhs, '120.00');
+    // This five-row Sprinter has only VIP and standard seats. The route
+    // base of 120 is not a fare on this particular vehicle.
+    expect(deps.first.fromGhs, '144.00');
+    final map = SeatAvailability.fromJson(
+      await _json(
+        DemoServer.get('/marketplace/transit/trips/${deps.first.id}/seats'),
+      ),
+    );
+    final fares = map.seats
+        .where((s) => !s.isSpace)
+        .map((s) => double.parse(s.fareGhs!));
+    expect(
+      fares.reduce((a, b) => a < b ? a : b).toStringAsFixed(2),
+      deps.first.fromGhs,
+    );
     expect(deps.first.bookable, isTrue);
+    final raw = (board['departures'] as List).first as Map<String, dynamic>;
+    RideDeparture colored(String hex) => RideDeparture.fromJson({
+      ...raw,
+      'operator': {'accentColor': hex},
+    });
+    expect(colored('#1272BE').operatorAccent?.toARGB32(), 0xff1272be);
+    expect(colored('invalid').operatorAccent, isNull);
 
     final days = await _json(
       DemoServer.get(
@@ -42,6 +63,7 @@ void main() {
       ),
     );
     expect((days['days'] as List), hasLength(5));
+    expect(days['days'].first['fromGhs'], deps.first.fromGhs);
     final places = await _json(DemoServer.get('/marketplace/transit/places'));
     expect((places['places'] as List).length, 5);
   });
@@ -124,23 +146,35 @@ void main() {
     expect(await _balance(), closeTo(before - 1.2 / 15.42, 0.05));
   });
 
-  test('each vehicle has the seats it really has, so 3D is drawn only where a body fits', () async {
-    TestWidgetsFlutterBinding.ensureInitialized();
-    final cat = await Seat3dCatalogue.load();
-    Future<(int, String?)> pick(String trip, String make, String model) async {
-      final seats = SeatAvailability.fromJson(
-        await _json(DemoServer.get('/marketplace/transit/trips/$trip/seats')),
-      );
-      final n = seats.seats.where((s) => !s.isSpace).length;
-      final body = cat.bodyFor(make: make, model: model, passengerSeats: n);
-      return (n, body?.key);
-    }
+  test(
+    'each vehicle has the seats it really has, so 3D is drawn only where a body fits',
+    () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final cat = await Seat3dCatalogue.load();
+      Future<(int, String?)> pick(
+        String trip,
+        String make,
+        String model,
+      ) async {
+        final seats = SeatAvailability.fromJson(
+          await _json(DemoServer.get('/marketplace/transit/trips/$trip/seats')),
+        );
+        final n = seats.seats.where((s) => !s.isSpace).length;
+        final body = cat.bodyFor(make: make, model: model, passengerSeats: n);
+        return (n, body?.key);
+      }
 
-    // Sprinter and HiAce get their own body; the Urvan and the Yutong coach
-    // have none, so they show the top view alone (never another vehicle).
-    expect(await pick('trip-001', 'Mercedes-Benz', 'Sprinter 450'), (20, 'van_sprinter'));
-    expect(await pick('trip-002', 'Toyota', 'HiAce'), (12, 'van_hiace'));
-    expect(await pick('trip-003', 'Nissan', 'Urvan'), (24, null));
-    expect(await pick('trip-004', 'Yutong', 'ZK6122'), (40, null));
-  });
+      // All four departures have their own cutaway models.
+      expect(await pick('trip-001', 'Mercedes-Benz', 'Sprinter 450'), (
+        20,
+        'van_sprinter',
+      ));
+      expect(await pick('trip-002', 'Toyota', 'HiAce'), (12, 'van_hiace'));
+      expect(await pick('trip-003', 'Nissan', 'Urvan'), (16, 'van_urvan'));
+      expect(await pick('trip-004', 'Yutong', 'ZK6122'), (
+        40,
+        'coach_intercity',
+      ));
+    },
+  );
 }

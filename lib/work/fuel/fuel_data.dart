@@ -5,9 +5,10 @@
 // DEMO ONLY, against a PROPOSED contract. The backend has no fuel permission
 // keys, no FuelSale state machine and no station routes (see the mocks'
 // README). The contract is at the top of lib/demo/handlers/
-// work_fuel_handlers.dart. Against a real server every call answers 404 and
-// the screens say so; nothing is invented, and nothing is ever shown as paid
-// before the server says so.
+// work_fuel_handlers.dart. A real workplace shows fuel_station_section.dart
+// instead. A server that grants these rights but lacks the routes answers 404
+// and the screens say so; nothing is invented, and nothing is ever shown as
+// paid before the server says so.
 //
 // Rules kept here: a grade with no price shows "—" and cannot be sold; a
 // pump request can be authorised only after the provider has confirmed the

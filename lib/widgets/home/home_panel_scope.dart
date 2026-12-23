@@ -61,6 +61,20 @@ const double _kGlowStrengthLight = 0.26;
 ///   * dark mode: a deep tone of the same family under the dark top.
 Color homeLowerFill(bool appIsDark, BalanceCardVariant variant) {
   switch (variant) {
+    case BalanceCardVariant.sun:
+      return appIsDark ? const Color(0xFF32170D) : const Color(0xFFFFE9C4);
+    case BalanceCardVariant.cyan:
+      return appIsDark ? const Color(0xFF0B203A) : const Color(0xFFEEF6FF);
+    case BalanceCardVariant.tide:
+      return appIsDark ? const Color(0xFF161D30) : const Color(0xFFEFE2CC);
+    case BalanceCardVariant.riso:
+      return appIsDark ? const Color(0xFF17193B) : const Color(0xFFF1E9DA);
+    case BalanceCardVariant.compass:
+      return appIsDark ? const Color(0xFF291B19) : const Color(0xFFF5F1EC);
+    case BalanceCardVariant.ember:
+      return appIsDark ? const Color(0xFF21100B) : const Color(0xFFFF9B3D);
+    case BalanceCardVariant.night:
+      return appIsDark ? const Color(0xFF0D1428) : const Color(0xFF92D9FF);
     case BalanceCardVariant.blue:
       return appIsDark ? const Color(0xFF0E1D33) : const Color(0xFF6E9BE0);
     case BalanceCardVariant.green:
@@ -114,7 +128,7 @@ const Color kHomeLowerInk = Color(0xFF15181C);
 /// The colour set used inside the panel: the app's own colours for the
 /// mode, with the page surfaces re-based on [homePanelFill].
 AzamanColors homePanelColors(ThemeProvider theme) {
-  final base = theme.colors;
+  final base = ThemeProvider.getColors(theme.currentTheme);
   final key = (base.isDark, theme.cardVariant);
   final cached = _panelCache;
   if (cached != null && cached.$1 == key) return cached.$2;

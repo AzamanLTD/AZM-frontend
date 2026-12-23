@@ -104,7 +104,9 @@ void main() {
   for (final size in const [Size(360, 640), Size(390, 844)]) {
     testWidgets('selector fits ${size.width.toInt()}x${size.height.toInt()} '
         'and commits card and wallet together', (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+        kBalanceCardVariantPrefKey: BalanceCardVariant.blue.storageValue,
+      });
       tester.view.physicalSize = size * 3;
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
@@ -135,6 +137,30 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('wallet-material-pager')), findsOne);
       expect(find.text('Apply card'), findsOneWidget);
+
+      await tester.tap(find.text('Themes'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('theme-choice-tide')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Halftone Tide'), findsOneWidget);
+      expect(p.cardVariant, BalanceCardVariant.blue);
+      await tester.tap(find.text('Themes'));
+      await tester.pumpAndSettle();
+      final blue = find.byKey(const ValueKey('theme-choice-blue'));
+      await tester.scrollUntilVisible(
+        blue,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byType(GridView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(blue);
+      await tester.pumpAndSettle();
 
       // Swipe the wallet row to the next material.
       await tester.drag(
@@ -171,7 +197,9 @@ void main() {
   for (final reduced in const [false, true]) {
     testWidgets('card skins flip in the crate and save only on Apply '
         '(reduced motion: $reduced)', (tester) async {
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({
+        kBalanceCardVariantPrefKey: BalanceCardVariant.blue.storageValue,
+      });
       tester.view.physicalSize = const Size(390, 844) * 3;
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);

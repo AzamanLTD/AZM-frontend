@@ -46,8 +46,8 @@ import 'package:azaman/config.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/screens/chat/media_viewer_screen.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/chat_product_preview.dart';
 
 /// All metadata needed to render a media bubble. Wraps the wire format so
 /// callers don't have to remember which message field maps to which UI bit.
@@ -76,7 +76,9 @@ class ChatMediaPayload {
     final preview = json['linkPreview'];
     final waveform = json['mediaWaveformPeaks'];
     return ChatMediaPayload(
-      type: (json['messageType'] ?? 'TEXT').toString().toUpperCase(),
+      type: (json['mediaType'] ?? json['type'] ?? json['messageType'] ?? 'TEXT')
+          .toString()
+          .toUpperCase(),
       url: json['mediaUrl']?.toString(),
       mimeType: json['mediaMimeType']?.toString(),
       size: json['mediaSize'] is int ? json['mediaSize'] as int : null,
@@ -443,7 +445,7 @@ class _AudioBubbleState extends State<_AudioBubble>
     } catch (_) {
       // Fall back to the system viewer for codecs the package can't
       // handle (e.g. some HEIC-style audio variants).
-      await _openInSystemViewer(context, widget.payload);
+      if (mounted) await _openInSystemViewer(context, widget.payload);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -761,13 +763,24 @@ class _LinkBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final preview = payload.linkPreview;
-    final url = payload.caption ?? preview?.url ?? '';
+    final url = [payload.url, payload.caption, preview?.url]
+        .whereType<String>()
+        .map((v) => v.trim())
+        .firstWhere((value) {
+          final uri = Uri.tryParse(value);
+          return uri != null &&
+              (uri.scheme == 'https' || uri.scheme == 'http') &&
+              uri.host.isNotEmpty &&
+              uri.userInfo.isEmpty;
+        }, orElse: () => '');
 
     Future<void> open() async {
       if (url.isEmpty) return;
       final uri = Uri.tryParse(url);
       if (uri == null) return;
       HapticFeedback.lightImpact();
+      if (await openChatListing(context, uri)) return;
+      if (!context.mounted) return;
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     }
 
@@ -834,9 +847,9 @@ class _LinkBubble extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (preview.siteName != null)
+                  if (url.isNotEmpty)
                     Text(
-                      preview.siteName!.toUpperCase(),
+                      Uri.parse(url).host.toUpperCase(),
                       style: TextStyle(
                         color: colors.textTertiary,
                         fontSize: 9,

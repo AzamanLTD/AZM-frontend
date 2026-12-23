@@ -17,6 +17,7 @@
 // providers/ride_crew_controller.dart for how the queue is sent.
 // =============================================================================
 
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -61,7 +62,14 @@ class _RideCrewScreenState extends ConsumerState<RideCrewScreen> {
   @override
   void initState() {
     super.initState();
-    Future.microtask(() => ref.read(rideCrewProvider.notifier).load());
+    ref.listenManual(rideCrewProvider.notifier, (_, controller) {
+      Future.microtask(() {
+        if (mounted &&
+            identical(ref.read(rideCrewProvider.notifier), controller)) {
+          controller.load();
+        }
+      });
+    }, fireImmediately: true);
   }
 
   @override
@@ -178,8 +186,13 @@ class _RideCrewScreenState extends ConsumerState<RideCrewScreen> {
                             colors: lower,
                             onOpen: () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    RideCrewTripScreen(tripId: t.id),
+                                builder: (_) => UncontrolledProviderScope(
+                                  container: ProviderScope.containerOf(
+                                    context,
+                                    listen: false,
+                                  ),
+                                  child: RideCrewTripScreen(tripId: t.id),
+                                ),
                               ),
                             ),
                           ),
@@ -564,6 +577,8 @@ class RideCrewTripScreen extends ConsumerStatefulWidget {
 
 class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
   CrewScanOutcome? _last;
+  RideCrewController? _scanOwner;
+  bool _scanning = false;
 
   RideCrewController get _c => ref.read(rideCrewProvider.notifier);
 
@@ -575,6 +590,7 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
   }
 
   Future<void> _step(String status) async {
+    final controller = _c;
     if (status != 'BOARDING') {
       final ok = await showDialog<bool>(
         context: context,
@@ -602,11 +618,25 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
       if (ok != true) return;
     }
     AzamanHaptics.commit();
-    final problem = await _c.tap(widget.tripId, status);
-    _say(problem, '${_stepLabel(status)}: passengers are being told');
+    if (!mounted || !identical(controller, _c)) return;
+    final problem = await controller.tap(widget.tripId, status);
+    _reportStep(controller, problem);
+  }
+
+  void _reportStep(RideCrewController controller, String? problem) {
+    if (!mounted || !identical(controller, _c)) return;
+    final state = ref.read(rideCrewProvider);
+    final queued = state.queue.any(
+      (tap) => tap.tripId == widget.tripId && tap.kind == 'status',
+    );
+    // The server result already appears in the trip's activity list.
+    if (problem != null || queued) {
+      _say(problem, 'Update queued. Waiting for confirmation.');
+    }
   }
 
   Future<void> _delay(AzamanColors colors) async {
+    final controller = _c;
     final picked = await showModalBottomSheet<(int, String)>(
       context: context,
       isScrollControlled: true,
@@ -614,22 +644,37 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
       shape: _squircle(48),
       builder: (_) => CrewDelaySheet(colors: colors),
     );
-    if (picked == null) return;
+    if (picked == null || !mounted || !identical(controller, _c)) return;
     AzamanHaptics.commit();
-    final problem = await _c.tap(
+    final problem = await controller.tap(
       widget.tripId,
       'DELAYED',
       minutes: picked.$1,
       reason: picked.$2,
     );
-    _say(problem, 'Delay of ${picked.$1} min: passengers are being told');
+    _reportStep(controller, problem);
   }
 
   Future<void> _scan() async {
+    if (_scanning) return;
+    final controller = _c;
     final raw = await widget.openScanner(context);
-    if (raw == null || !mounted) return;
-    final out = await _c.scan(raw, onTripId: widget.tripId);
-    if (out.boarded) {
+    if (raw == null || !mounted || !identical(controller, _c)) return;
+    setState(() {
+      _scanning = true;
+      _last = null;
+    });
+    final CrewScanOutcome out;
+    try {
+      out = await controller.scan(raw, onTripId: widget.tripId);
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+    if (!mounted || !identical(controller, _c)) return;
+    _scanOwner = controller;
+    if (out.pending) {
+      AzamanHaptics.selection();
+    } else if (out.boarded) {
       AzamanHaptics.success();
     } else {
       AzamanHaptics.warning();
@@ -753,7 +798,9 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
                                       child: _BigTap(
                                         key: const Key('crew-scan'),
                                         icon: HugeIconsStroke.qrCode,
-                                        label: 'Scan a pass',
+                                        label: _scanning
+                                            ? 'Checking…'
+                                            : 'Scan a pass',
                                         filled:
                                             steps.isEmpty ||
                                             trip.status == 'BOARDING',
@@ -777,8 +824,21 @@ class _RideCrewTripScreenState extends ConsumerState<RideCrewTripScreen> {
             padding: const EdgeInsets.fromLTRB(16, 18, 16, 120),
             sliver: SliverList.list(
               children: [
-                if (_last != null)
-                  CrewScanResult(outcome: _last!, colors: lower),
+                if (_last != null && identical(_scanOwner, _c))
+                  CrewScanResult(
+                    outcome: _last!.pending
+                        ? CrewScanOutcome.afterScan(
+                            trip.passengers
+                                .where(
+                                  (p) =>
+                                      p.bookingId ==
+                                      _last!.passenger?.bookingId,
+                                )
+                                .firstOrNull,
+                          )
+                        : _last!,
+                    colors: lower,
+                  ),
                 if (s.notes.isNotEmpty)
                   CrewNotes(
                     notes: s.notes,
@@ -887,7 +947,11 @@ class CrewScanResult extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ok = outcome.boarded;
-    final tone = ok ? colors.success : colors.danger;
+    final tone = outcome.pending
+        ? colors.textSecondary
+        : ok
+        ? colors.success
+        : colors.danger;
     final p = outcome.passenger;
     return Container(
       key: const Key('crew-scan-result'),
@@ -903,7 +967,11 @@ class CrewScanResult extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            ok ? HugeIconsStroke.checkmarkCircle02 : HugeIconsStroke.alert02,
+            outcome.pending
+                ? HugeIconsStroke.clock01
+                : ok
+                ? HugeIconsStroke.checkmarkCircle02
+                : HugeIconsStroke.alert02,
             color: tone,
             size: 28,
           ),
@@ -1163,7 +1231,7 @@ class _CrewScannerPage extends StatefulWidget {
   State<_CrewScannerPage> createState() => _CrewScannerPageState();
 }
 
-class _CrewScannerPageState extends State<_CrewScannerPage> {
+class _CrewScannerPageState extends State<_CrewScannerPage> with HideAssistant<_CrewScannerPage> {
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     facing: CameraFacing.back,
@@ -1183,7 +1251,7 @@ class _CrewScannerPageState extends State<_CrewScannerPage> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: const Text('Scan a boarding pass'),
+        title: const Text('Scan a pass or counter ticket'),
       ),
       body: MobileScanner(
         controller: _controller,

@@ -24,8 +24,8 @@ import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/demo_wallet.dart';
 
-class _Route {
-  const _Route(
+class DemoRideRoute {
+  const DemoRideRoute(
     this.n,
     this.profile,
     this.from,
@@ -56,13 +56,11 @@ class _Route {
   final int hour;
   final int soonHours;
 
-  /// Rows of four seats the vehicle really has. A Sprinter (5 rows, 20 seats)
-  /// and a HiAce (3 rows, 12 seats) match the bodies the 3D seat view draws; a
-  /// Urvan and a Yutong coach have no 3D body, so they show the top view only.
+  /// Rows of four seats in each sample departure.
   int get rows => switch (model) {
     'Sprinter 450' => 5,
     'HiAce' => 3,
-    'Urvan' => 6,
+    'Urvan' => 4,
     _ => 10,
   };
 
@@ -71,8 +69,8 @@ class _Route {
       : DemoMarketplaceSeed.transit2BizId;
 }
 
-const List<_Route> _routes = [
-  _Route(
+const List<DemoRideRoute> _routes = [
+  DemoRideRoute(
     1,
     'transit-001',
     'Accra',
@@ -88,7 +86,7 @@ const List<_Route> _routes = [
     6,
     3,
   ),
-  _Route(
+  DemoRideRoute(
     2,
     'transit-001',
     'Accra',
@@ -104,7 +102,7 @@ const List<_Route> _routes = [
     8,
     5,
   ),
-  _Route(
+  DemoRideRoute(
     3,
     'transit-002',
     'Accra',
@@ -120,7 +118,7 @@ const List<_Route> _routes = [
     13,
     4,
   ),
-  _Route(
+  DemoRideRoute(
     4,
     'transit-002',
     'Kumasi',
@@ -136,7 +134,7 @@ const List<_Route> _routes = [
     20,
     9,
   ),
-  _Route(
+  DemoRideRoute(
     5,
     'transit-001',
     'Kumasi',
@@ -152,7 +150,7 @@ const List<_Route> _routes = [
     7,
     2,
   ),
-  _Route(
+  DemoRideRoute(
     6,
     'transit-001',
     'Cape Coast',
@@ -168,7 +166,7 @@ const List<_Route> _routes = [
     15,
     6,
   ),
-  _Route(
+  DemoRideRoute(
     7,
     'transit-002',
     'Ho',
@@ -184,7 +182,7 @@ const List<_Route> _routes = [
     9,
     7,
   ),
-  _Route(
+  DemoRideRoute(
     8,
     'transit-002',
     'Tamale',
@@ -205,7 +203,7 @@ const List<_Route> _routes = [
 /// One departure: a route on a day.
 class DemoTrip {
   DemoTrip(this.route, this.id, this.departure);
-  final _Route route;
+  final DemoRideRoute route;
   final String id;
   final DateTime departure;
 
@@ -218,6 +216,13 @@ class DemoTrip {
     'STANDARD' => (route.baseGhs * 1.2).round(),
     _ => route.baseGhs,
   };
+
+  // Match the search service. Short vehicles may have no economy row.
+  Set<String> get vehicleTiers => {
+    for (var row = route.rows; row > 0; row--) tierOfRow(row),
+  };
+  int get startingFare =>
+      vehicleTiers.map(fareFor).reduce((a, b) => a < b ? a : b);
 
   static String tierOfRow(int row) =>
       row <= 2 ? 'VIP' : (row <= 5 ? 'STANDARD' : 'ECONOMY');
@@ -445,7 +450,11 @@ Map<String, dynamic> _departure(DemoTrip t) {
   return {
     'id': t.id,
     'businessProfileId': t.route.profile,
-    'operator': {'name': biz['businessName'], 'logoUrl': biz['logoUrl']},
+    'operator': {
+      'name': biz['businessName'],
+      'logoUrl': biz['logoUrl'],
+      'accentColor': biz['brandAccentColor'] ?? biz['adAccentColor'],
+    },
     'routeName': t.route.name,
     'origin': t.route.from,
     'destination': t.route.to,
@@ -466,9 +475,9 @@ Map<String, dynamic> _departure(DemoTrip t) {
     },
     'fare': {
       'currency': 'GHS',
-      'fromGhs': '${t.route.baseGhs}.00',
+      'fromGhs': '${t.startingFare}.00',
       'tiers': [
-        for (final tier in ['ECONOMY', 'STANDARD', 'VIP'])
+        for (final tier in t.vehicleTiers)
           {'tier': tier, 'fareGhs': '${t.fareFor(tier)}.00'},
       ],
     },
@@ -545,10 +554,27 @@ DemoReply? rideHandler(DemoCall call) {
         'withSeats': on.length,
         if (on.isNotEmpty)
           'fromGhs':
-              '${on.map((t) => t.route.baseGhs).reduce((a, b) => a < b ? a : b)}.00',
+              '${on.map((t) => t.startingFare).reduce((a, b) => a < b ? a : b)}.00',
       });
     }
     return DemoReply.ok({'success': true, 'days': days});
+  }
+
+  final detail = RegExp(
+    r'^/marketplace/transit/trips/([^/]+)$',
+  ).firstMatch(path);
+  if (m == 'GET' && detail != null) {
+    final trip = _tripById(detail.group(1)!);
+    if (trip == null) return null;
+    final departure = _departure(trip);
+    return DemoReply.ok({
+      'success': true,
+      'trip': {
+        ...departure,
+        'availableSeats': (departure['seats'] as Map)['left'],
+        'fareGhs': '${trip.startingFare}.00',
+      },
+    });
   }
 
   final tripMatch = RegExp(

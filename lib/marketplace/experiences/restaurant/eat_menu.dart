@@ -3,16 +3,19 @@
 //
 // The whole menu is visible with a little scrolling: each section is one row
 // of dish previews (photo, name, price) under its icon and serving time.
-// One tap adds a dish; holding it shows the dish. Tapping a section opens
-// its full list. The section rail pins under the store's bar and follows
-// the page. How the order leaves (delivery, pickup, at a table) is one small
-// switch above the menu. A basket kept for later comes back from here.
+// One tap adds a dish; holding it shows the dish. "Serve yourself" (and a
+// tap on a section's name) opens the serving table, where dishes turn past
+// on plates and are put together with their choices. The section rail pins
+// under the store's bar and follows the page. How the order leaves (delivery,
+// pickup, at a table) is one small switch above the menu. A basket kept for
+// later comes back from here.
 //
 // Facts come from what the restaurant set in its portal. A dish that is
 // sold out or outside its serving time stays on the page, dimmed, and says
 // so; nothing unknown is shown as 0.
 // =============================================================================
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -21,6 +24,7 @@ import 'package:azaman/marketplace/experiences/restaurant/eat_dish_photo.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_controller.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_ordering.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_section_icons.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_serve_yourself.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_serving_state.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
 import 'package:azaman/marketplace/menu/menu_document.dart';
@@ -35,7 +39,6 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/azaman_sheet.dart';
 
 // ── Model ───────────────────────────────────────────────────────────────────
 
@@ -189,7 +192,7 @@ class EatSectionRail extends StatelessWidget {
     this.onOpenMenuBook,
   });
 
-  static const double height = 52;
+  static const double height = 64;
 
   final List<EatSection> sections;
   final EatMenuController controller;
@@ -256,7 +259,6 @@ class EatSectionRail extends StatelessWidget {
               child: IconButton(
                 key: const Key('eat-open-menu-book'),
                 tooltip: 'Menu book',
-                visualDensity: VisualDensity.compact,
                 onPressed: () {
                   AzamanHaptics.nav();
                   onOpenMenuBook!();
@@ -344,37 +346,48 @@ class _RailChip extends StatelessWidget {
 /// The page below the rail: the serving line, the order switch, the table
 /// or saved basket when there is one, then every section.
 List<Widget> eatMenuSlivers({
+  Widget? presentation,
+  Widget Function(Widget ordering)? componentBuilder,
   required EatPageConfig config,
   required EatMenuController controller,
   required AzamanColors colors,
 }) {
   controller.setSections([for (final s in config.data.sections) s.id]);
-  return [
-    SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AzSpace.lg,
-          AzSpace.sm,
-          AzSpace.lg,
-          0,
-        ),
-        child: _TopBlock(config: config, colors: colors),
-      ),
+  final ordering = Padding(
+    padding: const EdgeInsets.fromLTRB(AzSpace.lg, AzSpace.sm, AzSpace.lg, 0),
+    child: _TopBlock(
+      config: config,
+      colors: colors,
+      showEntry: presentation == null && componentBuilder == null,
     ),
-    for (final section in config.data.sections)
-      SliverToBoxAdapter(
-        child: EatSectionBlock(
-          key: controller.keyFor(section.id),
-          section: section,
-          config: config,
-          colors: colors,
+  );
+  if (componentBuilder != null) {
+    return [SliverToBoxAdapter(child: componentBuilder(ordering))];
+  }
+  return [
+    SliverToBoxAdapter(child: ordering),
+    if (presentation != null)
+      SliverToBoxAdapter(child: presentation)
+    else
+      for (final section in config.data.sections)
+        SliverToBoxAdapter(
+          child: EatSectionBlock(
+            key: controller.keyFor(section.id),
+            section: section,
+            config: config,
+            colors: colors,
+          ),
         ),
-      ),
   ];
 }
 
 class _TopBlock extends ConsumerWidget {
-  const _TopBlock({required this.config, required this.colors});
+  const _TopBlock({
+    required this.config,
+    required this.colors,
+    required this.showEntry,
+  });
+  final bool showEntry;
 
   final EatPageConfig config;
   final AzamanColors colors;
@@ -439,6 +452,10 @@ class _TopBlock extends ConsumerWidget {
           colors: colors,
           onChanged: config.onMode,
         ),
+        if (showEntry && !config.data.isEmpty) ...[
+          const SizedBox(height: AzSpace.md),
+          EatServeEntry(config: config, colors: colors),
+        ],
         if (config.mode == RestaurantOrderMode.dineIn) ...[
           const SizedBox(height: AzSpace.sm),
           config.tab != null
@@ -501,8 +518,7 @@ class EatModeSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       key: const Key('eat-mode-switch'),
-      height: 36,
-      padding: const EdgeInsets.all(3),
+      height: 48,
       decoration: BoxDecoration(
         color: colors.textPrimary.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(AzRadius.pill),
@@ -590,6 +606,8 @@ class EatTableCard extends StatelessWidget {
         : 'Table ${tab.tableLabel}';
     final total = tab.isGhs
         ? AzMoney.ghs(tab.grandTotal)
+        : kReleaseMode
+        ? '\u2014'
         : '${AzMoney.amount(tab.grandTotal)} USDC';
     return _Row(
       key: const Key('eat-table-card'),
@@ -597,7 +615,8 @@ class EatTableCard extends StatelessWidget {
       icon: HugeIconsStroke.restaurantTable,
       title: where,
       subtitle: ready ? 'Bill ready · $total' : 'Bill so far · $total',
-      action: ready ? 'Pay' : 'View bill',
+      // The bill is paid to the restaurant, so this opens it and no more.
+      action: 'View bill',
       onTap: onOpen,
     );
   }
@@ -770,8 +789,10 @@ class EatSectionBlock extends StatelessWidget {
         children: [
           InkWell(
             key: Key('eat-section-${section.id}'),
-            onTap: () => showEatSection(context, section, config, colors),
-            child: Padding(
+            onTap: () =>
+                openEatServeYourself(context, config, sectionId: section.id),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
               padding: const EdgeInsets.fromLTRB(
                 AzSpace.lg,
                 AzSpace.xs,
@@ -809,7 +830,7 @@ class EatSectionBlock extends StatelessWidget {
                     HugeIconsStroke.arrowRight01,
                     size: 18,
                     color: colors.textSecondary,
-                    semanticLabel: 'See all ${section.title}',
+                    semanticLabel: 'Serve yourself from ${section.title}',
                   ),
                 ],
               ),
@@ -869,13 +890,12 @@ class EatDishListRow extends ConsumerWidget {
       ),
     );
     final reason = section.unavailableReason(item);
-    final price = StorePrice.of(product);
-    final configurable = config.ordering.hasOptions(product);
+    final price = cataloguePriceLabel(product);
     final description = product.description?.trim();
     return Semantics(
       button: reason == null,
       label:
-          '${product.name}, ${price.label(from: configurable)}'
+          '${product.name}, $price'
           '${reason == null ? '' : ', $reason'}'
           '${count > 0 ? ', $count in basket' : ''}',
       hint: reason == null ? 'Tap to add, hold for details' : null,
@@ -932,7 +952,7 @@ class EatDishListRow extends ConsumerWidget {
                         ],
                         const SizedBox(height: 8),
                         Text(
-                          reason ?? price.label(from: configurable),
+                          reason ?? price,
                           style: AzText.label.copyWith(
                             color: reason == null
                                 ? colors.textPrimary
@@ -1040,12 +1060,11 @@ class EatDishTile extends ConsumerWidget {
       ),
     );
     final reason = section.unavailableReason(item);
-    final price = StorePrice.of(product);
-    final configurable = config.ordering.hasOptions(product);
+    final price = cataloguePriceLabel(product);
     return Semantics(
       button: reason == null,
       label:
-          '${product.name}, ${price.label(from: configurable)}'
+          '${product.name}, $price'
           '${reason == null ? '' : ', $reason'}'
           '${count > 0 ? ', $count in basket' : ''}',
       hint: reason == null ? 'Tap to add, hold for details' : null,
@@ -1103,7 +1122,7 @@ class EatDishTile extends ConsumerWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  price.label(from: configurable),
+                  price,
                   maxLines: 1,
                   style: AzText.caption.copyWith(
                     color: colors.textSecondary,
@@ -1155,191 +1174,6 @@ class _AddDot extends StatelessWidget {
               ),
             )
           : Icon(HugeIconsStroke.plusSign, size: 20, color: colors.background),
-    );
-  }
-}
-
-class _CountBadge extends StatelessWidget {
-  const _CountBadge({required this.count, required this.colors});
-
-  final int count;
-  final AzamanColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minWidth: 24),
-      height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 7),
-      decoration: BoxDecoration(
-        color: colors.textPrimary,
-        borderRadius: BorderRadius.circular(AzRadius.pill),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        '$count',
-        style: AzText.caption.copyWith(
-          color: colors.background,
-          fontWeight: FontWeight.w900,
-        ),
-      ),
-    );
-  }
-}
-
-/// A section's full list: every dish as a compact row. Tap adds.
-void showEatSection(
-  BuildContext context,
-  EatSection section,
-  EatPageConfig config,
-  AzamanColors colors,
-) {
-  AzamanHaptics.nav();
-  AzamanSheet.showPanel<void>(
-    context,
-    builder: (sheetContext, scrollController) => ListView(
-      key: Key('eat-section-sheet-${section.id}'),
-      controller: scrollController,
-      padding: const EdgeInsets.fromLTRB(
-        AzSpace.lg,
-        AzSpace.sm,
-        AzSpace.lg,
-        AzSpace.huge,
-      ),
-      children: [
-        Row(
-          children: [
-            Icon(section.icon, size: 22, color: colors.textPrimary),
-            const SizedBox(width: AzSpace.sm),
-            Text(
-              section.title,
-              style: AzText.titleL.copyWith(
-                color: colors.textPrimary,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 2),
-        Text(
-          section.caption,
-          style: AzText.caption.copyWith(
-            color: section.live && section.hasWindow
-                ? colors.success
-                : colors.textSecondary,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: AzSpace.sm),
-        for (final item in section.items)
-          _DishRow(
-            item: item,
-            section: section,
-            config: config,
-            colors: colors,
-          ),
-      ],
-    ),
-  );
-}
-
-class _DishRow extends ConsumerWidget {
-  const _DishRow({
-    required this.item,
-    required this.section,
-    required this.config,
-    required this.colors,
-  });
-
-  final MenuItemView item;
-  final EatSection section;
-  final EatPageConfig config;
-  final AzamanColors colors;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final product = item.product;
-    final count = ref.watch(
-      cartProvider.select(
-        (cart) => config.ordering.countInBasket(cart, product.id),
-      ),
-    );
-    final reason = section.unavailableReason(item);
-    final configurable = config.ordering.hasOptions(product);
-    final description = product.description?.trim();
-    return InkWell(
-      key: Key('eat-row-${product.id}'),
-      onTap: reason == null
-          ? () => eatTap(config.ordering, context, product)
-          : () => AzamanHaptics.warn(),
-      onLongPress: () => showEatDish(context, item, section, config, colors),
-      child: Opacity(
-        opacity: reason == null ? 1 : 0.5,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Row(
-            children: [
-              EatDishPhoto(
-                product: product,
-                icon: section.icon,
-                colors: colors,
-                width: 56,
-                height: 56,
-                radius: AzRadius.md,
-                // The reason is printed beside it; here the picture only
-                // goes grey.
-                greyed: reason != null,
-              ),
-              const SizedBox(width: AzSpace.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      product.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AzText.label.copyWith(
-                        color: colors.textPrimary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (description != null && description.isNotEmpty)
-                      Text(
-                        description,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AzText.caption.copyWith(
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                    Text(
-                      reason ??
-                          StorePrice.of(product).label(from: configurable),
-                      style: AzText.caption.copyWith(
-                        color: reason == null
-                            ? colors.textPrimary
-                            : colors.warning,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AzSpace.sm),
-              if (reason == null)
-                count > 0
-                    ? _CountBadge(count: count, colors: colors)
-                    : Icon(
-                        HugeIconsStroke.addCircle,
-                        size: 24,
-                        color: colors.textPrimary,
-                      ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

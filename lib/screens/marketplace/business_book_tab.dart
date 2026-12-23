@@ -246,7 +246,7 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
             label: 'Open order tray',
             onOpen: () => Navigator.of(
               context,
-            ).push(MaterialPageRoute(builder: (_) => const CartScreen())),
+            ).push(MaterialPageRoute(builder: (_) => const CartScreen.external())),
           ),
         ),
       ],

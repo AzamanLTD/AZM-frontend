@@ -5,7 +5,7 @@
 //   • icon-first, sentence case, no ALL-CAPS enterprise labels;
 //   • real answers only — every FAQ below documents behaviour that exists
 //     in the codebase (STK-push MoMo deposits, payout destinations, KYC
-//     tiers, AZM ID, P2P escrow, biometric lock);
+//     tiers, AZM ID, biometric lock);
 //   • NO invented contact channels: when Azaman's official support email /
 //     WhatsApp number is decided, a "Contact us" row slots in under the
 //     FAQ with a one-line wiring change. Until then this screen stays
@@ -53,14 +53,6 @@ const _faq = <_FaqItem>[
     'Your AZM ID is your public Azaman identity, like AZM-000123456. '
         'Share it instead of bank details: people can send to it and find '
         'your profile. It never reveals your balance.',
-  ),
-  _FaqItem(
-    Icons.swap_horiz,
-    'How does a P2P trade stay safe?',
-    'Every trade is held in escrow. The seller\'s crypto is locked as '
-        'soon as the trade is accepted; it only releases when you confirm '
-        'your payment. If anything goes wrong, open a dispute before you '
-        'confirm.',
   ),
   _FaqItem(
     Icons.lock_outline,

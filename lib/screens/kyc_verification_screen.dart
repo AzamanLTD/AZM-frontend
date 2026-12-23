@@ -1,3 +1,4 @@
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,7 +25,7 @@ class KycVerificationScreen extends ConsumerStatefulWidget {
 
 enum _Load { loading, failed, ready }
 
-class _KycVerificationScreenState extends ConsumerState<KycVerificationScreen> {
+class _KycVerificationScreenState extends ConsumerState<KycVerificationScreen> with HideAssistant<KycVerificationScreen> {
   final _first = TextEditingController();
   final _last = TextEditingController();
   final _idNumber = TextEditingController();

@@ -15,6 +15,7 @@
 // Media bubble rendering reuses `ChatMediaBubble` (Phase UI-3).
 // =============================================================================
 
+import 'package:azaman/models/chat_message.dart' show chatAmount;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -810,7 +811,7 @@ class _Bubble extends StatelessWidget {
     }.contains(msg.type);
 
     if (isTransfer) {
-      final amt = (msg.metadata?['amount'] as num?)?.toDouble();
+      final amt = chatAmount(msg.metadata?['amount']);
       final cur = msg.metadata?['currency']?.toString() ?? 'GHS';
       final isRequest = msg.type == 'TRANSFER_REQUEST';
       // If we don't have senderUsername, we can fall back to 'Unknown' or ''
@@ -823,11 +824,10 @@ class _Bubble extends StatelessWidget {
           currency: cur,
           isMe: isMe,
           contactName: contactName,
-          status:
-              msg.metadata?['status']?.toString().toLowerCase() ?? 'completed',
+          status: msg.metadata?['status']?.toString().toLowerCase() ?? '',
           isRequest: isRequest,
           reference: msg.metadata?['reference']?.toString(),
-          memo: msg.content,
+          memo: msg.metadata?['memo']?.toString(),
           timestamp: msg.createdAt,
           skinId: msg.metadata?['cardSkin']?.toString(),
         ),

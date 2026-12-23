@@ -10,6 +10,8 @@ import 'dart:async';
 import 'package:azaman/demo/demo_overlay.dart';
 import 'package:azaman/launch/early_access_signup.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/marketplace/portholes/porthole_navigation.dart';
 import 'package:azaman/launch/launch_edition_sync.dart';
 import 'package:azaman/router/pending_deep_link.dart';
 
@@ -32,14 +34,17 @@ import 'package:azaman/widgets/home/money_lock_lifecycle_guard.dart';
 import 'package:azaman/widgets/home/plus_action_launcher.dart';
 
 import 'package:azaman/screens/friends/friends_hub_screen.dart';
-import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/settings_drawer.dart';
 import 'package:azaman/widgets/settings/az_reveal_drawer.dart';
 import 'package:azaman/widgets/liquid/liquid_launcher.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
+import 'package:azaman/providers/worker_provider.dart';
+import 'package:azaman/models/employee_models.dart' show EmployeeStatus;
+import 'package:azaman/work/work_shell_screen.dart' show openWorkMode;
 import 'package:azaman/widgets/shell_swipe_detector.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/widgets/contextual_nav_band.dart';
+import 'package:azaman/assistant/assistant_host.dart';
 import 'package:azaman/router/app_router.dart';
 import 'package:azaman/widgets/security/second_factor.dart'
     show installSecondFactorPrompt;
@@ -57,6 +62,7 @@ import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/webrtc_service.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/services/client_telemetry.dart';
 import 'package:azaman/services/startup_coordinator.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
@@ -196,7 +202,7 @@ Future<void> _bootstrap() async {
     chainedOnError: FlutterError.onError,
   );
 
-  if (!kIsWeb)
+  if (!kIsWeb) {
     Isolate.current.addErrorListener(
       RawReceivePort((dynamic data) {
         final list = data as List;
@@ -211,6 +217,7 @@ Future<void> _bootstrap() async {
         }
       }).sendPort,
     );
+  }
 
   // A build failure is the ONE screen with nothing else on it — and the screen
   // a user sees when they are already frustrated. It is designed like the rest
@@ -305,6 +312,8 @@ class AzamanApp extends ConsumerWidget {
     // early-access lists the signed-in member already joined.
     ref.watch(launchEditionSyncProvider);
     ref.read(earlyAccessSignupProvider);
+    // Null, and does nothing, unless the build turns client telemetry on.
+    ref.read(clientTelemetryProvider);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
@@ -319,7 +328,7 @@ class AzamanApp extends ConsumerWidget {
             : Brightness.dark,
       ),
       child: MaterialApp.router(
-        title: 'Azaman P2P',
+        title: 'Azaman',
         debugShowCheckedModeBanner: false,
         theme: themeData,
         routerConfig: appRouter,
@@ -342,6 +351,7 @@ class AzamanApp extends ConsumerWidget {
                   // imperative route covers the top router page.
                   child: NavBandChrome(
                     overlays: const [
+                      AssistantHost(),
                       // App-wide money privacy gate: relocks when the app
                       // leaves the foreground. Paints nothing itself.
                       MoneyLockLifecycleGuard(child: SizedBox.shrink()),
@@ -463,7 +473,10 @@ bool openVerticalLauncherForTab(
         selectTab(kMarketTabIndex);
         Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => MarketplaceHomeScreen(initialCategory: wire),
+            builder: (_) => MarketplaceHomeScreen(
+              categoriesInNavigation: true,
+              initialCategory: wire,
+            ),
           ),
         );
       },
@@ -636,12 +649,6 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     });
   }
 
-  /// The Home avatar opens the one Profile page (the same screen the drawer
-  /// and Settings open). The drawer stays on its swipe.
-  void _openProfile() {
-    appRouter.push(AzRoutes.profile);
-  }
-
   // PR-B state preservation: each page keeps a GlobalKey so its element
   // tree survives any re-parenting. The page stack now wraps every page
   // the same way on every frame (see _buildPage), so a switch does not
@@ -657,12 +664,12 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
       case 2:
         return KeyedSubtree(
           key: _pageKeys[2] ??= GlobalKey(debugLabel: 'shell-page-market'),
-          child: const MarketplaceHomeScreen(),
+          child: const MarketplaceHomeScreen(categoriesInNavigation: true),
         );
       default:
         return KeyedSubtree(
           key: _pageKeys[0] ??= GlobalKey(debugLabel: 'shell-page-home'),
-          child: AzamanHomePage(onOpenSettings: _openProfile),
+          child: AzamanHomePage(onOpenSettings: _drawer.open),
         );
     }
   }
@@ -691,7 +698,10 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // compressed state from the outgoing page would linger until the new page
     // scrolls.
     if (navScrollCompression.value != 0) navScrollCompression.value = 0;
-    final direction = i > _selectedIndex ? 1 : -1;
+    final direction =
+        shellTabOrder.indexOf(i) > shellTabOrder.indexOf(_selectedIndex)
+        ? 1
+        : -1;
 
     // The tapped page owns the screen from the very next frame. The page
     // being left goes offstage in the SAME frame — it is never faded out
@@ -722,6 +732,14 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   /// outermost scrollable to the top with `kHouseSpring`, or lifts the
   /// content (1.0 → 0.985 → 1.0) when it is already there.
   void _onActiveTabRetap() {
+    if (_selectedIndex == kMarketTabIndex) {
+      if (ref.read(marketplaceNavFocusProvider)) {
+        showMarketplaceCategories(context, ref);
+      } else {
+        ref.read(marketplaceNavFocusProvider.notifier).state = true;
+      }
+      return;
+    }
     _retap.handleRetap(
       tab: _selectedIndex,
       registry: TabScrollRegistry.instance,
@@ -738,9 +756,9 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   // are the SAME navigation.
   void _onShellSwipe(int direction) {
     if (_plus.isOpen) return; // the launcher owns the screen
-    final target = _selectedIndex + direction;
-    if (target < 0 || target >= _pages.length) return; // no wrap
-    _onNavItemSelected(target);
+    final target = shellTabOrder.indexOf(_selectedIndex) + direction;
+    if (target < 0 || target >= shellTabOrder.length) return; // no wrap
+    _onNavItemSelected(shellTabOrder[target]);
   }
 
   /// One shell page in the stack. Every mounted page gets the SAME
@@ -927,8 +945,14 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // user's stored continuation for the EXACT event reference no matter
     // which surface is on screen (or none of them).
     ref.watch(depositSettlementMonitorProvider);
+    void assist() {
+      _plus.close();
+      openAssistant();
+    }
+
     final plusActions = buildHomePlusActions(
       context,
+      externalRecords: LaunchEdition.externalRecords,
       isWaiting: (f) => ref.watch(featureLockedProvider(f)),
     );
     return NavBandInsetExempt(
@@ -939,31 +963,41 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
         drawer: const SettingsDrawer(),
         child: Scaffold(
           key: _scaffoldKey,
-          backgroundColor: colors.surface,
-          extendBody: true,
+          backgroundColor: _selectedIndex == kMarketTabIndex
+              ? homeLowerFill(
+                  colors.isDark,
+                  ref.watch(theme_pkg.themeProvider).cardVariant,
+                )
+              : colors.surface,
+          extendBody: _selectedIndex != kMarketTabIndex,
           bottomNavigationBar: PremiumBottomNav(
+            centeredHome: true,
+            onWork:
+                ref.watch(myEmployeeProvider).asData?.value?.status ==
+                    EmployeeStatus.active
+                ? () {
+                    ref.read(marketplaceNavFocusProvider.notifier).state =
+                        false;
+                    openWorkMode(context);
+                  }
+                : null,
             // NEW-HOME §8/§10 (audit): the + action trigger sits STRUCTURALLY
             // BESIDE the nav pill — [navigation] [+] — themed by the AZM
             // accent identity, sharing the pill's band and safe-area handling.
-            // Launch edition: with every action waiting there is nothing for
-            // the + to open, so it is not built.
+            // Assistance remains available when money actions are hidden.
             trailing: plusActions.isEmpty
-                ? null
-                : PlusLauncherTrigger(controller: _plus),
+                ? AssistantButton(onOpen: assist)
+                : PlusLauncherTrigger(controller: _plus, onAssist: assist),
             selectedIndex: _selectedIndex,
             onItemSelected: _onNavItemSelected,
             // NEW-C (§2.3): tap on the already-active tab springs the page to
             // the top (or lifts it when already there) — closes F-025.
             onActiveTabRetap: _onActiveTabRetap,
-            // TASK-010b: a long-press on the Market tab opens the vertical
-            // launcher; the gating (Market is the only launcher-owned tab) lives
-            // in [openVerticalLauncherForTab], so the shell stays a one-line
-            // seam. Tabs 0..2 long-press inertly — TASK-018 owns those gestures.
-            onTabLongPress: (index) => openVerticalLauncherForTab(
-              index,
-              context,
-              selectTab: _onNavItemSelected,
-            ),
+            onTabLongPress: (index) {
+              if (index != kMarketTabIndex) return;
+              _onNavItemSelected(index);
+              showMarketplaceCategories(context, ref);
+            },
           ),
           // TASK-010: the nav pill compresses while the page scrolls. ONE
           // listener above the whole shell catches every ScrollNotification

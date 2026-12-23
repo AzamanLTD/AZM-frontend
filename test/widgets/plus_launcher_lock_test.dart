@@ -77,6 +77,7 @@ class _FixedTier extends AzTierController {
 }
 
 Widget _host({
+  VoidCallback? onAssist,
   required PlusLauncherController controller,
   required MoneyAccessController access,
   required MoneyUnlockCoordinator coordinator,
@@ -91,7 +92,12 @@ Widget _host({
     ],
     child: MaterialApp(
       home: Scaffold(
-        body: Center(child: PlusLauncherTrigger(controller: controller)),
+        body: Center(
+          child: PlusLauncherTrigger(
+            controller: controller,
+            onAssist: onAssist,
+          ),
+        ),
       ),
     ),
   );
@@ -113,6 +119,31 @@ void main() {
   // what these contracts should run against.
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('holding for assistance never asks to unlock money', (
+    tester,
+  ) async {
+    final access = MoneyAccessController();
+    final controller = PlusLauncherController();
+    final coordinator = _FakeCoordinator(
+      const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
+    );
+    var opens = 0;
+    await tester.pumpWidget(
+      _host(
+        controller: controller,
+        access: access,
+        coordinator: coordinator,
+        onAssist: () => opens++,
+      ),
+    );
+    await tester.longPress(find.byKey(const ValueKey('plus-launcher-trigger')));
+    await tester.pump();
+    expect(opens, 1);
+    expect(coordinator.calls, 0);
+    expect(controller.isOpen, isFalse);
+    expect(access.canViewMoney, isFalse);
   });
 
   testWidgets('a locked tap authenticates and does not open the menu', (
@@ -252,47 +283,52 @@ void main() {
   group('the unlock is a visible morph, not a silent state flip', () {
     Finder badge() => find.byKey(const ValueKey('plus-launcher-lock-face'));
 
-    testWidgets('the closed lock is the main face while locked, gone once open', (
-      tester,
-    ) async {
-      final access = MoneyAccessController();
-      final controller = PlusLauncherController();
-      final coordinator = _FakeCoordinator(
-        const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
-      );
+    testWidgets(
+      'the closed lock is the main face while locked, gone once open',
+      (tester) async {
+        final access = MoneyAccessController();
+        final controller = PlusLauncherController();
+        final coordinator = _FakeCoordinator(
+          const MoneyUnlockResult(MoneyUnlockOutcome.unlocked),
+        );
 
-      await tester.pumpWidget(
-        _host(controller: controller, access: access, coordinator: coordinator),
-      );
+        await tester.pumpWidget(
+          _host(
+            controller: controller,
+            access: access,
+            coordinator: coordinator,
+          ),
+        );
 
-      expect(
-        badge(),
-        findsOneWidget,
-        reason: 'a locked app must say so on the control that unlocks it',
-      );
-      expect(
-        find.byType(AzLogoMark),
-        findsNothing,
-        reason: 'the lock REPLACES the logo on the main face, no badge on it',
-      );
+        expect(
+          badge(),
+          findsOneWidget,
+          reason: 'a locked app must say so on the control that unlocks it',
+        );
+        expect(
+          find.byType(AzLogoMark),
+          findsNothing,
+          reason: 'the lock REPLACES the logo on the main face, no badge on it',
+        );
 
-      await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byKey(const ValueKey('plus-launcher-trigger')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
 
-      expect(access.canViewMoney, isTrue);
-      expect(badge(), findsNothing, reason: 'the lock opened');
-      expect(
-        find.byKey(const ValueKey('plus-launcher-logo-face')),
-        findsOneWidget,
-        reason: 'and the Azaman logo took its place',
-      );
-      expect(
-        controller.isOpen,
-        isFalse,
-        reason: 'the morph resolves to the mark, it does not open the menu',
-      );
-    });
+        expect(access.canViewMoney, isTrue);
+        expect(badge(), findsNothing, reason: 'the lock opened');
+        expect(
+          find.byKey(const ValueKey('plus-launcher-logo-face')),
+          findsOneWidget,
+          reason: 'and the Azaman logo took its place',
+        );
+        expect(
+          controller.isOpen,
+          isFalse,
+          reason: 'the morph resolves to the mark, it does not open the menu',
+        );
+      },
+    );
 
     testWidgets('the logo plays its own animation after the lock opens', (
       tester,
@@ -561,11 +597,7 @@ void main() {
     ) async {
       final access = MoneyAccessController();
       access.finishUnlock(access.beginUnlock());
-      await mount(
-        tester,
-        access: access,
-        controller: PlusLauncherController(),
-      );
+      await mount(tester, access: access, controller: PlusLauncherController());
       expect(logoFace(), findsOneWidget);
       expect(lockFace(), findsNothing);
     });
@@ -574,11 +606,7 @@ void main() {
       tester,
     ) async {
       final access = MoneyAccessController();
-      await mount(
-        tester,
-        access: access,
-        controller: PlusLauncherController(),
-      );
+      await mount(tester, access: access, controller: PlusLauncherController());
       expect(
         find.bySemanticsLabel('Money locked, tap to unlock'),
         findsOneWidget,
@@ -594,11 +622,7 @@ void main() {
       tester,
     ) async {
       final access = MoneyAccessController();
-      await mount(
-        tester,
-        access: access,
-        controller: PlusLauncherController(),
-      );
+      await mount(tester, access: access, controller: PlusLauncherController());
       access.finishUnlock(access.beginUnlock());
       await tester.pump(); // notify
       await tester.pump(const Duration(milliseconds: 1));
@@ -628,11 +652,7 @@ void main() {
     ) async {
       final access = MoneyAccessController();
       access.finishUnlock(access.beginUnlock());
-      await mount(
-        tester,
-        access: access,
-        controller: PlusLauncherController(),
-      );
+      await mount(tester, access: access, controller: PlusLauncherController());
       expect(logoFace(), findsOneWidget);
 
       access.lock();

@@ -11,6 +11,7 @@
 // =============================================================================
 
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_contacts/flutter_contacts.dart' as fc;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -40,11 +41,19 @@ enum PermissionOutcome {
 }
 
 class PermissionResult {
-  const PermissionResult(this.outcome, {this.friendsFound});
+  const PermissionResult(
+    this.outcome, {
+    this.friendsFound,
+    this.noNumber = false,
+  });
   final PermissionOutcome outcome;
 
-  /// Contacts only: how many contacts are on Azaman. Null is unknown ("—").
+  /// Contacts only: how many of the chosen contacts are on Azaman. Null is
+  /// unknown ("—").
   final int? friendsFound;
+
+  /// Contacts only: the chosen contact had no number to check.
+  final bool noNumber;
 }
 
 abstract class OnboardingPermissions {
@@ -65,6 +74,10 @@ class PluginOnboardingPermissions implements OnboardingPermissions {
               ? PermissionAvailability.askable
               : PermissionAvailability.decided;
         case OnboardingPermission.contacts:
+          // The iOS picker needs no permission, so it can always be offered.
+          if (defaultTargetPlatform == TargetPlatform.iOS) {
+            return PermissionAvailability.askable;
+          }
           final s = await fc.FlutterContacts.permissions.check(
             fc.PermissionType.read,
           );
@@ -97,8 +110,8 @@ class PluginOnboardingPermissions implements OnboardingPermissions {
             ok ? PermissionOutcome.granted : PermissionOutcome.denied,
           );
         case OnboardingPermission.contacts:
-          // The existing service asks the system and then matches phone
-          // numbers only; names and e-mail addresses are never read.
+          // The service opens the system picker for one person and sends
+          // only that person's numbers.
           final r = await ContactService.instance.discoverExistingMembers();
           return switch (r.status) {
             ContactDiscoveryStatus.permissionDenied => const PermissionResult(
@@ -107,7 +120,11 @@ class PluginOnboardingPermissions implements OnboardingPermissions {
             ContactDiscoveryStatus.failed => const PermissionResult(
               PermissionOutcome.lookupFailed,
             ),
-            _ => PermissionResult(
+            ContactDiscoveryStatus.noNumbers => const PermissionResult(
+              PermissionOutcome.granted,
+              noNumber: true,
+            ),
+            ContactDiscoveryStatus.ok => PermissionResult(
               PermissionOutcome.granted,
               friendsFound: r.matches.length,
             ),

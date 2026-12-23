@@ -128,9 +128,9 @@ Future<void> _mountApp(
         ),
       ),
       GoRoute(
-        path: '/trade/:id',
+        path: '/dispute/:id',
         builder: (_, st) {
-          visitedRoutes.add('/trade/${st.pathParameters['id']}');
+          visitedRoutes.add('/dispute/${st.pathParameters['id']}');
           return const Scaffold(body: SizedBox());
         },
       ),
@@ -284,24 +284,14 @@ void main() {
       expect(a.resolution, NotificationActionResolution.informational);
     });
 
-    test('OPEN_TRADE with tradeId resolves the trade route', () {
+    test('the retired OPEN_TRADE action is unsupported, never a route', () {
       final a = NotificationActionDispatcher.resolve({
         'action': 'OPEN_TRADE',
         'tradeId': '42',
       });
-      expect(a.resolution, NotificationActionResolution.navigable);
-      expect(a.route, '/trade/42');
+      expect(a.resolution, NotificationActionResolution.unsupportedAction);
+      expect(a.route, isNull);
     });
-
-    test(
-      'OPEN_TRADE without an id is an unsupported action, never a guess',
-      () {
-        final a = NotificationActionDispatcher.resolve({
-          'action': 'OPEN_TRADE',
-        });
-        expect(a.resolution, NotificationActionResolution.unsupportedAction);
-      },
-    );
 
     test('OPEN_DISPUTE with disputeId resolves the dispute route', () {
       final a = NotificationActionDispatcher.resolve({
@@ -327,14 +317,15 @@ void main() {
       }
     });
 
-    test('OPEN_QUEUE carries its id components', () {
+    test('the retired OPEN_QUEUE action is unsupported, never a route', () {
       final a = NotificationActionDispatcher.resolve({
         'action': 'OPEN_QUEUE',
         'queueId': 'q1',
         'queuePosition': '3',
         'adId': 'a9',
       });
-      expect(a.route, '/queue?queueId=q1&position=3&adId=a9');
+      expect(a.resolution, NotificationActionResolution.unsupportedAction);
+      expect(a.route, isNull);
     });
 
     test('OPEN_WALLET is informational (no dedicated route)', () {
@@ -390,10 +381,10 @@ void main() {
       expect(a.resolution, NotificationActionResolution.unsupportedAction);
     });
 
-    test('legacy flat tradeId/disputeId keys still resolve', () {
+    test('legacy flat disputeId resolves; a flat tradeId no longer does', () {
       expect(
         NotificationActionDispatcher.resolve({'tradeId': 'legacy-9'}).route,
-        '/trade/legacy-9',
+        isNull,
       );
       expect(
         NotificationActionDispatcher.resolve({'disputeId': 'legacy-d'}).route,
@@ -551,7 +542,7 @@ void main() {
         _n(
           't-1',
           'Title t-1',
-          payload: {'action': 'OPEN_TRADE', 'tradeId': '77'},
+          payload: {'action': 'OPEN_DISPUTE', 'disputeId': '77'},
         ),
       ],
       visitedRoutes: visited,
@@ -566,9 +557,9 @@ void main() {
         .firstWhere((n) => n.id == 't-1');
     expect(read.isRead, isTrue);
 
-    // The panel closed and the trade route stacked.
+    // The panel closed and the dispute route stacked.
     expect(find.text('Notifications'), findsNothing);
-    expect(visited, contains('/trade/77'));
+    expect(visited, contains('/dispute/77'));
   });
 
   testWidgets('tapping an informational card does not navigate', (

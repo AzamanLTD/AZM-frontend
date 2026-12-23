@@ -273,13 +273,16 @@ void main() {
     });
 
     test('rights decide the views', () {
-      expect(rideViewsFor(_access(_crew)), [
+      expect(rideViewsFor(_access(_crew), demo: true), [
         RideView.trip,
         RideView.seats,
         RideView.counter,
       ]);
-      expect(rideViewsFor(_access(_dispatch)).last, RideView.vehicle);
-      expect(rideViewsFor(_access({'shifts.view'})), isEmpty);
+      expect(
+        rideViewsFor(_access(_dispatch), demo: true).last,
+        RideView.vehicle,
+      );
+      expect(rideViewsFor(_access({'shifts.view'}), demo: true), isEmpty);
     });
   });
 
@@ -315,6 +318,7 @@ void main() {
       access: _access(rights),
       tone: WorkTone.of(null),
       poll: const Duration(milliseconds: 200),
+      demo: true,
     );
 
     testWidgets('trip: next trip, seat line and the boarded count', (

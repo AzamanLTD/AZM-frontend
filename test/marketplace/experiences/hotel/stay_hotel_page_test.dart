@@ -1,8 +1,7 @@
 // =============================================================================
 // STAY HOTEL PAGE — the hotel as a guest decides on it.
 //
-//   • the sticky bar carries the lowest confirmed cedi rate (else the lowest
-//     USDC rate, else "Price unavailable") and opens the booking flow;
+//   • the sticky bar carries the lowest confirmed cedi rate (else "Price unavailable") and opens the booking flow;
 //   • the rating breakdown is counted from real reviews, never invented;
 //   • unknown facts show "—" or are left out ("since 1970" is not a fact);
 //   • a room-type card opens booking on that type.
@@ -81,21 +80,21 @@ void main() {
       expect(stayRatingCounts(const []), [0, 0, 0, 0, 0]);
     });
 
-    test('from price: cedi first, then USDC, never 0', () {
-      expect(stayFromPriceLabel(const []), isNull);
-      expect(
-        stayFromPriceLabel([
-          _room('1', 'Std', ghs: '450.00'),
-          _room('2', 'Dlx', ghs: '900.00'),
-        ]),
-        contains('450.00'),
-      );
-      expect(
-        stayFromPriceLabel([_room('1', 'Std', usdc: 60)]),
-        contains('USDC'),
-      );
-      expect(stayFromPriceLabel([_room('1', 'Std')]), isNull);
-    });
+    test(
+      'from price requires cedis and never converts an unsupported rate',
+      () {
+        expect(stayFromPriceLabel(const []), isNull);
+        expect(
+          stayFromPriceLabel([
+            _room('1', 'Std', ghs: '450.00'),
+            _room('2', 'Dlx', ghs: '900.00'),
+          ]),
+          contains('450.00'),
+        );
+        expect(stayFromPriceLabel([_room('1', 'Std', usdc: 60)]), isNull);
+        expect(stayFromPriceLabel([_room('1', 'Std')]), isNull);
+      },
+    );
   });
 
   Future<void> pump(
@@ -155,6 +154,26 @@ void main() {
     );
     expect(find.byKey(const Key('stay-sticky-bar')), findsOneWidget);
     expect(find.textContaining('450.00'), findsWidgets);
+    final bar = tester.getRect(find.byKey(const Key('stay-sticky-bar')));
+    expect(
+      tester.getRect(find.byType(CustomScrollView).first).bottom,
+      lessThanOrEqualTo(bar.top),
+    );
+    final button = tester.widget<FilledButton>(
+      find.byKey(const Key('stay-choose-dates')),
+    );
+    final foreground = button.style!.foregroundColor!
+        .resolve({})!
+        .computeLuminance();
+    final background = button.style!.backgroundColor!
+        .resolve({})!
+        .computeLuminance();
+    expect(
+      (foreground > background
+          ? (foreground + .05) / (background + .05)
+          : (background + .05) / (foreground + .05)),
+      greaterThanOrEqualTo(4.5),
+    );
     await tester.tap(find.byKey(const Key('stay-choose-dates')));
     expect(booked, 1);
   });

@@ -2,7 +2,13 @@
 // =============================================================================
 // PUMPS (Work mode, Fuel): my pumps, a customer's pump request, a walk-in
 // sale and closing the shift with meter readings. Approved mock: 05-fuel.png,
-// screens 1 to 4. DEMO ONLY against a proposed contract (see fuel_data.dart).
+// screens 1 to 4. These follow a PROPOSED contract (see fuel_data.dart).
+//
+// The backend has no fuel permission and refuses to store one it does not know
+// (services/businessOS/employeeService.js), so a real workplace never grants
+// fuel.pumps.attend or fuel.shifts.manage. It gets FuelStationSection, the
+// station details the server does have. The pump views open only for a fuel
+// right granted by name: the demo's, or a future server's.
 //
 // Benchmarks: Shell Pay at pump (the customer picks the pump number, the
 // attendant confirms), TotalEnergies Mobility Pay, Tingg payment request to a
@@ -19,15 +25,30 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/work/fuel/fuel_data.dart';
+import 'package:azaman/work/fuel/fuel_station_section.dart';
 import 'package:azaman/work/shop/shop_data.dart' show ghsText;
 import 'package:azaman/work/work_ui.dart';
 
-enum FuelView { pumps, walkin, shift }
+enum FuelView { pumps, walkin, shift, station }
 
-List<FuelView> fuelViewsFor(StaffAccess a) => [
-  if (a.canAttendPumps) ...[FuelView.pumps, FuelView.walkin],
-  if (a.canCloseFuelShift) FuelView.shift,
+/// Pump work, only for rights granted by name. "Every right" ('*') does not
+/// count: it says nothing about what the server can do.
+List<FuelView> _pumpViewsFor(StaffAccess a) => [
+  if (a.permissions.contains('fuel.pumps.attend')) ...[
+    FuelView.pumps,
+    FuelView.walkin,
+  ],
+  if (a.permissions.contains('fuel.shifts.manage')) FuelView.shift,
 ];
+
+/// The views this member's rights open. Without pump rights, a member who runs
+/// the stations gets their details. [WorkFuelSection] itself shows the details
+/// to anyone, because the server publishes them.
+List<FuelView> fuelViewsFor(StaffAccess a) {
+  final pumps = _pumpViewsFor(a);
+  if (pumps.isNotEmpty) return pumps;
+  return [if (a.can('locations.manage')) FuelView.station];
+}
 
 final _phoneRe = RegExp(r'^0\d{9}$');
 
@@ -43,7 +64,7 @@ Widget _problem(String key, Object e, String fallback) => WorkNote(
   text: fuelErrorText(e, fallback: fallback),
 );
 
-class WorkFuelSection extends ConsumerStatefulWidget {
+class WorkFuelSection extends StatelessWidget {
   const WorkFuelSection({
     super.key,
     required this.access,
@@ -55,16 +76,50 @@ class WorkFuelSection extends ConsumerStatefulWidget {
   final Duration poll;
 
   @override
-  ConsumerState<WorkFuelSection> createState() => _WorkFuelSectionState();
+  Widget build(BuildContext context) {
+    // Keyed by workplace and rights: nothing carries over when either changes.
+    final store = access.business.id;
+    final views = _pumpViewsFor(access);
+    if (views.isEmpty) {
+      return FuelStationSection(
+        key: ValueKey('fuel-station-$store'),
+        access: access,
+        tone: tone,
+      );
+    }
+    return _PumpSection(
+      key: ValueKey('fuel-pumps-$store-${views.length}'),
+      views: views,
+      tone: tone,
+      poll: poll,
+    );
+  }
 }
 
-class _WorkFuelSectionState extends ConsumerState<WorkFuelSection> {
-  late FuelView _view = fuelViewsFor(widget.access).first;
+class _PumpSection extends ConsumerStatefulWidget {
+  const _PumpSection({
+    super.key,
+    required this.views,
+    required this.tone,
+    required this.poll,
+  });
+
+  /// Pump views only, never [FuelView.station], and never empty.
+  final List<FuelView> views;
+  final WorkTone tone;
+  final Duration poll;
+
+  @override
+  ConsumerState<_PumpSection> createState() => _PumpSectionState();
+}
+
+class _PumpSectionState extends ConsumerState<_PumpSection> {
+  late FuelView _view = widget.views.first;
 
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    final views = fuelViewsFor(widget.access);
+    final views = widget.views;
     final station = ref.watch(fuelStationProvider);
     final asking = station.valueOrNull?.asking ?? 0;
 
@@ -111,6 +166,7 @@ class _WorkFuelSectionState extends ConsumerState<WorkFuelSection> {
                     FuelView.pumps => asking > 0 ? 'Pumps $asking' : 'Pumps',
                     FuelView.walkin => 'Walk-in',
                     FuelView.shift => 'Close shift',
+                    FuelView.station => 'Station',
                   }),
               ],
             ),
@@ -140,6 +196,7 @@ class _WorkFuelSectionState extends ConsumerState<WorkFuelSection> {
               poll: widget.poll,
             ),
             FuelView.shift => _ShiftView(tone: widget.tone, poll: widget.poll),
+            FuelView.station => const SizedBox.shrink(),
           },
         ),
       ],

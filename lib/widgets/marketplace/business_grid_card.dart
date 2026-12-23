@@ -1,3 +1,4 @@
+import 'package:azaman/theme/merchant_identity.dart';
 // =============================================================================
 // AZAMAN — MARKETPLACE GRID CARDS (owner reference, Dec 2026)
 //
@@ -52,6 +53,8 @@ import 'package:azaman/providers/server_bookmarks_provider.dart'
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/business_profile_screen.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
+import 'package:azaman/widgets/stories/story_rail_strip.dart'
+    show StoryScoopClipper;
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_vertical_art.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -161,6 +164,12 @@ Widget _maybeHero({
 String businessGridSubtitle(BusinessProfile business, {required bool follows}) {
   if (follows) return 'Following';
   final products = business.products;
+  // The search payload may only include a sample. The facts row already
+  // shows the complete inventory count when supplied by the store.
+  if ((business.category == 'RETAIL' || business.category == 'TECHNOLOGY') &&
+      business.cardFacts?.itemCount != null) {
+    return 'Browse shelves';
+  }
   switch (business.category) {
     case 'FOOD_BEVERAGE':
       return products.isNotEmpty
@@ -278,7 +287,7 @@ String? _coverUrl(BusinessProfile b) {
 
 String? _logoUrl(BusinessProfile b) {
   final logo = b.logoUrl;
-  if (logo != null && logo.isNotEmpty) return logo;
+  if (logo != null && logo.isNotEmpty && !isArtUrl(logo)) return logo;
   return null;
 }
 
@@ -378,11 +387,13 @@ class _Cover extends StatelessWidget {
     final gradient = KeyedSubtree(
       key: ValueKey('business-grid-cover-gradient-${business.bizId}'),
       child: AzVerticalArt(
+        livery: business.storefrontAccent,
+        operatorName: business.vehicleLettering,
         vertical: portholeVerticalForWire(business.category),
         seed: artSeedOf(business.bizId) % 6,
       ),
     );
-    if (url == null) return gradient;
+    if (url == null || isArtUrl(url)) return gradient;
     return AzamanNetworkImage(
       imageUrl: url,
       fit: BoxFit.cover,
@@ -414,18 +425,24 @@ class _Logo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final url = _logoUrl(business);
-    final radius = size * kBusinessAvatarCornerRatio;
+    final radius = size == BusinessGridCard.logoSize
+        ? size / 2
+        : size * kBusinessAvatarCornerRatio;
     final initials = _initialsOf(business.businessName);
+    final accent = business.storefrontAccent;
     final placeholder = DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            cat.color,
-            Color.lerp(cat.color, const Color(0xFF000000), 0.4)!,
-          ],
-        ),
+        color: accent,
+        gradient: accent == null
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  cat.color,
+                  Color.lerp(cat.color, const Color(0xFF000000), 0.4)!,
+                ],
+              )
+            : null,
       ),
       child: Center(
         child: Text(
@@ -433,7 +450,7 @@ class _Logo extends StatelessWidget {
           style: TextStyle(
             fontSize: size * 0.38,
             fontWeight: FontWeight.w800,
-            color: const Color(0xFFFFFFFF),
+            color: accent == null ? Colors.white : merchantInk(accent),
             letterSpacing: -0.5,
           ),
         ),
@@ -449,7 +466,7 @@ class _Logo extends StatelessWidget {
         color: edge,
         borderRadius: BorderRadius.circular(radius + kGridLogoHairline),
         border: Border.all(
-          color: hasStory ? ringColor : edge,
+          color: hasStory ? ringColor : accent ?? edge,
           width: kGridLogoHairline,
         ),
       ),
@@ -732,6 +749,7 @@ const double kGridCardRadius = 20;
 
 class BusinessGridCard extends ConsumerWidget {
   const BusinessGridCard({
+    this.onStory,
     super.key,
     required this.business,
     this.shopBuilder,
@@ -740,6 +758,8 @@ class BusinessGridCard extends ConsumerWidget {
 
   final BusinessProfile business;
   final ShopPageBuilder? shopBuilder;
+
+  final ValueChanged<String>? onStory;
 
   /// Whether this card carries the cover/logo Heroes (false for a repeat).
   final bool hero;
@@ -751,9 +771,7 @@ class BusinessGridCard extends ConsumerWidget {
   /// The picture's shape: 16:9 for places, 4:3 for stays (a room sells by
   /// its photo).
   static double coverAspect(BusinessProfile b) =>
-      b.category == 'HOSPITALITY' || b.category == 'REAL_ESTATE'
-      ? 4 / 3
-      : 16 / 9;
+      b.category == 'HOSPITALITY' ? 5 / 4 : 3 / 2;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -766,6 +784,18 @@ class BusinessGridCard extends ConsumerWidget {
     final open = businessGridOpenStat(business);
     final badge = businessGridBadge(business, open);
 
+    final story = business.storyState?.hasActiveStory == true ? onStory : null;
+    final portrait = _maybeHero(
+      enabled: hero,
+      tag: gridLogoHeroTag(business.id),
+      child: _Logo(
+        business: business,
+        cat: cat,
+        size: logoSize,
+        edge: const Color(0xFFFFFFFF),
+        ringColor: theme.colors.accent,
+      ),
+    );
     // Line 1: rating, then what it is (cuisine when declared).
     final kind = business.cuisineTypes.isNotEmpty
         ? business.cuisineTypes.take(2).join(', ')
@@ -796,18 +826,14 @@ class BusinessGridCard extends ConsumerWidget {
                       enabled: hero,
                       tag: gridCoverHeroTag(business.id),
                       child: ClipPath(
-                        clipper: ShapeBorderClipper(
-                          shape: ContinuousRectangleBorder(
-                            borderRadius: BorderRadius.circular(40),
-                          ),
-                        ),
+                        clipper: const StoryScoopClipper(scale: 1.5),
                         child: _Cover(business: business, cat: cat),
                       ),
                     ),
                     if (badge != null)
                       Positioned(
                         left: 12,
-                        top: 12,
+                        bottom: 12,
                         child: _CoverPill(
                           key: ValueKey(
                             'business-grid-badge-${business.bizId}',
@@ -827,19 +853,26 @@ class BusinessGridCard extends ConsumerWidget {
                       ),
                     ),
                     Positioned(
-                      left: 12,
-                      bottom: 12,
-                      child: _maybeHero(
-                        enabled: hero,
-                        tag: gridLogoHeroTag(business.id),
-                        child: _Logo(
-                          business: business,
-                          cat: cat,
-                          size: logoSize,
-                          edge: const Color(0xFFFFFFFF),
-                          ringColor: theme.colors.accent,
-                        ),
-                      ),
+                      left: 1,
+                      top: 1,
+                      child: story == null
+                          ? portrait
+                          : Semantics(
+                              button: true,
+                              label:
+                                  'View stories from ${business.businessName}',
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => story(business.bizId),
+                                child: SizedBox.square(
+                                  dimension: 48,
+                                  child: Align(
+                                    alignment: Alignment.topLeft,
+                                    child: portrait,
+                                  ),
+                                ),
+                              ),
+                            ),
                     ),
                   ],
                 ),
@@ -1022,7 +1055,9 @@ String? businessGridBadge(
 ) {
   if (open != null && open.value == 'Closed') return 'Closed now';
   if (business.reviewCount >= 100 && business.averageRating >= 4.7) {
-    return 'Guest favourite';
+    return const {'HOSPITALITY', 'HOTEL', 'HOTELS'}.contains(business.category)
+        ? 'Guest favourite'
+        : 'Top rated';
   }
   if (business.isVerified && business.reviewCount > 0) return 'Verified';
   return null;
@@ -1209,7 +1244,9 @@ class BusinessBannerCard extends ConsumerWidget {
 
 /// One grid row, laid out: a banner, or two equal-height columns.
 class MarketplaceGridRowView extends StatelessWidget {
+  final ValueChanged<String>? onStory;
   const MarketplaceGridRowView({
+    this.onStory,
     super.key,
     required this.row,
     this.shopBuilder,
@@ -1239,6 +1276,7 @@ class MarketplaceGridRowView extends StatelessWidget {
           BusinessGridCard(
             key: ValueKey(row.cards[i].bizId),
             business: row.cards[i],
+            onStory: onStory,
             shopBuilder: shopBuilder,
             hero: row.heroFor(row.cards[i]),
           ),

@@ -75,6 +75,8 @@ Future<ProviderContainer> _pumpLockedHome(
   await tester.binding.setSurfaceSize(_surfaceSize);
   final container = ProviderContainer(
     overrides: [
+      // Exercise the retained full-edition card deck.
+      homeExternalRecordsProvider.overrideWithValue(false),
       authProvider.overrideWith((ref) => AuthProvider()),
       unreadCountProvider.overrideWith((ref) => 0),
       balanceDataProvider.overrideWith(

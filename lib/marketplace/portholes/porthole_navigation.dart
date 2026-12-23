@@ -7,6 +7,13 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'porthole_row.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/business_provider.dart';
+import 'package:azaman/providers/marketplace_search_provider.dart';
 
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_dive_route.dart';
@@ -14,6 +21,52 @@ import 'package:azaman/marketplace/portholes/porthole_glass.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/visual/az_tier.dart';
+
+/// Keep one selection in memory and forget it on sign-out or account change.
+final lastMarketplaceVertical = StateProvider<PortholeVertical?>((ref) {
+  ref.watch(authProvider.select((a) => a.isAuthenticated ? a.user?.id : null));
+  return null;
+});
+
+class ResumeMarketplaceVertical extends ConsumerWidget {
+  const ResumeMarketplaceVertical({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final last = ref.watch(lastMarketplaceVertical);
+    if (last == null) return const SizedBox.shrink();
+    final colors = ref.watch(themeProvider).colors;
+    return ListTile(
+      title: Text(
+        'Return to ${last.label}',
+        style: TextStyle(
+          color: colors.textPrimary,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      trailing: IconButton(
+        icon: const Icon(HugeIconsStroke.cancel01),
+        tooltip: 'Forget last category',
+        color: colors.textSecondary,
+        onPressed: () =>
+            ref.read(lastMarketplaceVertical.notifier).state = null,
+      ),
+      onTap: () {
+        final box = context.findRenderObject() as RenderBox;
+        openPortholeVertical(
+          context,
+          vertical: last,
+          tier: azTierOf(context, ref),
+          isDark: colors.isDark,
+          origin: Rect.fromCenter(
+            center: box.localToGlobal(box.size.center(Offset.zero)),
+            width: 48,
+            height: 48,
+          ),
+        );
+      },
+    );
+  }
+}
 
 Future<void> openPortholeVertical(
   BuildContext context, {
@@ -24,6 +77,14 @@ Future<void> openPortholeVertical(
 }) {
   // Normally already loaded by the row; this only covers a cold start.
   if (tier == AzTier.full) PortholeShaders.warmUp();
+  // Read before constructing the override. A cold hub has never searched,
+  // so resolving the same provider inside its factory creates a cycle.
+  final search = vertical.wire == null
+      ? null
+      : ProviderScope.containerOf(
+          context,
+          listen: false,
+        ).read(businessSearchProvider.notifier);
   return Navigator.of(context).push<void>(
     PortholeDiveRoute<void>(
       vertical: vertical,
@@ -32,7 +93,100 @@ Future<void> openPortholeVertical(
       isDark: isDark,
       builder: (_) => vertical.wire == null
           ? FuelEntranceScreen(isDark: isDark, tier: tier)
-          : MarketplaceHomeScreen(initialCategory: vertical.wire),
+          : ProviderScope(
+              // A category owns its query and pagination. Returning to the hub
+              // must preserve its results and the scroll position beneath us.
+              overrides: [
+                marketplaceSearchProvider.overrideWith(
+                  (ref) => MarketplaceSearchNotifier(ref),
+                ),
+                businessSearchProvider.overrideWith(
+                  (ref) => search!.newSession(),
+                ),
+              ],
+              child: MarketplaceHomeScreen(
+                categoriesInNavigation: true,
+                initialCategory: vertical.wire,
+              ),
+            ),
     ),
+  );
+}
+
+/// Keep the shell route mounted while the customer chooses a vertical.
+Future<void> showMarketplaceCategories(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final colors = ref.read(themeProvider).colors;
+  final tier = azTierOf(context, ref);
+  FocusScope.of(context).unfocus();
+  final pick = await showModalBottomSheet<(PortholeVertical, Rect)>(
+    context: context,
+    backgroundColor: colors.surface,
+    useSafeArea: true,
+    isScrollControlled: true,
+    sheetAnimationStyle: tier == AzTier.still
+        ? AnimationStyle.noAnimation
+        : AnimationStyle(
+            duration: Duration(milliseconds: tier == AzTier.full ? 260 : 150),
+            reverseDuration: const Duration(milliseconds: 140),
+          ),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+    builder: (sheet) => SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        key: const ValueKey('marketplace-category-menu'),
+        padding: const EdgeInsets.only(top: 12, bottom: 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 20, right: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Explore Marketplace',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  CloseButton(color: colors.textPrimary),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            PortholeRow(
+              illustrated: true,
+              ink: colors.textPrimary,
+              mutedInk: colors.textSecondary,
+              accent: colors.accent,
+              isDark: colors.isDark,
+              tierOverride: tier,
+              onOpen: (vertical, rect) {
+                if (ModalRoute.isCurrentOf(sheet) == true) {
+                  Navigator.pop(sheet, (vertical, rect));
+                }
+              },
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (pick == null || !context.mounted) return;
+  ref.read(lastMarketplaceVertical.notifier).state = pick.$1;
+  openPortholeVertical(
+    context,
+    vertical: pick.$1,
+    origin: pick.$2,
+    tier: tier,
+    isDark: colors.isDark,
   );
 }

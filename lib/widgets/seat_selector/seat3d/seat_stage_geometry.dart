@@ -96,13 +96,19 @@ class SeatStagePlan {
     required List<Seat3dSeat> seats,
     required Size size,
     double minPitchPx = 48,
+    double? planHeight,
+    double planOffset = 0,
   }) {
-    const padH = 16.0;
+    // A narrow phone gives its side margin to the seats of a wide coach.
+    final padH = size.width < 344 ? 8.0 : 16.0;
     const padTop = 30.0;
     const padBottom = 14.0;
     final len = body.outerLength;
     final wid = body.outerWidth;
-    final availH = math.max(size.height - padTop - padBottom, 40.0);
+    // Only the flat deck extends beyond the viewport. During the tilt its
+    // scrolled centre converges to the centre of the visible 3D stage.
+    final height = planHeight ?? size.height;
+    final availH = math.max(height - padTop - padBottom, 40.0);
     final availW = math.max(size.width - 2 * padH, 40.0);
     final ppmTop = math.min(availH / len, availW / wid);
 
@@ -122,7 +128,26 @@ class SeatStagePlan {
       size.width / body.frameWidth,
       size.height / body.frameHeight,
     );
-    final ppm3d = body.frameWidth / body.worldAcrossWidth * fit * seatStage3dZoom;
+    var ppm3d = body.frameWidth / body.worldAcrossWidth * fit * seatStage3dZoom;
+    // Bound the full turn once, so a tall roof cannot clip or cause the
+    // camera to zoom in and out as the passenger rotates the vehicle.
+    if (body.shell.isNotEmpty) {
+      final el = body.elevationDeg * math.pi / 180;
+      final sinEl = math.sin(el), cosEl = math.cos(el);
+      for (final face in body.shell) {
+        for (final (x, y, z) in face.vertices) {
+          final radius = math.sqrt(x * x + y * y);
+          final up = radius * sinEl + (z - body.centreHeight).abs() * cosEl;
+          ppm3d = math.min(
+            ppm3d,
+            math.min(
+              availW / (2 * radius),
+              math.max(40.0, size.height - 20) / (2 * up),
+            ),
+          );
+        }
+      }
+    }
     return SeatStagePlan._(
       body: body,
       size: size,
@@ -133,7 +158,7 @@ class SeatStagePlan {
       pitchYPx: pitchY * ppmTop * across,
       // The nose sits near the top: shift the plan down by half the spare
       // top padding difference so the FRONT label has room.
-      topShift: (padTop - padBottom) / 2,
+      topShift: (padTop - padBottom + height - size.height) / 2 - planOffset,
     );
   }
 
@@ -156,6 +181,20 @@ class SeatStagePlan {
   final double pitchXPx;
   final double pitchYPx;
   final double topShift;
+
+  static double deckHeight(
+    Seat3dBody body,
+    List<Seat3dSeat> seats,
+    Size viewport,
+  ) {
+    final rows = seats.where((s) => s.isBookable).map((s) => s.x);
+    final pitch = _pitch(rows, fallback: body.outerLength / 4);
+    // Reserve enough space to show the cushion, fare and armrests.
+    return math.max(
+      viewport.height,
+      (body.outerLength * 60 / pitch).ceilToDouble() + 44,
+    );
+  }
 
   static double _pitch(Iterable<double> values, {required double fallback}) {
     final v = values.map((e) => (e * 1000).round() / 1000).toSet().toList()

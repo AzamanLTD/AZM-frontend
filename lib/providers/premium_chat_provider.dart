@@ -9,6 +9,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/chat_media_service.dart';
+import 'package:azaman/widgets/sticker_sheet.dart' show personalStickers;
 import 'dart:convert';
 
 // ── Context descriptor ────────────────────────────────────────────────────
@@ -18,11 +19,32 @@ class ChatContextParams {
   final ChatContext context;
   final String contextId; // friendshipId | tradeId | groupId | ticketId
   const ChatContextParams({required this.context, required this.contextId});
+
+  /// Stickers belong to personal friend and group chats. The server refuses
+  /// them in work, ticket and trade chats (STICKERS_NOT_ALLOWED).
+  bool get allowsStickers =>
+      contextId.isNotEmpty &&
+      switch (context) {
+        ChatContext.friend || ChatContext.group => true,
+        ChatContext.trade || ChatContext.ticket => false,
+      };
+
+  bool acceptsEvent(String event, Map data) => switch (event) {
+    'friend_message' =>
+      context == ChatContext.friend &&
+          contextId.isNotEmpty &&
+          data['friendshipId']?.toString() == contextId,
+    'new_group_message' =>
+      context == ChatContext.group &&
+          contextId.isNotEmpty &&
+          data['groupId']?.toString() == contextId,
+    _ => true,
+  };
   @override
-  bool operator ==(Object o) =>
-      o is ChatContextParams &&
-      o.context == context &&
-      o.contextId == contextId;
+  bool operator ==(Object other) =>
+      other is ChatContextParams &&
+      other.context == context &&
+      other.contextId == contextId;
   @override
   int get hashCode => Object.hash(context, contextId);
 }
@@ -103,6 +125,14 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   static const _ackTimeout = Duration(seconds: 7);
   final Map<String, Timer> _ackTimers = {};
   Timer? _disappearSweepTimer;
+
+  /// Where older history continues. Friend chats are read by page number and
+  /// group chats by the cursor of the last answer.
+  int _friendPage = 1;
+  String? _groupCursor;
+
+  /// Stickers whose send was tried and not confirmed, by localId.
+  final Map<String, _StickerAttempt> _stickerAttempts = {};
 
   /// Demo mode only: stands in for the chat server's delivered / read /
   /// typing events (see demo_chat_peer.dart). Null in every real build path.
@@ -216,11 +246,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     if (loadMore && !state.hasMore) return;
     state = state.copyWith(isLoading: true);
     try {
-      final before = loadMore && state.messages.isNotEmpty
-          ? state.messages.last.id
-          : null;
-      final endpoint = _messagesEndpoint(before: before);
-      final res = await apiClient.get(endpoint);
+      final res = await apiClient.get(_messagesEndpoint(loadMore: loadMore));
+      if (!mounted) return;
       if (res.statusCode != 200) throw Exception('Load failed');
       final body = jsonDecode(res.body) as Map<String, dynamic>;
       final rawList = (body['messages'] ?? body['data'] ?? []) as List;
@@ -236,16 +263,32 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       // Always sort newest-first so the reverse:true ListView shows messages
       // in the correct order regardless of the order returned by the server.
       // (friend-chat endpoint returns chronological; group-chat returns DESC.)
-      final merged = loadMore ? [...state.messages, ...loaded] : loaded;
+      // Pages may overlap when a message arrives between two reads, and a
+      // message sent or received while history loads is not in the answer, so
+      // the two lists are joined instead of one replacing the other.
+      final held = loadMore
+          ? state.messages
+          : state.messages
+                .where((m) => !loaded.any((l) => _sameMessage(l, m)))
+                .toList();
+      final merged = [
+        ...held,
+        ...loaded.where((l) => !held.any((m) => _sameMessage(l, m))),
+      ];
       merged.sort((a, b) => b.timestamp.compareTo(a.timestamp));
       // Filter out messages that have already expired (disappearing messages)
       merged.removeWhere((m) => m.isExpired);
+      _friendPage = loadMore ? _friendPage + 1 : 1;
+      _groupCursor = body['nextCursor']?.toString();
       state = state.copyWith(
         messages: merged,
-        hasMore: body['hasMore'] == true,
+        hasMore: _params.context == ChatContext.group
+            ? _groupCursor != null
+            : body['hasMore'] == true,
         isLoading: false,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         hasMore: false,
@@ -254,15 +297,24 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
   }
 
-  String _messagesEndpoint({String? before}) {
+  static bool _sameMessage(ChatMessage a, ChatMessage b) =>
+      (a.id.isNotEmpty && a.id == b.id) ||
+      (a.localId.isNotEmpty && a.localId == b.localId);
+
+  String _messagesEndpoint({bool loadMore = false}) {
+    final before = loadMore ? state.messages.lastOrNull?.id : null;
     final b = before != null ? '?before=$before&limit=50' : '?limit=50';
     switch (_params.context) {
       case ChatContext.friend:
-        return '/friends/chat/${_params.contextId}/messages$b';
+        final page = loadMore ? '?page=${_friendPage + 1}&limit=50' : b;
+        return '/friends/chat/${_params.contextId}/messages$page';
       case ChatContext.trade:
         return '/chat/messages/${_params.contextId}$b';
       case ChatContext.group:
-        return '/group-chats/${_params.contextId}/messages$b';
+        final cursor = loadMore && _groupCursor != null
+            ? '?cursor=$_groupCursor&limit=50'
+            : '?limit=50';
+        return '/group-chats/${_params.contextId}/messages$cursor';
       case ChatContext.ticket:
         return '/tickets/${_params.contextId}/messages$b';
     }
@@ -388,6 +440,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     List<int>? waveformPeaks,
     Map<String, dynamic>? linkPreview,
     String? caption,
+    String? replyToId,
+    String? replyToText,
+    String? replyToSenderName,
   }) async {
     final localId = _uuid.v4();
     final kind = MessageKind.values.firstWhere(
@@ -399,6 +454,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       senderId: _myUserId,
       text: caption ?? '',
       kind: kind,
+      replyToId: replyToId,
+      replyToText: replyToText,
+      replyToSenderName: replyToSenderName,
       mediaUrl: mediaUrl,
       mediaType: mediaType,
       mediaDuration: duration,
@@ -409,6 +467,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       localId,
       caption ?? '',
       messageType,
+      replyToId: replyToId,
+      replyToText: replyToText,
+      replyToSenderName: replyToSenderName,
       mediaUrl: mediaUrl,
       mediaType: mediaType,
       mediaMimeType: mimeType,
@@ -417,6 +478,223 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       waveformPeaks: waveformPeaks,
       linkPreview: linkPreview,
     );
+  }
+
+  // ── STICKERS ────────────────────────────────────────────────────────────
+  /// Sends one of the app's own stickers. Returns false, and sends nothing,
+  /// where stickers do not belong or when the picture is not one of ours.
+  ///
+  /// A sticker goes out once per attempt, over the socket or over HTTP, never
+  /// both: the server cannot recognise a repeat, so a second route would post
+  /// it twice. When no answer comes, the chat is read back to learn whether it
+  /// arrived. It shows as sent only when the server has it.
+  bool sendSticker(
+    String assetPath, {
+    String? replyToId,
+    String? replyToText,
+    String? replyToSenderName,
+  }) {
+    if (!mounted ||
+        !_params.allowsStickers ||
+        !personalStickers.containsKey(assetPath)) {
+      return false;
+    }
+    // A reply to a message the server does not have yet would lose its quote.
+    final quotes = replyToId != null && replyToId.isNotEmpty;
+    final sticker = ChatMessage.optimistic(
+      localId: _uuid.v4(),
+      senderId: _myUserId,
+      senderUsername: _ref.read(authProvider).user?.username,
+      text: '',
+      kind: MessageKind.sticker,
+      stickerAssetPath: assetPath,
+      isAnimatedSticker: assetPath.endsWith('.json'),
+      replyToId: quotes ? replyToId : null,
+      replyToText: quotes ? replyToText : null,
+      replyToSenderName: quotes ? replyToSenderName : null,
+      disappearAfterSeconds: state.disappearAfterSeconds,
+    );
+    state = state.copyWith(messages: [sticker, ...state.messages]);
+    _deliverSticker(sticker);
+    return true;
+  }
+
+  void _deliverSticker(ChatMessage sticker) {
+    final localId = sticker.localId;
+    final attempt = _stickerAttempts.putIfAbsent(
+      localId,
+      () => _StickerAttempt.after(state.messages, sticker),
+    );
+    final fields = <String, dynamic>{
+      'content': '',
+      'stickerAssetPath': sticker.stickerAssetPath,
+      'stickerIsAnimated': sticker.isAnimatedSticker,
+      if (sticker.replyToId != null) 'replyToId': sticker.replyToId,
+      if (sticker.replyToText != null) 'replyToText': sticker.replyToText,
+      if (sticker.replyToSenderName != null)
+        'replyToSenderName': sticker.replyToSenderName,
+    };
+    final group = _params.context == ChatContext.group;
+
+    // An event given to a disconnected socket waits in its buffer and goes out
+    // later, unseen, so the socket is used only while it is connected.
+    final socket = SocketService.instance.rawSocket;
+    if (socket != null && socket.connected) {
+      socket.emit(group ? 'send_group_message' : 'send_friend_message_v2', {
+        ...fields,
+        'localId': localId,
+        'senderId': _myUserId,
+        'messageType': 'STICKER',
+        if (group) ...{
+          'groupId': _params.contextId,
+          'type': 'STICKER',
+        } else ...{
+          'friendshipId': _params.contextId,
+          'tempId': localId,
+        },
+        if (sticker.disappearAfterSeconds != null)
+          'disappearAfterSeconds': sticker.disappearAfterSeconds,
+      });
+      _cancelAckTimer(localId);
+      _ackTimers[localId] = Timer(_ackTimeout, () {
+        _ackTimers.remove(localId);
+        _settleSticker(localId);
+      });
+      return;
+    }
+
+    // The HTTP routes keep no disappearing timer: this sticker would stay in
+    // the other person's chat for good. It waits for the connection instead.
+    if (sticker.disappearAfterSeconds != null) {
+      _markFailed(localId);
+      return;
+    }
+    _postSticker(localId, attempt, {
+      ...fields,
+      (group ? 'type' : 'messageType'): 'STICKER',
+    });
+  }
+
+  Future<void> _postSticker(
+    String localId,
+    _StickerAttempt attempt,
+    Map<String, dynamic> body,
+  ) async {
+    attempt.viaHttp = true;
+    try {
+      final res = await apiClient.post(_httpSendEndpoint()!, body);
+      final decoded = jsonDecode(res.body);
+      final saved = decoded is Map ? decoded['message'] : null;
+      final id = saved is Map ? saved['id']?.toString() ?? '' : '';
+      if (id.isEmpty) throw const FormatException('no message id');
+      if (!mounted) return;
+      _confirmSent(localId, id, _serverTime(saved['createdAt']));
+      if (AppConfig.demoMode) _playDemoPeer(localId);
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      // A refusal is final. A server fault may have come after the message
+      // was stored.
+      if (e.statusCode >= 400 && e.statusCode < 500 && e.statusCode != 408) {
+        _markFailed(localId);
+      } else {
+        await _settleSticker(localId);
+      }
+    } catch (_) {
+      if (mounted) await _settleSticker(localId);
+    }
+  }
+
+  /// No answer came for this sticker: read the chat, then show it as sent if
+  /// the server has it and as failed otherwise.
+  Future<void> _settleSticker(String localId) async {
+    if (!_stickerIsPending(localId)) return;
+    try {
+      if (await _findStoredSticker(localId)) return;
+    } catch (_) {
+      // Still unknown. A retry looks again before it sends.
+    }
+    if (_stickerIsPending(localId)) _markFailed(localId);
+  }
+
+  Future<void> _retrySticker(String localId) async {
+    _updateMessage(localId, (m) {
+      m.status = MessageStatus.sending;
+      return m;
+    });
+    try {
+      // The attempt before may have arrived after all.
+      if (await _findStoredSticker(localId)) return;
+    } catch (_) {
+      if (_stickerIsPending(localId)) _markFailed(localId);
+      return;
+    }
+    if (!_stickerIsPending(localId)) return;
+    _deliverSticker(state.messages.firstWhere((m) => m.localId == localId));
+  }
+
+  bool _stickerIsPending(String localId) =>
+      mounted &&
+      state.messages.any(
+        (m) => m.localId == localId && m.status == MessageStatus.sending,
+      );
+
+  /// Reads the newest messages and confirms the sticker if it is among them.
+  /// Throws when the chat cannot be read, which is not the same as "not there".
+  Future<bool> _findStoredSticker(String localId) async {
+    final res = await apiClient.get(_messagesEndpoint());
+    final rows = (jsonDecode(res.body) as Map)['messages'] as List;
+    if (!mounted) return false;
+    final mine = state.messages.where((m) => m.localId == localId).firstOrNull;
+    if (mine == null) return false;
+    if (mine.id.isNotEmpty) return true;
+    final stored = [
+      for (final row in rows)
+        ChatMessage.fromJson(
+          Map<String, dynamic>.from(row as Map),
+          myUserId: _myUserId,
+        ),
+    ].where((m) => m.isMe && m.id.isNotEmpty);
+
+    var found = stored.where((m) => m.localId == localId).firstOrNull;
+    final attempt = _stickerAttempts[localId];
+    if (found == null && attempt != null && attempt.viaHttp) {
+      // The HTTP routes do not keep the localId, so the row is known by being
+      // this same sticker, new since the attempt, and no other bubble's.
+      found = stored
+          .where(
+            (m) =>
+                m.localId == m.id &&
+                m.kind == MessageKind.sticker &&
+                m.stickerAssetPath == mine.stickerAssetPath &&
+                m.timestamp.isAfter(attempt.since) &&
+                !state.messages.any((o) => o.id == m.id && o.localId != m.id),
+          )
+          .firstOrNull;
+    }
+    if (found == null) return false;
+    _cancelAckTimer(localId);
+    _confirmSent(localId, found.id, found.timestamp);
+    return true;
+  }
+
+  static DateTime _serverTime(Object? raw) =>
+      DateTime.tryParse(raw?.toString() ?? '')?.toLocal() ?? DateTime.now();
+
+  /// The server has the message as [serverId]. An HTTP send comes back to its
+  /// sender in the friend room without a localId, so an echo that got here
+  /// first is dropped: one message, one bubble.
+  void _confirmSent(String localId, String serverId, DateTime at) {
+    if (serverId.isEmpty) return;
+    _stickerAttempts.remove(localId);
+    if (!state.messages.any((m) => m.localId == localId)) return;
+    if (state.messages.any((m) => m.id == serverId && m.localId != localId)) {
+      state = state.copyWith(
+        messages: state.messages
+            .where((m) => m.id != serverId || m.localId == localId)
+            .toList(),
+      );
+    }
+    _updateMessage(localId, (m) => m.upgradeWithAck(serverId, at));
   }
 
   void _emitSendEvent(
@@ -638,7 +916,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             ? (DateTime.tryParse(rawTs.toString())?.toLocal() ?? DateTime.now())
             : DateTime.now();
         if (serverId.isNotEmpty) {
-          _updateMessage(localId, (m) => m.upgradeWithAck(serverId, ts));
+          _confirmSent(localId, serverId, ts);
           if (AppConfig.demoMode) _playDemoPeer(localId);
         } else {
           _markFailed(localId);
@@ -668,6 +946,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final idx = state.messages.indexWhere((m) => m.localId == localId);
     if (idx == -1) return;
     final msg = state.messages[idx];
+    if (msg.kind == MessageKind.sticker) {
+      if (msg.status == MessageStatus.failed) _retrySticker(localId);
+      return;
+    }
     _updateMessage(localId, (m) {
       m.status = MessageStatus.sending;
       return m;
@@ -681,6 +963,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       replyToId: msg.replyToId,
       replyToText: msg.replyToText,
       replyToSenderName: msg.replyToSenderName,
+      disappearAfterSeconds: msg.disappearAfterSeconds,
     );
   }
 
@@ -694,12 +977,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (data is! Map) return;
       final localId = data['localId']?.toString() ?? '';
       final serverId = data['id']?.toString() ?? '';
-      final ts = data['createdAt'];
-      final serverTs = ts != null
-          ? DateTime.tryParse(ts.toString())?.toLocal() ?? DateTime.now()
-          : DateTime.now();
       _cancelAckTimer(localId);
-      _updateMessage(localId, (m) => m.upgradeWithAck(serverId, serverTs));
+      _confirmSent(localId, serverId, _serverTime(data['createdAt']));
     });
 
     // legacy friend_message_saved
@@ -750,7 +1029,14 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     // message_error — mark optimistic as failed
     _onSocket('message_error', (data) {
       if (data is! Map) return;
-      _markFailed(data['localId']?.toString() ?? '');
+      final localId = data['localId']?.toString() ?? '';
+      // The server may also report a fault after it stored and confirmed the
+      // message (a push that failed). That message was sent.
+      if (state.messages.any((m) => m.localId == localId && m.id.isNotEmpty)) {
+        return;
+      }
+      _cancelAckTimer(localId);
+      _markFailed(localId);
     });
 
     // new incoming messages
@@ -758,20 +1044,37 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     for (final ev in incomingEvents) {
       _onSocket(ev, (data) {
         if (data is! Map) return;
+        if (!_params.acceptsEvent(ev, data)) return;
         final incoming = ChatMessage.fromJson(
           Map<String, dynamic>.from(data),
           myUserId: _myUserId,
           initialStatus: MessageStatus.sent,
         );
+        if (incoming.id.isNotEmpty &&
+            state.messages.any((m) => m.id == incoming.id)) {
+          return;
+        }
         // De-dupe: if we already have this localId (our own optimistic echo), skip
         final localId = incoming.localId;
         if (localId.isNotEmpty) _cancelAckTimer(localId);
         if (localId.isNotEmpty &&
-            state.messages.any((m) => m.localId == localId))
+            state.messages.any((m) => m.localId == localId)) {
           return;
+        }
         state = state.copyWith(messages: [incoming, ...state.messages]);
-        // Auto-mark as read if this is our own chat screen
-        _markRead();
+        // Auto-mark as read if this is our own chat screen. A group is
+        // marked by its screen instead (markGroupReadUpTo), which knows
+        // whether the message was really seen.
+        if (_params.context != ChatContext.group) _markRead();
+      });
+    }
+
+    // A mark sent just before the connection dropped may be lost. Forget it and
+    // refresh, so the group screen checks again what is on show.
+    if (_params.context == ChatContext.group) {
+      _onSocket('connect', (_) {
+        _groupReadUpTo = null;
+        state = state.copyWith(errorMessage: state.errorMessage);
       });
     }
 
@@ -903,6 +1206,28 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     });
   }
 
+  /// The last message this connection reported as read in a group.
+  String? _groupReadUpTo;
+
+  /// Tell the server this member has read the group up to [messageId]. The
+  /// caller has checked that the message is on screen. Nothing is queued while
+  /// offline: the screen checks again when the connection returns. The server
+  /// checks membership and never moves a mark back.
+  void markGroupReadUpTo(String messageId) {
+    if (_params.context != ChatContext.group ||
+        messageId.isEmpty ||
+        messageId == _groupReadUpTo) {
+      return;
+    }
+    final socket = SocketService.instance.rawSocket;
+    if (socket == null || !socket.connected) return;
+    _groupReadUpTo = messageId;
+    socket.emit('group_mark_read', {
+      'groupId': _params.contextId,
+      'lastMessageId': messageId,
+    });
+  }
+
   // ── REACT TO MESSAGE ─────────────────────────────────────────────────────
   void reactToMessage(String messageId, String emoji) {
     final socket = SocketService.instance.rawSocket;
@@ -1028,4 +1353,22 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       return m;
     });
   }
+}
+
+/// What is known about a sticker that was sent and not yet confirmed.
+class _StickerAttempt {
+  _StickerAttempt(this.since);
+
+  /// Taken before the first try. The newest message the server had is on the
+  /// server's own clock; with none loaded, the phone's clock less a margin.
+  factory _StickerAttempt.after(List<ChatMessage> shown, ChatMessage sticker) =>
+      _StickerAttempt(
+        shown.where((m) => m.id.isNotEmpty).firstOrNull?.timestamp ??
+            sticker.timestamp.subtract(const Duration(minutes: 2)),
+      );
+
+  final DateTime since;
+
+  /// Whether any try went over HTTP, where the server keeps no localId.
+  bool viaHttp = false;
 }

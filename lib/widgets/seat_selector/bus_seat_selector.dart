@@ -10,8 +10,9 @@
 //   - CustomPainter draws via `repaint: Listenable` (the controller), not
 //     via setState — zero parent rebuilds during pan/zoom/selection.
 //   - SVG seat icons are decoded once on init and cached as ui.Picture objects.
-//   - Auto-fit animates the TransformationController on layout load.
-//   - Seat tap animates the viewport to center/zoom on the tapped seat.
+//   - The vehicle opens already fitted to the width (seat_fit.dart): every
+//     column shows, seats stay at least 48 dp and the rows scroll.
+//   - A seat tap slides the vehicle only when the seat is partly out of view.
 // =============================================================================
 
 import 'dart:ui' as ui;
@@ -24,6 +25,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 
+import 'seat_fit.dart';
 import 'seat_layout_models.dart';
 import 'seat_geometry_solver.dart';
 import 'seat_canvas_painter.dart';
@@ -85,7 +87,8 @@ class BusSeatSelector extends StatefulWidget {
 
   /// The smallest scale the opening fit may use. The vehicle is drawn top to
   /// bottom; when it is taller than the view at this scale it opens at the
-  /// cab (the front) and scrolls down, instead of opening mid-vehicle.
+  /// cab (the front) and scrolls down, instead of opening mid-vehicle. At 1
+  /// the seats keep their 48 dp; only a vehicle too wide for that goes lower.
   final double minFitScale;
 
   const BusSeatSelector({
@@ -109,7 +112,7 @@ class BusSeatSelector extends StatefulWidget {
     this.onBook,
     this.isBooking = false,
     this.cabinLighting,
-    this.minFitScale = 0.8,
+    this.minFitScale = 1,
   });
 
   @override
@@ -130,9 +133,6 @@ class _BusSeatSelectorState extends State<BusSeatSelector>
   // Previous total for animated digit-roll
   double _previousTotal = 0;
 
-  // Timestamp of the last seat-tap-driven fit animation, to guard against
-  // auto-fit racing with center-on-seat animations.
-  DateTime? _lastSeatTapFit;
   double _autoFitScale = 1.0;
   double _currentZoomScale = 1.0;
 
@@ -182,8 +182,8 @@ class _BusSeatSelectorState extends State<BusSeatSelector>
 
     // Load layout if provided
     if (widget.layout != null) {
+      // The first layout pass fits it (see [_measure]).
       _controller.loadLayout(widget.layout!);
-      _scheduleAutoFit();
     }
 
     _controller.addListener(_onControllerChanged);
@@ -219,10 +219,22 @@ class _BusSeatSelectorState extends State<BusSeatSelector>
   @override
   void didUpdateWidget(BusSeatSelector oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.layout != oldWidget.layout && widget.layout != null) {
-      _controller.loadLayout(widget.layout!);
-      _userMoved = false;
-      _scheduleAutoFit();
+    final layout = widget.layout;
+    if (layout != null && layout != oldWidget.layout) {
+      final width = _viewport?.width;
+      _controller.loadLayout(
+        layout,
+        geometryConfig: width == null
+            ? null
+            : seatGeometryForWidth(layout, width),
+      );
+      // Fresh availability for the same seats keeps the passenger's place;
+      // only another seat plan opens again at the front.
+      if (_planOf(layout) != _planOf(oldWidget.layout)) {
+        _userMoved = false;
+        _focusSeat = null;
+        _scheduleRefit();
+      }
     }
   }
 
@@ -245,86 +257,129 @@ class _BusSeatSelectorState extends State<BusSeatSelector>
     setState(() {}); // Rebuild for dock/legend updates
   }
 
-  void _scheduleAutoFit({bool force = false}) {
-    final geometry = _controller.geometry;
-    if (geometry == null) return;
+  /// The shape of a seat plan, without its fares or occupancy.
+  String _planOf(VehicleLayout? layout) => layout == null
+      ? ''
+      : [
+          layout.id,
+          for (final deck in layout.decks)
+            for (final row in deck.grid)
+              row.map((s) => '${s.type.index}${s.seatId ?? ''}').join(','),
+        ].join('|');
 
-    // Skip auto-fit if a seat-tap-driven center animation is in flight
-    // (within the last 300ms), to prevent the viewport from snapping back
-    // to full-vehicle fit view between rapid seat taps. A viewport change
-    // forces the fit: it keeps the tapped seat in view itself.
-    if (!force &&
-        _lastSeatTapFit != null &&
-        DateTime.now().difference(_lastSeatTapFit!) <
-            const Duration(milliseconds: 300) &&
-        _fitController.isAnimating) {
-      return;
+  /// Takes the size of the canvas. The first time, the vehicle is fitted at
+  /// once, so it never shows a frame with a column off the side.
+  void _measure(Size size) {
+    if (_viewport == size || size.isEmpty) return;
+    final first = _viewport == null;
+    final widthChanged = _viewport?.width != size.width;
+    _viewport = size;
+    if (widthChanged) {
+      _controller.refitGeometry(
+        seatGeometryForWidth(_controller.layout!, size.width),
+      );
     }
+    if (first) {
+      _autoFitScale = _currentZoomScale = _fitScale(size);
+      _controller.transformController.value = _fitMatrix(size);
+    } else {
+      // The booking dock arrived, or the phone turned.
+      _scheduleRefit();
+    }
+  }
 
+  void _scheduleRefit() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _autoFit(geometry.totalBounds);
+      if (mounted) _refit();
     });
   }
 
-  Size? _viewportSize() {
-    if (!mounted) return null;
-    if (_viewport != null) return _viewport;
-    final renderBox = context.findRenderObject() as RenderBox?;
-    return renderBox?.hasSize == true ? renderBox!.size : null;
+  double _fitScale(Size view) => seatFitScale(
+    view,
+    _controller.geometry!.totalBounds.size,
+    minScale: widget.minFitScale,
+  );
+
+  /// Room round the vehicle, in its own units. At the fitted scale the sides
+  /// are exactly filled, so the plan scrolls up and down without drifting.
+  EdgeInsets _margins(Size view) {
+    final vehicle = _controller.geometry!.totalBounds.size;
+    final fit = _fitScale(view);
+    return EdgeInsets.symmetric(
+      horizontal: math.max(0, (view.width / fit - vehicle.width) / 2),
+      vertical: math.max(8 / fit, (view.height / fit - vehicle.height) / 2),
+    );
   }
 
-  void _autoFit(Rect bounds) {
-    final viewportSize = _viewportSize();
-    if (viewportSize == null || viewportSize.isEmpty || bounds.isEmpty) {
-      return;
-    }
-
-    // Fit the whole vehicle when it fits at a readable scale. A long one
-    // fits its width instead and opens at the cab, so the first thing a
-    // passenger sees is the front, the driver and the door.
-    const padding = 16.0;
-    final scaleX = (viewportSize.width - padding * 2) / bounds.width;
-    final scaleY = (viewportSize.height - padding * 2) / bounds.height;
-    final fitAll = math.min(scaleX, scaleY);
-    final clampedScale =
-        (fitAll >= widget.minFitScale ? fitAll : math.min(scaleX, 1.0))
-            .clamp(widget.minFitScale, 1.5)
-            .toDouble();
-    _autoFitScale = clampedScale;
-    _currentZoomScale = clampedScale;
-
-    final offsetX =
-        (viewportSize.width - bounds.width * clampedScale) / 2 -
-        bounds.left * clampedScale;
-    final fitsTall = bounds.height * clampedScale <= viewportSize.height;
-    var offsetY = fitsTall
-        ? (viewportSize.height - bounds.height * clampedScale) / 2 -
-              bounds.top * clampedScale
-        : padding - bounds.top * clampedScale;
-
-    // Keep the passenger's latest seat in view through a refit (the dock
-    // appearing shrinks the viewport).
-    final focus = _focusSeat == null
-        ? null
-        : _controller.geometry?.rectForSeat(_focusSeat!)?.visualRect;
-    if (!fitsTall && focus != null) {
+  /// The view at [scale] and offset, held inside the margins and, when
+  /// [reveal] is given, moved just enough to show it.
+  Matrix4 _matrixAt(
+    Size view,
+    double scale,
+    double dx,
+    double dy, {
+    Rect? reveal,
+  }) {
+    if (reveal != null) {
       const margin = 12.0;
-      final bottom = focus.bottom * clampedScale + offsetY;
-      if (bottom > viewportSize.height - margin) {
-        offsetY -= bottom - (viewportSize.height - margin);
+      final top = reveal.top * scale + dy;
+      final bottom = reveal.bottom * scale + dy;
+      if (bottom > view.height - margin) {
+        dy -= bottom - (view.height - margin);
+      } else if (top < margin) {
+        dy += margin - top;
       }
     }
+    final vehicle = _controller.geometry!.totalBounds.size;
+    final margins = _margins(view);
+    double hold(double v, double size, double margin, double room) {
+      final high = margin * scale;
+      final low = room - (size + margin) * scale;
+      return low > high ? (room - size * scale) / 2 : v.clamp(low, high);
+    }
 
-    // ignore: deprecated_member_use
-    final targetMatrix = Matrix4.identity()
-      // ignore: deprecated_member_use
-      ..translate(offsetX, offsetY)
-      // ignore: deprecated_member_use
-      ..scale(clampedScale);
+    return Matrix4.diagonal3Values(scale, scale, scale)..setTranslationRaw(
+      hold(dx, vehicle.width, margins.left, view.width),
+      hold(dy, vehicle.height, margins.top, view.height),
+      0,
+    );
+  }
 
-    // Animate with spring-like curve
-    final currentMatrix = _controller.transformController.value.clone();
-    _animateMatrix(currentMatrix, targetMatrix);
+  /// The passenger's latest seat, kept in view when the dock takes room.
+  Rect? get _focusRect =>
+      _focusSeat == null || !_controller.selectedSeats.contains(_focusSeat)
+      ? null
+      : _controller.geometry?.rectForSeat(_focusSeat!)?.visualRect;
+
+  Matrix4 _fitMatrix(Size view) {
+    final fit = _fitScale(view);
+    final margins = _margins(view);
+    return _matrixAt(
+      view,
+      fit,
+      margins.left * fit,
+      margins.top * fit,
+      reveal: _focusRect,
+    );
+  }
+
+  void _refit() {
+    final view = _viewport;
+    if (view == null || _controller.geometry == null) return;
+    _autoFitScale = _fitScale(view);
+    final current = _controller.transformController.value;
+    if (!_userMoved) {
+      _currentZoomScale = _autoFitScale;
+      _animateMatrix(current, _fitMatrix(view));
+      return;
+    }
+    // The passenger scrolled or zoomed: keep their place.
+    final t = current.getTranslation();
+    final scale = math.max(current.getMaxScaleOnAxis(), _autoFitScale);
+    _animateMatrix(
+      current,
+      _matrixAt(view, scale, t.x, t.y, reveal: _focusRect),
+    );
   }
 
   Animation<Matrix4>? _fitAnimation;
@@ -332,11 +387,20 @@ class _BusSeatSelectorState extends State<BusSeatSelector>
   void _animateMatrix(Matrix4 from, Matrix4 to) {
     // Reuse the single _fitController instead of creating new ones
     _fitController.stop();
+    final duration = MotionTokens.accessibleDuration(
+      context,
+      const Duration(milliseconds: 350),
+    );
+    if (duration == Duration.zero || from == to) {
+      _controller.transformController.value = to;
+      return;
+    }
+    _fitController.duration = duration;
     _fitController.value = 0.0;
 
     final tween = Matrix4Tween(begin: from, end: to);
     _fitAnimation = tween.animate(
-      CurvedAnimation(parent: _fitController, curve: Curves.easeOutBack),
+      CurvedAnimation(parent: _fitController, curve: Curves.easeOutCubic),
     );
 
     _fitController.removeListener(_applyFitAnimation);
@@ -379,28 +443,20 @@ class _BusSeatSelectorState extends State<BusSeatSelector>
   }
 
   void _revealRect(Rect rect) {
-    final viewportSize = _viewportSize();
-    if (viewportSize == null || viewportSize.isEmpty) return;
-    _lastSeatTapFit = DateTime.now();
-
-    // Keep the passenger's view: no zoom on a tap. Only when the seat is
-    // partly out of view does the vehicle slide (vertically) to show it.
+    final view = _viewport;
+    if (view == null) return;
+    // No zoom on a tap. Only a seat partly out of view moves the vehicle.
     final current = _controller.transformController.value;
-    final scale = current.getMaxScaleOnAxis();
     final t = current.getTranslation();
-    final top = rect.top * scale + t.y;
-    final bottom = rect.bottom * scale + t.y;
-    const margin = 12.0;
-    if (top >= margin && bottom <= viewportSize.height - margin) return;
-    final dy = top < margin
-        ? margin - top
-        : (viewportSize.height - margin) - bottom;
-
-    final targetMatrix = current.clone()
-      // ignore: deprecated_member_use
-      ..translate(0.0, dy / scale);
-
-    _animateMatrix(current, targetMatrix);
+    final target = _matrixAt(
+      view,
+      current.getMaxScaleOnAxis(),
+      t.x,
+      t.y,
+      reveal: rect,
+    );
+    if ((target.getTranslation() - t).length < 0.5) return;
+    _animateMatrix(current, target);
   }
 
   @override
@@ -421,8 +477,7 @@ class _BusSeatSelectorState extends State<BusSeatSelector>
 
   @override
   Widget build(BuildContext context) {
-    final geometry = _controller.geometry;
-    if (geometry == null) {
+    if (_controller.geometry == null) {
       return Center(
         child: CircularProgressIndicator(color: widget.accentColor),
       );
@@ -443,27 +498,80 @@ class _BusSeatSelectorState extends State<BusSeatSelector>
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final size = constraints.biggest;
-              if (_viewport != size) {
-                final hadViewport = _viewport != null;
-                _viewport = size;
-                // The viewport changed under an untouched view (the booking
-                // dock arrived, the sheet resized): refit to it.
-                if (hadViewport && !_userMoved) _scheduleAutoFit(force: true);
-              }
-              return _canvas(geometry, hullStyle, palette);
+              final strip = widget.showLegend
+                  ? math.min(
+                      MediaQuery.textScalerOf(context).scale(16) + 8,
+                      constraints.maxHeight,
+                    )
+                  : 0.0;
+              final size = Size(
+                constraints.maxWidth,
+                constraints.maxHeight - strip,
+              );
+              _measure(size);
+              final geometry = _controller.geometry!;
+              return Column(
+                children: [
+                  SizedBox.fromSize(
+                    size: size,
+                    child: _canvas(geometry, hullStyle, palette),
+                  ),
+                  if (strip > 0)
+                    SizedBox(height: strip, child: _rowsInView(geometry, size)),
+                ],
+              );
             },
           ),
         ),
 
         // ── Status legend ──────────────────────────────────────────────
-        if (widget.showLegend) _buildLegend(),
+        if (widget.showLegend)
+          if (MediaQuery.textScalerOf(context).scale(16) > 21)
+            TextButton(
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                backgroundColor: widget.surfaceColor,
+                builder: (_) => SafeArea(
+                  child: SingleChildScrollView(child: _buildLegend()),
+                ),
+              ),
+              child: const Text('Seat key'),
+            )
+          else
+            _buildLegend(),
 
         // ── Sticky checkout dock ────────────────────────────────────────
         if (widget.showCheckoutDock) _buildCheckoutDock(),
       ],
     );
   }
+
+  /// Says which rows are on screen, so a long coach reads as one that scrolls.
+  Widget _rowsInView(ComputedGeometry geometry, Size view) => Center(
+    child: AnimatedBuilder(
+      animation: _controller.transformController,
+      builder: (context, _) {
+        final m = _controller.transformController.value;
+        return Text(
+          seatRowsInView(
+                geometry,
+                deck: _controller.currentDeck,
+                scale: m.getMaxScaleOnAxis(),
+                offsetY: m.getTranslation().y,
+                viewHeight: view.height,
+              ) ??
+              '',
+          key: const ValueKey('seat-rows-in-view'),
+          maxLines: 1,
+          style: TextStyle(
+            color: widget.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        );
+      },
+    ),
+  );
 
   Widget _canvas(
     ComputedGeometry geometry,
@@ -499,9 +607,12 @@ class _BusSeatSelectorState extends State<BusSeatSelector>
           child: InteractiveViewer(
             transformationController: _controller.transformController,
             constrained: false,
-            minScale: math.min(0.8, widget.minFitScale),
+            minScale: math.min(0.8, _fitScale(_viewport ?? Size.zero)),
             maxScale: 3.0,
-            boundaryMargin: const EdgeInsets.all(80),
+            boundaryMargin: _viewport == null
+                ? EdgeInsets.zero
+                : _margins(_viewport!),
+            onInteractionStart: (_) => _fitController.stop(),
             onInteractionUpdate: (details) {
               // A real pan or pinch (a seat tap is neither): the passenger
               // owns the view from here.

@@ -122,28 +122,17 @@ class _InvoiceDetailScreenState extends ConsumerState<InvoiceDetailScreen> {
           );
           Future.delayed(const Duration(milliseconds: 600), () {
             if (!mounted) return;
-            LeaveReviewSheet.show(
+            if (updated.id != inv.id ||
+                updated.status != InvoiceStatus.paid ||
+                updated.businessProfileId != inv.businessProfileId ||
+                ModalRoute.of(context)?.isCurrent != true) {
+              return;
+            }
+            LeaveReviewSheet.forBusiness(
               context,
-              business: BusinessProfile(
-                id: inv.businessProfileId,
-                bizId: inv.businessBizId ?? '',
-                businessName: inv.businessName ?? '',
-                category: '',
-                isVerified: false,
-                isSuspended: false,
-                kybStatus: 'UNVERIFIED',
-                totalEscrows: 0,
-                completedEscrows: 0,
-                userId: 0,
-                totalVolume: 0,
-                averageRating: 0,
-                reviews: const [],
-                reviewCount: 0,
-                amenities: [],
-                cuisineTypes: [],
-                username: '',
-                logoUrl: inv.businessLogoUrl,
-              ),
+              inv.businessProfileId,
+              inv.businessName ?? 'your purchase',
+              purchase: ReviewPurchase.invoice(inv.id, inv.invoiceRef),
             );
           });
         } catch (e) {

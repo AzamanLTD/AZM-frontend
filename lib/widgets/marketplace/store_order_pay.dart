@@ -421,7 +421,9 @@ class _StoreOrderPaySummaryState extends ConsumerState<StoreOrderPaySummary> {
             const SizedBox(height: 16),
             MoneyLockGate(
               compact: true,
-              message: 'Unlock to pay',
+              unlockHere: true,
+              message: 'Tap to unlock and pay',
+              hint: 'Tap to unlock with your PIN.',
               child: SizedBox(
                 width: double.infinity,
                 height: 50,

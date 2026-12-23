@@ -13,6 +13,7 @@
 /// is down.
 library;
 
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -35,6 +36,7 @@ class ShopStaffOrdersScreen extends ConsumerStatefulWidget {
   const ShopStaffOrdersScreen({
     super.key,
     required this.canWork,
+    this.workplaceId,
     this.storeName,
     this.scanner,
     this.poll = const Duration(seconds: 30),
@@ -43,6 +45,13 @@ class ShopStaffOrdersScreen extends ConsumerStatefulWidget {
   /// orders.manage: move steps and hand over. Without it the steps show,
   /// with no buttons.
   final bool canWork;
+
+  /// The store to act for: its BusinessProfile.id, not the public BIZ- id.
+  /// Every read, step and hand-over names it to the server, which refuses a
+  /// store the person neither owns nor works at. Null names no store, and the
+  /// server uses the person's default (the oldest they own, else their oldest
+  /// job). The store picked in Work is never assumed here.
+  final String? workplaceId;
   final String? storeName;
 
   /// Replaces the camera page (tests): returns the scanned text.
@@ -66,19 +75,55 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
     super.initState();
     _onEvent = (payload, event) {
       if (!mounted) return;
-      ref.invalidate(staffShopOrdersProvider);
+      ref.invalidate(staffShopOrdersProvider(widget.workplaceId));
       if (event != 'shop_order_new') return;
-      final id = payload['orderId']?.toString();
-      _buzz(payload['orderRef']?.toString(), id);
+      unawaited(
+        _announce(
+          payload['orderRef']?.toString(),
+          payload['orderId']?.toString(),
+        ),
+      );
     };
     SocketService.instance
       ..onShopOrderEvent(_onEvent)
-      ..joinBusinessOrdersRoom();
+      ..joinBusinessOrdersRoom(workplaceId: widget.workplaceId);
     if (widget.poll > Duration.zero) {
       _timer = Timer.periodic(widget.poll, (_) {
-        if (mounted) ref.invalidate(staffShopOrdersProvider);
+        if (mounted) {
+          ref.invalidate(staffShopOrdersProvider(widget.workplaceId));
+        }
       });
     }
+  }
+
+  @override
+  void didUpdateWidget(ShopStaffOrdersScreen old) {
+    super.didUpdateWidget(old);
+    if (old.workplaceId == widget.workplaceId) return;
+    // Another store: nothing marked for the last one carries over.
+    _fade?.cancel();
+    _fresh.clear();
+    _busy.clear();
+    SocketService.instance
+      ..leaveBusinessOrdersRoom()
+      ..joinBusinessOrdersRoom(workplaceId: widget.workplaceId);
+  }
+
+  /// The event does not say which store it is for. With a store named, the
+  /// order must be in that store's own list before the phone buzzes.
+  Future<void> _announce(String? orderRef, String? id) async {
+    final store = widget.workplaceId;
+    if (store != null) {
+      final List<ShopOrderView> orders;
+      try {
+        orders = await ref.read(staffShopOrdersProvider(store).future);
+      } catch (_) {
+        return;
+      }
+      if (!mounted || widget.workplaceId != store) return;
+      if (!orders.any((o) => o.id == id)) return;
+    }
+    _buzz(orderRef, id);
   }
 
   @override
@@ -112,9 +157,10 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
   }
 
   Future<void> _move(ShopOrderView order, String stage) async {
+    final store = widget.workplaceId;
     setState(() => _busy.add(order.id));
     try {
-      await ref.read(shopFulfilmentApiProvider).moveStage(order.id, stage);
+      await ref.read(staffShopApiProvider(store)).moveStage(order.id, stage);
       AzamanHaptics.confirm();
     } catch (e) {
       if (mounted) {
@@ -123,8 +169,10 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
         ).showSnackBar(SnackBar(content: Text(handoverRefusal(e))));
       }
     } finally {
-      if (mounted) setState(() => _busy.remove(order.id));
-      ref.invalidate(staffShopOrdersProvider);
+      if (mounted) {
+        setState(() => _busy.remove(order.id));
+        ref.invalidate(staffShopOrdersProvider(store));
+      }
     }
   }
 
@@ -135,15 +183,18 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
       );
 
   Future<void> _handOver(ShopOrderView? order, {String? prefill}) async {
+    final store = widget.workplaceId;
     final done = await showShopHandoverSheet(
       context,
       ref,
       order,
+      workplaceId: store,
       prefill: prefill,
       scanner: _scan,
     );
-    ref.invalidate(staffShopOrdersProvider);
-    if (done != null && mounted) {
+    if (!mounted) return;
+    ref.invalidate(staffShopOrdersProvider(store));
+    if (done != null) {
       AzamanHaptics.confirm();
       ScaffoldMessenger.of(
         context,
@@ -162,20 +213,23 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
       );
       return;
     }
-    final orders = ref.read(staffShopOrdersProvider).asData?.value ?? const [];
+    final orders =
+        ref.read(staffShopOrdersProvider(widget.workplaceId)).asData?.value ??
+        const [];
     final order = orders.where((o) => o.id == read!.orderId).firstOrNull;
     await _handOver(order, prefill: read!.text);
   }
 
   @override
   Widget build(BuildContext context) {
-    final orders = ref.watch(staffShopOrdersProvider);
+    final orders = ref.watch(staffShopOrdersProvider(widget.workplaceId));
     final soundOn = ref.watch(shopOrdersSoundOnProvider);
     return Scaffold(
       body: AzTwoToneFrame(
         title: 'Store orders',
         titleKey: const ValueKey('shop-orders-title'),
-        onRefresh: () => ref.refresh(staffShopOrdersProvider.future),
+        onRefresh: () =>
+            ref.refresh(staffShopOrdersProvider(widget.workplaceId).future),
         actions: [
           AzFrameIconButton(
             key: const ValueKey('shop-orders-sound'),
@@ -421,6 +475,7 @@ class _OrderTile extends StatelessWidget {
     final soft = tone.lowerSecondaryInk;
     final payment = switch (order.payment) {
       'PAID' => 'Paid',
+      'AT_STORE' when order.currency == 'GHS' => 'External payment',
       'AT_STORE' => 'Pay at the store',
       _ => 'Awaiting payment',
     };
@@ -541,11 +596,13 @@ class _OrderTile extends StatelessWidget {
 
 /// The hand-over sheet: the customer's six-digit code or QR, then the server
 /// decides. Shared by the store orders screen and the Work mode pickups tab.
+/// [workplaceId] is the store handing over; the sheet keeps it while open.
 /// Returns the order once the server has handed it over, else null.
 Future<ShopOrderView?> showShopHandoverSheet(
   BuildContext context,
   WidgetRef ref,
   ShopOrderView? order, {
+  String? workplaceId,
   String? prefill,
   Future<String?> Function(BuildContext)? scanner,
 }) {
@@ -559,11 +616,12 @@ Future<ShopOrderView?> showShopHandoverSheet(
     builder: (ctx) => _HandoverSheet(
       order: order,
       prefill: prefill,
-      scan: scanner ??
+      scan:
+          scanner ??
           (c) => Navigator.of(c).push<String>(
             MaterialPageRoute(builder: (_) => const _PickupScanPage()),
           ),
-      api: ref.read(shopFulfilmentApiProvider),
+      api: ref.read(staffShopApiProvider(workplaceId)),
     ),
   );
 }
@@ -716,7 +774,9 @@ class _HandoverSheetState extends ConsumerState<_HandoverSheet> {
               side: BorderSide(color: ink, width: 1.6),
               onChanged: (v) => setState(() => _collected = v ?? false),
               title: Text(
-                order!.moneyLabel == null
+                order!.currency == 'GHS'
+                    ? 'I checked that a reviewer confirmed receipt'
+                    : order.moneyLabel == null
                     ? 'I took the payment'
                     : 'I took the payment of ${order.moneyLabel}',
                 style: AzText.body.copyWith(color: ink),
@@ -760,7 +820,7 @@ class _PickupScanPage extends StatefulWidget {
   State<_PickupScanPage> createState() => _PickupScanPageState();
 }
 
-class _PickupScanPageState extends State<_PickupScanPage> {
+class _PickupScanPageState extends State<_PickupScanPage> with HideAssistant<_PickupScanPage> {
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     formats: const [BarcodeFormat.qrCode],

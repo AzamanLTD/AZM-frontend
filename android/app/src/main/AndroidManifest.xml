@@ -79,6 +79,7 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="https" android:host="azaman.me" android:pathPrefix="/business/"/>
+                <data android:scheme="https" android:host="azaman.me" android:pathPrefix="/ride/"/>
                 <data android:scheme="https" android:host="azaman.me" android:pathPrefix="/storefront/"/>
                 <data android:scheme="https" android:host="azaman.me" android:pathPrefix="/susu/invite/"/>
                 <data android:scheme="https" android:host="azaman.me" android:pathPrefix="/invite/"/>

@@ -4,9 +4,8 @@
 //
 // Modal bottom sheet for submitting a star rating + written review.
 // Backend: POST /api/business/reviews
-//   body: { businessProfileId, rating (1-5), comment (optional) }
-// Requires: the user must have a completed order from this business
-//   (the backend enforces this via protectActive middleware).
+// Reviews are tied to one completed storefront order or paid invoice.
+// The server checks ownership and eligibility again on submission.
 //
 // Usage:
 //   final submitted = await LeaveReviewSheet.show(context, business: b);
@@ -24,12 +23,26 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 
 class LeaveReviewSheet extends ConsumerStatefulWidget {
-  final BusinessProfile business;
-  const LeaveReviewSheet({super.key, required this.business});
+  final String businessId;
+  final String name;
+  final ReviewPurchase? purchase;
+  const LeaveReviewSheet({
+    super.key,
+    required this.businessId,
+    required this.name,
+    this.purchase,
+  });
 
   static Future<bool> show(
     BuildContext context, {
     required BusinessProfile business,
+  }) => forBusiness(context, business.id, business.businessName);
+
+  static Future<bool> forBusiness(
+    BuildContext context,
+    String businessId,
+    String name, {
+    ReviewPurchase? purchase,
   }) async {
     // Panel, not Whisper: the body is keyboard-bound (a 4-line TextField plus
     // a keyboard-inset padding) and the comment is free text the user types, so
@@ -38,7 +51,11 @@ class LeaveReviewSheet extends ConsumerStatefulWidget {
     // instruction the user cannot see.
     final result = await AzamanSheet.showPanel<bool>(
       context,
-      builder: (_, __) => LeaveReviewSheet(business: business),
+      builder: (_, __) => LeaveReviewSheet(
+        businessId: businessId,
+        name: name,
+        purchase: purchase,
+      ),
     );
     return result ?? false;
   }
@@ -48,6 +65,50 @@ class LeaveReviewSheet extends ConsumerStatefulWidget {
 }
 
 class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
+  late ReviewPurchase? _source = widget.purchase;
+  late Future<List<ReviewPurchase>> _purchases = _load();
+  Future<List<ReviewPurchase>> _load() =>
+      ref.read(businessServiceProvider).reviewPurchases(widget.businessId);
+
+  Widget _picker() => FutureBuilder<List<ReviewPurchase>>(
+    future: _purchases,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return TextButton(
+          onPressed: () => setState(() {
+            _purchases = _load();
+          }),
+          child: const Text('Could not check purchases. Try again'),
+        );
+      }
+      if (!snapshot.hasData) return const Text('Checking your purchases...');
+      final rows = snapshot.requireData;
+      if (rows.isEmpty) {
+        return const Text(
+          'You can review each completed order or paid invoice once. There are no purchases to review here yet.',
+        );
+      }
+      return DropdownButton<ReviewPurchase>(
+        hint: const Text('Choose a purchase'),
+        isExpanded: true,
+        value: _source,
+        items: [
+          for (final row in rows)
+            DropdownMenuItem(
+              value: row,
+              child: Text(row.label, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: _submitting
+            ? null
+            : (value) => setState(() {
+                _source = value;
+                _error = null;
+              }),
+      );
+    },
+  );
+
   int _rating = 0;
   final _commentCtrl = TextEditingController();
   bool _submitting = false;
@@ -63,6 +124,8 @@ class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
   }
 
   Future<void> _submit() async {
+    final source = _source;
+    if (source == null || _submitting || _submitted) return;
     if (_rating == 0) {
       setState(() => _error = 'Please select a star rating.');
       return;
@@ -72,13 +135,22 @@ class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
       _error = null;
     });
     try {
-      final result = await BusinessService().createReview({
-        'businessProfileId': widget.business.id,
+      final result = await ref.read(businessServiceProvider).createReview({
+        ...source.fields,
+        'businessProfileId': widget.businessId,
         'rating': _rating,
         'comment': _commentCtrl.text.trim().isEmpty
             ? null
             : _commentCtrl.text.trim(),
       });
+      if (result.id.isEmpty ||
+          result.id == 'null' ||
+          result.businessProfileId != widget.businessId ||
+          result.sourceType != source.type ||
+          (source.type == 'ORDER' ? result.orderId : result.invoiceId) !=
+              source.id) {
+        throw const FormatException();
+      }
       AzamanHaptics.commit();
       if (mounted) {
         setState(() {
@@ -90,7 +162,12 @@ class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
       if (mounted) {
         setState(() {
           _submitting = false;
-          _error = e.toString().replaceAll('Exception: ', '');
+          _error =
+              e is BusinessServiceException &&
+                  (e.statusCode == 409 ||
+                      e.message.contains('already reviewed'))
+              ? 'This purchase has already been reviewed.'
+              : 'Review could not be confirmed. Check your reviews before trying again.';
         });
       }
     }
@@ -117,7 +194,7 @@ class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
             ),
             children: [
               Text(
-                'Rate ${widget.business.businessName}',
+                'Rate ${widget.name}',
                 style: TextStyle(
                   color: colors.textPrimary,
                   fontSize: 18,
@@ -130,57 +207,74 @@ class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
                 style: TextStyle(color: colors.textTertiary, fontSize: 13),
               ),
               const SizedBox(height: 20),
-              // Star row
-              Center(
-                child: AnimatedRatingStars.interactive(
-                  initialRating: _rating.toDouble(),
-                  size: 40,
-                  onRatingChanged: (r) => setState(() => _rating = r.toInt()),
-                  filledColor: colors.accent,
-                ),
-              ),
-              if (_rating > 0) ...[
-                const SizedBox(height: 6),
-                Center(
-                  child: Text(
-                    _ratingLabel(_rating),
-                    style: TextStyle(
-                      color: colors.warning,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
+              if (!_submitted) ...[
+                if (widget.purchase == null)
+                  _picker()
+                else
+                  Text(widget.purchase!.label),
+                const SizedBox(height: 12),
+                if (_source != null) ...[
+                  // Star row
+                  Center(
+                    child: AnimatedRatingStars.interactive(
+                      initialRating: _rating.toDouble(),
+                      size: 40,
+                      onRatingChanged: (r) =>
+                          setState(() => _rating = r.toInt()),
+                      filledColor: colors.accent,
                     ),
                   ),
-                ),
-              ],
-              const SizedBox(height: 20),
-              TextField(
-                controller: _commentCtrl,
-                maxLines: 4,
-                maxLength: 500,
-                style: TextStyle(color: colors.textPrimary, fontSize: 14),
-                decoration: InputDecoration(
-                  hintText: 'Write a review (optional)…',
-                  hintStyle: TextStyle(color: colors.textTertiary),
-                  filled: true,
-                  fillColor: colors.card,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
+                  if (_rating > 0) ...[
+                    const SizedBox(height: 6),
+                    Center(
+                      child: Text(
+                        _ratingLabel(_rating),
+                        style: TextStyle(
+                          color: colors.warning,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (_rating >= 4)
+                    Semantics(
+                      liveRegion: true,
+                      child: const Text(
+                        'Submitting a 4 or 5 star review also follows this business.',
+                      ),
+                    ),
+                  const SizedBox(height: 20),
+                  TextField(
+                    controller: _commentCtrl,
+                    maxLines: 4,
+                    maxLength: 500,
+                    style: TextStyle(color: colors.textPrimary, fontSize: 14),
+                    decoration: InputDecoration(
+                      hintText: 'Write a review (optional)…',
+                      hintStyle: TextStyle(color: colors.textTertiary),
+                      filled: true,
+                      fillColor: colors.card,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none,
+                      ),
+                      counterStyle: TextStyle(
+                        color: colors.textTertiary,
+                        fontSize: 11,
+                      ),
+                    ),
                   ),
-                  counterStyle: TextStyle(
-                    color: colors.textTertiary,
-                    fontSize: 11,
-                  ),
-                ),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _error!,
-                  style: TextStyle(color: colors.danger, fontSize: 13),
-                ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _error!,
+                      style: TextStyle(color: colors.danger, fontSize: 13),
+                    ),
+                  ],
+                ],
               ],
-              // ── Share as Story option (Marketplace Overhaul 2026-07-02) ──
+              // Share as Story option (Marketplace Overhaul 2026-07-02) ──
               // Lives in the scroll flow, above the commit row: it only exists
               // after a successful submit, so it is never the thing the user is
               // looking for on first open.
@@ -240,8 +334,9 @@ class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
                                             backgroundColor: colors.accent,
                                           ),
                                         );
-                                        if (context.mounted)
+                                        if (context.mounted) {
                                           Navigator.pop(context, true);
+                                        }
                                       } catch (e) {
                                         if (!context.mounted) return;
                                         setState(() => _sharing = false);
@@ -294,43 +389,44 @@ class _LeaveReviewSheetState extends ConsumerState<LeaveReviewSheet> {
         // with no explanation. Pinned, the disabled button is visible from the
         // first frame and its state is the instruction. It also carries the
         // keyboard inset, which is the one thing the weight does not supply.
-        Container(
-          padding: EdgeInsets.fromLTRB(
-            AzSpace.xl,
-            AzSpace.md,
-            AzSpace.xl,
-            AzSpace.md + keyboard,
-          ),
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: colors.divider)),
-          ),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: (_rating == 0 || _submitting) ? null : _submit,
-              style: FilledButton.styleFrom(
-                backgroundColor: colors.accent,
-                foregroundColor: onAccent,
-                disabledBackgroundColor: colors.softSurface,
-                disabledForegroundColor: colors.textTertiary,
-                padding: const EdgeInsets.symmetric(vertical: 14),
-              ),
-              child: _submitting
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: onAccent,
+        if (!_submitted && _source != null)
+          Container(
+            padding: EdgeInsets.fromLTRB(
+              AzSpace.xl,
+              AzSpace.md,
+              AzSpace.xl,
+              AzSpace.md + keyboard,
+            ),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: colors.divider)),
+            ),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: (_rating == 0 || _submitting) ? null : _submit,
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.accent,
+                  foregroundColor: onAccent,
+                  disabledBackgroundColor: colors.softSurface,
+                  disabledForegroundColor: colors.textTertiary,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+                child: _submitting
+                    ? SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: onAccent,
+                        ),
+                      )
+                    : const Text(
+                        'Submit review',
+                        style: TextStyle(fontWeight: FontWeight.w700),
                       ),
-                    )
-                  : Text(
-                      _submitted ? 'Update review' : 'Submit review',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
+              ),
             ),
           ),
-        ),
       ],
     );
   }

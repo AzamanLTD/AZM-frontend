@@ -195,7 +195,7 @@ class ThemeProvider with ChangeNotifier {
   /// there is no independent accent choice any more. Persisted under its own
   /// key ([kBalanceCardVariantPrefKey]) so it can never be confused with the
   /// retired [kLegacyAccentPrefKey].
-  BalanceCardVariant _cardVariant = BalanceCardVariant.blue;
+  BalanceCardVariant _cardVariant = BalanceCardVariant.compass;
 
   /// The wallet's material. It changes only the pouch, never the accent.
   WalletMaterial _walletMaterial = WalletMaterial.carbonLeather;
@@ -256,11 +256,11 @@ class ThemeProvider with ChangeNotifier {
       // Present but out of range (corrupt value): fall back to the default.
       _currentTheme = AzamanTheme.dark;
     }
-    // THE BRAND IDENTITY: the applied balance card. A missing value means a
-    // fresh install (or a pre-card install) and defaults to BLUE.
-    _cardVariant = balanceCardVariantFromStorage(
-      prefs.getString(kBalanceCardVariantPrefKey),
-    );
+    // Only unconfigured wallets start with Compass. Keep every saved colour.
+    final savedCard = prefs.getString(kBalanceCardVariantPrefKey);
+    _cardVariant = savedCard == null
+        ? BalanceCardVariant.compass
+        : balanceCardVariantFromStorage(savedCard);
     // New key, nothing to migrate: a missing value is the original pouch.
     _walletMaterial = walletMaterialFromStorage(
       prefs.getString(kWalletMaterialPrefKey),
@@ -408,7 +408,8 @@ class ThemeProvider with ChangeNotifier {
   // getColors(theme) remain the historical baseline so existing callers and
   // the TASK-004 permanent guard keep their exact visuals.
   ThemeData get themeData => getThemeData(_currentTheme, variant: _cardVariant);
-  AzamanColors get colors => getColors(_currentTheme).withBrand(brandAccent);
+  AzamanColors get colors =>
+      getColors(_currentTheme).withBrand(brandAccent, variant: _cardVariant);
 
   // ============================================================
   // THEME DEFINITIONS
@@ -426,7 +427,7 @@ class ThemeProvider with ChangeNotifier {
   }) {
     var c = getColors(theme);
     if (variant != null) {
-      c = c.withBrand(brandAccentFor(variant, c.isDark));
+      c = c.withBrand(brandAccentFor(variant, c.isDark), variant: variant);
     }
     // A Marketplace vertical may BORROW the accent for its own session; that
     // is a temporary presentation override, never a stored identity.
@@ -439,6 +440,7 @@ class ThemeProvider with ChangeNotifier {
 
     return _buildComponentTheme(c, brightness).copyWith(
       brightness: brightness,
+      extensions: [PrintTheme(variant)],
       primaryColor: c.accent,
       // Transparent so the ThemedAppBackdrop gradient shows through every
       // Scaffold. Screens that explicitly set backgroundColor: ... still
@@ -850,16 +852,25 @@ class AzamanColors {
   /// fields move, exactly as [withAccent] does. Used for the card-driven
   /// identity, where the accent is COMPUTED from the applied card rather
   /// than looked up from the retired user-picked accent family.
-  AzamanColors withBrand(BrandAccent brand) {
+  AzamanColors withBrand(BrandAccent brand, {BalanceCardVariant? variant}) {
+    final paper = PrintTheme(variant).palette;
+    Color tint(Color base, double weight, {bool alternate = false}) {
+      if (paper == null) return base;
+      final dye = alternate
+          ? paper.inkAccent
+          : (isDark ? paper.bright : paper.mid);
+      return Color.lerp(base, dye, weight)!.withValues(alpha: base.a);
+    }
+
     return AzamanColors(
       isDark: isDark,
       name: name,
       icon: icon,
-      background: background,
-      surface: surface,
-      card: card,
-      softSurface: softSurface,
-      divider: divider,
+      background: tint(background, .087),
+      surface: tint(surface, .069),
+      card: tint(card, .046),
+      softSurface: tint(softSurface, .105, alternate: true),
+      divider: tint(divider, .18),
       accent: brand.accent,
       accentSecondary: brand.secondary,
       accentSurface: brand.accent.withValues(alpha: 0.10),
@@ -870,8 +881,8 @@ class AzamanColors {
       textSecondary: textSecondary,
       textTertiary: textTertiary,
       glow: brand.accent,
-      scaffoldBackground: scaffoldBackground,
-      border: border,
+      scaffoldBackground: tint(scaffoldBackground, .087),
+      border: tint(border, .16),
     );
   }
 

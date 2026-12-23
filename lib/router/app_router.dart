@@ -8,13 +8,13 @@
 // of GoRoute promotion is *deep linking*, not *all navigation*. A screen
 // only needs a GoRoute if:
 //
-//   * an FCM `actionPayload` can target it (`OPEN_TRADE`, `OPEN_DISPUTE`,
+//   * an FCM `actionPayload` can target it (`OPEN_DISPUTE`,
 //     `OPEN_FRIEND_REQUEST`, `OPEN_REFERRAL`, etc.)
 //   * a settings deep-link is desirable (`/settings`, `/profile/edit`)
 //   * a shareable URL would land users there (`/referral`)
 //
 // Sibling-to-sibling navigation inside a feature (e.g. settings → child
-// picker, marketplace → ad detail) stays imperative.
+// picker, marketplace → store page) stays imperative.
 //
 // ONE NAVIGATION AUTHORITY (2026-10-28 defect fix): the app shell is a
 // ROUTER-OWNED page at '/home' (guarded), and the splash-to-app handoff
@@ -33,10 +33,12 @@
 // =============================================================================
 
 import 'dart:io';
+import 'package:image_picker/image_picker.dart' show XFile;
 
 import 'package:azaman/router/pending_deep_link.dart';
 import 'package:azaman/screens/presence/nearby_preferences_screen.dart';
 import 'package:azaman/screens/presence/nearby_presence_screen.dart';
+import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:azaman/screens/presence/worker_presence_test_screen.dart';
 import 'package:azaman/screens/story_camera_screen.dart';
 
@@ -73,8 +75,6 @@ import 'package:azaman/screens/force_update_screen.dart';
 // it must be importable here like every other route destination.
 import 'package:azaman/main.dart' show MainWrapper;
 import 'package:azaman/screens/notification_hub_screen.dart';
-import 'package:azaman/screens/active_trade_screen.dart';
-import 'package:azaman/screens/waiting_room_screen.dart';
 import 'package:azaman/screens/account_activity_screen.dart';
 import 'package:azaman/screens/account_deactivation_screen.dart';
 import 'package:azaman/screens/card_transfer_screen.dart';
@@ -104,7 +104,6 @@ import 'package:azaman/screens/story_analytics_screen.dart';
 import 'package:azaman/screens/loyalty_cards_screen.dart';
 import 'package:azaman/screens/susu/susu_position_picker_screen.dart';
 import 'package:azaman/screens/susu/susu_completion_screen.dart';
-import 'package:azaman/screens/p2p/p2p_market_list_screen.dart';
 import 'package:azaman/screens/friends/friends_hub_screen.dart';
 import 'package:azaman/screens/susu/invite_landing_screen.dart';
 import 'package:azaman/screens/susu/liability_acceptance_screen.dart';
@@ -133,6 +132,7 @@ import 'package:azaman/screens/marketplace/business_checkin_screen.dart';
 import 'package:azaman/screens/marketplace/ride_crew_screen.dart';
 import 'package:azaman/screens/marketplace/ride_search_screen.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
+import 'package:azaman/marketplace/share/shared_departure.dart';
 import 'package:azaman/screens/marketplace/orders_bookings_hub_screen.dart';
 import 'package:azaman/screens/marketplace/transit_boarding_qr_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -151,6 +151,7 @@ import 'package:azaman/screens/orders/order_tracking_screen.dart';
 import 'package:azaman/screens/vault/vault_yield_screen.dart';
 import 'package:azaman/screens/story_creation_screen.dart';
 import 'package:azaman/config.dart';
+import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/router/top_route_observer.dart';
 import 'package:azaman/widgets/send/pay_mode.dart';
 import 'package:azaman/screens/send_money_screen.dart';
@@ -170,11 +171,12 @@ final RouteDepthTracker routeDepthTracker = RouteDepthTracker(appRouter);
 /// build a FRESH router from the SAME route table + redirect (the real
 /// splash-to-shell handoff, no shared singleton state between tests).
 @visibleForTesting
-GoRouter createAppRouter() => _buildAppRouter();
+GoRouter createAppRouter({bool? externalRecords}) =>
+    _buildAppRouter(externalRecords: externalRecords);
 
 final GoRouter appRouter = _buildAppRouter();
 
-GoRouter _buildAppRouter() => GoRouter(
+GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
   initialLocation: '/',
   navigatorKey: rootNavigatorKey,
   // NEW-A (restoration): gives the Navigator a stable restoration scope so
@@ -185,7 +187,7 @@ GoRouter _buildAppRouter() => GoRouter(
   restorationScopeId: 'azm-router',
   // NEW-C: the top-route kind signal for the contextual nav band — is the
   // current topmost route a router-owned page, or an imperative overlay?
-  observers: [topRouteObserver],
+  observers: [topRouteObserver, assistantRoutes],
   redirect: (context, state) {
     // NEW-A (Step 5): normalize azaman:// deep links into app paths BEFORE
     // any other check, so a cold-start or runtime deep link resolves
@@ -196,10 +198,29 @@ GoRouter _buildAppRouter() => GoRouter(
       return azamanDeepLinkToLocation(state.uri);
     }
     final path = state.uri.path;
+    // Normalize old Marketplace links before matching a product route.
+    if (path == '/marketplace') {
+      return AzRoutes.businessMarket(
+        category: state.uri.queryParameters['category'],
+      );
+    }
+    // Old funding links must never mount a wallet composer in Phase 1.
+    if ((externalRecords ?? LaunchEdition.externalRecords) &&
+        const {
+          '/deposit',
+          '/withdraw',
+          '/convert',
+          '/card-transfer',
+        }.contains(path)) {
+      return AzRoutes.paymentRequests;
+    }
     // Launch edition (plan C.3): a link to a feature that waits lands on the
     // early-access screen, before any other check (the Susu invite link is a
     // public route and is covered too). The screen behind it is never built.
-    if (LaunchEdition.active) {
+    final recordRoute =
+        (externalRecords ?? LaunchEdition.externalRecords) &&
+        (path == '/send' || path == AzRoutes.paymentRequests);
+    if (LaunchEdition.active && !recordRoute) {
       final waiting = launchFeatureForPath(path);
       if (waiting != null && LaunchEdition.isLocked(waiting)) {
         return AzRoutes.comingSoon(waiting.id);
@@ -361,52 +382,13 @@ GoRouter _buildAppRouter() => GoRouter(
       ),
     ),
 
-    // ── Trade lifecycle (keys: OPEN_TRADE / OPEN_DISPUTE) ───────────────────
-    GoRoute(
-      path: '/trade/:tradeId',
-      name: AzRouteNames.trade,
-      builder: (context, state) {
-        final tradeId = state.pathParameters['tradeId']!;
-        // Warm pushes (and only they) may carry amount/paymentMethod via
-        // extra; deep links land with the screen's defaults.
-        final extra = state.extra as Map<String, dynamic>?;
-        // A trade is money in flight: amount, counterparty and payment
-        // method. It is reachable by URL and by push, so it carries the same
-        // gate as /send.
-        return MoneyRouteGuard(
-          message: 'This trade is locked',
-          child: ActiveTradeScreen(
-            orderId: '#$tradeId',
-            amount: (extra?['amount'] as num?)?.toDouble() ?? 0.0,
-            paymentMethod:
-                extra?['paymentMethod'] as String? ?? 'Bank Transfer',
-          ),
-        );
-      },
-    ),
+    // ── Disputes (key: OPEN_DISPUTE) ───────────────────
     GoRoute(
       path: '/dispute/:disputeId',
       name: AzRouteNames.dispute,
       builder: (context, state) {
         final disputeId = state.pathParameters['disputeId']!;
         return _DisputeScreen(disputeId: disputeId);
-      },
-    ),
-
-    // ── Queue / Waiting Room (key: OPEN_QUEUE) ──────────────────────────────
-    GoRoute(
-      path: '/queue',
-      name: AzRouteNames.queue,
-      builder: (context, state) {
-        final queueId = state.uri.queryParameters['queueId'] ?? '';
-        final position =
-            int.tryParse(state.uri.queryParameters['position'] ?? '') ?? 1;
-        final adId = state.uri.queryParameters['adId'] ?? '';
-        return WaitingRoomScreen(
-          queueId: queueId,
-          queuePosition: position,
-          adId: adId,
-        );
       },
     ),
 
@@ -502,10 +484,7 @@ GoRouter _buildAppRouter() => GoRouter(
       ),
     ),
     // Retired: an old `/leaderboard` link or push opens Home.
-    GoRoute(
-      path: '/leaderboard',
-      redirect: (context, state) => '/home',
-    ),
+    GoRoute(path: '/leaderboard', redirect: (context, state) => '/home'),
     GoRoute(
       path: '/azm-auction',
       name: AzRouteNames.azmAuction,
@@ -516,20 +495,6 @@ GoRouter _buildAppRouter() => GoRouter(
       ),
     ),
 
-    // ── Marketplace + savings (deep-linkable from FCM "trade match"
-    //    / savings reminder notifications) ────────────────────────────────
-    GoRoute(
-      path: '/marketplace',
-      name: AzRouteNames.marketplace,
-      pageBuilder: (context, state) => traversePage(
-        key: state.pageKey,
-        restorationId: state.name,
-        child: const BubbleMorphDestination(
-          tag: BubbleMorphTag.p2p,
-          child: P2PMarketListScreen(),
-        ),
-      ),
-    ),
     // ── Bills (Home bubble destination) ────────────────────────────────
     GoRoute(
       path: AzRoutes.bills,
@@ -547,7 +512,7 @@ GoRouter _buildAppRouter() => GoRouter(
           // the Add form each carry their own lock, on this page and on their
           // own routes, so discovery works while locked and nothing personal
           // renders.
-          child: const BillsHomeScreen(),
+          child: BillsHomeScreen(),
         ),
       ),
       routes: [
@@ -637,7 +602,11 @@ GoRouter _buildAppRouter() => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: const MoneyRouteGuard(child: PaymentRequestsScreen()),
+        child: MoneyRouteGuard(
+          child: !(externalRecords ?? LaunchEdition.externalRecords)
+              ? const PaymentRequestsScreen()
+              : const ExternalPaymentsScreen(),
+        ),
       ),
     ),
     GoRoute(
@@ -712,25 +681,33 @@ GoRouter _buildAppRouter() => GoRouter(
         key: state.pageKey,
         restorationId: state.name,
         child: MoneyRouteGuard(
-          child: SendMoneyScreen(
-            initialMode: switch (state.uri.queryParameters['mode']) {
-              'request' => PayMode.request,
-              'split' => PayMode.split,
-              'payforme' => PayMode.payForMe,
-              _ => PayMode.send,
-            },
-            initialRecipient: state.uri.queryParameters['to'] == null
-                ? null
-                : ActivityRecipient(
-                    azamanId: state.uri.queryParameters['to']!,
-                    displayName: state.uri.queryParameters['name'] ?? '',
-                  ),
-            // §C continuation — the notification centre's Resume pushes the
-            // canonical route with the draft's editable inputs as extra.
-            restoredDraft: state.extra is Map<String, dynamic>
-                ? state.extra as Map<String, dynamic>
-                : null,
-          ),
+          child: (externalRecords ?? LaunchEdition.externalRecords)
+              ? ExternalPaymentsScreen(
+                  initialKind: switch (state.uri.queryParameters['mode']) {
+                    'request' => 'REQUEST',
+                    null || 'send' => 'SEND',
+                    _ => null,
+                  },
+                )
+              : SendMoneyScreen(
+                  initialMode: switch (state.uri.queryParameters['mode']) {
+                    'request' => PayMode.request,
+                    'split' => PayMode.split,
+                    'payforme' => PayMode.payForMe,
+                    _ => PayMode.send,
+                  },
+                  initialRecipient: state.uri.queryParameters['to'] == null
+                      ? null
+                      : ActivityRecipient(
+                          azamanId: state.uri.queryParameters['to']!,
+                          displayName: state.uri.queryParameters['name'] ?? '',
+                        ),
+                  // §C continuation — the notification centre's Resume pushes the
+                  // canonical route with the draft's editable inputs as extra.
+                  restoredDraft: state.extra is Map<String, dynamic>
+                      ? state.extra as Map<String, dynamic>
+                      : null,
+                ),
         ),
       ),
     ),
@@ -852,9 +829,7 @@ GoRouter _buildAppRouter() => GoRouter(
     ),
 
     // ── V3 Premium Marketplace (2026-06-21) ─────────────────────────────────
-    // NOTE: the existing `/marketplace` route is the P2P crypto market (FCM
-    // `OPEN_AD` targets it), so the new *business* marketplace is mounted under
-    // `/business-market` to avoid hijacking it. The `/business/:bizId`
+    // The /business/:bizId
     // catch-style route MUST stay last among the `/business/...` group so the
     // literal sub-routes (search / register / notifications / :bizId/products)
     // win over it.
@@ -954,10 +929,22 @@ GoRouter _buildAppRouter() => GoRouter(
       ),
     ),
     GoRoute(
+      path: '/ride/:tripId',
+      builder: (_, state) =>
+          SharedDeparture(tripId: state.pathParameters['tripId']!),
+    ),
+    GoRoute(
       path: '/marketplace/transit/:tripId/seats',
       name: AzRouteNames.transitSeatSelection,
-      builder: (context, state) =>
-          TransitSeatSelectionScreen(tripId: state.pathParameters['tripId']!),
+      builder: (context, state) {
+        // Replacing a departure in the same browser tab must discard the
+        // previous seat controller and any passenger details.
+        final tripId = state.pathParameters['tripId']!;
+        return TransitSeatSelectionScreen(
+          key: ValueKey(tripId),
+          tripId: tripId,
+        );
+      },
     ),
     GoRoute(
       path: '/business-market',
@@ -965,6 +952,7 @@ GoRouter _buildAppRouter() => GoRouter(
       // ?category=<wire> opens the marketplace on that category (home
       // cards, notifications).
       builder: (_, state) => MarketplaceHomeScreen(
+        categoriesInNavigation: true,
         initialCategory: state.uri.queryParameters['category'],
       ),
     ),
@@ -1056,7 +1044,7 @@ GoRouter _buildAppRouter() => GoRouter(
     GoRoute(
       path: AzRoutes.cart,
       name: AzRouteNames.cart,
-      builder: (_, __) => const CartScreen(),
+      builder: (_, __) => const CartScreen.external(),
     ),
     GoRoute(
       path: '/business/register',
@@ -1079,8 +1067,11 @@ GoRouter _buildAppRouter() => GoRouter(
     GoRoute(
       path: '/business/:bizId',
       name: AzRouteNames.businessProfile,
-      builder: (_, state) =>
-          BusinessProfileScreen(bizId: state.pathParameters['bizId']!),
+      builder: (_, state) => BusinessProfileScreen(
+        bizId: state.pathParameters['bizId']!,
+        initialProductId: state.uri.queryParameters['product'],
+        initialRoomId: state.uri.queryParameters['room'],
+      ),
     ),
 
     // ── Worker Sub-Portal (Business OS, 2026-07-06) ────────────────────────
@@ -1142,6 +1133,7 @@ GoRouter _buildAppRouter() => GoRouter(
       path: '/storefront/:businessProfileId',
       name: AzRouteNames.storefront,
       builder: (context, state) => StorefrontScreen(
+        external: true,
         businessProfileId: state.pathParameters['businessProfileId']!,
         businessName: state.uri.queryParameters['name'],
       ),
@@ -1199,9 +1191,9 @@ GoRouter _buildAppRouter() => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: MoneyRouteGuard(
+        child: const MoneyRouteGuard(
           message: 'Your spending is locked',
-          child: const SpendingInsightsScreen(),
+          child: SpendingInsightsScreen(),
         ),
       ),
     ),
@@ -1211,9 +1203,9 @@ GoRouter _buildAppRouter() => GoRouter(
       pageBuilder: (context, state) => risePage(
         key: state.pageKey,
         restorationId: state.name,
-        child: MoneyRouteGuard(
+        child: const MoneyRouteGuard(
           message: 'Round-up savings are locked',
-          child: const RoundUpSettingsScreen(),
+          child: RoundUpSettingsScreen(),
         ),
       ),
     ),
@@ -1239,15 +1231,16 @@ GoRouter _buildAppRouter() => GoRouter(
       path: '/story-camera',
       name: AzRouteNames.storyCamera,
       builder: (context, state) => StoryCameraScreen(
-        onCaptured: (mediaFile, isVideo, filter) {
-          context.pushNamed(
-            'story-editor',
-            extra: {
-              'mediaFile': mediaFile,
-              'isVideo': isVideo,
-              'filter': filter,
-            },
-          );
+        onCaptured: (mediaFile, isVideo, filter) async {
+          return await context.pushNamed<bool>(
+                'story-editor',
+                extra: {
+                  'mediaFile': mediaFile,
+                  'isVideo': isVideo,
+                  'filter': filter,
+                },
+              ) ??
+              false;
         },
       ),
     ),
@@ -1256,12 +1249,19 @@ GoRouter _buildAppRouter() => GoRouter(
       name: AzRouteNames.storyEditor,
       builder: (context, state) {
         final extra = state.extra as Map<String, dynamic>? ?? {};
+        final media = extra['mediaFile'];
+        if (media is! XFile && media is! File) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: const Center(child: Text('Choose a photo or video first.')),
+          );
+        }
         return StoryEditorScreen(
-          mediaFile: extra['mediaFile'] as File,
+          mediaFile: media is XFile ? media : XFile((media as File).path),
           isVideo: extra['isVideo'] as bool? ?? false,
           initialFilter: extra['filter'] as StoryFilter? ?? StoryFilter.none,
-          onPublish: (mediaFile, isVideo) {
-            context.pop();
+          onPublish: () {
+            context.pop(true);
           },
         );
       },
@@ -1377,8 +1377,15 @@ GoRouter _buildAppRouter() => GoRouter(
       name: AzRouteNames.storyCreation,
       builder: (context, state) {
         final extra = state.extra as Map<String, dynamic>? ?? {};
+        final media = extra['mediaFile'];
+        if (media is! File && media is! XFile) {
+          return Scaffold(
+            appBar: AppBar(),
+            body: const Center(child: Text('Choose a photo or video first.')),
+          );
+        }
         return StoryCreationScreen(
-          mediaFile: extra['mediaFile'] as File,
+          mediaFile: media is File ? media : File((media as XFile).path),
           isVideo: extra['isVideo'] as bool? ?? false,
         );
       },
@@ -1440,13 +1447,10 @@ class _DisputeScreen extends ConsumerWidget {
 // strings the BE currently emits (per `notificationService.sendNotification`
 // callsites grepped in 2026-05) is:
 //
-//   OPEN_TRADE             tradeId           → /trade/:id
 //   OPEN_DISPUTE           disputeId         → /dispute/:id
 //   OPEN_FRIEND_REQUEST    friendshipId      → /friends
 //   OPEN_FRIEND_CHAT       friendshipId      → /friends  (FriendsHub picks the chat)
-//   PING_TOPUP             tradeId           → /trade/:id
 //   VIEW_SAVINGS           goalId            → /savings
-//   OPEN_AD                adId              → /marketplace
 //
 // Unknown actions silently no-op so a future BE-only rollout doesn't crash
 // older clients in the wild.
@@ -1462,15 +1466,6 @@ void handleNotificationTap({
   // preserves the original contract: back returns the user to wherever
   // they were, and the router's auth redirect stays authoritative.
   switch (action) {
-    case 'OPEN_TRADE':
-    case 'PING_TOPUP':
-      {
-        final tradeId = actionPayload?['tradeId']?.toString();
-        if (tradeId != null) {
-          appRouter.push(AzRoutes.trade(tradeId));
-        }
-        break;
-      }
     case 'OPEN_DISPUTE':
       {
         final disputeId = actionPayload?['disputeId']?.toString();
@@ -1485,9 +1480,6 @@ void handleNotificationTap({
       break;
     case 'VIEW_SAVINGS':
       appRouter.push(AzRoutes.savings);
-      break;
-    case 'OPEN_AD':
-      appRouter.push(AzRoutes.marketplace);
       break;
     // Phase 4 (Susu Sprint, 2026-05-31) — susu deep-link actions.
     case 'OPEN_SUSU':

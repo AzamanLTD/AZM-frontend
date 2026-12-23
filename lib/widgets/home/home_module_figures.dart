@@ -1,10 +1,9 @@
 // AZAMAN - PROGRESS ON THE HOME MODULE PILLS
 //
-// Owner (6 Dec 2026): the Save / P2P / Susu / Bills pills carry a progress
+// Owner (6 Dec 2026): the Save / Susu / Bills pills carry a progress
 // bar around their outline when something is ACTIVE, and no amount at all.
 //
 //   Save  -> progress of the goal closest to done        (savings overview)
-//   P2P   -> the stage of the member's latest open trade  (GET /trades/active)
 //   Susu  -> how far the active group is through its rotation
 //   Bills -> time elapsed in the current monthly cycle toward the nearest
 //            due day the MEMBER set on a saved bill (dueReminder, source
@@ -94,38 +93,6 @@ ModuleFigure susuFigure(AsyncValue<List<SusuSummary>> groups) {
   return ModuleFigure(
     progress: done / total,
     semantics: 'cycle $cycle of $total',
-  );
-}
-
-/// The stages of a P2P trade as the server moves it:
-/// PENDING_PAYMENT (1 of 3) -> PAID (2 of 3) -> COMPLETED (done, no longer
-/// active). A DISPUTED trade holds where it stopped, shown as caution.
-const Map<String, double> kTradeStageProgress = {
-  'PENDING': 1 / 3,
-  'PENDING_PAYMENT': 1 / 3,
-  'PAID': 2 / 3,
-  'DISPUTED': 2 / 3,
-};
-
-const Map<String, String> _kTradeStageWords = {
-  'PENDING': 'waiting for payment',
-  'PENDING_PAYMENT': 'waiting for payment',
-  'PAID': 'paid, waiting for release',
-  'DISPUTED': 'in dispute',
-};
-
-/// P2P: the latest open trade's stage. [trades] is the server's list, newest
-/// first; null when it is not known.
-ModuleFigure p2pFigure(List<Map<String, dynamic>>? trades) {
-  if (trades == null || trades.isEmpty) return ModuleFigure.none;
-  final status = trades.first['status']?.toString() ?? '';
-  final p = kTradeStageProgress[status];
-  if (p == null) return ModuleFigure.none;
-  final more = trades.length > 1 ? ', ${trades.length} open trades' : '';
-  return ModuleFigure(
-    progress: p,
-    caution: status == 'DISPUTED',
-    semantics: 'Trade ${_kTradeStageWords[status]}$more',
   );
 }
 
@@ -225,24 +192,6 @@ SusuSummary? _pick(List<SusuSummary> groups) {
   return best;
 }
 
-/// The member's open trades, newest first. A failure is an error, never an
-/// empty list, so the pill cannot claim "no trade" when it does not know.
-final homeOpenTradesProvider = FutureProvider<List<Map<String, dynamic>>>((
-  ref,
-) async {
-  final resp = await apiClient.get('/trades/active');
-  if (resp.statusCode != 200) {
-    throw Exception('open trades unavailable (${resp.statusCode})');
-  }
-  final body = jsonDecode(resp.body);
-  final raw = body is Map ? body['trades'] : null;
-  if (raw is! List) throw Exception('open trades: unexpected shape');
-  return raw
-      .whereType<Map>()
-      .map((t) => Map<String, dynamic>.from(t))
-      .toList(growable: false);
-});
-
 /// Save: the overview is requested only while money is visible.
 final homeSaveFigureProvider = Provider.autoDispose<ModuleFigure>((ref) {
   final canView = ref.watch(moneyAccessProvider.select((m) => m.canViewMoney));
@@ -268,7 +217,3 @@ final homeBillsFigureProvider = Provider.autoDispose<ModuleFigure>((ref) {
     now: DateTime.now(),
   );
 });
-
-final homeP2pFigureProvider = Provider.autoDispose<ModuleFigure>(
-  (ref) => p2pFigure(ref.watch(homeOpenTradesProvider).valueOrNull),
-);

@@ -109,6 +109,7 @@ Future<void> _pumpHome(
   await tester.binding.setSurfaceSize(surface);
   final container = ProviderContainer(
     overrides: [
+      homeExternalRecordsProvider.overrideWithValue(false),
       unlockedMoneyAccess(),
       authProvider.overrideWith((ref) => AuthProvider()),
       unreadCountProvider.overrideWith((ref) => 0),
@@ -182,8 +183,9 @@ Future<Uint8List> _capture(
     final dir = Directory('.screenshots/home_header')
       ..createSync(recursive: true);
     await File('${dir.path}/$name.png').writeAsBytes(png.buffer.asUint8List());
-    rgba = (await image.toByteData(format: ImageByteFormat.rawRgba))!.buffer
-        .asUint8List();
+    rgba = (await image.toByteData(
+      format: ImageByteFormat.rawRgba,
+    ))!.buffer.asUint8List();
   });
   // Every pixel opaque: the capture must never composite over a clear
   // buffer.

@@ -556,7 +556,14 @@ class _Band extends StatelessWidget {
                           key: const ValueKey('chat-doc-seal'),
                           child: AzSeal(
                             state: AzSealState.confirmed,
-                            accent: ink,
+                            // The seal paints white arches. A white disc
+                            // makes the confirmation mark disappear.
+                            accent: ink.computeLuminance() > 0.45
+                                ? Color.alphaBlend(
+                                    const Color(0x99000000),
+                                    color,
+                                  )
+                                : ink,
                             amountText: sealAmountText,
                             size: 58,
                             animate: animateSeal,

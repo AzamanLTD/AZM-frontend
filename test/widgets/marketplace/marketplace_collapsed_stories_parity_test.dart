@@ -27,6 +27,7 @@ import 'dart:typed_data';
 import 'dart:ui' show ImageByteFormat;
 
 import 'package:flutter/material.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -531,10 +532,10 @@ void main() {
 
       final affordanceRect = tester.getRect(affordance);
       final storeIcon = tester.getRect(
-        find.byIcon(Icons.storefront_rounded).first,
+        find.byIcon(HugeIconsStroke.store01).first,
       );
       final ordersIcon = tester.getRect(
-        find.byIcon(Icons.receipt_long_rounded).first,
+        find.byIcon(HugeIconsStroke.invoice01).first,
       );
       final listSeg = tester.getRect(
         find.byIcon(Icons.view_agenda_outlined).first,
@@ -627,7 +628,7 @@ void main() {
       expect(expandedRings.length, 3);
       expect(
         expandedRings.first.size,
-        64,
+        30,
         reason: 'the expanded rail renders at the shared chat scale',
       );
       await _teardownHome(tester);
