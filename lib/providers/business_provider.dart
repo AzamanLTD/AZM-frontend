@@ -15,6 +15,7 @@
 // hold filter state); reviews + products-by-bizId are one-shot FutureProviders.
 // =============================================================================
 
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/models/business_models.dart';
@@ -62,12 +63,14 @@ class MyBusinessNotifier extends StateNotifier<MyBusinessState> {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final profile = await _service.getMyBusiness();
+      if (!mounted) return;
       state = MyBusinessState(
         profile: profile,
         isLoading: false,
         hasLoaded: true,
       );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(
         isLoading: false,
         hasLoaded: true,
@@ -83,12 +86,16 @@ class MyBusinessNotifier extends StateNotifier<MyBusinessState> {
 }
 
 final myBusinessProvider =
-    StateNotifierProvider<MyBusinessNotifier, MyBusinessState>(
-      (ref) => MyBusinessNotifier(BusinessService()),
-    );
+    StateNotifierProvider<MyBusinessNotifier, MyBusinessState>((ref) {
+      ref.watch(authProvider.select((a) => a.user?.id));
+      return MyBusinessNotifier(BusinessService());
+    });
 
 /// Owner notification badge count (driven by socket + initial fetch).
-final bizUnreadCountProvider = StateProvider<int>((ref) => 0);
+final bizUnreadCountProvider = StateProvider<int>((ref) {
+  ref.watch(authProvider.select((a) => a.user?.id));
+  return 0;
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Business Search
@@ -243,13 +250,17 @@ class BusinessSearchNotifier extends StateNotifier<BusinessSearchState> {
     }
   }
 
-  void clear() => state = const BusinessSearchState();
+  void clear() {
+    _generation++;
+    state = const BusinessSearchState();
+  }
 }
 
 final businessSearchProvider =
-    StateNotifierProvider<BusinessSearchNotifier, BusinessSearchState>(
-      (ref) => BusinessSearchNotifier(BusinessService()),
-    );
+    StateNotifierProvider<BusinessSearchNotifier, BusinessSearchState>((ref) {
+      ref.watch(authProvider.select((a) => a.user?.id));
+      return BusinessSearchNotifier(BusinessService());
+    });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Nearby Search (offset pagination)
@@ -412,9 +423,10 @@ class NearbySearchNotifier extends StateNotifier<NearbySearchState> {
 }
 
 final nearbySearchProvider =
-    StateNotifierProvider<NearbySearchNotifier, NearbySearchState>(
-      (ref) => NearbySearchNotifier(BusinessService()),
-    );
+    StateNotifierProvider<NearbySearchNotifier, NearbySearchState>((ref) {
+      ref.watch(authProvider.select((a) => a.user?.id));
+      return NearbySearchNotifier(BusinessService());
+    });
 
 // ── Featured businesses (§2.3 of Marketplace Enhancement Spec) ──────────────
 // Client-side sort: highest averageRating among currently loaded results.
@@ -541,9 +553,10 @@ class MyInvoicesNotifier extends StateNotifier<MyInvoicesState> {
 }
 
 final myInvoicesProvider =
-    StateNotifierProvider<MyInvoicesNotifier, MyInvoicesState>(
-      (ref) => MyInvoicesNotifier(BusinessService()),
-    );
+    StateNotifierProvider<MyInvoicesNotifier, MyInvoicesState>((ref) {
+      ref.watch(authProvider.select((a) => a.user?.id));
+      return MyInvoicesNotifier(BusinessService());
+    });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // My Orders
@@ -630,5 +643,8 @@ class MyOrdersNotifier extends StateNotifier<MyOrdersState> {
 }
 
 final myOrdersProvider = StateNotifierProvider<MyOrdersNotifier, MyOrdersState>(
-  (ref) => MyOrdersNotifier(BusinessService()),
+  (ref) {
+    ref.watch(authProvider.select((a) => a.user?.id));
+    return MyOrdersNotifier(BusinessService());
+  },
 );

@@ -7,6 +7,7 @@
 // EXISTING `businessSearchProvider` plumbing.
 // =============================================================================
 
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -66,12 +67,17 @@ class MarketplaceSearchState {
 }
 
 class MarketplaceSearchNotifier extends StateNotifier<MarketplaceSearchState> {
-  MarketplaceSearchNotifier(this.ref) : super(const MarketplaceSearchState()) {
+  MarketplaceSearchNotifier(this.ref, {String? ownerId})
+    : _key = ownerId == null
+          ? kRecentKey
+          : 'az_marketplace_recent_v2:member:$ownerId',
+      super(const MarketplaceSearchState()) {
     _loadRecent();
   }
 
   final Ref ref;
-  static const kRecentKey = 'az_marketplace_recent_searches';
+  final String _key;
+  static const kRecentKey = 'az_marketplace_recent_v2:guest';
   static const kMaxRecent = 8;
 
   Future<void> _loadRecent() async {
@@ -79,7 +85,10 @@ class MarketplaceSearchNotifier extends StateNotifier<MarketplaceSearchState> {
       final prefs = await SharedPreferences.getInstance();
       if (!mounted) return;
       state = state.copyWith(
-        recent: prefs.getStringList(kRecentKey) ?? const [],
+        recent: {
+          ...state.recent,
+          ...?prefs.getStringList(_key),
+        }.take(kMaxRecent).toList(),
       );
     } catch (_) {
       // Preferences unavailable (tests without mocks, platform failure):
@@ -134,9 +143,9 @@ class MarketplaceSearchNotifier extends StateNotifier<MarketplaceSearchState> {
     state = state.copyWith(recent: recent, focused: false);
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList(kRecentKey, recent);
+      await prefs.setStringList(_key, mounted ? state.recent : recent);
     } catch (_) {}
-    if (!fetch) return;
+    if (!mounted || !fetch) return;
     switch (committedScope) {
       case MarketplaceSearchScope.marketplace:
       case MarketplaceSearchScope.world:
@@ -172,5 +181,8 @@ class MarketplaceSearchNotifier extends StateNotifier<MarketplaceSearchState> {
 
 final marketplaceSearchProvider =
     StateNotifierProvider<MarketplaceSearchNotifier, MarketplaceSearchState>(
-      (ref) => MarketplaceSearchNotifier(ref),
+      (ref) => MarketplaceSearchNotifier(
+        ref,
+        ownerId: ref.watch(authProvider.select((a) => a.user?.id)),
+      ),
     );

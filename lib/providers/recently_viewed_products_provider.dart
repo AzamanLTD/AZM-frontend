@@ -1,6 +1,7 @@
 /// Recently viewed products (Overhaul 03 §2.5) — in-memory, per session.
 library;
 
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class RecentlyViewedProductsNotifier extends StateNotifier<List<String>> {
@@ -17,6 +18,7 @@ class RecentlyViewedProductsNotifier extends StateNotifier<List<String>> {
 }
 
 final recentlyViewedProductsProvider =
-    StateNotifierProvider<RecentlyViewedProductsNotifier, List<String>>(
-      (_) => RecentlyViewedProductsNotifier(),
-    );
+    StateNotifierProvider<RecentlyViewedProductsNotifier, List<String>>((ref) {
+      ref.watch(authProvider.select((a) => a.user?.id));
+      return RecentlyViewedProductsNotifier();
+    });
