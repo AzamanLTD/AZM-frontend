@@ -573,6 +573,51 @@ void main() {
       expect(panel, contains('held in USDC'));
     });
 
+    testWidgets('collapsed panel says the status in words, with no dot', (
+      tester,
+    ) async {
+      final escrow = _escrow();
+      await tester.pumpWidget(
+        _surface(
+          _container(snapshot: _freshSnapshot()),
+          _Themed(
+            (colors) => EscrowStatusPanel(
+              escrow: escrow,
+              currentUserId: 10,
+              isLoading: false,
+              onFund: () async {},
+              onSatisfy: () async => true,
+              onDispute: (String reason, List<String> files) async {},
+              onUpdateTerms: (String terms) async {},
+              onCancel: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final panel = find.byType(EscrowStatusPanel);
+      expect(
+        find.descendant(of: panel, matching: find.text(escrow.status.label)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.byWidgetPredicate((w) {
+            if (w is! Container) return false;
+            final d = w.decoration;
+            final width = w.constraints?.maxWidth ?? double.infinity;
+            return d is BoxDecoration &&
+                d.shape == BoxShape.circle &&
+                width <= 12;
+          }),
+        ),
+        findsNothing,
+      );
+    });
+
     testWidgets('rail slots stay native-only under GHS preference — a '
         'truncated estimate would be worse than none', (tester) async {
       await tester.pumpWidget(

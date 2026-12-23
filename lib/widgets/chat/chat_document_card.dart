@@ -6,7 +6,7 @@
 // piece of paper, so it must never read as one more bubble. This one shell is
 // used by every finance item in a thread:
 //
-//   * its own SHAPE: a centred, inset ticket with a torn (perforated) edge
+//   * its own SHAPE: a sender-aligned ticket with a torn (perforated) edge
 //     between the issuer's band and the paper below it; a receipt also has a
 //     saw-tooth bottom edge. Bubbles are rounded and sit on a side;
 //   * its own TWO TONES: an upper BAND in the issuer's colour carrying the
@@ -33,7 +33,6 @@
 
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
@@ -207,16 +206,12 @@ class ChatDocumentCard extends ConsumerStatefulWidget {
     this.sentAt,
     this.deliveryKey,
     this.zigzag = false,
-    this.neutral = false,
     this.onOpen,
   });
 
   /// Tapping the ticket (outside its own buttons) opens its detail page.
   /// Null: the ticket is not tappable.
   final VoidCallback? onOpen;
-
-  /// A neutral system event (a receipt): drawn centred, not on a side.
-  final bool neutral;
 
   final ChatDocIssuer issuer;
 
@@ -261,7 +256,7 @@ class ChatDocumentCard extends ConsumerStatefulWidget {
   /// A receipt's torn, saw-tooth bottom edge.
   final bool zigzag;
 
-  static const double maxWidth = 340;
+  static const double maxWidth = 248;
 
   /// A ticket is about a bubble wide: never more than this share of the
   /// thread, so it reads as a message from one side, not a full-width banner.
@@ -274,6 +269,7 @@ class ChatDocumentCard extends ConsumerStatefulWidget {
 class _ChatDocumentCardState extends ConsumerState<ChatDocumentCard> {
   /// The band's height: where the card tears.
   final ValueNotifier<double> _tear = ValueNotifier<double>(0);
+  bool _expanded = false;
 
   @override
   void dispose() {
@@ -288,23 +284,30 @@ class _ChatDocumentCardState extends ConsumerState<ChatDocumentCard> {
     final issuer = w.issuer;
     final tier = azTierOf(context, ref);
     final dark = tone.isDark;
-    final band = issuer.bandColor(
-      w.fromMe ? tone.accent : const Color(0xFF1F2A44),
-    );
-    final bandInk = _inkOn(band);
+    final band = w.fromMe ? tone.outgoingFill : tone.incomingFill;
+    final bandInk = w.fromMe ? tone.outgoingInk : tone.incomingInk;
     final paper = tone.incomingFill;
     final ink = tone.incomingInk;
     final meta = tone.incomingMeta;
     final soft = tone.incomingQuoteFill;
+    final hasItems = w.zigzag && w.lines.isNotEmpty && !w.amountMasked;
+    final compactTransfer = w.sealConfirmed && w.onOpen != null && !w.zigzag;
+    final showItems = hasItems && _expanded;
+    final open =
+        w.onOpen ??
+        (hasItems ? () => setState(() => _expanded = !_expanded) : null);
+    final caption = hasItems
+        ? (showItems ? 'Hide items' : 'View receipt')
+        : compactTransfer
+        ? 'View transfer'
+        : null;
     final card = _Ticket(
       tear: _tear,
       paper: paper,
       lineColor: dark ? const Color(0x40FFFFFF) : const Color(0x33000000),
-      shadow: dark ? const Color(0x99000000) : const Color(0x40101828),
+      shadow: dark ? const Color(0x40000000) : const Color(0x16101828),
       zigzag: w.zigzag,
-      tight: w.neutral
-          ? _TightCorner.none
-          : (w.fromMe ? _TightCorner.right : _TightCorner.left),
+      tight: w.fromMe ? _TightCorner.right : _TightCorner.left,
       band: _SizeReporter(
         onHeight: (h) => _tear.value = h,
         child: _Band(
@@ -312,15 +315,15 @@ class _ChatDocumentCardState extends ConsumerState<ChatDocumentCard> {
           docLabel: w.docLabel,
           color: band,
           ink: bandInk,
-          eyebrow: w.eyebrow,
+          eyebrow: compactTransfer ? null : w.eyebrow,
           status: w.status,
-          title: w.title,
+          title: w.zigzag && !showItems && w.sealConfirmed ? null : w.title,
           amountText: w.amountText,
           amountStruck: w.amountStruck,
           amountMasked: w.amountMasked,
           sealConfirmed: w.sealConfirmed,
           sealAmountText: w.sealAmountText,
-          animateSeal: tier == AzTier.full,
+          animateSeal: false,
           onReveal: w.amountMasked
               ? () => blockedMoneyAccessFeedback(ref)
               : null,
@@ -330,9 +333,10 @@ class _ChatDocumentCardState extends ConsumerState<ChatDocumentCard> {
         ink: ink,
         meta: meta,
         soft: soft,
-        lines: w.lines,
+        lines: compactTransfer || (hasItems && !showItems) ? const [] : w.lines,
         body: w.body,
-        note: w.note,
+        note: compactTransfer ? null : w.note,
+        caption: caption,
         actions: w.actions,
         bandColor: band,
         bandInk: bandInk,
@@ -342,11 +346,7 @@ class _ChatDocumentCardState extends ConsumerState<ChatDocumentCard> {
       ),
     );
 
-    // Mine on the right, theirs on the left, like message bubbles; only a
-    // neutral system event (a receipt) is centred.
-    final side = w.neutral
-        ? Alignment.center
-        : (w.fromMe ? Alignment.centerRight : Alignment.centerLeft);
+    final side = w.fromMe ? Alignment.centerRight : Alignment.centerLeft;
     return LayoutBuilder(
       builder: (context, box) {
         final cap = box.maxWidth.isFinite
@@ -366,17 +366,17 @@ class _ChatDocumentCardState extends ConsumerState<ChatDocumentCard> {
                 deliveryKey: w.deliveryKey,
                 tier: tier,
                 fromRight: w.fromMe,
-                child: w.onOpen == null
+                child: open == null
                     ? card
                     : Semantics(
                         button: true,
-                        label: 'Open details',
+                        label: caption ?? 'Open details',
                         child: GestureDetector(
                           key: const ValueKey('chat-doc-open'),
                           behavior: HitTestBehavior.translucent,
                           onTap: () {
                             HapticFeedback.selectionClick();
-                            w.onOpen!();
+                            open();
                           },
                           child: card,
                         ),
@@ -389,10 +389,6 @@ class _ChatDocumentCardState extends ConsumerState<ChatDocumentCard> {
     );
   }
 }
-
-/// Ink that reads on [bg].
-Color _inkOn(Color bg) =>
-    bg.computeLuminance() > 0.55 ? const Color(0xFF0E1116) : Colors.white;
 
 // ── Band ────────────────────────────────────────────────────────────────────
 
@@ -431,7 +427,7 @@ class _Band extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final top = Color.alphaBlend(ink.withValues(alpha: 0.10), color);
+    final top = Color.alphaBlend(ink.withValues(alpha: 0.025), color);
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -453,14 +449,14 @@ class _Band extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
+            padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Row(
                   children: [
-                    _IssuerMark(issuer: issuer, ink: ink, size: 38),
+                    _IssuerMark(issuer: issuer, ink: ink, size: 26),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -494,12 +490,17 @@ class _Band extends StatelessWidget {
                       ),
                     ),
                     if (status != null) ...[
-                      const SizedBox(width: 8),
-                      _StatusChip(status: status!, ink: ink),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: _StatusChip(status: status!, ink: ink),
+                        ),
+                      ),
                     ],
                   ],
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 5),
                 if (eyebrow != null)
                   Text(
                     eyebrow!,
@@ -534,8 +535,8 @@ class _Band extends StatelessWidget {
                         const SizedBox(width: 8),
                         Container(
                           key: const ValueKey('chat-doc-reveal'),
-                          width: 40,
-                          height: 40,
+                          width: 48,
+                          height: 48,
                           decoration: BoxDecoration(
                             color: ink.withValues(alpha: 0.16),
                             shape: BoxShape.circle,
@@ -565,7 +566,7 @@ class _Band extends StatelessWidget {
                                   )
                                 : ink,
                             amountText: sealAmountText,
-                            size: 58,
+                            size: 32,
                             animate: animateSeal,
                           ),
                         ),
@@ -679,46 +680,30 @@ class _IssuerMark extends StatelessWidget {
   }
 }
 
+/// The status in words on a rounded label. The words carry the state on their
+/// own; there is no coloured dot beside them.
 class _StatusChip extends StatelessWidget {
   const _StatusChip({required this.status, required this.ink});
   final ChatDocStatus status;
   final Color ink;
 
-  Color get _dot => switch (status.kind) {
-    ChatDocStatusKind.confirmed => const Color(0xFF4ADE80),
-    ChatDocStatusKind.waiting => const Color(0xFFFBBF24),
-    ChatDocStatusKind.closed => const Color(0xFFA1A1AA),
-    ChatDocStatusKind.unknown => const Color(0xFFA1A1AA),
-  };
-
   @override
   Widget build(BuildContext context) {
     return Container(
       key: status.chipKey,
-      padding: const EdgeInsets.fromLTRB(9, 5, 11, 5),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
         color: ink.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(99),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(color: _dot, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            status.label,
-            style: TextStyle(
-              color: ink,
-              fontSize: 11.5,
-              height: 1.1,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
+      child: Text(
+        status.label,
+        style: TextStyle(
+          color: ink,
+          fontSize: 11.5,
+          height: 1.1,
+          fontWeight: FontWeight.w800,
+        ),
       ),
     );
   }
@@ -739,6 +724,7 @@ class _Paper extends StatelessWidget {
     required this.bandInk,
     required this.sentAt,
     required this.issuedByAzaman,
+    required this.caption,
     required this.zigzag,
   });
 
@@ -753,12 +739,13 @@ class _Paper extends StatelessWidget {
   final Color bandInk;
   final DateTime? sentAt;
   final bool issuedByAzaman;
+  final String? caption;
   final bool zigzag;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 18, 16, zigzag ? 20 : 12),
+      padding: EdgeInsets.fromLTRB(13, 9, 13, zigzag ? 12 : 9),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -766,7 +753,7 @@ class _Paper extends StatelessWidget {
           for (var i = 0; i < lines.length; i++) ...[
             if (i > 0) Divider(height: 1, thickness: 1, color: soft),
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
+              padding: const EdgeInsets.symmetric(vertical: 3),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -782,14 +769,17 @@ class _Paper extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Text(
-                    lines[i].value,
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: 13,
-                      height: 1.25,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  Flexible(
+                    child: Text(
+                      lines[i].value,
+                      textAlign: TextAlign.end,
+                      style: TextStyle(
+                        color: ink,
+                        fontSize: 13,
+                        height: 1.25,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ],
@@ -830,7 +820,11 @@ class _Paper extends StatelessWidget {
               ],
             ),
           ],
-          const SizedBox(height: 12),
+          if (lines.isNotEmpty ||
+              body != null ||
+              note != null ||
+              actions.isNotEmpty)
+            const SizedBox(height: 6),
           Row(
             children: [
               SvgPicture.asset(
@@ -846,7 +840,10 @@ class _Paper extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  issuedByAzaman ? 'Issued by Azaman' : 'Sent through Azaman',
+                  caption ??
+                      (issuedByAzaman
+                          ? 'Issued by Azaman'
+                          : 'Sent through Azaman'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -958,7 +955,7 @@ class _RenderSizeReporter extends RenderProxyBox {
 }
 
 const double _kCorner = 28;
-const double _kNotch = 10;
+const double _kNotch = 5;
 const double _kTooth = 10;
 const double _kToothDepth = 6;
 
@@ -1156,7 +1153,7 @@ class _DeliveredState extends State<_Delivered>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 720),
+      duration: const Duration(milliseconds: 280),
     );
   }
 
@@ -1171,7 +1168,7 @@ class _DeliveredState extends State<_Delivered>
     if (!ChatDocumentDelivery.instance.claim(key)) return;
     _play = true;
     if (widget.tier == AzTier.lite) {
-      _ctrl.duration = const Duration(milliseconds: 280);
+      _ctrl.duration = const Duration(milliseconds: 140);
     }
     _ctrl.forward();
   }
@@ -1194,23 +1191,16 @@ class _DeliveredState extends State<_Delivered>
         if (_ctrl.isCompleted) return child!;
         final t = _ctrl.value;
         // Slide in over the first part, settle with a small overshoot.
-        final slideT = Curves.easeOutBack.transform((t / 0.75).clamp(0.0, 1.0));
+        final slideT = Curves.easeOutCubic.transform(
+          (t / 0.75).clamp(0.0, 1.0),
+        );
         final fadeT = Curves.easeOut.transform((t / 0.45).clamp(0.0, 1.0));
-        final travel = full ? 120.0 : 28.0;
+        final travel = full ? 14.0 : 0.0;
         final dx = dir * travel * (1 - slideT);
-        final tilt = full ? dir * 0.05 * (1 - slideT) : 0.0;
+
         return Opacity(
           opacity: fadeT,
-          child: Transform.translate(
-            offset: Offset(dx, 0),
-            child: Transform.rotate(
-              angle: tilt,
-              alignment: widget.fromRight
-                  ? Alignment.bottomRight
-                  : Alignment.bottomLeft,
-              child: child,
-            ),
-          ),
+          child: Transform.translate(offset: Offset(dx, 0), child: child),
         );
       },
     );
@@ -1246,16 +1236,16 @@ class _Amount extends StatelessWidget {
         text,
         key: const ValueKey('chat-doc-amount'),
         maxLines: 1,
-        style: base(44),
+        style: base(27),
       );
     }
     return Text.rich(
       key: const ValueKey('chat-doc-amount'),
       TextSpan(
         children: [
-          TextSpan(text: '${m.group(1)} ', style: base(26)),
-          TextSpan(text: m.group(2), style: base(44)),
-          if (m.group(3) != null) TextSpan(text: m.group(3), style: base(26)),
+          TextSpan(text: '${m.group(1)} ', style: base(17)),
+          TextSpan(text: m.group(2), style: base(27)),
+          if (m.group(3) != null) TextSpan(text: m.group(3), style: base(17)),
         ],
       ),
       maxLines: 1,

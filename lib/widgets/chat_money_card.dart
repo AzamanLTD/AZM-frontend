@@ -600,7 +600,7 @@ class ChatMoneyCard extends ConsumerWidget {
       actions: actions,
       sealConfirmed: status == 'completed',
       sentAt: timestamp,
-      deliveryKey: deliveryKey,
+      deliveryKey: _isIncomingPayment ? null : deliveryKey,
       onOpen: onOpen,
     );
 

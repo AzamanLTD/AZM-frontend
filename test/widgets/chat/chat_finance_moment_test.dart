@@ -21,6 +21,7 @@ import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat/chat_document_card.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat/chat_finance_moment.dart';
+import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 
 import '../../support/fixed_tier_support.dart';
@@ -71,6 +72,17 @@ const _split = {
     {'name': 'Ibrah', 'status': 'PENDING'},
   ],
 };
+
+/// Small filled circles inside [of]: what a status dot is drawn as.
+Finder _dotsIn(Finder of) => find.descendant(
+  of: of,
+  matching: find.byWidgetPredicate((w) {
+    if (w is! Container) return false;
+    final d = w.decoration;
+    final width = w.constraints?.maxWidth ?? double.infinity;
+    return d is BoxDecoration && d.shape == BoxShape.circle && width <= 12;
+  }),
+);
 
 void main() {
   group('ChatFinanceData', () {
@@ -450,7 +462,7 @@ void main() {
       expect(mine.width, lessThanOrEqualTo(screen.width * 0.8));
     });
 
-    testWidgets('a receipt is a neutral system event and stays centred', (
+    testWidgets('receipts follow the sender and keep a compact silhouette', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -466,7 +478,24 @@ void main() {
       );
       final card = tester.getRect(find.byKey(const ValueKey('chat-doc-card')));
       final screen = tester.getSize(find.byType(Scaffold));
-      expect((card.center.dx - screen.width / 2).abs(), lessThan(1));
+      expect(card.left, lessThan(screen.width * .1));
+      expect(card.width, lessThanOrEqualTo(248));
+      expect(card.height, lessThan(150));
+      await tester.pumpWidget(
+        _host(
+          _bubble(
+            _finance({
+              'financeMoment': 'receipt',
+              'amountGhs': '12.00',
+              'status': 'PAID',
+            }, me: true),
+          ),
+        ),
+      );
+      expect(
+        tester.getRect(find.byKey(const ValueKey('chat-doc-card'))).right,
+        greaterThan(screen.width * .9),
+      );
     });
 
     testWidgets('the chip says Pending, Paid, Declined or Expired only as the '
@@ -579,6 +608,32 @@ void main() {
       expect(find.text('Issued by Azaman'), findsOneWidget);
     });
 
+    testWidgets('receipt details expand in place and collapse again', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(
+          _bubble(
+            _finance({
+              'financeMoment': 'receipt',
+              'status': 'PAID',
+              'amountGhs': '30.00',
+              'items': [
+                {'name': 'Meat pie', 'qty': 3, 'amountGhs': '30.00'},
+              ],
+            }),
+          ),
+        ),
+      );
+      expect(find.textContaining('Meat pie'), findsNothing);
+      await tester.tap(find.text('View receipt'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Meat pie'), findsOneWidget);
+      await tester.tap(find.text('Hide items'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Meat pie'), findsNothing);
+    });
+
     testWidgets('the seal appears only for a server-confirmed receipt', (
       tester,
     ) async {
@@ -657,6 +712,60 @@ void main() {
       await tester.pumpWidget(_host(_bubble(_finance(_split))));
       expect(find.byKey(const ValueKey('chat-finance-split')), findsOneWidget);
     });
+  });
+
+  group('status label', () {
+    const key = ValueKey('status-under-test');
+    for (final status in const [
+      ChatDocStatus.confirmed('Paid', chipKey: key),
+      ChatDocStatus.waiting('Waiting', chipKey: key),
+      ChatDocStatus.closed('Declined', chipKey: key),
+      ChatDocStatus.unknown(chipKey: key),
+    ]) {
+      testWidgets('${status.kind.name}: a rounded label with words, no dot', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          _host(
+            Consumer(
+              builder: (context, ref, _) => ChatDocumentCard(
+                issuer: const ChatDocIssuer.person(name: 'Bella'),
+                docLabel: 'Request',
+                tone: ChatTone.of(ref.watch(themeProvider)),
+                amountText: 'GH₵ 150.00',
+                fromMe: false,
+                status: status,
+              ),
+            ),
+          ),
+        );
+        final chip = find.byKey(key);
+        expect(
+          find.descendant(of: chip, matching: find.text(status.label)),
+          findsOneWidget,
+        );
+        final box = tester.widget<Container>(chip).decoration as BoxDecoration;
+        expect(box.borderRadius, BorderRadius.circular(99));
+        expect(box.color, isNotNull);
+        expect(_dotsIn(find.byType(ChatDocumentCard)), findsNothing);
+      });
+    }
+
+    for (final moment in const [
+      {'financeMoment': 'request', 'amountGhs': '150', 'status': 'PENDING'},
+      {'financeMoment': 'receipt', 'amountGhs': '64.50', 'status': 'PAID'},
+      {'financeMoment': 'bill', 'amountGhs': '80.00', 'status': 'PENDING'},
+      _split,
+    ]) {
+      testWidgets('a ${moment['financeMoment']} ticket has no status dot', (
+        tester,
+      ) async {
+        await tester.pumpWidget(_host(_bubble(_finance(moment))));
+        final card = find.byType(ChatDocumentCard);
+        expect(card, findsOneWidget);
+        expect(_dotsIn(card), findsNothing);
+      });
+    }
   });
 
   group('progress bar', () {

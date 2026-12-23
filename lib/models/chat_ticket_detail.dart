@@ -26,7 +26,7 @@ import 'package:azaman/screens/activity/activity_entry.dart';
 import 'package:azaman/widgets/chat/chat_finance_moment.dart';
 
 /// How the ticket stands, as the server said.
-enum TicketState { paid, pending, declined, expired, failed }
+enum TicketState { paid, pending, declined, expired, failed, unknown }
 
 /// What the detail page asks the thread to do once it closes.
 enum TicketDetailAction { pay, decline, requestAgain }
@@ -118,6 +118,7 @@ class TicketDetail {
     TicketState.declined => 'Declined',
     TicketState.expired => 'Expired',
     TicketState.failed => 'Failed',
+    TicketState.unknown => '\u2014',
   };
 
   /// One quiet sentence under the chip, or null.
@@ -133,6 +134,7 @@ class TicketDetail {
         fromMe ? '$who declined this request' : 'You declined this request',
       TicketState.expired => 'This request expired unpaid',
       TicketState.failed => 'This did not go through',
+      TicketState.unknown => 'Payment status unavailable',
     };
   }
 
@@ -243,17 +245,16 @@ class TicketDetail {
       return null;
     }
     final isRequest = msg.kind == MessageKind.transferRequest;
-    // The same default the card uses: a transfer message with no status is a
-    // completed transfer, a request with none is still open.
     final raw =
         clean(meta['status'])?.toLowerCase() ??
-        (isRequest ? 'pending' : 'completed');
+        (isRequest ? 'pending' : 'unknown');
     final state = switch (raw) {
       'completed' || 'paid' => TicketState.paid,
       'pending' => TicketState.pending,
       'declined' => TicketState.declined,
       'expired' => TicketState.expired,
-      _ => TicketState.failed,
+      'failed' => TicketState.failed,
+      _ => TicketState.unknown,
     };
     return TicketDetail(
       isRequest: isRequest,
@@ -263,7 +264,7 @@ class TicketDetail {
       peer: other,
       currency: (msg.currency ?? 'GHS').toUpperCase(),
       amount: msg.amount,
-      note: clean(msg.text),
+      note: clean(meta['memo']) ?? clean(msg.text),
       reference: clean(meta['reference']),
       method: method,
       at: msg.timestamp,
