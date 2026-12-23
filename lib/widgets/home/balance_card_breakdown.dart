@@ -121,10 +121,10 @@ class _BreakdownRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       // SECTION-PAGE RHYTHM: each section must fit its snap page inside
-      // the fixed 180dp footprint, so the row stays ONE compact line —
+      // the fixed 175dp footprint, so the row stays ONE compact line —
       // the optional detail rides INLINE as a muted suffix (never a
       // second line that could push a section past its page).
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: 1),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

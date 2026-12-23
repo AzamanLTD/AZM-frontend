@@ -10,7 +10,7 @@
 // Groups:
 //   1. Shared-frame geometry — the card's outer bounds, width and height
 //      are IDENTICAL across the flip (within an explicit 0.5px tolerance)
-//      and its footprint is exactly the Home deck contract (180px). The
+//      and its footprint is exactly the Home deck contract (175px). The
 //      surrounding layout does not move when the card flips.
 //   2. Front-face contracts — GHS-first stack order, FX state laws, the
 //      equivalent + info icon placement, the disclosure dialog, keyboard
@@ -185,7 +185,7 @@ Future<void> _pageDown(WidgetTester tester) async {
 
 void main() {
   group('shared frame — one physical card, fixed geometry', () {
-    testWidgets('the footprint is exactly the Home deck contract: 180px tall', (
+    testWidgets('the footprint is exactly the Home deck contract: 175px tall', (
       tester,
     ) async {
       await _pumpPair(tester, valuation: _saved());
@@ -228,7 +228,7 @@ void main() {
       expect(find.byKey(const ValueKey('bc-row-ghs-wallet')), findsOneWidget);
     });
 
-    testWidgets('the frame stays 180px on the back at 320dp and 390dp', (
+    testWidgets('the frame stays 175px on the back at 320dp and 390dp', (
       tester,
     ) async {
       for (final width in [320.0, 390.0]) {
@@ -248,7 +248,7 @@ void main() {
 
   group('PR-C: data-independent geometry + truthful FX refresh states', () {
     // ───────────────────────────────────────────────────────────────────
-    // The 2026-10-27 UX pass: the restored 180px footprint reserves ONE
+    // The 2026-10-27 UX pass: the restored 175px footprint reserves ONE
     // fixed region per section (GHS headline / USDC line / FX status) and
     // NO data state may move them; the FX row reports a genuine refresh
     // truthfully — the valid rate STAYS on screen with an inline updating
@@ -268,7 +268,7 @@ void main() {
         ).compute();
 
     testWidgets('the three reserved regions NEVER move across every '
-        'data state — and the footprint is 180px in all of them', (
+        'data state — and the footprint is 175px in all of them', (
       tester,
     ) async {
       final states = <String, BalanceCardValuation>{
@@ -313,7 +313,7 @@ void main() {
           fh,
           BalanceCardGeometry.height,
           reason:
-              '${entry.key}: the footprint is the fixed 180px deck '
+              '${entry.key}: the footprint is the fixed 175px deck '
               'contract in EVERY state',
         );
         if (headline != null) {

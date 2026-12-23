@@ -65,8 +65,8 @@ import 'package:azaman/utils/azaman_haptics.dart';
 
 /// The single geometric contract of the physical card, shared with the live
 /// Home deck (home_screen.dart `_cardHeight`). 180px is the ORIGINAL deck
-/// geometry (d63a4d4; restored by the 2026-10-27 UX pass after the brief
-/// 165px reduction) — the flip must not change it, and neither may any data
+/// geometry (d63a4d4); the owner took it down a touch to 175px on 23 Dec 2026
+/// so it matches the card arriving from Welcome — the flip must not change it, and neither may any data
 /// state: the frame's footprint is identical whether the balance, the rate
 /// or both are loading, unavailable or populated.
 /// The press-and-hold threshold for opening the wallet card selector. The
@@ -77,7 +77,7 @@ const Duration kCardHoldDuration = Duration(milliseconds: 480);
 class BalanceCardGeometry {
   const BalanceCardGeometry._();
 
-  static const double height = 180;
+  static const double height = 175;
   static const double radius = 20;
 }
 
