@@ -114,6 +114,7 @@ void main() {
       await tester.tap(find.text('Seat key'));
       await _settle(tester);
       expect(find.text('Yours'), findsOneWidget);
+      expect(find.textContaining('per seat'), findsOneWidget);
       Navigator.of(tester.element(find.text('Yours'))).pop();
       await _settle(tester);
       await tester.tap(_seat('1A'));

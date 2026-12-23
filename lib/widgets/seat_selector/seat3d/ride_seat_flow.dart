@@ -440,14 +440,15 @@ class _RideSeatFlowState extends State<RideSeatFlow>
     final atTop = _morph.value == 0 && !_confirmed;
     return Column(
       children: [
-        _Header(
-          confirmed: _confirmed,
-          colors: colors,
-          layout: widget.layout,
-          priceFor: widget.priceFor,
-          selected: widget.controller.selectedSeats,
-          turnable: _canTurn,
-        ),
+        if (!_largeText(context))
+          _Header(
+            confirmed: _confirmed,
+            colors: colors,
+            layout: widget.layout,
+            priceFor: widget.priceFor,
+            selected: widget.controller.selectedSeats,
+            turnable: _canTurn,
+          ),
         Expanded(child: _stageView(atTop)),
         if (_confirmed)
           _ConfirmBar(
@@ -458,6 +459,7 @@ class _RideSeatFlowState extends State<RideSeatFlow>
           )
         else
           _Legend(
+            priceFor: widget.priceFor,
             colors: colors,
             layout: widget.layout,
             palette: _palette,
@@ -476,7 +478,7 @@ class _RideSeatFlowState extends State<RideSeatFlow>
     final roomy = !largeText && height >= 220;
     return Column(
       children: [
-        if (height >= 410 || (!_confirmed && !largeText))
+        if (!largeText && (height >= 410 || !_confirmed))
           _Header(
             confirmed: _confirmed,
             colors: widget.colors,
@@ -491,6 +493,7 @@ class _RideSeatFlowState extends State<RideSeatFlow>
         Expanded(child: _stageView(true)),
         if (!_confirmed)
           _Legend(
+            priceFor: widget.priceFor,
             colors: widget.colors,
             layout: widget.layout,
             palette: _palette,
@@ -577,7 +580,7 @@ class _RideSeatFlowState extends State<RideSeatFlow>
           initial: offset,
           reveal: focus != null
               ? plan.cellFor(focus)
-              : _drawn &&
+              : (_drawn || _largeText(context)) &&
                     _deckOffset == 0 &&
                     free.isNotEmpty &&
                     selected.isEmpty
@@ -816,7 +819,9 @@ class _Header extends StatelessWidget {
 }
 
 class _Legend extends StatelessWidget {
+  final String Function(String) priceFor;
   const _Legend({
+    required this.priceFor,
     required this.colors,
     required this.layout,
     required this.palette,
@@ -884,8 +889,8 @@ class _Legend extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Very large text would push the seats off a small phone, so the
-          // key moves to a sheet.
+          // The fare list can wrap to several lines. Keep it with the key
+          // in the scrollable sheet so the seat map remains reachable.
           if (_largeText(context))
             TextButton(
               onPressed: () => showModalBottomSheet<void>(
@@ -894,7 +899,22 @@ class _Legend extends StatelessWidget {
                 builder: (_) => SafeArea(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(20),
-                    child: key,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _Header(
+                          confirmed: false,
+                          colors: colors,
+                          layout: layout,
+                          priceFor: priceFor,
+                          selected: selected,
+                          turnable: false,
+                          showTitle: false,
+                        ),
+                        const SizedBox(height: 16),
+                        key,
+                      ],
+                    ),
                   ),
                 ),
               ),
