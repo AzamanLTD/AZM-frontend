@@ -155,6 +155,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   List<CatalogSection> _menuSections = const [];
   List<BusinessProduct> _uncategorisedProducts = const [];
   bool _menuLoading = false;
+  bool _menuFailed = false;
+  late final AppLifecycleListener _menuLifecycle;
 
   // Signed-in user's unpaid invoices from this business (Pay invoice action).
   // The DETAILS are cached in stable parent state by _loadUnpaidInvoices()
@@ -169,11 +171,27 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   @override
   void initState() {
     super.initState();
+    _menuLifecycle = AppLifecycleListener(
+      onResume: () {
+        final business = _business;
+        if (business == null ||
+            _menuLoading ||
+            !const {
+              'FOOD_BEVERAGE',
+              'RESTAURANT',
+              'RETAIL',
+            }.contains(business.category)) {
+          return;
+        }
+        unawaited(_loadMenu(business.bizId));
+      },
+    );
     _load();
   }
 
   @override
   void dispose() {
+    _menuLifecycle.dispose();
     _eatMenu.dispose();
     // Leaving the store hands search scope back to its world (or the whole
     // marketplace when the category is unknown). The notifier was captured
@@ -504,13 +522,25 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   }
 
   Future<void> _loadMenu(String bizId) async {
+    if (_menuLoading) return;
     setState(() => _menuLoading = true);
     try {
       final response = await ref
           .read(apiClientProvider)
           .get('/business/$bizId/menu');
+      if (response.statusCode != 200) {
+        throw ApiException(
+          message: 'Menu unavailable',
+          statusCode: response.statusCode,
+        );
+      }
       final body = jsonDecode(response.body);
-      final sections = body['sections'] as List<dynamic>? ?? [];
+      if (body is! Map ||
+          body['success'] == false ||
+          body['sections'] is! List) {
+        throw const FormatException('Menu unavailable');
+      }
+      final sections = body['sections'] as List<dynamic>;
       // The backend sends `uncategorised` (getPublicMenu); the older key is
       // read too. Reading only the old one hid every product not in a section.
       final uncategorised =
@@ -538,11 +568,21 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           ghsById,
         );
         _menuLoading = false;
+        _menuFailed = false;
       });
       _showSharedItem();
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _menuLoading = false);
+      setState(() {
+        if (error is ApiException &&
+            const {401, 403, 404, 410}.contains(error.statusCode)) {
+          _menuSections = const [];
+          _uncategorisedProducts = const [];
+          _eatPage = null;
+        }
+        _menuLoading = false;
+        _menuFailed = true;
+      });
     }
   }
 
@@ -1342,7 +1382,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                'Open the full ${_catalogTabLabel(business.category).toLowerCase()}',
+                business.category == 'RETAIL'
+                    ? 'See all products'
+                    : 'Open the full ${_catalogTabLabel(business.category).toLowerCase()}',
                 style: TextStyle(
                   color: colors.textPrimary,
                   fontSize: 13.5,
@@ -2109,15 +2151,48 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       );
     }
 
+    Widget retryMenu() => Semantics(
+      liveRegion: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                _menuLoading
+                    ? 'Checking availability...'
+                    : _hasCatalog
+                    ? 'Prices and availability may be out of date.'
+                    : isEat || category == 'FOOD_BEVERAGE'
+                    ? 'Could not load the menu.'
+                    : 'Could not load the catalogue.',
+              ),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: _menuLoading ? null : () => _loadMenu(business.bizId),
+              child: const Text('Try again'),
+            ),
+          ],
+        ),
+      ),
+    );
+
     final frame = StorefrontFrame(
       compactCover: design != null,
       sliverBodyBuilder: isEat
-          ? (context, colors) => eatMenuSlivers(
-              presentation: restaurantDesign(eatConfig(colors), colors),
-              config: eatConfig(colors),
-              controller: _eatMenu,
-              colors: colors,
-            )
+          ? (context, colors) => [
+              SliverToBoxAdapter(
+                child: _menuFailed ? retryMenu() : const SizedBox.shrink(),
+              ),
+              if (!_menuFailed || _hasCatalog)
+                ...eatMenuSlivers(
+                  presentation: restaurantDesign(eatConfig(colors), colors),
+                  config: eatConfig(colors),
+                  controller: _eatMenu,
+                  colors: colors,
+                ),
+            ]
           : null,
       pinnedBuilder: isEat && design == null
           ? (context, colors) => EatSectionRail(
@@ -2153,6 +2228,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_menuFailed) retryMenu(),
               ShopPresentation(
                 key: ValueKey((business.id, design.template)),
                 presentation: design,
@@ -2166,7 +2242,15 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               _unpaidInvoicesSection(business, lowerColors),
             ],
           ),
-        StorefrontExperience.retail => _retailBody(context, lowerColors),
+        StorefrontExperience.retail =>
+          _menuFailed
+              ? Column(
+                  children: [
+                    retryMenu(),
+                    if (_hasCatalog) _retailBody(context, lowerColors),
+                  ],
+                )
+              : _retailBody(context, lowerColors),
         StorefrontExperience.hotel => _hotelBody(context, lowerColors),
         StorefrontExperience.ride => _rideBody(context, lowerColors, design),
         StorefrontExperience.generic
@@ -2186,6 +2270,19 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                 _catalogContent(business, lowerColors)
               else
                 _unpaidInvoicesSection(business, lowerColors),
+            ],
+          ),
+        StorefrontExperience.generic
+            when _menuFailed &&
+                const {
+                  'RETAIL',
+                  'FOOD_BEVERAGE',
+                  'RESTAURANT',
+                }.contains(category) =>
+          Column(
+            children: [
+              retryMenu(),
+              _unpaidInvoicesSection(business, lowerColors),
             ],
           ),
         StorefrontExperience.generic => _genericBody(context, lowerColors),

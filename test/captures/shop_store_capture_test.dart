@@ -13,6 +13,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'catalogue_connection.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:azaman/storefront/widgets/shop_presentation.dart';
@@ -116,6 +117,7 @@ final _products = [
 ];
 
 class _Client extends ApiClient {
+  int menuStatus = 200;
   @override
   Future<http.Response> get(
     String endpoint, {
@@ -178,6 +180,7 @@ class _Client extends ApiClient {
       });
     }
     if (endpoint.startsWith('/business/BIZ-SHOP01/menu')) {
+      if (menuStatus != 200) return _json(menuStatus, {'success': false});
       return _json(200, {
         'success': true,
         'sections': const [],
@@ -253,6 +256,7 @@ Future<void> _capture(
   WidgetTester tester, {
   required bool dark,
   required String shot,
+  bool interrupt = false,
 }) async {
   SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
   tester.view
@@ -344,6 +348,14 @@ Future<void> _capture(
   for (var i = 0; i < 30; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
+  if (interrupt) {
+    await checkCatalogueConnection(
+      tester,
+      'shop',
+      find.byType(ShopPresentation),
+      (status) => client.menuStatus = status,
+    );
+  }
   if (shot == 'shelf') {
     await tester.drag(
       find.byKey(const Key('storefront-scroll')),
@@ -404,6 +416,11 @@ const templates = [
   'spotlight',
 ];
 void main() {
+  testWidgets(
+    'customer catalogue warns on failed resume and recovers on retry',
+    (tester) =>
+        _capture(tester, dark: false, shot: 'catalogue', interrupt: true),
+  );
   for (final design in templates) {
     testWidgets(
       'customer profile loads $design',

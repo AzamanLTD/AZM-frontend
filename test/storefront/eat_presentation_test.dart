@@ -843,6 +843,23 @@ void main() {
       expect(page.opened, ['fish', 'fish']);
     });
 
+    testWidgets(
+      'a missing cover keeps the status and takes only the space it needs',
+      (tester) async {
+        final page = _Page();
+        await _pump(
+          tester,
+          page,
+          _design('dishbook'),
+          products: [_dish('rice', 'Rice', soldOut: true)],
+        );
+        expect(tester.getSize(_key('eat-cover-rice')).height, lessThan(200));
+        expect(find.text('Sold out'), findsOneWidget);
+        await _press(tester, 'eat-cover-rice');
+        expect(page.opened, ['rice']);
+      },
+    );
+
     testWidgets('a dishbook without photos keeps its stock note', (
       tester,
     ) async {
