@@ -5,6 +5,7 @@ import 'package:lottie/lottie.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
 
+// Old messages retain their meaning without shipping the retired artwork.
 const personalStickers = {
   'assets/stickers/static/wave.png': 'Hello',
   'assets/stickers/static/laugh.png': 'Laughing',
@@ -27,10 +28,6 @@ Map<String, String> _pack(String id, String title, int count) => {
 bool animatedSticker(String path) =>
     path.endsWith('.json') || path.endsWith('.tgs');
 final stickerTabs = {
-  for (final animated in [false, true])
-    animated ? 'Animated' : 'Stickers': Map.fromEntries(
-      personalStickers.entries.where((e) => animatedSticker(e.key) == animated),
-    ),
   'Boys Club': _pack('BoysClub', 'Boys Club', 30),
   'Resistance Dog': _pack('ResistanceDog', 'Resistance Dog', 27),
 };
@@ -41,9 +38,15 @@ final chatStickers = Map<String, String>.unmodifiable({
 /// Only bundled artwork can be loaded. The sender cannot choose an arbitrary
 /// file, a remote URL or the receiver's motion preference.
 class PersonalSticker extends ConsumerWidget {
-  const PersonalSticker(this.path, {super.key, this.size = 120});
+  const PersonalSticker(
+    this.path, {
+    super.key,
+    this.size = 120,
+    this.loop = true,
+  });
   final String? path;
   final double size;
+  final bool loop;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -52,8 +55,9 @@ class PersonalSticker extends ConsumerWidget {
       'assets/stickers/wave.json' => 'assets/stickers/static/wave.png',
       _ => path,
     };
-    final name = chatStickers[asset];
+    final name = chatStickers[asset] ?? personalStickers[asset];
     if (asset == null || name == null) return const Text('Sticker unavailable');
+    if (personalStickers.containsKey(asset)) return Text('$name sticker');
     final tier = azTierOf(context, ref);
     final moving =
         tier != AzTier.still && !MediaQuery.disableAnimationsOf(context);
@@ -77,7 +81,7 @@ class PersonalSticker extends ConsumerWidget {
                       ? null
                       : const AlwaysStoppedAnimation<double>(.5),
                   animate: play,
-                  repeat: tier == AzTier.full,
+                  repeat: loop && tier == AzTier.full,
                   errorBuilder: (_, __, ___) => Text(name),
                 ),
               )

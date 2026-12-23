@@ -12,21 +12,7 @@
 //   (B) The authenticated setup (/onboarding), keyed on the backend's
 //       onboardingCompleted / onboardingStep. That one is not touched here.
 //
-// FIVE PAGES, each with a scene drawn in code (intro_art.dart) on the upper
-// tone and its words on the lower tone, in the app's two tones: the upper
-// tone follows the mode (white in light, black in dark) and carries the
-// page's doodles, thinning out before the lower tone, which follows the
-// member's card colour. Pages turn with a liquid reveal (intro_liquid_turn
-// .dart) by swipe or by the button. Skip and the last page's "Get started"
-// both record the local flag. Get started goes on into the conversation that
-// creates the account when sign-up is the conversation (Labs flag
-// `conversation_onboarding`, forced on in the demo build; its steps turn the
-// same way, see lib/widgets/liquid_turn); otherwise it goes to sign-in, as
-// Skip always does, for someone who already has an account.
-//
-// Reduced motion (the OS setting or the app's own override): every scene is
-// shown at rest, nothing moves, and a page change is a short plain fade.
-//
+// The public story uses local illustrations and never needs a session.
 // COPY RULES (owner): everything below must be true of the shipped product.
 // No "bank-level security", no "guaranteed", no "100%" — the app holds money
 // rails, and an unprovable absolute in a first-launch claim is a liability.
@@ -41,6 +27,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/labs/labs_provider.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/onboarding_conversation/conversation_animation.dart'
     show StaticAzamanMark;
 import 'package:azaman/providers/theme_provider.dart';
@@ -49,10 +36,10 @@ import 'package:azaman/screens/intro/intro_art.dart';
 import 'package:azaman/screens/intro/intro_liquid_turn.dart';
 import 'package:azaman/services/intro_store.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
-import 'package:azaman/theme/motion_tokens.dart';
-import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// One page of the public tour: a short promise, a plain sentence of what it
@@ -63,7 +50,7 @@ class IntroSlide {
     required this.body,
     required this.art,
     required this.artLabel,
-    required this.doodles,
+    required this.cue,
   });
 
   final String headline;
@@ -73,61 +60,45 @@ class IntroSlide {
   /// What the scene shows, for screen readers.
   final String artLabel;
 
-  /// The doodle pack on the page's upper tone.
-  final DoodlePage doodles;
+  final String cue;
 }
 
 const List<IntroSlide> kIntroSlides = <IntroSlide>[
   IntroSlide(
     art: IntroArt.chat,
-    doodles: DoodlePage.chat,
-    headline: 'Your money, your people',
-    body:
-        'Chat with the people you already know and send them money in the '
-        'same conversation. Every transfer stays in the chat as a card you '
-        'can open.',
-    artLabel: 'A chat message turning into a GH₵ 50.00 transfer card',
+    cue: 'Friday plans?',
+    headline: 'Bring your people together.',
+    body: 'Start a chat, send a sticker and make a plan with friends.',
+    artLabel: 'Ama and Kojo share a sticker across a trail of messages',
   ),
   IntroSlide(
     art: IntroArt.pay,
-    doodles: DoodlePage.bills,
-    headline: 'Pay anyone in cedi',
+    cue: 'Splitting dinner?',
+    headline: 'Keep the receipt in the chat.',
     body:
-        'Your balance is held in Ghana cedis and shown exact. A payment shows '
-        'a tick only once it is confirmed, never while it is still on its '
-        'way.',
-    artLabel:
-        'GH₵ 20.00 travelling from one phone to another, then marked '
-        'confirmed',
+        'Share proof of the exact amount in Ghana cedis. The recipient checks it before confirming.',
+    artLabel: 'Example chat. A friend checks a receipt for 20 Ghana cedis.',
   ),
   IntroSlide(
     art: IntroArt.verticals,
-    doodles: DoodlePage.marketplace,
+    cue: 'Where to next?',
     headline: 'Eat, Shop, Stay, Ride, Fuel',
-    body:
-        'Order food, buy from shops, book a room, take a coach and fill up in '
-        'one marketplace. Every listing belongs to a business profile you can '
-        'open before you pay.',
+    body: 'Explore the marketplace. Open a business to see what it offers.',
     artLabel: 'The five marketplace categories: Eat, Shop, Stay, Ride, Fuel',
   ),
   IntroSlide(
-    art: IntroArt.susu,
-    doodles: DoodlePage.susu,
-    headline: 'Save together',
-    body:
-        'Start a Susu circle with people you trust. Everyone pays in on '
-        'schedule, and the circle shows who has paid and whose turn it is.',
-    artLabel: 'A Susu circle of six members filling slice by slice',
+    art: IntroArt.group,
+    cue: 'Plans for the weekend?',
+    headline: 'Get the group talking.',
+    body: 'Keep friends, work and marketplace chats together in one inbox.',
+    artLabel: 'Six friends gather around a group chat',
   ),
   IntroSlide(
-    art: IntroArt.shield,
-    doodles: DoodlePage.save,
-    headline: 'Safe by design',
-    body:
-        'Verify your ID when you are ready and your account is tied to you. '
-        'You approve every payment yourself, and every movement is written to '
-        'one ledger you can read.',
-    artLabel: 'A shield holding an identity card and a padlock',
+    art: IntroArt.network,
+    cue: 'Ready to join?',
+    headline: 'Keep your account yours.',
+    body: 'Keep your sign-in code private. Never share it in a chat.',
+    artLabel: 'Connected dots form the two halves of a brain',
   ),
 ];
 
@@ -344,6 +315,7 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
     // app they are about to use: the SAVED appearance and the APPLIED card
     // variant, read from the local provider (no network, no auth).
     final theme = ref.watch(themeProvider);
+    final full = azTierOf(context, ref) == AzTier.full;
     final tone = AzTwoTone.of(theme);
     final dark = theme.colors.isDark;
     final cardPalette = kCardPalettes[theme.cardVariant]!;
@@ -366,18 +338,18 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Scaffold(
-        backgroundColor: tone.lowerFill,
+        backgroundColor: tone.upperFill,
         body: LayoutBuilder(
           builder: (context, constraints) {
             final width = constraints.maxWidth;
-            final upperH = (constraints.maxHeight * (largeText ? 0.4 : 0.46))
+            final upperH = (constraints.maxHeight * (largeText ? 0.35 : 0.51))
                 .clamp(topReserve + 120, math.max(topReserve + 120, 470.0))
                 .toDouble();
 
             Widget page(int i, {required double t}) => _IntroPage(
               slide: kIntroSlides[i],
-              t: t,
-              travel: _travel,
+              t: full ? t : 1,
+              travel: _travel && full,
               tone: tone,
               palette: palette,
               upperH: upperH,
@@ -400,7 +372,7 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
                   ),
                 ];
                 if (target != null) {
-                  if (_travel) {
+                  if (_travel && full) {
                     layers.add(
                       IntroLiquidBand(
                         key: const ValueKey('intro-liquid-band'),
@@ -415,8 +387,8 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
                     _layer(
                       key: ValueKey('intro-page-$target'),
                       current: false,
-                      progress: _travel ? p : 1,
-                      opacity: _travel ? 1 : p,
+                      progress: _travel && full ? p : 1,
+                      opacity: _travel && full ? 1 : p,
                       child: page(
                         target,
                         t: _travel ? kIntroSceneDuringTurn * p : 1,
@@ -474,6 +446,7 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
                     key: const ValueKey('intro-skip'),
                     onPressed: _leaving ? null : () => _leave(skipped: true),
                     style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.standard,
                       foregroundColor: tone.upper.textSecondary,
                       minimumSize: const Size(64, 48),
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -501,8 +474,8 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
                         _Dots(
                           count: kIntroSlides.length,
                           index: _target ?? _index,
-                          active: tone.lower.textPrimary,
-                          idle: tone.lowerSecondaryInk.withValues(alpha: 0.4),
+                          active: tone.upper.textPrimary,
+                          idle: tone.upper.textSecondary.withValues(alpha: 0.4),
                         ),
                         const SizedBox(height: 20),
                         SizedBox(
@@ -514,10 +487,10 @@ class _AppIntroScreenState extends ConsumerState<AppIntroScreen>
                                 ? null
                                 : () => _next(constraints.maxHeight - 60),
                             style: FilledButton.styleFrom(
-                              backgroundColor: tone.lower.textPrimary,
-                              foregroundColor: tone.lowerFill,
-                              disabledBackgroundColor: tone.lower.textPrimary,
-                              disabledForegroundColor: tone.lowerFill,
+                              backgroundColor: tone.upper.textPrimary,
+                              foregroundColor: tone.upperFill,
+                              disabledBackgroundColor: tone.upper.textPrimary,
+                              disabledForegroundColor: tone.upperFill,
                               elevation: 0,
                               minimumSize: const Size(48, 48),
                               shape: ContinuousRectangleBorder(
@@ -609,112 +582,109 @@ class _IntroPage extends StatelessWidget {
   final double topReserve;
   final double bottomReserve;
 
-  /// Fraction of the scene clock at [ms] milliseconds.
-  static double _at(Duration d) =>
-      d.inMicroseconds / kIntroScenePlay.inMicroseconds;
-
-  Widget _enter(int order, AzMotionTokens tokens, Widget child) {
-    final start = _at(tokens.staggerAt(order * 2));
-    final a = introInterval(
-      t,
-      start,
-      start + _at(tokens.slow),
-      tokens.decelerate,
-    );
-    return Opacity(
-      opacity: a,
-      child: Transform.translate(
-        offset: Offset(0, travel ? 14 * (1 - a) : 0),
-        child: child,
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final tokens = AzMotion.tokens(context);
+    final ink = tone.upper.textPrimary;
+    final rise = introInterval(t, .12, .53, Curves.easeOutCubic);
+    final head = AzText.titleXl.copyWith(
+      color: ink,
+      fontSize: 38,
+      height: 1.06,
+      letterSpacing: -1.4,
+      fontWeight: FontWeight.w700,
+    );
+    final words = slide.headline.split(' ');
     return ColoredBox(
-      color: tone.lowerFill,
+      color: tone.upperFill,
       child: Column(
         children: [
           SizedBox(
             height: upperH,
-            child: ColoredBox(
-              color: tone.upperFill,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  AzDoodleWallpaper(
-                    page: slide.doodles,
-                    ink: tone.upper.textPrimary,
-                    fadeBottom: AzTwoToneFrame.doodleFade,
-                  ),
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(16, topReserve, 16, 8),
-                    child: IntroArtView(
-                      art: slide.art,
-                      t: t,
-                      palette: palette,
-                      semanticLabel: slide.artLabel,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          SizedBox(
-            height: AzTwoToneFrame.blendHeight,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [tone.upperFill, tone.lowerFill],
-                ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(12, topReserve, 12, 0),
+              child: IntroArtView(
+                art: slide.art,
+                t: t,
+                palette: palette,
+                semanticLabel: slide.artLabel,
               ),
             ),
           ),
           Expanded(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(24, 6, 24, bottomReserve),
-              child: SizedBox(
-                width: double.infinity,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _enter(
-                      0,
-                      tokens,
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          slide.headline,
-                          style: AzText.titleXl.copyWith(
-                            color: tone.lower.textPrimary,
-                            // Design direction 16 Dec: display 32/38, 700
-                            // (no weight 800), -1 percent.
-                            fontSize: 32,
-                            fontWeight: FontWeight.w700,
-                            height: 38 / 32,
-                            letterSpacing: -0.32,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: bottomReserve),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(26, 8, 26, 10),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Transform.translate(
+                          offset: Offset(0, travel ? 14 * (1 - rise) : 0),
+                          child: Text(
+                            slide.cue,
+                            style: AzText.bodyL.copyWith(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w600,
+                              color: Color.lerp(
+                                ink,
+                                tone.upper.textSecondary,
+                                rise,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _enter(
-                      1,
-                      tokens,
-                      Text(
-                        slide.body,
-                        style: AzText.bodyL.copyWith(
-                          color: tone.lowerSecondaryInk,
-                          fontSize: 15,
-                          height: 22 / 15,
+                        const SizedBox(height: 10),
+                        Semantics(
+                          header: true,
+                          label: slide.headline,
+                          excludeSemantics: true,
+                          child: t >= .8
+                              ? Text(slide.headline, style: head)
+                              : Text.rich(
+                                  TextSpan(
+                                    style: head,
+                                    children: [
+                                      for (var i = 0; i < words.length; i++)
+                                        TextSpan(
+                                          text:
+                                              words[i] +
+                                              (i == words.length - 1
+                                                  ? ''
+                                                  : ' '),
+                                          style: TextStyle(
+                                            color: ink.withValues(
+                                              alpha: introInterval(
+                                                t,
+                                                .23 + .39 * i / words.length,
+                                                .41 + .39 * i / words.length,
+                                                Curves.easeOut,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
                         ),
-                      ),
+                        const SizedBox(height: 14),
+                        Opacity(
+                          opacity: introInterval(t, .65, .9),
+                          child: Text(
+                            slide.body,
+                            style: AzText.bodyL.copyWith(
+                              color: tone.upper.textSecondary,
+                              fontSize: 16,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),

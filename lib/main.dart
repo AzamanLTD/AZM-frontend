@@ -155,7 +155,17 @@ Future<void> syncTradeHistory() async {
   }
 }
 
-void main() async {
+void main() {
+  // Binding initialisation and runApp must share the same error zone.
+  runZonedGuarded<Future<void>>(_startAzaman, (Object error, StackTrace stack) {
+    debugPrint('[AZM-ZONE] Uncaught async error: $error\n$stack');
+    if (AppConfig.sentryEnabled) {
+      unawaited(Sentry.captureException(error, stackTrace: stack));
+    }
+  });
+}
+
+Future<void> _startAzaman() async {
   WidgetsFlutterBinding.ensureInitialized();
   StartupCoordinator.registerBackgroundMessageHandler();
 
@@ -253,19 +263,7 @@ Future<void> _bootstrap() async {
     ),
   );
 
-  runZonedGuarded<Future<void>>(
-    () async {
-      runApp(const DemoSessionHost(child: AzamanApp()));
-    },
-    (Object error, StackTrace stack) {
-      debugPrint('[AZM-ZONE] Uncaught async error: $error\n$stack');
-      // This inner zone guard would otherwise swallow errors from the
-      // zone Sentry installed around the app runner — forward them.
-      if (AppConfig.sentryEnabled) {
-        unawaited(Sentry.captureException(error, stackTrace: stack));
-      }
-    },
-  );
+  runApp(const DemoSessionHost(child: AzamanApp()));
 }
 
 final ValueNotifier<Object?> _lastFrameworkError = ValueNotifier<Object?>(null);

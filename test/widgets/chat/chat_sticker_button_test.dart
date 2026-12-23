@@ -162,10 +162,10 @@ void main() {
 
     await tester.tap(_button);
     await _settle(tester);
-    await tester.tap(find.byTooltip('Send Hello sticker'));
+    await tester.tap(find.byTooltip('Send Boys Club 5 sticker'));
     await _settle(tester);
     expect(find.byType(StickerSheet), findsNothing);
-    expect(sent, ['assets/stickers/static/wave.png']);
+    expect(sent, ['assets/stickers/packs/BoysClub-05.tgs']);
   });
 
   testWidgets('sending a sticker leaves a draft alone', (tester) async {
@@ -175,9 +175,9 @@ void main() {
     await _settle(tester);
     await tester.tap(_button);
     await _settle(tester);
-    await tester.tap(find.byTooltip('Send Fire sticker'));
+    await tester.tap(find.byTooltip('Send Boys Club 3 sticker'));
     await _settle(tester);
-    expect(sent, ['assets/stickers/static/fire.png']);
+    expect(sent, ['assets/stickers/packs/BoysClub-03.tgs']);
     expect(find.text('Half a thought'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
   });
@@ -241,9 +241,9 @@ void main() {
       await _settle(tester);
       await tester.tap(_button);
       await _settle(tester);
-      await tester.tap(find.byTooltip('Send Laughing sticker'));
+      await tester.tap(find.byTooltip('Send Boys Club 2 sticker'));
       await _settle(tester);
-      expect(sent, ['assets/stickers/static/laugh.png']);
+      expect(sent, ['assets/stickers/packs/BoysClub-02.tgs']);
       for (final pack in ['Boys Club', 'Resistance Dog']) {
         await tester.tap(_button);
         await _settle(tester);
@@ -256,7 +256,7 @@ void main() {
         await _settle(tester);
       }
       expect(sent, [
-        'assets/stickers/static/laugh.png',
+        'assets/stickers/packs/BoysClub-02.tgs',
         'assets/stickers/packs/BoysClub-01.tgs',
         'assets/stickers/packs/ResistanceDog-01.tgs',
       ]);

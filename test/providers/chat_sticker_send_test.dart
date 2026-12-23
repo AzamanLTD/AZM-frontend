@@ -20,8 +20,8 @@ import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 
-const _wave = 'assets/stickers/static/wave.png';
-const _heart = 'assets/stickers/animated/heart.json';
+const _wave = 'assets/stickers/packs/BoysClub-05.tgs';
+const _heart = 'assets/stickers/packs/ResistanceDog-02.tgs';
 const _friend = ChatContextParams(
   context: ChatContext.friend,
   contextId: 'fs-1',
@@ -89,7 +89,10 @@ Map<String, dynamic> _row(
   'messageType': type,
   'content': '',
   'stickerAssetPath': sticker,
-  'stickerIsAnimated': sticker?.endsWith('.json') == true ? true : null,
+  'stickerIsAnimated':
+      sticker?.endsWith('.tgs') == true || sticker?.endsWith('.json') == true
+      ? true
+      : null,
   'createdAt': _start.add(Duration(minutes: minute)).toIso8601String(),
 };
 
@@ -412,7 +415,7 @@ void main() {
       final body = jsonDecode(post.body) as Map;
       expect(body[isGroup ? 'type' : 'messageType'], 'STICKER');
       expect(body['stickerAssetPath'], _wave);
-      expect(body['stickerIsAnimated'], isFalse);
+      expect(body['stickerIsAnimated'], isTrue);
       expect(messages().first.id, 'srv-1');
       expect(messages().first.status, MessageStatus.sent);
     }, params: params);
@@ -449,6 +452,8 @@ void main() {
       '',
       'assets/private.png',
       'https://example.com/a.png',
+      'assets/stickers/static/wave.png',
+      'assets/stickers/animated/heart.json',
       'assets/stickers/static/../../private.png',
     ]) {
       expect(chat.sendSticker(path), isFalse, reason: path);

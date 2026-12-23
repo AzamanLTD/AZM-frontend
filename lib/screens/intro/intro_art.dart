@@ -1,25 +1,29 @@
 // =============================================================================
 // AZAMAN — THE TOUR'S ILLUSTRATIONS, DRAWN IN CODE
 //
-// Five small scenes, one per page of the public tour. Every one is a
-// CustomPainter driven by a single value `t` from 0 (the scene's first frame)
+// Five scenes share the public tour clock. Each is driven by a value `t` from 0 (the scene's first frame)
 // to 1 (the scene at rest), so the tour can play them with its own clock and
-// show them finished under reduced motion. No image files, no downloaded
-// artwork: the colours come from the member's card palette and the page's
+// show them finished under reduced motion. The sticker and portraits are local
+// artwork. The colours come from the member's card palette and the page's
 // upper tone, so they follow light and dark and the applied card.
 //
 // Design rules held here: flat fills (no glow, no shadow), squircle avatars,
 // cedi amounts written as GH₵, and a tick only once a payment is confirmed.
 // =============================================================================
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/chat/chat_document_card.dart';
+import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/sticker_sheet.dart';
 
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/widgets/az_crate.dart';
+import 'package:azaman/widgets/send/send_party.dart';
 
 /// The colours a scene is painted with.
 @immutable
@@ -68,7 +72,7 @@ class IntroArtPalette {
 }
 
 /// Which scene a page shows.
-enum IntroArt { chat, pay, verticals, susu, shield }
+enum IntroArt { chat, pay, verticals, group, network }
 
 /// One scene, sized to the space it is given.
 class IntroArtView extends StatelessWidget {
@@ -90,11 +94,11 @@ class IntroArtView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Widget scene = switch (art) {
-      IntroArt.chat => _paint(ChatToTransferPainter(t: t, palette: palette)),
-      IntroArt.pay => _paint(PhoneToPhonePainter(t: t, palette: palette)),
+      IntroArt.chat => _SocialScene(t: t, group: false),
+      IntroArt.pay => ReceiptScene(key: const ValueKey('intro-art-pay'), t: t),
       IntroArt.verticals => VerticalCrateArt(t: t, palette: palette),
-      IntroArt.susu => _paint(SusuCirclePainter(t: t, palette: palette)),
-      IntroArt.shield => _paint(ShieldPainter(t: t, palette: palette)),
+      IntroArt.group => _SocialScene(t: t, group: true),
+      IntroArt.network => _paint(NetworkPainter(t: t, palette: palette)),
     };
     return Semantics(
       image: true,
@@ -140,417 +144,87 @@ Path _squircle(Rect r, double radius) => ContinuousRectangleBorder(
   borderRadius: BorderRadius.circular(radius * 2.1),
 ).getOuterPath(r);
 
-void _text(
-  Canvas canvas,
-  String text,
-  Offset at, {
-  required Color color,
-  double size = 12,
-  FontWeight weight = FontWeight.w600,
-  TextAlign align = TextAlign.left,
-}) {
-  final tp = TextPainter(
-    text: TextSpan(
-      text: text,
-      style: TextStyle(
-        fontFamily: AzText.uiFamily,
-        fontSize: size,
-        fontWeight: weight,
-        color: color,
-        height: 1.1,
-        fontFeatures: AzText.tabular,
-      ),
-    ),
-    textDirection: TextDirection.ltr,
-    maxLines: 1,
-  )..layout();
-  final dx = switch (align) {
-    TextAlign.center => -tp.width / 2,
-    TextAlign.right => -tp.width,
-    _ => 0.0,
-  };
-  tp.paint(canvas, at + Offset(dx, -tp.height / 2));
-}
-
-/// A squircle avatar with initials.
-void _avatar(
-  Canvas canvas,
-  Offset centre,
-  double size,
-  String initials, {
-  required Color fill,
-  required Color ink,
-}) {
-  final r = Rect.fromCenter(center: centre, width: size, height: size);
-  canvas.drawPath(_squircle(r, size * 0.3), Paint()..color = fill);
-  _text(
-    canvas,
-    initials,
-    centre,
-    color: ink,
-    size: size * 0.38,
-    weight: FontWeight.w700,
-    align: TextAlign.center,
-  );
-}
-
-/// A rounded bar standing in for a line of text.
-void _bar(Canvas canvas, Rect r, Color color) {
-  canvas.drawRRect(
-    RRect.fromRectAndRadius(r, Radius.circular(r.height / 2)),
-    Paint()..color = color,
-  );
-}
-
-Color _fade(Color c, double opacity) =>
-    c.withValues(alpha: c.a * opacity.clamp(0.0, 1.0));
-
-// ── 1. Your money, your people: chat bubbles become a cedi transfer ─────────
-
-class ChatToTransferPainter extends CustomPainter {
-  ChatToTransferPainter({required this.t, required this.palette});
-
+/// A local illustration with no account, order, or payment actions.
+class ReceiptScene extends ConsumerWidget {
+  const ReceiptScene({super.key, required this.t});
   final double t;
-  final IntroArtPalette palette;
-
+  static const confirmedAt = .84;
   @override
-  void paint(Canvas canvas, Size size) {
-    _fitBoard(canvas, size);
-    final p = palette;
-    final card = p.card;
-
-    // The friend's message arrives first, then the member's reply.
-    final inA = introInterval(t, 0.0, 0.18, Curves.easeOutBack);
-    final inB = introInterval(t, 0.1, 0.3, Curves.easeOutBack);
-    // Then the reply turns into the transfer card.
-    final m = introInterval(t, 0.36, 0.78, Curves.easeInOutCubic);
-    final content = introInterval(t, 0.62, 0.92, Curves.easeOutCubic);
-
-    // Friend: squircle avatar and a bubble, nudged up as the card grows.
-    final lift = -18 * m;
-    final dim = 1 - 0.45 * m;
-    if (inA > 0) {
-      canvas.save();
-      canvas.translate(0, lift);
-      const pivot = Offset(30, 72);
-      canvas.translate(pivot.dx, pivot.dy);
-      canvas.scale(inA.clamp(0.0, 1.2));
-      canvas.translate(-pivot.dx, -pivot.dy);
-      _avatar(
-        canvas,
-        const Offset(36, 56),
-        28,
-        'AM',
-        fill: _fade(card.bright, dim),
-        ink: _fade(card.inkPrimary, dim),
-      );
-      const bubble = Rect.fromLTWH(58, 34, 150, 44);
-      canvas.drawPath(
-        _squircle(bubble, 16),
-        Paint()..color = _fade(p.surface, dim),
-      );
-      _bar(
-        canvas,
-        const Rect.fromLTWH(72, 46, 104, 8),
-        _fade(p.inkSoft, 0.55 * dim),
-      );
-      _bar(
-        canvas,
-        const Rect.fromLTWH(72, 60, 70, 8),
-        _fade(p.inkSoft, 0.4 * dim),
-      );
-      canvas.restore();
-    }
-
-    if (inB <= 0) return;
-
-    // The reply bubble's rect grows into the card's rect.
-    const from = Rect.fromLTWH(118, 96, 156, 42);
-    const to = Rect.fromLTWH(36, 84, 228, 132);
-    final rect = Rect.lerp(from, to, m)!;
-    final radius = ui.lerpDouble(16, 22, m)!;
-
-    canvas.save();
-    final pivot = Offset(from.right, from.bottom);
-    canvas.translate(pivot.dx, pivot.dy);
-    canvas.scale(inB.clamp(0.0, 1.2));
-    canvas.translate(-pivot.dx, -pivot.dy);
-    final shape = _squircle(rect, radius);
-    canvas.drawPath(
-      shape,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(card.mid, card.bright, m)!,
-            Color.lerp(card.mid, card.deep, m)!,
-          ],
-        ).createShader(rect),
-    );
-
-    // The bubble's own lines fade as it becomes a card.
-    final lines = 1 - introInterval(m, 0, 0.4);
-    if (lines > 0) {
-      _bar(
-        canvas,
-        Rect.fromLTWH(rect.left + 14, rect.top + 12, rect.width * 0.56, 8),
-        _fade(card.inkSecondary, lines),
-      );
-      _bar(
-        canvas,
-        Rect.fromLTWH(rect.left + 14, rect.top + 25, rect.width * 0.34, 8),
-        _fade(card.inkTertiary, lines),
-      );
-    }
-
-    if (content > 0) {
-      final rise = 6 * (1 - content);
-      final ink = _fade(card.inkPrimary, content);
-      final soft = _fade(card.inkSecondary, content);
-      _text(
-        canvas,
-        'Transfer in chat',
-        Offset(rect.left + 18, rect.top + 22 + rise),
-        color: soft,
-        size: 11,
-      );
-      _avatar(
-        canvas,
-        Offset(rect.right - 30, rect.top + 26 + rise),
-        28,
-        'AM',
-        fill: _fade(card.inkPrimary, 0.9 * content),
-        ink: _fade(card.deep, content),
-      );
-      _text(
-        canvas,
-        'GH₵ 50.00',
-        Offset(rect.left + 18, rect.top + 64 + rise),
-        color: ink,
-        size: 28,
-        weight: FontWeight.w800,
-      );
-      _text(
-        canvas,
-        'To Ama, for lunch',
-        Offset(rect.left + 18, rect.top + 94 + rise),
-        color: soft,
-        size: 11.5,
-        weight: FontWeight.w500,
-      );
-      canvas.drawLine(
-        Offset(rect.left + 18, rect.bottom - 18),
-        Offset(rect.right - 18, rect.bottom - 18),
-        Paint()
-          ..color = _fade(card.inkDivider, content)
-          ..strokeWidth = 1.2,
-      );
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(ChatToTransferPainter old) =>
-      old.t != t || old.palette != palette;
-}
-
-// ── 2. Pay anyone in cedi: phone to phone, tick only once confirmed ─────────
-
-class PhoneToPhonePainter extends CustomPainter {
-  PhoneToPhonePainter({required this.t, required this.palette});
-
-  final double t;
-  final IntroArtPalette palette;
-
-  /// From this point of the scene the payment reads "Confirmed", and only
-  /// from here may the tick appear.
-  static const double confirmedAt = 0.84;
-
-  static const Rect sender = Rect.fromLTWH(18, 70, 80, 150);
-  static const Rect receiver = Rect.fromLTWH(202, 70, 80, 150);
-
-  static Path travelPath() => Path()
-    ..moveTo(sender.center.dx, sender.top + 6)
-    ..cubicTo(80, -6, 220, -6, receiver.center.dx, receiver.top + 6);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    _fitBoard(canvas, size);
-    final p = palette;
-    final card = p.card;
-
-    final phones = introInterval(t, 0, 0.14, Curves.easeOutCubic);
-    final lineDraw = introInterval(t, 0.08, 0.3, Curves.easeOutCubic);
-    final travel = introInterval(t, 0.24, 0.7, Curves.easeInOutCubic);
-    final arrived = t >= 0.7;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tone = ChatTone.of(ref.watch(themeProvider));
     final confirmed = t >= confirmedAt;
-    final tick = introInterval(t, confirmedAt + 0.02, 0.98, Curves.easeOut);
-
-    // Phones.
-    for (final r in const [sender, receiver]) {
-      final shifted = r.shift(Offset(0, 14 * (1 - phones)));
-      canvas.drawPath(
-        _squircle(shifted, 18),
-        Paint()..color = _fade(p.surface, phones),
-      );
-      canvas.drawPath(
-        _squircle(shifted, 18),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.4
-          ..color = _fade(p.ink, 0.85 * phones),
-      );
-      _bar(
-        canvas,
-        Rect.fromCenter(
-          center: Offset(shifted.center.dx, shifted.top + 12),
-          width: 22,
-          height: 4,
+    Widget beat(double start, Widget child) {
+      final p = introInterval(t, start, start + .16, Curves.easeOutCubic);
+      return Opacity(
+        opacity: p,
+        child: Transform.translate(
+          offset: Offset(0, (1 - p) * 14),
+          child: Transform.scale(scale: .94 + .06 * p, child: child),
         ),
-        _fade(p.inkSoft, 0.5 * phones),
       );
     }
-    if (phones <= 0) return;
 
-    _avatar(
-      canvas,
-      Offset(sender.center.dx, sender.top + 46),
-      30,
-      'KO',
-      fill: card.mid,
-      ink: card.inkPrimary,
+    Widget message(String text, bool mine) => Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: mine ? tone.outgoingFill : tone.incomingFill,
+          borderRadius: BorderRadius.circular(21).copyWith(
+            bottomRight: Radius.circular(mine ? 5 : 21),
+            bottomLeft: Radius.circular(mine ? 21 : 5),
+          ),
+          border: Border.all(color: tone.groundInk.withValues(alpha: .13)),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: mine ? tone.outgoingInk : tone.incomingInk,
+          ),
+        ),
+      ),
     );
-    _avatar(
-      canvas,
-      Offset(receiver.center.dx, receiver.top + 46),
-      30,
-      'AM',
-      fill: card.bright,
-      ink: card.inkPrimary,
+    return IgnorePointer(
+      child: FittedBox(
+        fit: BoxFit.contain,
+        child: MediaQuery.withNoTextScaling(
+          child: SizedBox(
+            width: 344,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                beat(0, message('Dinner was great!', false)),
+                beat(.19, message("Here's my share.", true)),
+                beat(
+                  .38,
+                  ChatDocumentCard(
+                    issuer: const ChatDocIssuer.person(
+                      name: 'Kojo',
+                      avatarUrl: 'art:person:headphones:6',
+                    ),
+                    docLabel: 'Example receipt',
+                    tone: tone,
+                    amountText: 'GH\u20b5 20.00',
+                    fromMe: true,
+                    zigzag: true,
+                    status: confirmed
+                        ? const ChatDocStatus.confirmed('Confirmed')
+                        : const ChatDocStatus.waiting('Waiting'),
+                    sealConfirmed: confirmed,
+                  ),
+                ),
+                beat(.68, message('Checked my account. Got it!', false)),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
-
-    // The amount waits on the sender's screen until it leaves.
-    final waiting = 1 - introInterval(t, 0.22, 0.28);
-    if (waiting > 0) {
-      _text(
-        canvas,
-        'GH₵ 20.00',
-        Offset(sender.center.dx, sender.top + 84),
-        color: _fade(p.ink, waiting),
-        size: 12,
-        weight: FontWeight.w800,
-        align: TextAlign.center,
-      );
-    }
-
-    // The curved route, drawn in from the sender, dashed.
-    final path = travelPath();
-    final metric = path.computeMetrics().first;
-    final dashPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round
-      ..color = _fade(p.inkSoft, 0.55);
-    final drawn = metric.length * lineDraw;
-    for (double d = 0; d < drawn; d += 10) {
-      canvas.drawPath(metric.extractPath(d, math.min(d + 5, drawn)), dashPaint);
-    }
-
-    // The amount travels along the route.
-    final travelling = t >= 0.22 && !arrived;
-    if (travelling) {
-      final tangent = metric.getTangentForOffset(metric.length * travel)!;
-      final pill = Rect.fromCenter(
-        center: tangent.position,
-        width: 84,
-        height: 28,
-      );
-      canvas.drawPath(_squircle(pill, 12), Paint()..color = card.bright);
-      _text(
-        canvas,
-        'GH₵ 20.00',
-        pill.center,
-        color: card.inkPrimary,
-        size: 12,
-        weight: FontWeight.w800,
-        align: TextAlign.center,
-      );
-    }
-
-    // The receiver: pending, then confirmed. Never a tick before that.
-    final status = Offset(receiver.center.dx, receiver.top + 84);
-    if (arrived && !confirmed) {
-      _text(
-        canvas,
-        'GH₵ 20.00',
-        status,
-        color: p.ink,
-        size: 12,
-        weight: FontWeight.w800,
-        align: TextAlign.center,
-      );
-      for (var i = 0; i < 3; i++) {
-        canvas.drawCircle(
-          Offset(receiver.center.dx - 10 + i * 10, receiver.top + 110),
-          2.6,
-          Paint()..color = _fade(p.inkSoft, 0.4 + 0.2 * i),
-        );
-      }
-      _text(
-        canvas,
-        'Sending',
-        Offset(receiver.center.dx, receiver.top + 130),
-        color: p.inkSoft,
-        size: 10,
-        weight: FontWeight.w500,
-        align: TextAlign.center,
-      );
-    }
-    if (confirmed) {
-      _text(
-        canvas,
-        '+GH₵ 20.00',
-        status,
-        color: p.ink,
-        size: 12,
-        weight: FontWeight.w800,
-        align: TextAlign.center,
-      );
-      final c = Offset(receiver.center.dx, receiver.top + 110);
-      canvas.drawCircle(c, 11, Paint()..color = p.success);
-      final check = Path()
-        ..moveTo(c.dx - 5, c.dy + 0.5)
-        ..lineTo(c.dx - 1.5, c.dy + 4)
-        ..lineTo(c.dx + 5.5, c.dy - 4);
-      final m = check.computeMetrics().first;
-      canvas.drawPath(
-        m.extractPath(0, m.length * tick),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.4
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..color = const Color(0xFFFFFFFF),
-      );
-      _text(
-        canvas,
-        'Confirmed',
-        Offset(receiver.center.dx, receiver.top + 130),
-        color: p.ink,
-        size: 10,
-        weight: FontWeight.w700,
-        align: TextAlign.center,
-      );
-    }
   }
-
-  @override
-  bool shouldRepaint(PhoneToPhonePainter old) =>
-      old.t != t || old.palette != palette;
 }
-
-// ── 3. Eat, Shop, Stay, Ride, Fuel: the verticals flip past in a crate ──────
 
 /// The five marketplace verticals, each with its own small drawing.
 enum IntroVertical {
@@ -828,256 +502,237 @@ class VerticalGlyphPainter extends CustomPainter {
       old.vertical != vertical || old.ink != ink;
 }
 
-// ── 4. Save together: a Susu circle fills slice by slice ────────────────────
-
-class SusuCirclePainter extends CustomPainter {
-  SusuCirclePainter({required this.t, required this.palette});
-
+/// The two halves grow from the stem. Static geometry keeps the resting
+/// illustration identical at every motion tier.
+class NetworkPainter extends CustomPainter {
+  const NetworkPainter({required this.t, required this.palette});
   final double t;
   final IntroArtPalette palette;
-
-  static const int members = 6;
-  static const List<String> initials = ['AM', 'KO', 'EA', 'YB', 'NK', 'AD'];
-
-  /// GH₵ per member per round, so the pot is a real sum of what was paid.
-  static const int share = 50;
-
+  static const nodes = <Offset>[
+    Offset(8, 179),
+    Offset(27, 201),
+    Offset(53, 196),
+    Offset(67, 179),
+    Offset(92, 171),
+    Offset(101, 148),
+    Offset(115, 131),
+    Offset(111, 101),
+    Offset(98, 89),
+    Offset(96, 64),
+    Offset(73, 48),
+    Offset(61, 48),
+    Offset(48, 31),
+    Offset(24, 27),
+    Offset(9, 41),
+    Offset(9, 75),
+    Offset(8, 108),
+    Offset(9, 142),
+    Offset(34, 162),
+    Offset(63, 155),
+    Offset(85, 126),
+    Offset(60, 110),
+    Offset(32, 126),
+    Offset(37, 86),
+    Offset(67, 76),
+    Offset(37, 57),
+    Offset(75, 98),
+    Offset(35, 183),
+  ];
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.save();
     _fitBoard(canvas, size);
-    final p = palette;
-    final card = p.card;
-    const c = Offset(150, 120);
-    const pieR = 62.0;
-    const ringR = 78.0;
-
-    final appear = introInterval(t, 0, 0.12, Curves.easeOutCubic);
-    const sweep = 2 * math.pi / members;
-    const start = -math.pi / 2;
-
-    // Track of the progress ring and the empty circle.
-    canvas.drawCircle(
-      c,
-      ringR,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 6
-        ..color = _fade(p.inkSoft, 0.18 * appear),
-    );
-    canvas.drawCircle(c, pieR, Paint()..color = _fade(p.surface, appear));
-
-    var filled = 0.0;
-    for (var i = 0; i < members; i++) {
-      final a = 0.14 + i * 0.12;
-      final f = introInterval(t, a, a + 0.12, Curves.easeOutCubic);
-      filled += f;
-      if (f <= 0) continue;
-      final from = start + i * sweep;
-      canvas.drawArc(
-        Rect.fromCircle(center: c, radius: pieR),
-        from,
-        sweep * f,
-        true,
-        Paint()..color = i.isEven ? card.bright : card.mid,
-      );
+    canvas.translate(150, 5);
+    final blue = palette.dark
+        ? const Color(0xff47c6ff)
+        : const Color(0xff2445d9);
+    final teal = palette.dark
+        ? const Color(0xff72efcc)
+        : const Color(0xff00867b);
+    for (final side in [-1, 1]) {
+      canvas.save();
+      canvas.scale(side.toDouble(), 1);
+      final paint = Paint()..strokeCap = StrokeCap.round;
+      double phase(Offset p) =>
+          ((204 - p.dy) / 245 + p.dx / 800 + (side == 1 ? 0.025 : 0)) * .85;
+      for (var i = 0; i < nodes.length; i++) {
+        final a = nodes[i];
+        for (var j = i + 1; j < nodes.length; j++) {
+          final b = nodes[j];
+          if ((a - b).distance > 43 && !(i == 0 && j == 17)) continue;
+          final from = phase(a) < phase(b) ? a : b;
+          final end = from == a ? b : a;
+          final progress = introInterval(t, phase(from), phase(end) + .12);
+          if (progress == 0) continue;
+          paint
+            ..strokeWidth = j == i + 1 ? 2.3 : 1.35
+            ..color = blue.withValues(alpha: j == i + 1 ? 0.82 : .37);
+          canvas.drawLine(from, Offset.lerp(from, end, progress)!, paint);
+          if (progress < 1) {
+            canvas.drawCircle(
+              Offset.lerp(from, end, progress)!,
+              2.7,
+              paint..color = teal,
+            );
+          }
+        }
+      }
+      for (var i = 0; i < nodes.length; i++) {
+        final a = nodes[i];
+        final p = introInterval(t, phase(a), phase(a) + .15, Curves.easeOut);
+        final r = (i % 4 == 0 ? 5.6 : 3.4) * p;
+        canvas.drawCircle(a, r + 1.2 * p, paint..color = palette.ground);
+        canvas.drawCircle(a, r, paint..color = i % 4 == 0 ? teal : blue);
+      }
+      canvas.restore();
     }
-    // Hairline gaps between the slices, in the ground colour.
-    for (var i = 0; i < members; i++) {
-      final angle = start + i * sweep;
-      canvas.drawLine(
-        c,
-        c + Offset(math.cos(angle), math.sin(angle)) * pieR,
-        Paint()
-          ..strokeWidth = 2
-          ..color = _fade(p.ground, appear),
-      );
-    }
-
-    // Progress ring: how much of the round has been paid in.
-    final progress = filled / members;
-    if (progress > 0) {
-      canvas.drawArc(
-        Rect.fromCircle(center: c, radius: ringR),
-        start,
-        2 * math.pi * progress,
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 6
-          ..strokeCap = StrokeCap.round
-          ..color = p.ink,
-      );
-    }
-
-    // Centre: the pot so far, a real sum of the paid slices.
-    final paid = (filled + 0.001).floor().clamp(0, members);
-    canvas.drawCircle(c, 36, Paint()..color = _fade(p.ground, appear));
-    _text(
-      canvas,
-      'GH₵ ${paid * share}',
-      c + const Offset(0, -6),
-      color: _fade(p.ink, appear),
-      size: 12,
-      weight: FontWeight.w800,
-      align: TextAlign.center,
-    );
-    _text(
-      canvas,
-      '$paid of $members',
-      c + const Offset(0, 11),
-      color: _fade(p.inkSoft, appear),
-      size: 9.5,
-      weight: FontWeight.w500,
-      align: TextAlign.center,
-    );
-
-    // Members around the circle, in squircles.
-    for (var i = 0; i < members; i++) {
-      final mid = start + (i + 0.5) * sweep;
-      final pos = c + Offset(math.cos(mid), math.sin(mid)) * 101;
-      final show = introInterval(t, i * 0.02, 0.12 + i * 0.02);
-      if (show <= 0) continue;
-      final paidThis = introInterval(t, 0.14 + i * 0.12, 0.26 + i * 0.12) >= 1;
-      _avatar(
-        canvas,
-        pos,
-        26,
-        initials[i],
-        fill: _fade(paidThis ? card.bright : p.surface, show),
-        ink: _fade(paidThis ? card.inkPrimary : p.ink, show),
-      );
-    }
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(SusuCirclePainter old) =>
+  bool shouldRepaint(NetworkPainter old) =>
       old.t != t || old.palette != palette;
 }
 
-// ── 5. Safe by design: a verification shield builds itself ──────────────────
-
-class ShieldPainter extends CustomPainter {
-  ShieldPainter({required this.t, required this.palette});
-
+class _SocialScene extends StatelessWidget {
+  const _SocialScene({required this.t, required this.group});
   final double t;
-  final IntroArtPalette palette;
+  final bool group;
+  @override
+  Widget build(BuildContext context) {
+    const faces = [
+      'woman:1',
+      'headphones:6',
+      'gele:5',
+      'cap:7',
+      'glasses:4',
+      'man:11',
+    ];
+    const names = ['Ama', 'Kojo', 'Esi', 'Kwesi', 'Nana', 'Yaw'];
+    Widget place(double x, double y, int order, Widget child) {
+      final p = introInterval(
+        t,
+        order * .065,
+        .43 + order * .065,
+        Curves.easeOutCubic,
+      );
+      return Positioned(
+        left: x,
+        top: y,
+        child: Opacity(
+          opacity: p,
+          child: Transform.translate(
+            offset: Offset(0, 18 * (1 - p)),
+            child: Transform.scale(scale: .78 + .22 * p, child: child),
+          ),
+        ),
+      );
+    }
 
-  static Path shield() => Path()
-    ..moveTo(150, 18)
-    ..cubicTo(170, 32, 194, 40, 218, 42)
-    ..lineTo(216, 116)
-    ..cubicTo(212, 168, 186, 198, 150, 222)
-    ..cubicTo(114, 198, 88, 168, 84, 116)
-    ..lineTo(82, 42)
-    ..cubicTo(106, 40, 130, 32, 150, 18)
-    ..close();
+    Widget face(int i, double size) => AzSquircleAvatar(
+      size: size,
+      name: names[i],
+      url: 'art:person:${faces[i]}',
+    );
+    Widget label(int i, Color c) => DecoratedBox(
+      decoration: BoxDecoration(
+        color: c,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
+        child: Text(
+          names[i],
+          textScaler: TextScaler.noScaling,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+      ),
+    );
+    return FittedBox(
+      child: SizedBox(
+        width: 340,
+        height: 300,
+        child: Stack(
+          children: [
+            Positioned.fill(child: CustomPaint(painter: _ThreadPath(t, group))),
+            if (group) ...[
+              for (var i = 0; i < 6; i++)
+                place(
+                  139 + 119 * math.cos(i * math.pi / 3),
+                  119 + 109 * math.sin(i * math.pi / 3),
+                  i,
+                  face(i, 62),
+                ),
+              place(
+                125,
+                104,
+                6,
+                const PersonalSticker(
+                  'assets/stickers/packs/ResistanceDog-02.tgs',
+                  size: 90,
+                  loop: false,
+                ),
+              ),
+            ] else ...[
+              place(21, 39, 0, face(0, 83)),
+              place(95, 22, 1, label(0, const Color(0xff304fe1))),
+              place(238, 151, 3, face(1, 86)),
+              place(190, 229, 4, label(1, const Color(0xffbd2669))),
+              place(54, 218, 5, face(2, 47)),
+              place(249, 32, 2, face(3, 45)),
+              place(
+                107,
+                76,
+                3,
+                Transform.rotate(
+                  angle: -.22 * (1 - t),
+                  child: const PersonalSticker(
+                    'assets/stickers/packs/BoysClub-05.tgs',
+                    size: 126,
+                    loop: false,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
 
+class _ThreadPath extends CustomPainter {
+  const _ThreadPath(this.t, this.group);
+  final double t;
+  final bool group;
   @override
   void paint(Canvas canvas, Size size) {
-    _fitBoard(canvas, size);
-    final p = palette;
-    final card = p.card;
-
-    final outline = introInterval(t, 0, 0.42, Curves.easeInOutCubic);
-    final fill = introInterval(t, 0.36, 0.56, Curves.easeOut);
-    final inner = introInterval(t, 0.5, 0.72, Curves.easeOutBack);
-    final rows = introInterval(t, 0.66, 0.86, Curves.easeOutCubic);
-    final lock = introInterval(t, 0.82, 1, Curves.easeOutBack);
-
-    final path = shield();
-    if (fill > 0) {
-      final bounds = path.getBounds();
-      canvas.drawPath(
-        path,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [_fade(card.bright, fill), _fade(card.deep, fill)],
-          ).createShader(bounds),
-      );
-    }
+    final path = group
+        ? (Path()..addOval(
+            Rect.fromCenter(
+              center: const Offset(170, 150),
+              width: 238,
+              height: 218,
+            ),
+          ))
+        : (Path()
+            ..moveTo(0, 188)
+            ..cubicTo(111, 0, 190, 318, 340, 102));
     final metric = path.computeMetrics().first;
-    canvas.drawPath(
-      metric.extractPath(0, metric.length * outline),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..color = p.ink,
-    );
-
-    // An ID card inside the shield: who the account belongs to.
-    if (inner > 0) {
-      canvas.save();
-      const centre = Offset(150, 108);
-      canvas.translate(centre.dx, centre.dy);
-      canvas.scale(inner.clamp(0.0, 1.2));
-      canvas.translate(-centre.dx, -centre.dy);
-      final id = Rect.fromCenter(center: centre, width: 92, height: 60);
-      canvas.drawPath(_squircle(id, 12), Paint()..color = card.inkPrimary);
-      _avatar(
-        canvas,
-        Offset(id.left + 22, id.center.dy),
-        28,
-        'KO',
-        fill: card.mid,
-        ink: card.inkPrimary,
-      );
-      canvas.restore();
-      if (rows > 0) {
-        final x = id.left + 44;
-        _bar(
-          canvas,
-          Rect.fromLTWH(x, id.top + 16, 36 * rows, 7),
-          _fade(card.deep, 0.75),
-        );
-        _bar(
-          canvas,
-          Rect.fromLTWH(x, id.top + 28, 28 * rows, 6),
-          _fade(card.deep, 0.45),
-        );
-        _bar(
-          canvas,
-          Rect.fromLTWH(x, id.top + 39, 20 * rows, 6),
-          _fade(card.deep, 0.45),
-        );
-      }
-    }
-
-    // A padlock settles at the foot of the shield.
-    if (lock > 0) {
-      canvas.save();
-      const centre = Offset(150, 172);
-      canvas.translate(centre.dx, centre.dy);
-      canvas.scale(lock.clamp(0.0, 1.2));
-      canvas.translate(-centre.dx, -centre.dy);
-      final body = Rect.fromCenter(
-        center: centre + const Offset(0, 4),
-        width: 30,
-        height: 22,
-      );
-      canvas.drawPath(
-        Path()
-          ..moveTo(body.left + 7, body.top)
-          ..lineTo(body.left + 7, body.top - 6)
-          ..arcToPoint(
-            Offset(body.right - 7, body.top - 6),
-            radius: const Radius.circular(8),
-          )
-          ..lineTo(body.right - 7, body.top),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.4
-          ..color = card.inkPrimary,
-      );
-      canvas.drawPath(_squircle(body, 6), Paint()..color = card.inkPrimary);
-      canvas.drawCircle(body.center, 3, Paint()..color = card.deep);
-      canvas.restore();
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xff478bf7);
+    for (double i = 0; i < metric.length * introInterval(t, 0, .7); i += 11) {
+      canvas.drawPath(metric.extractPath(i, i + 5), paint);
     }
   }
 
   @override
-  bool shouldRepaint(ShieldPainter old) => old.t != t || old.palette != palette;
+  bool shouldRepaint(_ThreadPath old) => old.t != t || old.group != group;
 }
