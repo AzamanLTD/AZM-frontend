@@ -117,6 +117,20 @@ void main() {
     },
   );
 
+  test('clearing search discards a page that arrives later', () async {
+    final delayed = Completer<BusinessPage>();
+    final service = _ScriptedSearchService()
+      ..script.add((q, c) => delayed.future);
+    final notifier = BusinessSearchNotifier(service);
+    addTearDown(notifier.dispose);
+    final request = notifier.search('first');
+    notifier.clear();
+    delayed.complete(_page(['old']));
+    await request;
+    expect(notifier.state.results, isEmpty);
+    expect(notifier.state.isLoading, isFalse);
+  });
+
   test('out-of-order responses: a late response for query A never replaces '
       'newer results for query B', () async {
     final lateA = Completer<BusinessPage>();

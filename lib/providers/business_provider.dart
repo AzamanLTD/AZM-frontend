@@ -250,7 +250,10 @@ class BusinessSearchNotifier extends StateNotifier<BusinessSearchState> {
     }
   }
 
-  void clear() => state = const BusinessSearchState();
+  void clear() {
+    _generation++;
+    state = const BusinessSearchState();
+  }
 }
 
 final businessSearchProvider =
