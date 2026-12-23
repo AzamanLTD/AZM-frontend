@@ -120,7 +120,11 @@ class MixOfferCard extends ConsumerWidget {
             // chips (payment rail / availability) OVERLAY the image so
             // they can never grow the tile's height.
             AspectRatio(
-              aspectRatio: 1,
+              aspectRatio: switch (offer.discoveryPhoto) {
+                'portrait' => .76,
+                'landscape' => 1.52,
+                _ => 1,
+              },
               child: Stack(
                 fit: StackFit.passthrough,
                 children: [

@@ -1184,12 +1184,16 @@ void showEatDish(
   MenuItemView item,
   EatSection section,
   EatPageConfig config,
-  AzamanColors colors,
-) {
+  AzamanColors colors, {
+  String? detailStyle,
+  bool showCalories = false,
+}) {
   config.ordering.chooseOptions(
     context,
     item.product,
     icon: section.icon,
+    detailStyle: detailStyle,
+    showCalories: showCalories,
     unavailableReason: section.unavailableReason(item),
     unavailableTag: section.tileTag(item),
   );

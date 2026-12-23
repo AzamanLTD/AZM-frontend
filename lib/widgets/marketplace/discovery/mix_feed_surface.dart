@@ -24,6 +24,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/marketplace/mix/mix_models.dart';
@@ -141,8 +142,8 @@ class MixFeedSurface extends ConsumerWidget {
   /// validated attempt) and Refresh feed (a fresh first-page walk with a
   /// clean cursor history).
   Widget _stalledPanel(WidgetRef ref, {required bool compact}) {
-    Widget notice = AzamanEmptyState(
-      key: const ValueKey('mix_stalled_notice'),
+    Widget notice = const AzamanEmptyState(
+      key: ValueKey('mix_stalled_notice'),
       icon: Icons.hourglass_disabled_outlined,
       title: 'Couldn\'t load more right now',
       subtitle:
@@ -291,46 +292,61 @@ class MixFeedSurface extends ConsumerWidget {
         }
         return false;
       },
-      child: ListView.builder(
-        key: const ValueKey('mix_feed'),
-        padding: _insets(),
-        // Pair rows keep server ORDER: offers 2i and 2i+1 render left and
-        // right of one row, then the next pair — exactly payload order.
-        itemCount: (state.offers.length + 1) ~/ 2 + 1,
-        itemBuilder: (context, i) {
-          final left = 2 * i;
-          if (left < state.offers.length) {
-            final right = left + 1;
-            final hasRight = right < state.offers.length;
-            // The ROW owns the grid's vertical gutter (the tile rect is
-            // pure tile — the geometry contract measures it directly).
-            return Padding(
-              padding: const EdgeInsets.only(bottom: AzSpace.sm),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: MixOfferCard(
-                      offer: state.offers[left],
-                      onOpenStore: onOpenStore,
-                    ),
-                  ),
-                  const SizedBox(width: AzSpace.sm),
-                  Expanded(
-                    child: hasRight
-                        ? MixOfferCard(
-                            offer: state.offers[right],
+      child: state.offers.any((o) => o.discoveryPhoto != null)
+          ? ListView.builder(
+              key: const ValueKey('mix_feed'),
+              padding: _insets(),
+              itemCount: (state.offers.length + 7) ~/ 8 + 1,
+              itemBuilder: (context, i) {
+                if (i * 8 >= state.offers.length) return _feedTail(ref, state);
+                return _OfferGroup(
+                  children: [
+                    for (final offer in state.offers.skip(i * 8).take(8))
+                      MixOfferCard(offer: offer, onOpenStore: onOpenStore),
+                  ],
+                );
+              },
+            )
+          : ListView.builder(
+              key: const ValueKey('mix_feed'),
+              padding: _insets(),
+              // Pair rows keep server ORDER: offers 2i and 2i+1 render left and
+              // right of one row, then the next pair — exactly payload order.
+              itemCount: (state.offers.length + 1) ~/ 2 + 1,
+              itemBuilder: (context, i) {
+                final left = 2 * i;
+                if (left < state.offers.length) {
+                  final right = left + 1;
+                  final hasRight = right < state.offers.length;
+                  // The ROW owns the grid's vertical gutter (the tile rect is
+                  // pure tile — the geometry contract measures it directly).
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: AzSpace.sm),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: MixOfferCard(
+                            offer: state.offers[left],
                             onOpenStore: onOpenStore,
-                          )
-                        : const SizedBox(),
-                  ),
-                ],
-              ),
-            );
-          }
-          return _feedTail(ref, state);
-        },
-      ),
+                          ),
+                        ),
+                        const SizedBox(width: AzSpace.sm),
+                        Expanded(
+                          child: hasRight
+                              ? MixOfferCard(
+                                  offer: state.offers[right],
+                                  onOpenStore: onOpenStore,
+                                )
+                              : const SizedBox(),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                return _feedTail(ref, state);
+              },
+            ),
     );
   }
 
@@ -354,4 +370,62 @@ class MixFeedSurface extends ConsumerWidget {
 
   EdgeInsets _insets() =>
       EdgeInsets.fromLTRB(AzSpace.lg, AzSpace.md, AzSpace.lg, bottomPadding);
+}
+
+/// Lay out bounded batches lazily. Measured heights include wrapped labels
+/// and accessibility text scaling. Children retain their server traversal order.
+class _OfferGroup extends MultiChildRenderObjectWidget {
+  const _OfferGroup({required super.children});
+  @override
+  RenderObject createRenderObject(BuildContext context) => _OfferColumns();
+}
+
+class _OfferData extends ContainerBoxParentData<RenderBox> {}
+
+class _OfferColumns extends RenderBox
+    with
+        ContainerRenderObjectMixin<
+          RenderBox,
+          ContainerBoxParentData<RenderBox>
+        >,
+        RenderBoxContainerDefaultsMixin<
+          RenderBox,
+          ContainerBoxParentData<RenderBox>
+        > {
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! ContainerBoxParentData<RenderBox>) {
+      child.parentData = _OfferData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    const gap = AzSpace.sm;
+    final width = (constraints.maxWidth - gap) / 2;
+    final heights = [0.0, 0.0];
+    var child = firstChild;
+    while (child != null) {
+      final column = heights[0] <= heights[1] ? 0 : 1;
+      child.layout(BoxConstraints.tightFor(width: width), parentUsesSize: true);
+      final data = child.parentData! as ContainerBoxParentData<RenderBox>;
+      data.offset = Offset(column * (width + gap), heights[column]);
+      heights[column] += child.size.height + gap;
+      child = data.nextSibling;
+    }
+    size = constraints.constrain(
+      Size(
+        constraints.maxWidth,
+        heights[0] > heights[1] ? heights[0] : heights[1],
+      ),
+    );
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
