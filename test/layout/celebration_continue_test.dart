@@ -2,8 +2,9 @@
 // THE CELEBRATION'S CONTINUE BUTTON, TAPPED FOR REAL
 //
 // The owner could not get past the sign-up screen where the logo celebrates.
-// This opens the real welcome screen the way the demo build can (pushed over
-// the running shell, so the contextual band is mounted), walks the real
+// The /welcome address now goes to sign-in, so this pushes the real
+// conversation screen itself over the running shell (the contextual band is
+// mounted), walks the real
 // conversation to the celebration, and then taps the Continue button at its
 // centre through the real hit test, on every audit phone. It fails when the
 // button is covered, off the screen or under the band, or when a tap on it does
@@ -52,7 +53,7 @@ void main() {
           ],
         );
         await app.useDevice(device);
-        await app.open('/welcome');
+        await app.openPushed((_) => const ConversationOnboardingScreen());
         final container = ProviderScope.containerOf(
           tester.element(find.byType(ConversationOnboardingScreen)),
         );

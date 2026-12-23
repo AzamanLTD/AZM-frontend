@@ -816,6 +816,7 @@ class ApiClient {
   /// revoke would delete the credentials of a login made in the meantime.
   Future<void> logout() async {
     sessionChanged();
+    if (AppConfig.demoMode) return;
     final session = _session;
     final refreshToken = await _storage.read(key: 'refresh_token');
     if (session != _session) return;

@@ -99,11 +99,11 @@ class AppConfig {
     _demoModeCompileTime,
   );
 
-  /// Test-only: clears the runtime demo override so the compile-time
-  /// flag governs again — needed to exercise the router's real auth
-  /// redirect (demo mode deliberately bypasses auth gating).
   @visibleForTesting
-  static void clearDemoModeOverrideForTest() {
+  static void clearDemoModeOverrideForTest() => leaveDemoMode();
+
+  /// A manual demo ends on logout. Dedicated demo builds remain offline.
+  static void leaveDemoMode() {
     _demoModeOverride = null;
     demoModeListenable.value = _demoModeCompileTime;
   }
@@ -112,8 +112,19 @@ class AppConfig {
 
   static String get baseUrl {
     if (_apiHost.isNotEmpty) {
-      final scheme = _apiScheme.isNotEmpty ? _apiScheme : 'http';
-      final port = _apiPort.isNotEmpty ? ':$_apiPort' : ':3000';
+      if (isProduction &&
+          ((_apiScheme.isNotEmpty && _apiScheme != 'https') ||
+              !RegExp(r'^[a-zA-Z0-9.-]+$').hasMatch(_apiHost) ||
+              (_apiPort.isNotEmpty &&
+                  !RegExp(r'^[0-9]+$').hasMatch(_apiPort)))) {
+        throw StateError('Production requires an HTTPS API hostname.');
+      }
+      final scheme = _apiScheme.isNotEmpty
+          ? _apiScheme
+          : (isProduction ? 'https' : 'http');
+      final port = _apiPort.isNotEmpty
+          ? ':$_apiPort'
+          : (isProduction ? '' : ':3000');
       return '$scheme://$_apiHost$port';
     }
 

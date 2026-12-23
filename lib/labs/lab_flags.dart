@@ -82,13 +82,6 @@ const List<LabFlag> kLabFlags = [
         'off to go back to the current layout.',
   ),
   LabFlag(
-    id: LabIds.conversationOnboarding,
-    name: 'Conversation sign-up',
-    description:
-        'Creating an account becomes a short conversation, one question at a '
-        'time. Still being built; some steps are not connected yet.',
-  ),
-  LabFlag(
     id: LabIds.storeRewards,
     name: 'Store rewards',
     description:

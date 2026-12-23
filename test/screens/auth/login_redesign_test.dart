@@ -1,15 +1,5 @@
 // =============================================================================
-// P4 LOGIN — PROVIDER FIRST, EMAIL AS A DELIBERATE SECOND ROUTE
-//
-// The owner's redesign: the page shows branding, a heading, Continue with
-// Apple, Continue with Google, and one quiet secondary route into the email
-// form. The form lives on its own step with its own back affordance.
-//
-// These tests pin:
-//   1. ORDER — Apple above Google above the email route, top to bottom.
-//   2. NO FORM UP FRONT — no email/password field on the landing page.
-//   3. THE SECOND ROUTE — "Continue with email" reaches the form, and the form
-//      has a back affordance that returns to the provider page.
+// Welcome offers Apple and Google, with demo access and an optional referral.
 //   4. NO GRADIENT — the page paints no gradient (a flat surface), and the
 //      provider buttons carry their own fixed brand surfaces rather than the
 //      app accent. This is the guard against a themed tint leaking in.
@@ -30,6 +20,10 @@ import 'package:azaman/onboarding_conversation/conversation_animation.dart'
     show StaticAzamanMark;
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/balance_card_brand.dart';
+import 'package:go_router/go_router.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/auth/login_screen.dart';
 import 'package:azaman/services/sso_gateway.dart';
 import 'package:azaman/services/sso_service.dart';
@@ -113,31 +107,31 @@ void main() {
     AzSensory.reduceMotionOverride = false;
   });
 
-  testWidgets('lands on the provider choice: Apple, Google, then email', (
-    tester,
-  ) async {
-    await _pumpLogin(tester);
+  testWidgets(
+    'lands on the provider choice: Apple, Google, then demo and referral',
+    (tester) async {
+      await _pumpLogin(tester);
 
-    expect(find.text('Welcome to Azaman.'), findsOneWidget);
-    expect(find.byKey(const Key('login-continue-apple')), findsOneWidget);
-    expect(find.byKey(const Key('login-continue-google')), findsOneWidget);
-    expect(find.byKey(const Key('login-continue-email')), findsOneWidget);
+      expect(find.text('Welcome to Azaman.'), findsOneWidget);
+      expect(find.byKey(const Key('login-continue-apple')), findsOneWidget);
+      expect(find.byKey(const Key('login-continue-google')), findsOneWidget);
+      expect(find.text('Try Demo (No Account Needed)'), findsOneWidget);
+      expect(
+        _centerY(tester, const Key('login-continue-apple')),
+        lessThan(_centerY(tester, const Key('login-continue-google'))),
+      );
+      expect(
+        _centerY(tester, const Key('login-continue-google')),
+        lessThan(_centerY(tester, const Key('login-referral'))),
+      );
 
-    // Apple is the primary (top) action, Google next, email clearly last.
-    expect(
-      _centerY(tester, const Key('login-continue-apple')),
-      lessThan(_centerY(tester, const Key('login-continue-google'))),
-    );
-    expect(
-      _centerY(tester, const Key('login-continue-google')),
-      lessThan(_centerY(tester, const Key('login-continue-email'))),
-    );
-
-    // Labels are the owner's exact copy.
-    expect(find.text('Continue with Apple'), findsOneWidget);
-    expect(find.text('Continue with Google'), findsOneWidget);
-    expect(find.text('Continue with email'), findsOneWidget);
-  });
+      // Labels are the owner's exact copy.
+      expect(find.text('Continue with Apple'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Continue with email'), findsNothing);
+      expect(find.text('Create an account'), findsNothing);
+    },
+  );
 
   testWidgets('the landing page carries no email or password form', (
     tester,
@@ -148,27 +142,19 @@ void main() {
     expect(find.byKey(const Key('login-email-submit')), findsNothing);
   });
 
-  testWidgets('"Continue with email" opens the form, which can go back', (
+  testWidgets('The referral step returns to the same provider page', (
     tester,
   ) async {
     await _pumpLogin(tester);
-
-    await tester.tap(find.byKey(const Key('login-continue-email')));
-    await tester.pumpAndSettle(const Duration(milliseconds: 50));
-
-    expect(find.text('Sign in with email'), findsOneWidget);
-    expect(find.byKey(const Key('login-email-field')), findsOneWidget);
-    expect(find.byKey(const Key('login-password-field')), findsOneWidget);
-    expect(find.byKey(const Key('login-email-submit')), findsOneWidget);
-    // The provider buttons are not competing with the form on this step.
+    await tester.tap(find.byKey(const Key('login-referral')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('Back to sign in'), findsOneWidget);
     expect(find.byKey(const Key('login-continue-apple')), findsNothing);
-
-    // Back returns to the provider choice — the form is never a dead end.
-    await tester.tap(find.byKey(const Key('login-email-back')));
-    await tester.pumpAndSettle(const Duration(milliseconds: 50));
-
+    await tester.tap(find.text('Back to sign in'));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('login-continue-apple')), findsOneWidget);
-    expect(find.byKey(const Key('login-email-field')), findsNothing);
+    expect(find.byType(TextField), findsNothing);
   });
 
   testWidgets('the page paints no gradient and the provider buttons ignore '
@@ -212,12 +198,10 @@ void main() {
     );
     expect(google.style?.backgroundColor?.resolve({}), LoginPalette.pale);
 
-    // And the email route is deliberately NOT accent-coloured. The key sits on
-    // the TextButton.icon itself (no wrapper), so it is read directly.
-    final email = tester.widget<TextButton>(
-      find.byKey(const Key('login-continue-email')),
+    final referral = tester.widget<TextButton>(
+      find.byKey(const Key('login-referral')),
     );
-    final fg = email.style?.foregroundColor?.resolve({});
+    final fg = referral.style?.foregroundColor?.resolve({});
     expect(
       fg,
       isNot(colors.accent),
@@ -249,7 +233,7 @@ void main() {
   });
 
   testWidgets(
-    'an influencer code is saved, not claimed, and goes with the sign-in',
+    'a referral code is saved, not claimed, and goes with the sign-in',
     (tester) async {
       final svc = _RecordingSsoService();
       await _pumpLogin(
@@ -257,7 +241,7 @@ void main() {
         overrides: [ssoServiceProvider.overrideWithValue(svc)],
       );
 
-      await tester.tap(find.text('Have an influencer code? Tap here'));
+      await tester.tap(find.text('Have a referral code?'));
       await tester.pumpAndSettle(const Duration(milliseconds: 50));
       await tester.enterText(find.byType(TextField).first, 'KOFI10');
       await tester.tap(find.widgetWithText(ElevatedButton, 'Continue'));
@@ -267,7 +251,7 @@ void main() {
       expect(find.textContaining('applied'), findsNothing);
       expect(find.textContaining('Code KOFI10 saved'), findsOneWidget);
       await tester.pumpAndSettle(const Duration(milliseconds: 50));
-      expect(find.text('Influencer code KOFI10 · change'), findsOneWidget);
+      expect(find.text('Referral code KOFI10 · change'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('login-continue-google')));
       await tester.pump();
@@ -338,8 +322,8 @@ void main() {
     for (final label in [
       'Continue with Apple',
       'Continue with Google',
-      'Continue with email',
-      'Create an account',
+      'Try Demo (No Account Needed)',
+      'Have a referral code?',
     ]) {
       expect(
         tester.getSemantics(find.text(label)),
@@ -408,11 +392,11 @@ void main() {
         expect(_print(tester).travel, 0);
 
         // The step swaps on the very next frame.
-        await tester.tap(find.byKey(const Key('login-continue-email')));
+        await tester.tap(find.byKey(const Key('login-referral')));
         await tester.pump();
-        expect(find.byKey(const Key('login-email-field')), findsOneWidget);
+        expect(find.byType(TextField), findsOneWidget);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('login-email-back')));
+        await tester.tap(find.text('Back to sign in'));
         await tester.pump();
         expect(find.byKey(const Key('login-continue-apple')), findsOneWidget);
       },
@@ -424,15 +408,132 @@ void main() {
   ) async {
     await _pumpLogin(tester, size: const Size(320, 568), textScale: 2);
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.byKey(const Key('login-create-account')));
+    await tester.ensureVisible(find.text('Try Demo (No Account Needed)'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('login-continue-email')));
+    await tester.ensureVisible(find.byKey(const Key('login-referral')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('login-continue-email')));
+    await tester.tap(find.byKey(const Key('login-referral')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('login-email-field')), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('tone labels keep arrows and sign-in fixed at $scale scale', (
+      tester,
+    ) async {
+      await _pumpLogin(tester, size: const Size(320, 720), textScale: scale);
+      await tester.pumpAndSettle();
+      final prev = find.byTooltip('Previous card');
+      final next = find.byTooltip('Next card');
+      final apple = find.byKey(const Key('login-continue-apple'));
+      final controls = [prev, next, apple];
+      final initial = controls.map(tester.getRect).toList();
+      for (final name in ['RISO', 'HALFTONE\nSEA', 'HALFTONE\nTIDE', 'NIGHT']) {
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        expect(find.text(name), findsOneWidget);
+        expect(controls.map(tester.getRect).toList(), initial);
+        expect(find.byKey(const Key('login-create-account')), findsNothing);
+        expect(find.byKey(const Key('login-continue-email')), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+      await tester.tap(prev);
+      await tester.pumpAndSettle();
+      expect(find.text('HALFTONE\nTIDE'), findsOneWidget);
+      expect(controls.map(tester.getRect).toList(), initial);
+    });
+  }
+
+  for (final provider in ['google', 'apple', 'cancel']) {
+    testWidgets(
+      'Welcome restores and commits only an accepted card ($provider)',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          kBalanceCardVariantPrefKey: BalanceCardVariant.riso.storageValue,
+        });
+        final router = GoRouter(
+          routes: [
+            GoRoute(path: '/', builder: (_, __) => const LoginScreen()),
+            GoRoute(
+              path: AzRoutes.shell,
+              builder: (_, __) => Consumer(
+                builder: (_, ref, __) =>
+                    Text(ref.watch(themeProvider).cardVariant.name),
+              ),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              ssoServiceProvider.overrideWithValue(
+                provider == 'cancel'
+                    ? _RecordingSsoService()
+                    : _SuccessService(),
+              ),
+            ],
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('RISO'), findsOneWidget);
+        await tester.tap(find.byTooltip('Next card'));
+        await tester.pumpAndSettle();
+        expect(find.text('HALFTONE\nSEA'), findsOneWidget);
+        final prefs = await SharedPreferences.getInstance();
+        expect(
+          prefs.getString(kBalanceCardVariantPrefKey),
+          BalanceCardVariant.riso.storageValue,
+        );
+        await tester.tap(
+          find.byKey(
+            Key(
+              provider == 'apple'
+                  ? 'login-continue-apple'
+                  : 'login-continue-google',
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          prefs.getString(kBalanceCardVariantPrefKey),
+          (provider == 'cancel'
+                  ? BalanceCardVariant.riso
+                  : BalanceCardVariant.cyan)
+              .storageValue,
+        );
+        expect(
+          find.text(provider == 'cancel' ? 'HALFTONE\nSEA' : 'cyan'),
+          findsOneWidget,
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'an existing account can confirm ownership without adding an email entry point',
+    (tester) async {
+      final service = _ProofService();
+      await _pumpLogin(
+        tester,
+        overrides: [ssoServiceProvider.overrideWithValue(service)],
+      );
+      await tester.tap(find.byKey(const Key('login-continue-google')));
+      await tester.pumpAndSettle();
+      expect(find.text('Link your existing account'), findsOneWidget);
+      await tester.tap(find.text('Link and sign in'));
+      await tester.pumpAndSettle();
+      expect(service.received, isNull);
+      await tester.enterText(find.byType(TextFormField).first, 'local test');
+      await tester.enterText(find.byType(TextFormField).last, '123456');
+      await tester.tap(find.text('Link and sign in'));
+      await tester.pumpAndSettle();
+      expect(service.received, ('local test', '123456'));
+      expect(find.byType(TextFormField), findsNothing);
+    },
+  );
 
   testWidgets('the deck gives its room back while the keyboard is up', (
     tester,
@@ -465,4 +566,42 @@ class _CancellingGateway implements SsoGateway {
   @override
   Future<String> acquireAppleIdToken() async =>
       throw const SsoCancelledException(SsoProvider.apple);
+}
+
+class _SuccessService extends SsoService {
+  Future<SsoResult> _success() async => SsoResult(
+    user: User(
+      id: '1',
+      username: 'a',
+      email: 'a@example.com',
+      token: 'test',
+      role: 'USER',
+    ),
+    isNewUser: true,
+    message: 'Signed in',
+  );
+  @override
+  Future<SsoResult> signInWithGoogle(WidgetRef ref, {String? referredByCode}) =>
+      _success();
+  @override
+  Future<SsoResult> signInWithApple(WidgetRef ref, {String? referredByCode}) =>
+      _success();
+}
+
+class _ProofService extends SsoService {
+  (String, String)? received;
+  @override
+  Future<SsoResult> signInWithGoogle(
+    WidgetRef ref, {
+    String? referredByCode,
+  }) async {
+    throw SsoProofRequired(
+      password: true,
+      authenticator: true,
+      resume: (password, code) async {
+        received = (password, code);
+        throw const SsoCancelledException(SsoProvider.google);
+      },
+    );
+  }
 }

@@ -700,8 +700,12 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
 
 /// Screens with no builder above, each with how a member reaches it. They need
 /// a model object that only the screen that opens them can build; they are
-/// shown through that screen in demo.
-const Map<String, String> demoPushedNotListed = <String, String>{};
+/// shown through that screen in demo. A retired screen says so instead.
+const Map<String, String> demoPushedNotListed = <String, String>{
+  // The conversational sign-up was retired from the launch flow: /welcome now
+  // goes to sign-in, so neither members nor the demo can open this screen.
+  'conversation_screen.dart': 'Retired sign-up; /welcome opens sign-in.',
+};
 
 /// The studio needs a photo on disk; the story editor's demo photo serves.
 class _DemoPhotoStudio extends StatelessWidget {

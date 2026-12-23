@@ -138,7 +138,7 @@ class AzmVisaCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider).user;
-    final name = (user?.username ?? '').toUpperCase();
+    final name = (user?.profileName ?? '').toUpperCase();
 
     // UX-CORRECTION §3: the Visa card now wears the SAME premium
     // physical-bank-card grammar as the P2P _CashBalanceCard — carbon/

@@ -196,7 +196,7 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
     final colors = homeColors(context, ref);
     final user = ref.watch(authProvider).user;
     final reduceMotion = !AzMotion.of(context).travel;
-    final username = user?.username ?? '';
+    final username = user?.profileName ?? '';
     final initials = _initials(username);
 
     final avatarCore = ScaleTap(

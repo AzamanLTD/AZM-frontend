@@ -182,17 +182,6 @@ final List<DemoScreen> _routedCatalog = <DemoScreen>[
     depth: DemoDepth.shell,
   ),
   _r(
-    'welcome',
-    'Welcome (conversational sign-up)',
-    DemoGroups.start,
-    AzRoutes.welcome,
-    AzRoutes.welcome,
-    files: ['conversation_screen.dart'],
-    depth: DemoDepth.live,
-    hint:
-        'Try Bella (taken), admin (reserved), kwesi_t (free). Referral code BELLA10 works; email taken@example.com is used.',
-  ),
-  _r(
     'onboarding',
     'Onboarding',
     DemoGroups.start,

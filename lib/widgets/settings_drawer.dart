@@ -387,7 +387,7 @@ class _Header extends StatelessWidget {
           children: [
             Flexible(
               child: Text(
-                username,
+                user?.profileName ?? username,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

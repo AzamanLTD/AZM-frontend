@@ -97,6 +97,7 @@ class _FakeGateway implements SsoGateway {
 Map<String, dynamic> _userJson({String id = 'user-1'}) => {
   'id': id,
   'username': 'kofi',
+  'displayName': 'Kofi Mensah',
   'email': 'kofi@example.com',
   'role': 'USER',
 };
@@ -134,7 +135,7 @@ void main() {
           'isNewUser': true,
           'message': 'Account created via SSO.',
         });
-        final gateway = _FakeGateway();
+        final gateway = _FakeGateway(googleToken: 'fb-id-token-google');
         User? hydrated;
         final svc = SsoService(
           gateway: gateway,
@@ -162,6 +163,7 @@ void main() {
           reason: 'the parsed user reaches the AuthProvider hydration',
         );
         expect(result.user.id, 'user-1');
+        expect(result.user.profileName, 'Kofi Mensah');
         expect(result.isNewUser, isTrue);
         expect(result.message, 'Account created via SSO.');
       },
@@ -184,6 +186,7 @@ void main() {
       expect(rec.lastBody!['provider'], 'apple');
       expect(rec.lastBody!['idToken'], 'fb-id-token-apple');
       expect(result.user.id, 'user-apple');
+      expect(result.user.profileName, 'Kofi Mensah');
     });
 
     test(
@@ -229,19 +232,33 @@ void main() {
           client: rec.client(),
           hydrateSession: (ref, user) async => AuthStatus.authenticated,
         );
-        return svc.signInWithGoogle(_refOf(container()), referredByCode: 'KOFI10');
+        return svc.signInWithGoogle(
+          _refOf(container()),
+          referredByCode: 'KOFI10',
+        );
       }
 
       final applied = await run({'code': 'KOFI10', 'applied': true});
       expect(applied.referralApplied, isTrue);
       expect(applied.fullMessage, contains('Referral code KOFI10 applied.'));
 
-      final unknown = await run({'code': 'KOFI10', 'applied': false, 'reason': 'UNKNOWN_CODE'});
+      final unknown = await run({
+        'code': 'KOFI10',
+        'applied': false,
+        'reason': 'UNKNOWN_CODE',
+      });
       expect(unknown.referralApplied, isFalse);
       expect(unknown.referralNote, contains('was not applied'));
 
-      final existing = await run({'code': 'KOFI10', 'applied': false, 'reason': 'EXISTING_ACCOUNT'});
-      expect(existing.referralNote, contains('only when you create an account'));
+      final existing = await run({
+        'code': 'KOFI10',
+        'applied': false,
+        'reason': 'EXISTING_ACCOUNT',
+      });
+      expect(
+        existing.referralNote,
+        contains('only when you create an account'),
+      );
 
       // An older backend that sends no answer: nothing is claimed.
       final silent = await run(null);
@@ -264,6 +281,22 @@ void main() {
         svc.signInWithGoogle(_refOf(container())),
         throwsA(isA<SsoCancelledException>()),
       );
+    });
+
+    test('cancelling Apple leaves registration untouched', () async {
+      final rec = _Recorder(200, {});
+      final svc = SsoService(
+        gateway: _FakeGateway(
+          appleError: const SsoCancelledException(SsoProvider.apple),
+        ),
+        client: rec.client(),
+        hydrateSession: (ref, user) async => fail('No session should start'),
+      );
+      await expectLater(
+        svc.signInWithApple(_refOf(container())),
+        throwsA(isA<SsoCancelledException>()),
+      );
+      expect(rec.calls, 0);
     });
 
     test('a misconfigured build reports the specific reason', () async {
@@ -311,19 +344,93 @@ void main() {
       );
     });
 
-    test('a success envelope without a user fails closed', () async {
-      final svc = SsoService(
-        gateway: _FakeGateway(),
-        client: _Recorder(200, {'success': true}).client(),
-        hydrateSession: (ref, user) async =>
-            throw StateError('must not hydrate without a verified session'),
+    for (final challenge in [
+      'SSO_LINK_REQUIRED',
+      'SSO_TOTP_REQUIRED',
+      'SSO_LINK_AND_TOTP_REQUIRED',
+    ]) {
+      test(
+        'only requested proof goes back with the same provider token for $challenge',
+        () async {
+          final requests = <Map<String, dynamic>>[];
+          final svc = SsoService(
+            gateway: _FakeGateway(googleToken: 'firebase-test'),
+            client: ApiClient(
+              client: MockClient((request) async {
+                requests.add(jsonDecode(request.body) as Map<String, dynamic>);
+                if (requests.length == 1) {
+                  return http.Response(
+                    jsonEncode({'code': challenge, 'message': 'Verify'}),
+                    challenge == 'SSO_TOTP_REQUIRED' ? 403 : 409,
+                  );
+                }
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'token': 'local',
+                    'user': {'id': 'member', 'username': 'member'},
+                  }),
+                  200,
+                );
+              }),
+            ),
+            hydrateSession: (_, __) async => AuthStatus.authenticated,
+          );
+          try {
+            await svc.signInWithGoogle(_refOf(container()));
+            fail('Expected a challenge');
+          } on SsoProofRequired catch (proof) {
+            final result = await proof.resume('test value', '123456');
+            expect(result.user.id, 'member');
+          }
+          expect(requests.first, {
+            'provider': 'google',
+            'idToken': 'firebase-test',
+          });
+          expect(requests.last, {
+            ...requests.first,
+            if (challenge != 'SSO_TOTP_REQUIRED') 'password': 'test value',
+            if (challenge != 'SSO_LINK_REQUIRED') 'totpToken': '123456',
+          });
+        },
       );
+    }
 
-      await expectLater(
-        svc.signInWithGoogle(_refOf(container())),
-        throwsA(anything),
+    for (final malformed in <Map<String, dynamic>>[
+      {},
+      {'token': 'jwt', 'user': {}},
+      {
+        'token': '',
+        'user': {'id': 1},
+      },
+      {
+        'token': 123,
+        'user': {'id': 1},
+      },
+    ]) {
+      test(
+        'incomplete success fails before writing credentials $malformed',
+        () async {
+          final writes = <String>[];
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(_storageChannel, (call) async {
+                writes.add(call.method);
+                return null;
+              });
+          final svc = SsoService(
+            gateway: _FakeGateway(),
+            client: _Recorder(200, {'success': true, ...malformed}).client(),
+            hydrateSession: (ref, user) async =>
+                throw StateError('Unexpected hydration'),
+          );
+          await expectLater(
+            svc.signInWithGoogle(_refOf(container())),
+            throwsA(isA<SsoException>()),
+          );
+          expect(writes, isEmpty);
+        },
       );
-    });
+    }
 
     test('a hydration that does not reach authenticated throws', () async {
       final svc = SsoService(

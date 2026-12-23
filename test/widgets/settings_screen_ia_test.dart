@@ -200,6 +200,20 @@ void main() {
     }
   });
 
+  testWidgets('Settings shows the editable name and preserves the handle', (
+    tester,
+  ) async {
+    final p = (await tester.runAsync(loadedProvider))!;
+    final named = testUser().copyWith(displayName: 'Kofi Mensah');
+    expect(named.username, 'kofi');
+    await tester.pumpWidget(harness(p, user: named));
+    await tester.pump();
+    expect(find.text('Kofi Mensah'), findsOneWidget);
+    await tester.tap(find.text('Kofi Mensah'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileScreen), findsOneWidget);
+  });
+
   testWidgets('the account header card routes to the edit flow', (
     tester,
   ) async {

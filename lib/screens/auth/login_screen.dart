@@ -1,24 +1,19 @@
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/data/demo_seed_data.dart';
+import 'package:azaman/router/auth_guard.dart';
+import 'package:azaman/config.dart';
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/router/pending_deep_link.dart';
-import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/sso_service.dart';
-import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/models/user_model.dart';
-import 'package:azaman/screens/auth/signup_screen.dart';
-import 'package:azaman/labs/labs_provider.dart';
 import 'package:azaman/widgets/google_logo.dart';
-import 'package:azaman/data/demo_seed_data.dart';
-import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
-import 'package:azaman/config.dart';
 import 'package:azaman/onboarding_conversation/conversation_animation.dart'
     show StaticAzamanMark;
 import 'package:azaman/visual/az_tier.dart';
@@ -44,17 +39,13 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen>
     with SingleTickerProviderStateMixin {
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
   // Pre-filled from an azaman.me/invite/<code> link (PendingDeepLink).
-  final _influencerController = TextEditingController(
+  final _referralController = TextEditingController(
     text: PendingDeepLink.referralCode ?? '',
   );
-  bool _passwordVisible = false;
 
   bool _isLoading = false;
   String? _errorMessage;
-  final _storage = const FlutterSecureStorage();
 
   late AnimationController _fadeController;
   late Animation<double> _fadeAnimation;
@@ -63,11 +54,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   /// The tier the running entrance was started with. Null until the first one.
   AzTier? _motionTier;
 
-  // One page, three deliberate steps: provider choice → email form →
-  // influencer code. Each step owns its own back affordance.
   static const int _stepProviders = 0;
-  static const int _stepEmail = 1;
-  static const int _stepInfluencer = 2;
+  static const int _stepReferral = 1;
   int _step = _stepProviders;
 
   @override
@@ -115,9 +103,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
-    _influencerController.dispose();
+    _referralController.dispose();
     _fadeController.dispose();
     super.dispose();
   }
@@ -148,168 +134,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     });
   }
 
-  void _openEmailStep() => _transitionTo(_stepEmail);
   void _openProviderStep() => _transitionTo(_stepProviders);
-  void _openInfluencerStep() => _transitionTo(_stepInfluencer);
-  void _goBackStep() => _transitionTo(_stepProviders);
-
-  void _openSignUp() {
-    // Labs flag: sign-up as a conversation. Off by default, so the form below
-    // stays the way in until the owner turns the flag on.
-    if (ref.read(conversationSignUpProvider)) {
-      context.push(AzRoutes.welcome);
-      return;
-    }
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => const SignUpScreen()),
-    );
-  }
-
-  Future<void> _login() async {
-    final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
-
-    if (email.isEmpty || password.isEmpty) {
-      setState(() => _errorMessage = 'Please fill in all fields.');
-      return;
-    }
-
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
-    try {
-      // Use the API client for consistent error handling
-      final response = await apiClient.post(
-        '/auth/login',
-        {'email': email, 'password': password},
-        requireAuth: false, // Don't need auth token for login
-      );
-
-      final data = jsonDecode(response.body);
-
-      // Validate response structure matches API contract
-      if (data['success'] == true) {
-        // Token can be at root level, nested under "data", or under "user"
-        final String rawToken =
-            (data['token'] ??
-                    data['data']?['token'] ??
-                    data['user']?['token'] ??
-                    '')
-                .toString();
-        // User object can be at root level or nested under "data"
-        final Map<String, dynamic> u = data['user'] is Map<String, dynamic>
-            ? data['user'] as Map<String, dynamic>
-            : (data['data']?['user'] is Map<String, dynamic>
-                  ? data['data']!['user'] as Map<String, dynamic>
-                  : <String, dynamic>{});
-        double d(dynamic v) => v is num
-            ? v.toDouble()
-            : (double.tryParse(v?.toString() ?? '') ?? 0.0);
-
-        final loggedInUser = User(
-          id: u['id'] is int ? u['id'].toString() : u['id']?.toString() ?? '0',
-          username: u['username'] ?? '',
-          email: u['email'] ?? '',
-          token: rawToken,
-          role:
-              u['role'] ??
-              'USER', // Backend returns uppercase 'USER' or 'ADMIN'
-          azmBalance: d(u['azmBalance']),
-          availableBalance: d(u['availableBalance']),
-        );
-
-        final refreshToken =
-            (data['refreshToken'] ?? data['data']?['refreshToken'])?.toString();
-        await _storage.write(key: 'auth_token', value: loggedInUser.token);
-        if (refreshToken != null && refreshToken.isNotEmpty) {
-          await _storage.write(key: 'refresh_token', value: refreshToken);
-        }
-        await _storage.write(key: 'user_id', value: loggedInUser.id);
-        await _storage.write(
-          key: 'user_role',
-          value: loggedInUser.role.toLowerCase(),
-        );
-
-        final auth = ref.read(authProvider);
-
-        // Phantom-User fix: await the canonical /auth/me/:id hydration
-        // before navigating, so the dashboard sees the authoritative
-        // role + balances and never the stale login payload.
-        final status = await auth.setSessionFromLogin(loggedInUser);
-
-        if (!mounted) return;
-
-        switch (status) {
-          case AuthStatus.authenticated:
-            // ONE NAVIGATION AUTHORITY: the shell is the router-owned
-            // '/home' page. The snackbar is shown BEFORE the go() — the
-            // root ScaffoldMessenger survives the route change, this
-            // screen's context does not.
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(data['message'] ?? 'Login Successful!'),
-                backgroundColor: const Color(0xFF02C076),
-              ),
-            );
-            context.go(AzRoutes.shell);
-            break;
-
-          case AuthStatus.profileNotFound:
-            // JWT is valid but the backend has no DB record — force the
-            // user into a registration / setup flow rather than landing
-            // them in a broken dashboard.
-            setState(
-              () => _errorMessage =
-                  'No profile linked to this account. Please sign up to continue.',
-            );
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SignUpScreen()),
-            );
-            break;
-
-          case AuthStatus.unauthenticated:
-            setState(
-              () => _errorMessage =
-                  'Session was rejected by the server. Please try again.',
-            );
-            break;
-
-          case AuthStatus.error:
-            setState(
-              () => _errorMessage =
-                  auth.error ??
-                  'Could not load your profile. Please try again.',
-            );
-            break;
-
-          case AuthStatus.idle:
-          case AuthStatus.loading:
-            // Should never happen after await, but guard anyway.
-            setState(() => _errorMessage = 'Unexpected state. Please retry.');
-            break;
-        }
-      } else {
-        // Handle backend error response
-        setState(
-          () => _errorMessage = data['message'] ?? 'Authentication failed.',
-        );
-      }
-    } on ApiException catch (e) {
-      // Handle API errors gracefully
-      setState(() => _errorMessage = e.toString());
-    } catch (e) {
-      // Handle general errors
-      setState(() => _errorMessage = 'Network error. Please try again.');
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
-    }
-  }
-
-  void _enterDemoMode() {
+  void _openReferralStep() => _transitionTo(_stepReferral);
+  Future<void> _enterDemoMode() async {
+    if (_isLoading) return;
+    setState(() => _isLoading = true);
+    await _applyWelcomeCard();
+    if (!mounted) return;
     AppConfig.enableDemoMode();
     final user = User(
       id: DemoSeedData.demoUserId,
@@ -328,20 +159,60 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     context.go(AzRoutes.shell);
   }
 
-  // A preview is local to Welcome. It never overwrites a saved card.
+  // Preview locally until the member enters Demo or completes sign-in.
+  // Returning members keep their existing wallet, including non-print cards.
   static const _prints = [
     BalanceCardVariant.night,
     BalanceCardVariant.riso,
     BalanceCardVariant.cyan,
     BalanceCardVariant.tide,
   ];
-  int _index = 0;
+  BalanceCardVariant? _selection;
   int _direction = 1;
   double _drag = 0;
-  void _change(int direction) => setState(() {
-    _direction = direction;
-    _index = (_index + direction) % _prints.length;
-  });
+
+  BalanceCardVariant get _currentCard =>
+      _selection ?? ref.read(themeProvider).cardVariant;
+
+  PrintInks _inksFor(BalanceCardVariant variant) {
+    final palette = kCardPalettes[variant]!;
+    return printInks[variant] ??
+        PrintInks(
+          const Color(0xfff6f8fc),
+          palette.bright,
+          palette.mid,
+          palette.inkAccent,
+          palette.deep,
+        );
+  }
+
+  void _change(int direction) {
+    if (_isLoading) return;
+    final saved = ref.read(themeProvider).cardVariant;
+    final deck = _prints.contains(saved) ? _prints : [saved, ..._prints];
+    final index = deck.indexOf(_currentCard);
+    setState(() {
+      _direction = direction;
+      _selection = deck[(index + direction) % deck.length];
+    });
+  }
+
+  Future<void> _applyWelcomeCard() async {
+    final card = _selection;
+    if (card == null) return;
+    try {
+      await ref.read(themeProvider).setCardVariant(card);
+    } catch (_) {
+      // Storage trouble must not strand a successfully authenticated member.
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save this card for next time.'),
+          ),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -352,8 +223,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       AzTier.lite => const Duration(milliseconds: 170),
       AzTier.still => Duration.zero,
     };
-    final variant = _prints[_index];
-    final inks = printInks[variant]!;
+    final variant = _currentCard;
+    final inks = _inksFor(variant);
     final night = variant == BalanceCardVariant.night;
     final surface = colors.isDark
         ? Color.lerp(
@@ -365,8 +236,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         ? inks.ground
         : inks.paper;
     final step = switch (_step) {
-      _stepEmail => _buildEmailStep(colors),
-      _stepInfluencer => _buildInfluencerStep(colors),
+      _stepReferral => _buildReferralStep(colors),
       _ => _buildProviderStep(colors, tier, duration),
     };
     return TweenAnimationBuilder<Color?>(
@@ -390,8 +260,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   Widget _deck(AzamanColors colors, AzTier tier, Duration duration) {
-    final variant = _prints[_index];
-    final inks = printInks[variant]!;
+    final variant = _currentCard;
+    final inks = _inksFor(variant);
     final night = variant == BalanceCardVariant.night;
     final dot = night ? inks.ground : inks.highlight;
     Widget card(Color color, Widget child) => AnimatedContainer(
@@ -496,15 +366,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             for (final dir in [-1, 1]) ...[
               if (dir == 1)
                 Flexible(
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      variant.label.toUpperCase(),
-                      style: TextStyle(
-                        fontSize: 12,
-                        letterSpacing: 2,
-                        fontWeight: FontWeight.bold,
-                        color: colors.textPrimary,
+                  child: SizedBox(
+                    width: 136,
+                    height: math.max(
+                      48.0,
+                      MediaQuery.textScalerOf(context).scale(12) * 2.6,
+                    ),
+                    child: Semantics(
+                      liveRegion: true,
+                      label: variant.label,
+                      excludeSemantics: true,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          variant.label.toUpperCase().replaceAll(' ', '\n'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.2,
+                            letterSpacing: 2,
+                            fontWeight: FontWeight.bold,
+                            color: colors.textPrimary,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -512,7 +396,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               IconButton(
                 tooltip: dir < 0 ? 'Previous card' : 'Next card',
                 visualDensity: VisualDensity.standard,
-                onPressed: () => _change(dir),
+                onPressed: _isLoading ? null : () => _change(dir),
                 icon: Icon(
                   dir < 0
                       ? HugeIconsStroke.arrowLeft01
@@ -581,24 +465,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         ),
         const SizedBox(height: 10),
 
-        // THE SECONDARY ROUTE. Quiet, same width, clearly a different way in
-        // rather than a third provider.
         TextButton(
-          key: const Key('login-continue-email'),
-          onPressed: _isLoading ? null : _openEmailStep,
-          style: _linkStyle(colors.textPrimary),
-          child: const Text(
-            'Continue with email',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-          ),
-        ),
-        _createAccountButton(colors),
-
-        // Two quieter ways on: a look around without an account, and the code
-        // that travels with an Apple or Google sign-up.
-        TextButton(
-          onPressed: _enterDemoMode,
+          onPressed: _isLoading ? null : _enterDemoMode,
           style: _linkStyle(colors.textSecondary),
           child: const Text(
             'Try Demo (No Account Needed)',
@@ -607,12 +475,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           ),
         ),
         TextButton(
-          onPressed: _openInfluencerStep,
+          key: const Key('login-referral'),
+          onPressed: _openReferralStep,
           style: _linkStyle(colors.textSecondary),
           child: Text(
-            _influencerController.text.trim().isEmpty
-                ? 'Have an influencer code? Tap here'
-                : 'Influencer code ${_influencerController.text.trim()} · change',
+            _referralController.text.trim().isEmpty
+                ? 'Have a referral code?'
+                : 'Referral code ${_referralController.text.trim()} · change',
             textAlign: TextAlign.center,
             style: const TextStyle(
               fontSize: 13,
@@ -654,181 +523,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     shape: const StadiumBorder(),
   );
 
-  Widget _createAccountButton(AzamanColors colors) => TextButton(
-    key: const Key('login-create-account'),
-    onPressed: _openSignUp,
-    style: _linkStyle(colors.textPrimary),
-    child: const Text(
-      'Create an account',
-      textAlign: TextAlign.center,
-      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-    ),
-  );
-
-  // ===========================================================================
-  // THE EMAIL FORM — its own step, with a back affordance. Nothing is
-  // pre-selected or half-filled: the user chose this route deliberately.
-  // ===========================================================================
-  Widget _buildEmailStep(AzamanColors colors) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: IconButton(
-            key: const Key('login-email-back'),
-            onPressed: _isLoading ? null : _goBackStep,
-            tooltip: 'Back',
-            icon: Icon(HugeIconsStroke.arrowLeft01, color: colors.textPrimary),
-          ),
-        ),
-        const SizedBox(height: 8),
-        _heading(colors, 'Sign in with email', size: 36),
-        const SizedBox(height: 6),
-        Text(
-          'Use the email and password on your Azaman account.',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 14,
-            height: 1.35,
-            color: colors.textSecondary,
-          ),
-        ),
-        const SizedBox(height: 26),
-
-        if (_errorMessage != null) _errorBanner(colors),
-
-        TextField(
-          key: const Key('login-email-field'),
-          controller: _emailController,
-          style: TextStyle(color: colors.textPrimary),
-          keyboardType: TextInputType.emailAddress,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.email],
-          decoration: InputDecoration(
-            labelText: 'Email',
-            labelStyle: TextStyle(color: colors.textTertiary),
-            prefixIcon: Icon(
-              HugeIconsStroke.mail01,
-              color: colors.textTertiary,
-            ),
-            filled: true,
-            fillColor: colors.card,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: colors.accent.withValues(alpha: 0.5),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-        TextField(
-          key: const Key('login-password-field'),
-          controller: _passwordController,
-          style: TextStyle(color: colors.textPrimary),
-          obscureText: !_passwordVisible,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _login(),
-          decoration: InputDecoration(
-            labelText: 'Password',
-            labelStyle: TextStyle(color: colors.textTertiary),
-            prefixIcon: Icon(
-              HugeIconsStroke.squareLock02,
-              color: colors.textTertiary,
-            ),
-            suffixIcon: IconButton(
-              tooltip: _passwordVisible ? 'Hide password' : 'Show password',
-              icon: Icon(
-                _passwordVisible
-                    ? HugeIconsStroke.viewOff
-                    : HugeIconsStroke.view,
-                color: colors.textTertiary,
-                size: 20,
-              ),
-              onPressed: () =>
-                  setState(() => _passwordVisible = !_passwordVisible),
-            ),
-            filled: true,
-            fillColor: colors.card,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide(
-                color: colors.accent.withValues(alpha: 0.5),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 24),
-        ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 54),
-          child: ElevatedButton(
-            key: const Key('login-email-submit'),
-            onPressed: _isLoading ? null : _login,
-            style: ElevatedButton.styleFrom(
-              visualDensity: VisualDensity.standard,
-              backgroundColor: colors.accent,
-              foregroundColor: colors.isDark ? Colors.black : Colors.white,
-              shape: const StadiumBorder(),
-              elevation: 0,
-            ),
-            child: _isLoading
-                ? SizedBox(
-                    height: 22,
-                    width: 22,
-                    child: CircularProgressIndicator(
-                      color: colors.isDark ? Colors.black : Colors.white,
-                      strokeWidth: 2,
-                    ),
-                  )
-                : Text(
-                    'Sign in',
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                      color: colors.isDark ? Colors.black : Colors.white,
-                    ),
-                  ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        Center(
-          child: TextButton(
-            onPressed: _isLoading ? null : _openProviderStep,
-            child: Text(
-              'Use Apple or Google instead',
-              style: TextStyle(color: colors.textSecondary, fontSize: 13),
-            ),
-          ),
-        ),
-        const SizedBox(height: 6),
-        // Wrap, not Row: the pair stays centred and reflows instead of
-        // overflowing on a narrow phone or with enlarged accessibility text.
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              'New to Azaman? ',
-              style: TextStyle(color: colors.textSecondary, fontSize: 14),
-            ),
-            _createAccountButton(colors),
-          ],
-        ),
-      ],
-    );
-  }
-
-  /// The shared inline error surface (provider failures, validation, network).
   Widget _errorBanner(AzamanColors colors) {
     return Container(
       padding: const EdgeInsets.all(12),
@@ -849,7 +543,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     );
   }
 
-  Widget _buildInfluencerStep(AzamanColors colors) {
+  Widget _buildReferralStep(AzamanColors colors) {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -865,10 +559,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           child: Icon(HugeIconsStroke.mic01, size: 36, color: colors.accent),
         ),
         const SizedBox(height: 24),
-        _heading(colors, 'Where did you hear\nabout Azaman?', size: 32),
+        _heading(colors, 'Referral code', size: 32),
         const SizedBox(height: 10),
         Text(
-          'Enter an influencer referral code if you\nhave one — or skip to continue.',
+          'Enter your code before continuing with Apple or Google.',
           textAlign: TextAlign.center,
           style: TextStyle(
             fontSize: 14,
@@ -878,11 +572,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         ),
         const SizedBox(height: 32),
         TextField(
-          controller: _influencerController,
+          controller: _referralController,
           style: TextStyle(color: colors.textPrimary),
           textCapitalization: TextCapitalization.characters,
           decoration: InputDecoration(
-            hintText: 'Influencer Code',
+            hintText: 'Referral code',
             hintStyle: TextStyle(color: colors.textTertiary),
             prefixIcon: Icon(HugeIconsStroke.tag01, color: colors.textTertiary),
             filled: true,
@@ -906,7 +600,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             onPressed: () {
               // Nothing is applied here: the code goes with the Google or
               // Apple sign-in, and the backend says whether it counted.
-              final code = _influencerController.text.trim();
+              final code = _referralController.text.trim();
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(
@@ -951,26 +645,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   // ─── SSO HANDLER (Phase F) ─────────────────────────────────────────────
   //
-  // Wired to the canonical backend endpoint POST /api/auth/sso via SsoService.
-  // The service handles the full round-trip: provider idToken → backend
-  // verification → JWT issuance → AuthProvider hydration. We only need to
-  // decide what to render on the four outcomes:
-  //
-  //   * SsoCancelledException — the user closed the provider sheet: reset the
-  //     spinner, no banner, no dialog.
-  //
-  //   * SsoNotConfiguredException — this build genuinely cannot do the
-  //     provider (missing OAuth client, provider disabled, Apple not enabled).
-  //     Surfaced as a *modal* carrying the service's specific reason, because
-  //     a snackbar is too easy to miss for something the user may hand to
-  //     support.
-  //
-  //   * SsoException — surface the message inline (the same red banner that
-  //     email/password login uses).
-  //
-  //   * Other — generic network error message inline.
-  //
-  //   * Success — go to the router-owned shell, mirror the email/password flow.
   Future<void> _signInWithSso(SsoProvider provider) async {
     if (_isLoading) return;
     setState(() {
@@ -980,19 +654,28 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
     try {
       final svc = ref.read(ssoServiceProvider);
-      // The influencer code typed (or carried by an /invite/ link) goes with
+      // The referral code typed (or carried by an /invite/ link) goes with
       // the sign-in; the backend applies it to a new account only.
-      final code = _influencerController.text.trim();
+      final code = _referralController.text.trim();
       final referredByCode = code.isEmpty ? null : code;
-      final SsoResult result = provider == SsoProvider.google
-          ? await svc.signInWithGoogle(ref, referredByCode: referredByCode)
-          : await svc.signInWithApple(ref, referredByCode: referredByCode);
+      late final SsoResult result;
+      try {
+        result = provider == SsoProvider.google
+            ? await svc.signInWithGoogle(ref, referredByCode: referredByCode)
+            : await svc.signInWithApple(ref, referredByCode: referredByCode);
+      } on SsoProofRequired catch (challenge) {
+        if (!mounted) return;
+        final proof = await showDialog<(String, String)>(
+          context: context,
+          builder: (_) => _SignInProof(challenge),
+        );
+        if (!mounted || proof == null) return;
+        result = await challenge.resume(proof.$1, proof.$2);
+      }
 
       if (!mounted) return;
-      // Phase H review pass: capture the messenger BEFORE pushReplacement
-      // disposes this screen's ScaffoldMessenger, then show the snackbar
-      // on the shell's messenger so the user
-      // actually sees it.
+      await _applyWelcomeCard();
+      if (!mounted) return;
       final colors = ref.read(themeProvider).colors;
       // ONE NAVIGATION AUTHORITY: go to the router-owned shell. The
       // snackbar is shown BEFORE the go() — the root ScaffoldMessenger
@@ -1007,7 +690,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           behavior: SnackBarBehavior.floating,
         ),
       );
-      if (context.mounted) context.go(AzRoutes.shell);
+      context.go(AzRoutes.shell);
     } on SsoCancelledException {
       // The user closed the provider sheet. That is a decision, not a fault:
       // drop the spinner and show nothing at all.
@@ -1044,8 +727,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           ],
         ),
         content: Text(
-          '$reason\n\nYou can sign in with email instead, or keep using '
-          'Azaman with the other provider.',
+          '$reason\n\nTry the other sign-in option.',
           style: TextStyle(color: colors.textSecondary, height: 1.4),
         ),
         actions: [
@@ -1130,4 +812,88 @@ class WelcomePrintPainter extends CustomPainter {
   @override
   bool shouldRepaint(WelcomePrintPainter old) =>
       old.ink != ink || old.travel != travel;
+}
+
+class _SignInProof extends StatefulWidget {
+  const _SignInProof(this.challenge);
+  final SsoProofRequired challenge;
+  @override
+  State<_SignInProof> createState() => _SignInProofState();
+}
+
+class _SignInProofState extends State<_SignInProof> {
+  final _password = TextEditingController();
+  final _code = TextEditingController();
+  final _form = GlobalKey<FormState>();
+
+  @override
+  void dispose() {
+    _password.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final challenge = widget.challenge;
+    return AlertDialog(
+      scrollable: true,
+      title: Text(
+        challenge.password
+            ? 'Link your existing account'
+            : 'Verify your sign-in',
+      ),
+      content: Form(
+        key: _form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (challenge.password) ...[
+              const Text(
+                'This email matches an Azaman account. Confirm its password to link this sign-in.',
+              ),
+              TextFormField(
+                controller: _password,
+                autofocus: true,
+                obscureText: true,
+                enableSuggestions: false,
+                autocorrect: false,
+                decoration: const InputDecoration(labelText: 'Azaman password'),
+                validator: (value) => value == null || value.isEmpty
+                    ? 'Enter your password'
+                    : null,
+              ),
+            ],
+            if (challenge.authenticator)
+              TextFormField(
+                controller: _code,
+                autofocus: !challenge.password,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Authenticator code',
+                ),
+                validator: (value) =>
+                    RegExp(r'^[0-9]{6}$').hasMatch(value?.trim() ?? '')
+                    ? null
+                    : 'Enter six digits',
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (_form.currentState!.validate()) {
+              Navigator.pop(context, (_password.text, _code.text));
+            }
+          },
+          child: Text(challenge.password ? 'Link and sign in' : 'Verify'),
+        ),
+      ],
+    );
+  }
 }

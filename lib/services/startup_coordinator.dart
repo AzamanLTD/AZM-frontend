@@ -1,5 +1,5 @@
 import 'package:flutter/foundation.dart';
-import 'package:firebase_core/firebase_core.dart';
+import 'firebase_bootstrap.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 
 import 'package:azaman/services/push_notification_service.dart';
@@ -90,9 +90,7 @@ class StartupCoordinator {
 
   static Future<bool> _initializeFirebase() async {
     try {
-      if (Firebase.apps.isEmpty) {
-        await Firebase.initializeApp();
-      }
+      await ensureFirebaseApp();
       return true;
     } catch (e) {
       debugPrint('[Startup] Firebase init failed: $e');
@@ -131,6 +129,6 @@ class StartupCoordinator {
 
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
+  await ensureFirebaseApp();
   debugPrint('[FCM] Background message: ${message.messageId}');
 }
