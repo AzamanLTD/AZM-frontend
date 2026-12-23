@@ -42,6 +42,7 @@ class StorePresentation {
 
   final String template, palette, heading, media, density;
   final StoreStyling? styling;
+  final StoreComponents? components;
   final bool showDescription;
   final List<String> selection;
   const StorePresentation._(
@@ -53,6 +54,7 @@ class StorePresentation {
     this.showDescription,
     this.selection,
     this.styling,
+    this.components,
   );
 
   static StorePresentation? fromExperience(
@@ -91,6 +93,7 @@ class StorePresentation {
       p['showDescription'],
       List<String>.unmodifiable(ids),
       StoreStyling.read(experience['styling'], p['template']),
+      StoreComponents.read(experience['components'], category),
     );
   }
 
@@ -153,5 +156,38 @@ class StoreStyling {
       return null;
     }
     return StoreStyling._(price, heading, label, photo);
+  }
+}
+
+/// Optional component overrides. A malformed choice never disables a valid
+/// published template or changes inventory, ordering or permissions.
+class StoreComponents {
+  static const choices = {
+    'header': ['compact', 'centered', 'split'],
+    'banner': ['none', 'panorama', 'poster', 'collage'],
+    'edge': ['straight', 'round', 'wave'],
+    'body': ['paper', 'cream', 'midnight'],
+    'type': ['modern', 'editorial', 'bold'],
+    'categories': ['chips', 'photos', 'tiles'],
+    'icons': ['outline', 'solid', 'colour'],
+    'cards': ['rows', 'grid', 'shelf'],
+    'action': ['circle', 'pill', 'bar'],
+  };
+  final Map<String, String> _values;
+  const StoreComponents._(this._values);
+  String operator [](String key) => _values[key]!;
+  static StoreComponents? read(Object? raw, String? category) {
+    if ((category != 'RETAIL' && category != 'FOOD_BEVERAGE') ||
+        raw is! Map ||
+        raw['version'] != 1 ||
+        raw.length != choices.length + 1) {
+      return null;
+    }
+    for (final entry in choices.entries) {
+      if (!entry.value.contains(raw[entry.key])) return null;
+    }
+    return StoreComponents._({
+      for (final key in choices.keys) key: raw[key] as String,
+    });
   }
 }

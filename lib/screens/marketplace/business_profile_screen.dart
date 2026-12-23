@@ -66,6 +66,7 @@ import 'package:azaman/screens/qr_scanner_screen.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
+import 'package:azaman/storefront/widgets/component_store.dart';
 import 'package:azaman/storefront/widgets/shop_presentation.dart';
 import 'package:azaman/storefront/widgets/eat_presentation.dart';
 import 'package:azaman/storefront/widgets/fuel_pump_journey.dart';
@@ -2122,7 +2123,12 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         if (section.isActive) ...section.products,
       ..._uncategorisedProducts,
     ].where((p) => p.isActive && p.businessProfileId == business.id).toList();
-    Widget? restaurantDesign(EatPageConfig page, AzamanColors palette) {
+    final custom = design?.components != null && items.isNotEmpty;
+    Widget? restaurantDesign(
+      EatPageConfig page,
+      AzamanColors palette, [
+      Widget? ordering,
+    ]) {
       if (design == null) return null;
       final menu = {
         for (final section in page.data.sections)
@@ -2134,23 +2140,30 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            alignment: WrapAlignment.spaceEvenly,
-            children: [
-              if (!page.data.isEmpty)
+          if (!custom)
+            Wrap(
+              alignment: WrapAlignment.spaceEvenly,
+              children: [
+                if (!page.data.isEmpty)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: () => openEatServeYourself(context, page),
+                    child: const Text('Serve yourself'),
+                  ),
                 TextButton(
                   style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                  onPressed: () => openEatServeYourself(context, page),
-                  child: const Text('Serve yourself'),
+                  onPressed: _openMenuBook,
+                  child: const Text('Full menu book'),
                 ),
-              TextButton(
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                onPressed: _openMenuBook,
-                child: const Text('Full menu book'),
-              ),
-            ],
-          ),
+              ],
+            ),
           EatPresentation(
+            ordering: ordering,
+            componentBrand: business.storefrontAccent,
+            branch: _locations.length == 1 ? _locations.single.label : null,
+            onCart: () => context.push(AzRoutes.cart),
             actionFor: (dish) => Consumer(
               builder: (context, ref, _) {
                 final order = page.ordering;
@@ -2232,6 +2245,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
     final frame = StorefrontFrame(
       compactCover: design != null,
+      componentBackground: custom
+          ? ComponentStore.background(design!.components!)
+          : null,
       sliverBodyBuilder: isEat
           ? (context, colors) => [
               SliverToBoxAdapter(
@@ -2239,7 +2255,19 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               ),
               if (!_menuFailed || _hasCatalog)
                 ...eatMenuSlivers(
-                  presentation: restaurantDesign(eatConfig(colors), colors),
+                  presentation: custom
+                      ? null
+                      : restaurantDesign(eatConfig(colors), colors),
+                  componentBuilder: custom
+                      ? (ordering) => restaurantDesign(
+                          eatConfig(colors),
+                          colors,
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: ordering,
+                          ),
+                        )!
+                      : null,
                   config: eatConfig(colors),
                   controller: _eatMenu,
                   colors: colors,
@@ -2282,6 +2310,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
             children: [
               if (_menuFailed) retryMenu(),
               ShopPresentation(
+                componentBrand: business.storefrontAccent,
+                branch: _locations.length == 1 ? _locations.single.label : null,
+                onCart: () => context.push(AzRoutes.cart),
                 key: ValueKey((business.id, design.template)),
                 presentation: design,
                 brand: brand,
@@ -2320,7 +2351,22 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           ),
         StorefrontExperience.generic => _genericBody(context, lowerColors),
       },
-      actions: _headerActions(business),
+      actions: [
+        if (isEat && custom) ...[
+          StorefrontAction(
+            label: 'Full menu book',
+            icon: Icons.menu_book_rounded,
+            onTap: _openMenuBook,
+          ),
+          if (!eatConfig(colors).data.isEmpty)
+            StorefrontAction(
+              label: 'Serve yourself',
+              icon: Icons.restaurant_rounded,
+              onTap: () => openEatServeYourself(context, eatConfig(colors)),
+            ),
+        ],
+        ..._headerActions(business),
+      ],
       loyalty: loyalty == null
           ? null
           : LoyaltyStampCard(

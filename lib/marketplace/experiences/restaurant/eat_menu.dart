@@ -347,27 +347,25 @@ class _RailChip extends StatelessWidget {
 /// or saved basket when there is one, then every section.
 List<Widget> eatMenuSlivers({
   Widget? presentation,
+  Widget Function(Widget ordering)? componentBuilder,
   required EatPageConfig config,
   required EatMenuController controller,
   required AzamanColors colors,
 }) {
   controller.setSections([for (final s in config.data.sections) s.id]);
-  return [
-    SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AzSpace.lg,
-          AzSpace.sm,
-          AzSpace.lg,
-          0,
-        ),
-        child: _TopBlock(
-          config: config,
-          colors: colors,
-          showEntry: presentation == null,
-        ),
-      ),
+  final ordering = Padding(
+    padding: const EdgeInsets.fromLTRB(AzSpace.lg, AzSpace.sm, AzSpace.lg, 0),
+    child: _TopBlock(
+      config: config,
+      colors: colors,
+      showEntry: presentation == null && componentBuilder == null,
     ),
+  );
+  if (componentBuilder != null) {
+    return [SliverToBoxAdapter(child: componentBuilder(ordering))];
+  }
+  return [
+    SliverToBoxAdapter(child: ordering),
     if (presentation != null)
       SliverToBoxAdapter(child: presentation)
     else
