@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:azaman/marketplace/experiences/fuel/fuel_art.dart';
+import 'pump_display.dart';
 import 'package:azaman/models/business_models.dart';
 import '../models/store_presentation.dart';
 
@@ -87,7 +87,10 @@ class _FuelPumpJourneyState extends State<FuelPumpJourney> {
     };
     const lime = Color(0xffc0f584);
     const ink = Color(0xff122e29);
-    final gap = design?.density == 'compact' ? 10.0 : 16.0;
+    final gap =
+        design?.density == 'compact' || MediaQuery.sizeOf(context).height < 740
+        ? 10.0
+        : 16.0;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final paper = dark ? const Color(0xff17221f) : const Color(0xfff7f6ee);
     final text = dark ? Colors.white : ink;
@@ -116,7 +119,9 @@ class _FuelPumpJourneyState extends State<FuelPumpJourney> {
             minimumSize: Size(
               48,
               size == 24
-                  ? MediaQuery.textScalerOf(context).scale(24) * 1.2 + 24
+                  ? (MediaQuery.textScalerOf(context).scale(24) * 1.2 + 20)
+                        .clamp(48.0, double.infinity)
+                        .toDouble()
                   : 52,
             ),
             disabledBackgroundColor: dark
@@ -226,13 +231,36 @@ class _FuelPumpJourneyState extends State<FuelPumpJourney> {
       },
     );
     final selectedHeading = design?.heading.trim() ?? '';
-    final heading =
+    final customHeading =
         selectedHeading.isNotEmpty &&
-            const {'pump_board', 'pump_ticket'}.contains(design?.template)
-        ? selectedHeading
-        : board
-        ? 'Which pump are you at?'
-        : 'Your fuel request';
+        const {'pump_board', 'pump_ticket'}.contains(design?.template);
+    final short = MediaQuery.sizeOf(context).height < 740;
+    final plateHeight = reviewing
+        ? 0.0
+        : filling || !board
+        ? (short ? 92.0 : 145.0)
+        : (MediaQuery.sizeOf(context).height - 510)
+              .clamp(112.0, 274.0)
+              .toDouble();
+    final stackStation =
+        MediaQuery.textScalerOf(context).scale(14) > 18 ||
+        MediaQuery.sizeOf(context).width < 350;
+    final headerInk = dark ? Colors.white : ink;
+    final stationText = current == null
+        ? 'Confirm your station'
+        : current.label.trim().isEmpty
+        ? name(current)
+        : current.label.trim();
+    final address =
+        current == null ||
+            design?.showDescription == false ||
+            current.label.trim().isEmpty
+        ? ''
+        : [current.city ?? '', current.address]
+              .map((v) => v.trim())
+              .where((v) => v.isNotEmpty && v != stationText)
+              .toSet()
+              .join(' · ');
     return ColoredBox(
       color: paper,
       child: DefaultTextStyle(
@@ -247,54 +275,60 @@ class _FuelPumpJourneyState extends State<FuelPumpJourney> {
           children: [
             Container(
               decoration: BoxDecoration(
-                color: tone,
+                color: dark ? const Color(0xff35413c) : const Color(0xfffae2ae),
                 borderRadius: const BorderRadius.vertical(
-                  bottom: Radius.circular(28),
+                  bottom: Radius.circular(26),
                 ),
               ),
-              padding: EdgeInsets.all(gap),
+              padding: EdgeInsets.fromLTRB(gap, 8, gap, 8),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    current == null ? 'AT THE STATION' : 'YOUR STATION',
-                    style: const TextStyle(
-                      color: lime,
-                      fontSize: 12,
-                      letterSpacing: 1.3,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  Text(
-                    current == null
-                        ? 'Confirm your station'
-                        : design?.showDescription == false &&
-                              current.label.trim().isNotEmpty
-                        ? current.label
-                        : name(current),
-                    style: title.copyWith(color: Colors.white),
-                  ),
-                  if (current != null && branches.length > 1)
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(48, 48),
-                      ),
-                      onPressed: () => setState(() => reset(null)),
-                      child: const Text('Change station'),
-                    ),
-                  if (!reviewing && !filling)
-                    Padding(
-                      padding: EdgeInsets.only(top: gap),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: AspectRatio(
-                          aspectRatio: 2.55,
-                          child: CustomPaint(
-                            painter: FuelDuskPainter(accent: widget.brand),
-                          ),
+                  Flex(
+                    direction: stackStation ? Axis.vertical : Axis.horizontal,
+                    crossAxisAlignment: stackStation
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        flex: stackStation ? 0 : 1,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              stationText,
+                              style: title.copyWith(
+                                fontSize: 19,
+                                color: headerInk,
+                              ),
+                            ),
+                            if (address.isNotEmpty)
+                              Text(
+                                address,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: headerInk,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
+                      if (current != null && branches.length > 1)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: headerInk,
+                            minimumSize: const Size(48, 48),
+                          ),
+                          onPressed: () => setState(() => reset(null)),
+                          child: const Text('Change station'),
+                        ),
+                    ],
+                  ),
+                  if (!reviewing && branches.isNotEmpty)
+                    PumpDisplay(
+                      number: pump.text,
+                      tone: tone,
+                      height: current == null ? 160 : plateHeight,
                     ),
                 ],
               ),
@@ -370,23 +404,19 @@ class _FuelPumpJourneyState extends State<FuelPumpJourney> {
                     ),
                     button('Start over', () => setState(() => reset(null))),
                   ] else ...[
-                    Text(
-                      board && filling ? 'Pump ${pump.text}' : heading,
-                      style: title,
-                    ),
-                    if (board && !filling) ...[
-                      const Text('Enter the number printed on your pump.'),
-                      Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          validPump ? pump.text : '—',
-                          semanticsLabel: validPump
-                              ? 'Pump ${pump.text}'
-                              : 'No pump chosen',
-                          style: title.copyWith(fontSize: 44),
-                          textAlign: TextAlign.center,
-                        ),
+                    if (customHeading && !filling)
+                      Text(
+                        selectedHeading,
+                        style: title,
+                        textAlign: TextAlign.center,
                       ),
+                    if (board && !filling) ...[
+                      const Text(
+                        'Enter the number on your pump',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 10),
                       keys(
                         [
                           '1',
