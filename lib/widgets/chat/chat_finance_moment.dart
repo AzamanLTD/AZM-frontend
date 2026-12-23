@@ -233,7 +233,11 @@ class ChatFinanceMomentCard extends ConsumerWidget {
     this.onDecline,
     this.onPayShare,
     this.busy = false,
+    this.onOpen,
   });
+
+  /// Opens the ticket's detail page; null leaves the card untappable.
+  final VoidCallback? onOpen;
 
   /// Pay the request on this card. Null when it cannot be paid from here
   /// (not the payer, already settled, or the server made no transfer for it).
@@ -424,6 +428,7 @@ class ChatFinanceMomentCard extends ConsumerWidget {
         deliveryKey: deliveryKey,
         zigzag: data.kind == ChatFinanceKind.receipt,
         neutral: data.kind == ChatFinanceKind.receipt,
+        onOpen: onOpen,
       ),
     );
   }

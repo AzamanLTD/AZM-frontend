@@ -153,6 +153,8 @@ class ActivityEntry {
   double? get usdc => record.amountUsdc == 0 ? null : record.amountUsdc.abs();
 
   double? get feeGhs {
+    // A record built from a chat ticket knows no fee: unknown, not free.
+    if (record.metadata?['feeUnknown'] == true) return null;
     final rate = record.rateAtInitiation;
     if (record.feeUsdc <= 0) return 0;
     return rate > 0 ? record.feeUsdc * rate : null;

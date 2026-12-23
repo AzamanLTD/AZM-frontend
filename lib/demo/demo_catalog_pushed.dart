@@ -54,6 +54,8 @@ import 'package:azaman/screens/change_password_screen.dart';
 import 'package:azaman/screens/chat/starred_messages_screen.dart';
 import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/screens/contacts_screen.dart';
+import 'package:azaman/models/chat_ticket_detail.dart';
+import 'package:azaman/screens/chat/ticket_detail_screen.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_create_screen.dart';
@@ -211,6 +213,35 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
       friendshipId: '101',
       friendUsername: 'Bella',
       friendId: 2,
+    ),
+  ),
+  _p(
+    'ticket-detail',
+    'Money ticket detail',
+    DemoGroups.chat,
+    'ticket_detail_screen.dart',
+    (_) => TicketDetailScreen(
+      detail: TicketDetail(
+        isRequest: true,
+        fromMe: false,
+        state: TicketState.pending,
+        me: const TicketParty(
+          name: DemoSeedData.demoUsername,
+          avatarUrl: DemoSeedData.demoAvatar,
+          isYou: true,
+        ),
+        peer: TicketParty(
+          name: 'Bella',
+          avatarUrl: DemoSeedData.avatarFor('Bella'),
+        ),
+        currency: 'GHS',
+        amount: 80,
+        note: 'Gym day pass',
+        reference: 'AZM-REQ-005',
+        method: 'Azaman transfer',
+        at: DateTime.now().subtract(const Duration(minutes: 40)),
+        transferId: 'demo-transfer-3',
+      ),
     ),
   ),
   _p(

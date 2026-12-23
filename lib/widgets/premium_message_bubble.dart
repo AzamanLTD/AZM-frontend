@@ -12,6 +12,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/second_factor_gate.dart';
+import 'package:azaman/models/chat_ticket_detail.dart';
+import 'package:azaman/screens/chat/ticket_detail_screen.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/inline_link_preview.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
@@ -65,7 +67,18 @@ class PremiumMessageBubble extends ConsumerStatefulWidget {
     this.onEdit,
     this.onDelete,
     this.onRetry,
+    this.peerName,
+    this.peerAvatar,
+    this.onRequestAgain,
   });
+
+  /// The other person in a one-to-one thread, for a money ticket's detail
+  /// page when the viewer sent the message. Null shows "—".
+  final String? peerName;
+  final String? peerAvatar;
+
+  /// Opens the thread's request composer ("Request again" on a ticket).
+  final VoidCallback? onRequestAgain;
 
   @override
   ConsumerState<PremiumMessageBubble> createState() => _State();
@@ -314,6 +327,36 @@ class _State extends ConsumerState<PremiumMessageBubble>
     );
   }
 
+  /// Opens the ticket's detail page and runs what the viewer chose there on
+  /// the same rails the card's own buttons use.
+  Future<void> _openTicket(ChatMessage msg) async {
+    final user = ref.read(authProvider).user;
+    final detail = TicketDetail.fromMessage(
+      msg,
+      fromMe: _isMe,
+      me: TicketParty(
+        name: (user?.username.isNotEmpty ?? false) ? user!.username : '—',
+        avatarUrl: user?.profilePictureUrl,
+        isYou: true,
+      ),
+      peer: widget.peerName == null
+          ? null
+          : TicketParty(name: widget.peerName!, avatarUrl: widget.peerAvatar),
+    );
+    if (detail == null) return;
+    final action = await TicketDetailScreen.open(context, detail);
+    if (!mounted || action == null) return;
+    final id = detail.transferId;
+    switch (action) {
+      case TicketDetailAction.pay:
+        if (id != null) await _fulfillOrDecline(context, id, fulfill: true);
+      case TicketDetailAction.decline:
+        if (id != null) await _fulfillOrDecline(context, id, fulfill: false);
+      case TicketDetailAction.requestAgain:
+        widget.onRequestAgain?.call();
+    }
+  }
+
   Future<void> _fulfillOrDecline(
     BuildContext ctx,
     String transferId, {
@@ -476,6 +519,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
         senderAvatar: msg.senderAvatar,
         sentAt: msg.timestamp,
         deliveryKey: 'finance:${msg.localId}',
+        onOpen: finance.kind == ChatFinanceKind.request
+            ? () => _openTicket(msg)
+            : null,
         // Money moves only from a card the server can settle. Paying a
         // request is the same call the transfer card makes; a split's own row
         // pays through its pay-for-me request.
@@ -512,6 +558,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
         timestamp: msg.timestamp,
         skinId: msg.metadata?['cardSkin']?.toString(),
         deliveryKey: 'transfer:${msg.localId}',
+        onOpen: () => _openTicket(msg),
         onAccept: msg.kind == MessageKind.transferRequest && !_isMe
             ? () => _respondToTransferRequest(context, c, msg)
             : null,

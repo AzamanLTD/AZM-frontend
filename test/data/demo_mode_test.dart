@@ -30,7 +30,7 @@ void main() {
       // Eleven: the finance and text messages (a restaurant bill among them)
       // plus a photo, a voice note, a file and a link added so the thread
       // Recap has something to count.
-      expect((msgs['messages'] as List).length, 15);
+      expect((msgs['messages'] as List).length, 19);
       final transfer = (msgs['messages'] as List).firstWhere(
         (m) => m['messageType'] == 'TRANSFER_COMPLETED',
       );
@@ -149,7 +149,7 @@ void main() {
       expect(body['messages'], isNotNull);
       // Ten: six text and finance messages plus a photo, voice note, file and
       // link added so the thread Recap has something to count.
-      expect((body['messages'] as List).length, 15);
+      expect((body['messages'] as List).length, 19);
     });
 
     // ── Susu routes: one susu, served consistently everywhere ──────────

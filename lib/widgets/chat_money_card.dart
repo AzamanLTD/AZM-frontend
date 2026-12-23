@@ -478,7 +478,11 @@ class ChatMoneyCard extends ConsumerWidget {
     this.onAccept,
     this.onDecline,
     this.onDownloadReceipt,
+    this.onOpen,
   });
+
+  /// Opens the ticket's detail page; null leaves the card untappable.
+  final VoidCallback? onOpen;
 
   /// The band colour a card skin sets; null keeps the issuer's own.
   Color? get _skinColor => switch (skinId) {
@@ -597,6 +601,7 @@ class ChatMoneyCard extends ConsumerWidget {
       sealConfirmed: status == 'completed',
       sentAt: timestamp,
       deliveryKey: deliveryKey,
+      onOpen: onOpen,
     );
 
     // Getting paid lands like a checkout: once, when fresh, never replayed.
