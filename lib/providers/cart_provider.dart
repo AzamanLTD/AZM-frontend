@@ -492,8 +492,31 @@ class CartNotifier extends StateNotifier<CartState> {
     _persist();
   }
 
-  void setCheckingOut(bool value) =>
-      state = state.copyWith(isCheckingOut: value);
+  CartState? _checkout;
+
+  /// Only the request that captured this basket can consume it. A replacement
+  /// basket can start its own checkout while the old response is in flight.
+  CartState? beginCheckout() {
+    if (state.isCheckingOut || state.isEmpty) return null;
+    final snapshot = state.copyWith(isCheckingOut: true);
+    _checkout = snapshot;
+    state = snapshot;
+    return snapshot;
+  }
+
+  bool ownsCheckout(CartState snapshot) =>
+      mounted && identical(_checkout, snapshot) && identical(state, snapshot);
+
+  bool finishCheckout(CartState snapshot, {bool confirmed = false}) {
+    if (!mounted || !identical(_checkout, snapshot)) return false;
+    _checkout = null;
+    if (confirmed && identical(state, snapshot)) {
+      clearCart();
+      return true;
+    }
+    if (state.isCheckingOut) state = state.copyWith(isCheckingOut: false);
+    return false;
+  }
 
   @override
   void dispose() {
