@@ -54,6 +54,7 @@ import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart'
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
     show StorefrontFrame;
 import 'package:azaman/storefront/models/store_presentation.dart';
+import 'package:azaman/storefront/widgets/store_detail_style.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';

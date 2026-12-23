@@ -3,6 +3,8 @@
 //   * by floor, independent stays and a retreat each work in their own way;
 //   * the published colour, heading, order, picture shape, spacing and
 //     description switch all show;
+//   * optional styling moves the rate, labels the names and softens or hides
+//     the picture, and the rate always keeps what it is for;
 //   * an absent or invalid design keeps the page as it was;
 //   * rates are the live cedi ones, a total is the quote's own, and nothing is
 //     called free until the server says so;
@@ -19,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_decision.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_hotel_page.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_room_explorer.dart';
+import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/hotel_marketplace_provider.dart';
@@ -77,7 +80,9 @@ Map<String, dynamic> _design(
   String density = 'airy',
   bool showDescription = true,
   int version = 1,
+  Map<String, Object>? styling,
 }) => {
+  'styling': ?styling,
   'presentation': {
     'version': version,
     'template': template,
@@ -88,6 +93,19 @@ Map<String, dynamic> _design(
     'density': density,
     'showDescription': showDescription,
   },
+};
+
+Map<String, Object> _style({
+  String price = 'aligned',
+  String heading = 'clean',
+  String label = 'plain',
+  String photo = 'original',
+}) => {
+  'version': 1,
+  'price': price,
+  'heading': heading,
+  'label': label,
+  'photo': photo,
 };
 
 class _Hotel extends HotelMarketplaceService {
@@ -596,6 +614,240 @@ void main() {
       await t.pumpWidget(const SizedBox());
       await pump(t, _Hotel(villas), _design('villas', density: 'compact'));
       expect(gap(), lessThan(airy));
+    });
+  });
+
+  group('styling', () {
+    Finder pictures(String k) =>
+        find.descendant(of: key(k), matching: find.byType(StayRoomThumb));
+
+    for (final template in ['tower', 'villas']) {
+      testWidgets('$template: the rate moves and keeps its basis', (t) async {
+        final rooms = template == 'tower' ? _building : villas;
+        final id = template == 'tower' ? '101' : 'Pool villa';
+        final rate = template == 'tower' ? '450.00' : '980.00';
+        for (final price in ['aligned', 'below']) {
+          await t.pumpWidget(const SizedBox());
+          await pump(
+            t,
+            _Hotel(rooms),
+            _design(template, styling: _style(price: price)),
+          );
+          final amount = t.getTopLeft(inTile(id, rate));
+          final per = t.getTopLeft(inTile(id, 'a night'));
+          final facts = t.getTopLeft(inTile(id, 'Sleeps'));
+          expect(per.dx, amount.dx, reason: price);
+          expect(per.dy, greaterThan(amount.dy), reason: price);
+          expect(amount.dy < facts.dy, price == 'aligned', reason: price);
+        }
+      });
+    }
+
+    testWidgets('an aligned total is still the quote\'s own', (t) async {
+      final c = await pump(
+        t,
+        _Hotel(
+          villas,
+          answer: () async => _quote(free: 'rPool-villa', total: '2100.00'),
+        ),
+        _design('villas', styling: _style()),
+      );
+      chooseDates(c);
+      await settle(t);
+      expect(inTile('Pool villa', '2,100.00'), findsOneWidget);
+      expect(inTile('Pool villa', 'Total for 2 nights'), findsOneWidget);
+    });
+
+    testWidgets('labels are the room type or its place in the list', (t) async {
+      Finder label(String id, String text) =>
+          find.descendant(of: tile(id), matching: find.text(text));
+      await pump(
+        t,
+        _Hotel(villas),
+        _design('villas', styling: _style(label: 'category')),
+      );
+      expect(label('Pool villa', 'Villa'), findsOneWidget);
+      expect(label('Garden flat', 'Flat'), findsOneWidget);
+
+      await t.pumpWidget(const SizedBox());
+      await pump(
+        t,
+        _Hotel(villas),
+        _design('villas', styling: _style(label: 'numbered')),
+      );
+      expect(label('Pool villa', '01'), findsOneWidget);
+      expect(label('Garden flat', '02'), findsOneWidget);
+
+      await t.pumpWidget(const SizedBox());
+      await pump(
+        t,
+        _Hotel(villas),
+        _design('retreat', styling: _style(label: 'numbered')),
+      );
+      expect(find.text('01'), findsOneWidget);
+      await tap(t, 'stay-design-next');
+      expect(find.text('02'), findsOneWidget);
+    });
+
+    testWidgets('an editorial heading changes its face only', (t) async {
+      await pump(
+        t,
+        _Hotel(villas),
+        _design('villas', styling: _style(heading: 'editorial')),
+      );
+      final heading = t.widget<Text>(key('stay-design-heading'));
+      expect(heading.data, 'Pick your stay');
+      expect(heading.style!.fontFamily, 'Georgia');
+    });
+
+    testWidgets('a hidden picture leaves no gap and still opens', (t) async {
+      for (final (template, id) in [
+        ('tower', 'r101'),
+        ('villas', 'rPool-villa'),
+      ]) {
+        final rooms = template == 'tower' ? _building : villas;
+        await t.pumpWidget(const SizedBox());
+        await pump(t, _Hotel(rooms), _design(template, styling: _style()));
+        final tall = t.getSize(key('stay-design-room-$id')).height;
+        expect(pictures('stay-design-$template'), findsWidgets);
+
+        await t.pumpWidget(const SizedBox());
+        await pump(
+          t,
+          _Hotel(rooms),
+          _design(template, styling: _style(photo: 'hidden')),
+        );
+        expect(pictures('stay-design-$template'), findsNothing);
+        final words = find.descendant(
+          of: key('stay-design-room-$id'),
+          matching: find.byType(Text),
+        );
+        final row = t.getRect(key('stay-design-room-$id'));
+        // The words start at the edge the picture used to have.
+        expect(t.getTopLeft(words.first).dx, row.left);
+        if (template == 'villas') {
+          expect(t.getTopLeft(words.first).dy, row.top);
+          expect(row.height, lessThan(tall));
+        }
+        await tap(t, 'stay-design-room-$id');
+        expect(key('stay-place-page'), findsOneWidget);
+      }
+    });
+
+    testWidgets('retreat: words leave a soft picture, and stand without one', (
+      t,
+    ) async {
+      final heights = <String, double>{};
+      for (final photo in ['original', 'soft', 'hidden']) {
+        await t.pumpWidget(const SizedBox());
+        await pump(
+          t,
+          _Hotel(villas),
+          _design('retreat', styling: _style(photo: photo)),
+        );
+        final hero = pictures('stay-design-hero');
+        final heading = t.widget<Text>(key('stay-design-heading'));
+        heights[photo] = t.getSize(key('stay-design-hero')).height;
+        expect(textOf(t, 'stay-design-price'), contains('980.00'));
+        expect(textOf(t, 'stay-design-price'), contains('a night'));
+        expect(hero, photo == 'hidden' ? findsNothing : findsOneWidget);
+        if (photo == 'soft') {
+          expect(
+            t.getTopLeft(key('stay-design-heading')).dy,
+            greaterThanOrEqualTo(t.getBottomLeft(hero).dy),
+          );
+          // White words would be lost on the page's own paper.
+          expect(
+            heading.style!.color,
+            t.widget<Text>(key('stay-design-lead')).style!.color,
+          );
+          // A drawn picture still says so.
+          expect(
+            find.descendant(
+              of: key('stay-design-hero'),
+              matching: find.text('Illustration'),
+            ),
+            findsOneWidget,
+          );
+        } else {
+          expect(heading.style!.color, Colors.white);
+        }
+        await t.fling(key('stay-design-hero'), const Offset(-250, 0), 1200);
+        await settle(t);
+        expect(textOf(t, 'stay-design-lead'), 'Garden flat');
+        await tap(t, 'stay-design-hero');
+        expect(textOf(t, 'stay-look-title'), 'Garden flat');
+      }
+      expect(heights['hidden'], lessThan(heights['original']!));
+    });
+
+    testWidgets('retreat: a rate below stands under the picture, once', (
+      t,
+    ) async {
+      await pump(
+        t,
+        _Hotel(villas),
+        _design('retreat', styling: _style(price: 'below')),
+      );
+      expect(textOf(t, 'stay-design-price'), contains('980.00'));
+      expect(textOf(t, 'stay-design-price'), contains('a night'));
+      expect(
+        t.getTopLeft(key('stay-design-price')).dy,
+        greaterThan(t.getBottomLeft(key('stay-design-hero')).dy),
+      );
+    });
+
+    for (final template in ['tower', 'villas', 'retreat']) {
+      testWidgets('$template, styled, fits a 320 phone at double text', (
+        t,
+      ) async {
+        for (final (price, label, photo) in [
+          ('aligned', 'category', 'soft'),
+          ('aligned', 'numbered', 'hidden'),
+          ('below', 'category', 'hidden'),
+          ('below', 'numbered', 'soft'),
+        ]) {
+          await t.pumpWidget(const SizedBox());
+          await pumpNarrow(
+            t,
+            [
+              _room('Pool villa with the long name', ghs: '12450.50'),
+              _room('2', floor: 2),
+              _room('3', floor: null, ghs: null),
+            ],
+            _design(
+              template,
+              heading: 'A long heading that a manager typed',
+              styling: _style(
+                price: price,
+                heading: 'bold',
+                label: label,
+                photo: photo,
+              ),
+            ),
+          );
+          expect(t.takeException(), isNull, reason: '$price $label $photo');
+        }
+      });
+    }
+
+    testWidgets('what is spoken does not change', (t) async {
+      final handle = t.ensureSemantics();
+      await pump(
+        t,
+        _Hotel(_building),
+        _design(
+          'tower',
+          styling: _style(label: 'numbered', photo: 'hidden'),
+        ),
+      );
+      expect(
+        find.bySemanticsLabel(
+          RegExp(r'^Room 101, Deluxe · Sleeps 2.*450\.00 a night, Open for'),
+        ),
+        findsOneWidget,
+      );
+      handle.dispose();
     });
   });
 

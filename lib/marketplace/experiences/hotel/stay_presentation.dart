@@ -15,6 +15,10 @@
 // spacing and description switch come from the published design. An empty
 // heading uses the design's own.
 //
+// Optional styling changes the details: where a rate sits, the heading's face,
+// a label over each name and how the picture ends. It never changes the words
+// of a rate, and the rate keeps its "a night" or "Total for" beside it.
+//
 // Tiers: Full slides a floor or stay in, Lite fades it, Still swaps it.
 // =============================================================================
 
@@ -105,6 +109,15 @@ class _StayLook {
     _ => 1,
   };
 
+  StoreStyling? get styling => design.styling;
+  bool get aligned => styling?.price == 'aligned';
+  bool get below => styling?.price == 'below';
+  bool get soft => styling?.photo == 'soft';
+  bool get noPhoto => styling?.photo == 'hidden';
+
+  /// Soft edges fade the corners, so "Illustration" moves to the clear middle.
+  Alignment markAt(Alignment usual) => soft ? const Alignment(0, 0.6) : usual;
+
   String get heading {
     final own = design.heading.trim();
     if (own.isNotEmpty) return own;
@@ -132,6 +145,17 @@ String _roomFacts(HotelRoom r, {required String name}) => [
   if (r.capacity > 0) 'Sleeps ${r.capacity}',
   if ((r.bedConfig ?? '').trim().isNotEmpty) r.bedConfig!.trim(),
 ].join(' · ');
+
+/// A name with its price at the far edge, or under it when both do not fit.
+Widget _nameAndPrice(Widget name, Widget price) => SizedBox(
+  width: double.infinity,
+  child: Wrap(
+    alignment: WrapAlignment.spaceBetween,
+    spacing: AzSpace.md,
+    runSpacing: 2,
+    children: [name, price],
+  ),
+);
 
 // ── The storefront ─────────────────────────────────────────────────────────
 
@@ -238,7 +262,7 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
     child: Text(
       look.heading,
       key: const Key('stay-design-heading'),
-      style: AzText.display.copyWith(color: ink),
+      style: storeHeading(AzText.display.copyWith(color: ink), look.styling),
     ),
   );
 
@@ -382,9 +406,10 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final r in shown)
+                  for (final (i, r) in shown.indexed)
                     _RoomLine(
                       key: ValueKey('stay-design-room-${r.id}'),
+                      index: i,
                       room: r,
                       look: look,
                       plan: plan,
@@ -434,11 +459,12 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
                   spacing: look.gap,
                   runSpacing: look.gap + 8,
                   children: [
-                    for (final r in shown)
+                    for (final (i, r) in shown.indexed)
                       SizedBox(
                         width: width,
                         child: _StayCard(
                           key: ValueKey('stay-design-room-${r.id}'),
+                          index: i,
                           room: r,
                           look: look,
                           plan: plan,
@@ -471,6 +497,7 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
     final many = rooms.length > 1;
     final name = stayRoomName(room, look.layout);
     final facts = _roomFacts(room, name: name);
+    final words = _TileWords(room, look, plan);
     final extras = [
       for (final a in room.amenities)
         if (a.trim().isNotEmpty) a.trim(),
@@ -504,7 +531,10 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
           look: look,
           plan: plan,
           tier: tier,
-          heading: _heading(look, Colors.white),
+          heading: _heading(
+            look,
+            look.soft ? colors.textPrimary : Colors.white,
+          ),
           onTap: () => _open(room),
         ),
       ),
@@ -524,6 +554,12 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      storeLabel(
+                        styling: look.styling,
+                        category: room.displayType,
+                        index: at,
+                        ink: colors.textPrimary,
+                      ),
                       Text(
                         name,
                         key: const Key('stay-design-lead'),
@@ -575,6 +611,16 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
                   ),
             ],
             const SizedBox(height: AzSpace.sm),
+            if (look.below)
+              Text(
+                '${words.amount} ${words.per}'.trim(),
+                key: const Key('stay-design-price'),
+                style: AzText.bodyL.copyWith(
+                  color: colors.accent,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: AzText.tabular,
+                ),
+              ),
             Text(
               plan.status[room.id]!.label,
               key: const Key('stay-design-status'),
@@ -798,6 +844,7 @@ class _TowerFloor extends StatelessWidget {
 class _TileWords {
   _TileWords(HotelRoom room, _StayLook look, _StayPlan plan)
     : name = stayRoomName(room, look.layout),
+      kind = room.displayType,
       status = plan.status[room.id]! {
     facts = _roomFacts(room, name: name);
     final (a, p) = stayPriceWords(
@@ -814,7 +861,7 @@ class _TileWords {
         : '';
   }
 
-  final String name;
+  final String name, kind;
   final StayRoomStatus status;
   late final String facts, amount, per;
 
@@ -830,32 +877,53 @@ class _TileWords {
   ].join(', ');
 }
 
-Widget _tileWordsColumn(_TileWords w, _StayLook look) {
+Widget _tileWordsColumn(_TileWords w, _StayLook look, int index) {
   final colors = look.colors;
   final small = AzText.bodyS.copyWith(color: colors.textSecondary);
+  final name = Text(
+    w.name,
+    style: AzText.bodyL.copyWith(
+      color: colors.textPrimary,
+      fontWeight: FontWeight.w800,
+    ),
+  );
+  // The amount and what it is for are one piece, wherever they sit.
+  final price = [
+    Text(
+      w.amount,
+      style: AzText.bodyL.copyWith(
+        color: colors.accent,
+        fontWeight: FontWeight.w800,
+        fontFeatures: AzText.tabular,
+      ),
+    ),
+    if (w.per.isNotEmpty) Text(w.per, style: small),
+  ];
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisSize: MainAxisSize.min,
     children: [
-      Text(
-        w.name,
-        style: AzText.bodyL.copyWith(
-          color: colors.textPrimary,
-          fontWeight: FontWeight.w800,
-        ),
+      storeLabel(
+        styling: look.styling,
+        category: w.kind,
+        index: index,
+        ink: colors.textPrimary,
       ),
+      if (look.aligned)
+        _nameAndPrice(
+          name,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: price,
+          ),
+        )
+      else
+        name,
       if (look.design.showDescription && w.facts.isNotEmpty)
         Text(w.facts, style: small),
       const SizedBox(height: AzSpace.xs),
-      Text(
-        w.amount,
-        style: AzText.bodyL.copyWith(
-          color: colors.accent,
-          fontWeight: FontWeight.w800,
-          fontFeatures: AzText.tabular,
-        ),
-      ),
-      if (w.per.isNotEmpty) Text(w.per, style: small),
+      if (!look.aligned) ...price,
       Text(
         w.state,
         style: small.copyWith(
@@ -873,12 +941,15 @@ Widget _tileWordsColumn(_TileWords w, _StayLook look) {
 class _RoomLine extends StatelessWidget {
   const _RoomLine({
     super.key,
+    required this.index,
     required this.room,
     required this.look,
     required this.plan,
     required this.onTap,
   });
 
+  /// Its place in the list, from zero.
+  final int index;
   final HotelRoom room;
   final _StayLook look;
   final _StayPlan plan;
@@ -902,19 +973,26 @@ class _RoomLine extends StatelessWidget {
             padding: EdgeInsets.symmetric(vertical: look.gap),
             child: Row(
               children: [
-                SizedBox(
-                  width: _largeText(context) ? 72 : 104,
-                  child: ClipRRect(
-                    borderRadius: AzRadius.brMd,
-                    child: _PlaceThumb(
-                      room: room,
-                      colors: look.colors,
-                      ratio: look.ratio,
+                if (!look.noPhoto) ...[
+                  SizedBox(
+                    width: _largeText(context) ? 72 : 104,
+                    child: storePhoto(
+                      styling: look.styling,
+                      paper: look.colors.background,
+                      child: ClipRRect(
+                        borderRadius: AzRadius.brMd,
+                        child: _PlaceThumb(
+                          room: room,
+                          colors: look.colors,
+                          ratio: look.ratio,
+                          markAt: look.markAt(Alignment.bottomLeft),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: AzSpace.md),
-                Expanded(child: _tileWordsColumn(w, look)),
+                  const SizedBox(width: AzSpace.md),
+                ],
+                Expanded(child: _tileWordsColumn(w, look, index)),
                 const SizedBox(width: AzSpace.sm),
                 Icon(
                   HugeIconsStroke.arrowRight01,
@@ -934,12 +1012,15 @@ class _RoomLine extends StatelessWidget {
 class _StayCard extends StatelessWidget {
   const _StayCard({
     super.key,
+    required this.index,
     required this.room,
     required this.look,
     required this.plan,
     required this.onTap,
   });
 
+  /// Its place in the grid, from zero.
+  final int index;
   final HotelRoom room;
   final _StayLook look;
   final _StayPlan plan;
@@ -962,16 +1043,23 @@ class _StayCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ClipRRect(
-                borderRadius: AzRadius.brLg,
-                child: _PlaceThumb(
-                  room: room,
-                  colors: look.colors,
-                  ratio: look.ratio,
+              if (!look.noPhoto) ...[
+                storePhoto(
+                  styling: look.styling,
+                  paper: look.colors.background,
+                  child: ClipRRect(
+                    borderRadius: AzRadius.brLg,
+                    child: _PlaceThumb(
+                      room: room,
+                      colors: look.colors,
+                      ratio: look.ratio,
+                      markAt: look.markAt(Alignment.bottomLeft),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: AzSpace.sm),
-              _tileWordsColumn(w, look),
+                const SizedBox(height: AzSpace.sm),
+              ],
+              _tileWordsColumn(w, look, index),
             ],
           ),
         ),
@@ -981,7 +1069,9 @@ class _StayCard extends StatelessWidget {
 }
 
 /// The large picture a retreat leads with. The words set its least height, so
-/// large text makes it taller and is never cut.
+/// large text makes it taller and is never cut. A picture with soft edges
+/// cannot carry white words, so they go under it; with no picture they stand on
+/// the design's colour.
 class _RetreatHero extends StatelessWidget {
   const _RetreatHero({
     super.key,
@@ -1007,40 +1097,96 @@ class _RetreatHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final w = _TileWords(room, look, plan);
-    return LayoutBuilder(
-      builder: (context, box) => Stack(
-        children: [
-          Positioned.fill(
-            child: ExcludeSemantics(
-              child: AnimatedSwitcher(
-                duration: Duration(
-                  milliseconds: switch (tier) {
-                    AzTier.full => 360,
-                    AzTier.lite => 200,
-                    AzTier.still => 0,
-                  },
-                ),
-                layoutBuilder: (current, previous) => Stack(
-                  fit: StackFit.expand,
-                  children: [...previous, ?current],
-                ),
-                child: _PlaceThumb(
-                  key: ValueKey('stay-design-picture-${room.id}'),
-                  room: room,
-                  colors: look.colors,
-                  ratio: look.ratio,
-                  markAt: Alignment.topRight,
-                ),
+    final ink = look.soft ? look.colors.textPrimary : Colors.white;
+    final picture = AnimatedSwitcher(
+      duration: Duration(
+        milliseconds: switch (tier) {
+          AzTier.full => 360,
+          AzTier.lite => 200,
+          AzTier.still => 0,
+        },
+      ),
+      layoutBuilder: (current, previous) =>
+          Stack(fit: StackFit.expand, children: [...previous, ?current]),
+      child: _PlaceThumb(
+        key: ValueKey('stay-design-picture-${room.id}'),
+        room: room,
+        colors: look.colors,
+        ratio: look.ratio,
+        markAt: look.markAt(Alignment.topRight),
+      ),
+    );
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(hotel.toUpperCase(), style: AzText.eyebrow.copyWith(color: ink)),
+        const SizedBox(height: AzSpace.xs),
+        heading,
+        // Styled "below", the rate stands with the stay's facts instead.
+        if (!look.below) ...[
+          const SizedBox(height: AzSpace.sm),
+          Text(
+            '$name · ${'${w.amount} ${w.per}'.trim()}',
+            key: const Key('stay-design-price'),
+            style: AzText.bodyL.copyWith(
+              color: ink,
+              fontWeight: FontWeight.w700,
+              fontFeatures: AzText.tabular,
+            ),
+          ),
+        ],
+      ],
+    );
+    Widget press(Widget child) => Semantics(
+      button: true,
+      label: '${look.heading}. ${w.spoken}',
+      hint: 'Opens this place',
+      onTap: onTap,
+      excludeSemantics: true,
+      child: child,
+    );
+    if (look.soft || look.noPhoto) {
+      return LayoutBuilder(
+        builder: (context, box) => press(
+          Material(
+            color: look.noPhoto ? look.tone : look.colors.background,
+            child: InkWell(
+              onTap: onTap,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!look.noPhoto)
+                    SizedBox(
+                      height: math.min(box.maxWidth / look.ratio, 560),
+                      child: storePhoto(
+                        styling: look.styling,
+                        paper: look.colors.background,
+                        child: picture,
+                      ),
+                    ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      look.gap + 8,
+                      20,
+                      look.noPhoto ? look.gap + 8 : 0,
+                    ),
+                    child: words,
+                  ),
+                ],
               ),
             ),
           ),
-          Semantics(
-            button: true,
-            label: '${look.heading}. ${w.spoken}',
-            hint: 'Opens this place',
-            onTap: onTap,
-            excludeSemantics: true,
-            child: Material(
+        ),
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, box) => Stack(
+        children: [
+          Positioned.fill(child: ExcludeSemantics(child: picture)),
+          press(
+            Material(
               type: MaterialType.transparency,
               child: InkWell(
                 onTap: onTap,
@@ -1068,29 +1214,7 @@ class _RetreatHero extends StatelessWidget {
                             ],
                           ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              hotel.toUpperCase(),
-                              style: AzText.eyebrow.copyWith(
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(height: AzSpace.xs),
-                            heading,
-                            const SizedBox(height: AzSpace.sm),
-                            Text(
-                              '$name · ${'${w.amount} ${w.per}'.trim()}',
-                              key: const Key('stay-design-price'),
-                              style: AzText.bodyL.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: AzText.tabular,
-                              ),
-                            ),
-                          ],
-                        ),
+                        child: words,
                       ),
                     ],
                   ),

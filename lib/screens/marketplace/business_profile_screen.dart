@@ -1264,7 +1264,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                       ),
                     const SizedBox(height: 4),
                     Text(
-                      price.label(from: product.hasOptions),
+                      cataloguePriceLabel(product),
                       style: TextStyle(
                         color: price.isKnown && !soldOut
                             ? colors.textPrimary

@@ -8,6 +8,8 @@
 //      the timetable and never brings back a departure that is gone.
 //   4. The day strip, the empty day, the retry and "Search routes" work in
 //      every layout.
+//   5. Optional styling moves the fare, labels the departures and can leave
+//      the vehicle pictures out. Times, fares and seats stay the same.
 //
 // Optional captures, off by default because they have no approved baseline:
 //   flutter test --dart-define=RIDE_CAPTURES=true <this file>
@@ -18,6 +20,7 @@ import 'package:flutter/rendering.dart';
 
 import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_vehicle.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/ride_service.dart';
@@ -39,7 +42,9 @@ StorePresentation _design(
   List<String> selection = const [],
   bool showDescription = true,
   String media = 'landscape',
+  Map<String, Object>? styling,
 }) => StorePresentation.fromExperience({
+  'styling': ?styling,
   'presentation': {
     'version': 1,
     'template': template,
@@ -51,6 +56,19 @@ StorePresentation _design(
     'showDescription': showDescription,
   },
 }, 'LOGISTICS')!;
+
+Map<String, Object> _style({
+  String price = 'aligned',
+  String heading = 'clean',
+  String label = 'plain',
+  String photo = 'original',
+}) => {
+  'version': 1,
+  'price': price,
+  'heading': heading,
+  'label': label,
+  'photo': photo,
+};
 
 RideDeparture _dep(
   String id, {
@@ -66,7 +84,7 @@ RideDeparture _dep(
   bool? bookable,
   String? notBookable,
   String? fromGhs = '150.00',
-  String type = 'COACH',
+  String? type = 'COACH',
 }) {
   final leaves = DateTime.utc(2026, 12, 24, hour);
   return RideDeparture(
@@ -422,13 +440,169 @@ void main() {
     expect(page.opened, isEmpty);
   });
 
+  Finder inRow(String id, String text) =>
+      find.descendant(of: _row(id), matching: find.textContaining(text));
+
   for (final template in _templates) {
+    testWidgets('$template styled: the fare moves, the facts stay', (
+      tester,
+    ) async {
+      await _pump(tester, _design(template));
+      final spoken = _label(tester, 'six');
+      for (final price in ['aligned', 'below']) {
+        await tester.pumpWidget(const SizedBox());
+        final page = await _pump(
+          tester,
+          _design(template, styling: _style(price: price)),
+        );
+        final fare = tester.getTopLeft(inRow('six', '150.00')).dy;
+        final arrival = tester.getTopLeft(inRow('six', 'Arrives 10:30')).dy;
+        expect(fare < arrival, price == 'aligned', reason: price);
+        expect(inRow('night', 'Fare at booking'), findsOneWidget);
+        expect(_label(tester, 'six'), spoken);
+        await tester.tap(_row('six'));
+        await tester.tap(_row('noon'));
+        expect(page.opened, ['six']);
+      }
+    });
+
+    testWidgets('$template styled fits large text', (tester) async {
+      for (final (price, label) in [
+        ('aligned', 'category'),
+        ('below', 'numbered'),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        await _pump(
+          tester,
+          _design(
+            template,
+            styling: _style(price: price, label: label, heading: 'bold'),
+          ),
+          textScale: 2,
+        );
+        expect(tester.takeException(), isNull, reason: '$price $label');
+      }
+    });
+  }
+
+  testWidgets('labels name the vehicle type or count the departures', (
+    tester,
+  ) async {
+    Finder label(String id, String text) =>
+        find.descendant(of: _row(id), matching: find.text(text));
+    await _pump(
+      tester,
+      _design('departures', styling: _style(label: 'category')),
+      today: [
+        _dep('coach', hour: 6),
+        _dep('mini', hour: 7, type: 'MINI_BUS'),
+        _dep('plain', hour: 8, type: null),
+      ],
+    );
+    expect(label('coach', 'Coach'), findsOneWidget);
+    expect(label('mini', 'Mini bus'), findsOneWidget);
+    // A type the operator did not record is not guessed.
+    expect(label('plain', 'Coach'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await _pump(
+      tester,
+      _design(
+        'departures',
+        selection: ['cape'],
+        styling: _style(label: 'numbered'),
+      ),
+    );
+    // Numbers follow the timetable, not the operator's selection.
+    expect(label('six', '01'), findsOneWidget);
+    expect(label('cape', '04'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, _design('fleet', styling: _style(label: 'numbered')));
+    expect(label('six', '01'), findsOneWidget);
+    expect(label('noon', '02'), findsOneWidget);
+  });
+
+  testWidgets('an editorial heading changes its face only', (tester) async {
+    await _pump(
+      tester,
+      _design('departures', styling: _style(heading: 'editorial')),
+    );
+    final heading = tester.widget<Text>(find.text('Departures'));
+    expect(heading.style!.fontFamily, 'Georgia');
+    expect(heading.style!.color, Colors.white);
+  });
+
+  testWidgets('fleet: hidden pictures leave the vehicle named and bookable', (
+    tester,
+  ) async {
+    await _pump(tester, _design('fleet', styling: _style()));
+    final lead = find.byKey(const Key('ride-fleet-lead'));
+    final tall = tester.getSize(lead).height;
+    expect(find.byType(RideVehicle), findsWidgets);
+
+    await tester.pumpWidget(const SizedBox());
+    final page = await _pump(
+      tester,
+      _design('fleet', styling: _style(photo: 'hidden')),
+    );
+    expect(find.byType(RideVehicle), findsNothing);
+    expect(find.byType(AzVehicleImage), findsNothing);
+    expect(find.textContaining('Illustration'), findsNothing);
+    expect(tester.getSize(lead).height, lessThan(tall));
+    expect(inRow('six', 'Scania Touring six'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.textContaining('12:00 ')).dx,
+      tester.getTopLeft(_row('noon')).dx,
+    );
+    await tester.tap(_row('six'));
+    expect(page.opened, ['six']);
+  });
+
+  testWidgets('fleet: soft edges never fade the note on a drawing', (
+    tester,
+  ) async {
+    await _pump(tester, _design('fleet'));
+    Offset note() =>
+        tester.getTopLeft(
+          find.text('Illustration, not a photo of this vehicle'),
+        ) -
+        tester.getTopLeft(find.byKey(const Key('ride-fleet-lead')));
+    final before = note();
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, _design('fleet', styling: _style(photo: 'soft')));
+    expect(note(), before);
+  });
+
+  testWidgets('fleet: the button names the fare only without styling', (
+    tester,
+  ) async {
+    await _pump(tester, _design('fleet'));
+    expect(find.textContaining('Choose seats · From'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await _pump(tester, _design('fleet', styling: _style(price: 'below')));
+    expect(inRow('six', 'Choose seats'), findsOneWidget);
+    expect(inRow('six', '150.00'), findsOneWidget);
+    expect(find.textContaining('Choose seats · From'), findsNothing);
+  });
+
+  for (final (template, styled) in [
+    for (final t in _templates) ...[(t, false), (t, true)],
+  ]) {
     for (final dark in [false, true]) {
-      final name = 'ride_template_${template}_${dark ? 'dark' : 'light'}';
+      final name =
+          'ride_template_$template${styled ? '_styled' : ''}'
+          '_${dark ? 'dark' : 'light'}';
       testWidgets('$name capture', skip: !_captures, (tester) async {
         await tester.runAsync(() async {
           for (final (family, path) in [
             ('Inter', 'assets/fonts/Inter-Variable.ttf'),
+            (
+              'Georgia',
+              File('C:/Windows/Fonts/georgia.ttf').existsSync()
+                  ? 'C:/Windows/Fonts/georgia.ttf'
+                  : 'assets/fonts/Inter-Variable.ttf',
+            ),
             (
               'packages/hugeicons_pro/HugeIconsStroke',
               'test/goldens/fonts/hugeicons-stroke.ttf',
@@ -440,7 +614,20 @@ void main() {
             )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
           }
         });
-        await _pump(tester, _design(template), dark: dark);
+        await _pump(
+          tester,
+          _design(
+            template,
+            styling: styled
+                ? _style(
+                    price: template == 'route' ? 'below' : 'aligned',
+                    heading: template == 'fleet' ? 'editorial' : 'clean',
+                    label: template == 'fleet' ? 'category' : 'numbered',
+                  )
+                : null,
+          ),
+          dark: dark,
+        );
         await tester.runAsync(() async {
           for (final e in find.byType(Image).evaluate().toList()) {
             await precacheImage((e.widget as Image).image, e);

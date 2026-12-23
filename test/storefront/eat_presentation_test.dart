@@ -30,6 +30,7 @@ StorePresentation _design(
   String media = 'square',
   String density = 'airy',
   bool showDescription = true,
+  Map<String, Object>? styling,
 }) => StorePresentation.fromExperience({
   'presentation': {
     'version': 1,
@@ -41,7 +42,29 @@ StorePresentation _design(
     'density': density,
     'showDescription': showDescription,
   },
+  'styling': ?styling,
 }, 'FOOD_BEVERAGE')!;
+
+Map<String, Object> _style({
+  String price = 'aligned',
+  String heading = 'clean',
+  String label = 'plain',
+  String photo = 'original',
+}) => {
+  'version': 1,
+  'price': price,
+  'heading': heading,
+  'label': label,
+  'photo': photo,
+};
+
+/// Every price, label and photo style the app accepts for [template].
+List<Map<String, Object>> _stylesFor(String template) => [
+  for (final price in ['aligned', 'below', 'tag', 'overlay'])
+    for (final photo in ['original', 'soft', 'hidden'])
+      for (final label in ['plain', 'category', 'numbered'])
+        _style(price: price, photo: photo, label: label),
+].where((s) => _design(template, styling: s).styling != null).toList();
 
 BusinessProduct _dish(
   String id,
@@ -667,13 +690,293 @@ void main() {
     expect(page.opened, ['juice']);
   });
 
+  group('detail styling', () {
+    const fishPrice = 'GH₵\u00A085.00';
+    Finder fishPhoto() => find.descendant(
+      of: _key('eat-dish-fish'),
+      matching: find.byType(AspectRatio),
+    );
+    Finder priceOnPhoto() =>
+        find.descendant(of: fishPhoto(), matching: find.text(fishPrice));
+
+    for (final template in _templates) {
+      testWidgets('$template fits and keeps its price in every style', (
+        tester,
+      ) async {
+        final styles = _stylesFor(template);
+        expect(styles, isNotEmpty);
+        for (final style in styles) {
+          for (final text in [1.0, 2.0]) {
+            await _pump(
+              tester,
+              _Page(),
+              _design(template, styling: style),
+              size: const Size(320, 700),
+              text: text,
+              still: true,
+            );
+            await tester.pump();
+            expect(tester.takeException(), isNull, reason: '$style at $text');
+            expect(find.text(fishPrice), findsOneWidget, reason: '$style');
+            expect(find.textContaining('Grilled fish'), findsOneWidget);
+          }
+        }
+      });
+
+      testWidgets('$template still reaches every dish when styled', (
+        tester,
+      ) async {
+        // The tasting card has no photos to hide.
+        final design = _design(
+          template,
+          styling: _style(photo: template == 'tasting' ? 'original' : 'hidden'),
+        );
+        expect(design.styling, isNotNull);
+        await _pump(tester, _Page(), design);
+        final taps = find.byType(InkWell);
+        for (var i = 0; i < taps.evaluate().length; i++) {
+          final size = tester.getSize(taps.at(i));
+          expect(size.width, greaterThanOrEqualTo(48));
+          expect(size.height, greaterThanOrEqualTo(48));
+        }
+        expect(await _reachable(tester, template), _names);
+      });
+
+      testWidgets('$template dresses its heading', (tester) async {
+        for (final (heading, weight, family) in [
+          ('editorial', FontWeight.w500, 'Georgia'),
+          ('clean', FontWeight.w600, 'Inter'),
+          ('bold', FontWeight.w900, 'Inter'),
+        ]) {
+          await _pump(
+            tester,
+            _Page(),
+            _design(
+              template,
+              heading: 'Sunday lunch',
+              styling: _style(heading: heading),
+            ),
+          );
+          final style = tester.widget<Text>(find.text('Sunday lunch')).style!;
+          expect(style.fontWeight, weight);
+          expect(style.fontFamily, family);
+        }
+      });
+    }
+
+    for (final price in ['tag', 'overlay']) {
+      testWidgets('café $price sits on the photo and is read out once', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          _Page(),
+          _design('cafe', styling: _style(price: price)),
+        );
+        expect(priceOnPhoto(), findsOneWidget);
+        expect(find.text(fishPrice), findsOneWidget);
+        final label = tester
+            .getSemantics(_key('eat-dish-fish'))
+            .getSemanticsData()
+            .label;
+        expect(label, contains('Grilled fish'));
+        expect('85.00'.allMatches(label), hasLength(1));
+        // No photo to carry it: the price stays under the name.
+        final rice = find.text('From GH₵\u00A038.00');
+        expect(rice, findsOneWidget);
+        expect(
+          tester.getTopLeft(rice).dy,
+          greaterThan(tester.getTopLeft(find.text('Spiced rice')).dy),
+        );
+      });
+    }
+
+    testWidgets('a photo too small for a tag leaves the price below', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        _Page(),
+        _design('cafe', styling: _style(price: 'tag')),
+        size: const Size(260, 700),
+      );
+      expect(fishPhoto(), findsOneWidget);
+      expect(priceOnPhoto(), findsNothing);
+      expect(find.text(fishPrice), findsOneWidget);
+    });
+
+    testWidgets('an unknown price is never put on a tag', (tester) async {
+      await _pump(
+        tester,
+        _Page(),
+        _design('cafe', styling: _style(price: 'tag')),
+        products: [_dish('fish', 'Fish', ghs: null, image: 'art:eat:1')],
+      );
+      final unknown = find.text('Price unavailable');
+      expect(unknown, findsOneWidget);
+      expect(fishPhoto(), findsOneWidget);
+      expect(find.descendant(of: fishPhoto(), matching: unknown), findsNothing);
+    });
+
+    testWidgets('a dishbook tag has the photo to itself', (tester) async {
+      final page = _Page();
+      await _pump(
+        tester,
+        page,
+        _design('dishbook', styling: _style(price: 'tag')),
+      );
+      final cover = _key('eat-cover-fish');
+      expect(
+        find.descendant(of: cover, matching: find.text(fishPrice)),
+        findsOneWidget,
+      );
+      expect(
+        tester.getBottomLeft(find.text('Kitchen picks')).dy,
+        lessThanOrEqualTo(tester.getTopLeft(cover).dy),
+      );
+      expect(
+        tester.getSemantics(cover).getSemanticsData().label,
+        contains('Grilled fish'),
+      );
+      await _press(tester, 'eat-cover-fish');
+      await _press(tester, 'eat-see-fish');
+      expect(page.opened, ['fish', 'fish']);
+    });
+
+    testWidgets('a dishbook without photos keeps its stock note', (
+      tester,
+    ) async {
+      final page = _Page();
+      await _pump(
+        tester,
+        page,
+        _design(
+          'dishbook',
+          selection: ['chicken'],
+          styling: _style(photo: 'hidden'),
+        ),
+      );
+      expect(_key('eat-cover-chicken'), findsNothing);
+      expect(find.text('Sold out'), findsOneWidget);
+      await _press(tester, 'eat-see-chicken');
+      expect(page.opened, ['chicken']);
+    });
+
+    for (final template in ['counter', 'combos', 'cafe', 'market']) {
+      testWidgets('$template closes the space of a hidden photo', (
+        tester,
+      ) async {
+        await _pump(tester, _Page(), _design(template, styling: _style()));
+        final shown = tester.getSize(_key('eat-dish-fish')).height;
+        await _pump(
+          tester,
+          _Page(),
+          _design(template, styling: _style(photo: 'hidden')),
+        );
+        expect(find.byType(AspectRatio), findsNothing);
+        expect(tester.getSize(_key('eat-dish-fish')).height, lessThan(shown));
+      });
+    }
+
+    testWidgets('a counter price moves under the name', (tester) async {
+      final name = find.text('Grilled fish');
+      final price = find.text(fishPrice);
+      await _pump(tester, _Page(), _design('counter', styling: _style()));
+      expect(
+        tester.getTopLeft(price).dx,
+        greaterThan(tester.getTopLeft(name).dx),
+      );
+      await _pump(
+        tester,
+        _Page(),
+        _design('counter', styling: _style(price: 'below')),
+      );
+      expect(tester.getTopLeft(price).dx, tester.getTopLeft(name).dx);
+      expect(
+        tester.getTopLeft(price).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(name).dy),
+      );
+    });
+
+    testWidgets('numbers run on through the sections', (tester) async {
+      await _pump(
+        tester,
+        _Page(),
+        _design('counter', styling: _style(label: 'numbered')),
+      );
+      expect(find.text('01'), findsOneWidget);
+      expect(find.text('03'), findsOneWidget);
+      await _press(tester, 'eat-section-Sides');
+      expect(find.text('01'), findsNothing);
+      expect(find.text('04'), findsOneWidget);
+      expect(find.text('05'), findsOneWidget);
+    });
+
+    testWidgets('a category label is only ever a real category', (
+      tester,
+    ) async {
+      final design = _design('tasting', styling: _style(label: 'category'));
+      await _pump(tester, _Page(), design);
+      expect(find.text('Mains'), findsNWidgets(3));
+      await _pump(tester, _Page(), design, sections: const {});
+      expect(find.text('Menu'), findsNothing);
+      expect(find.textContaining('FOOD_BEVERAGE'), findsNothing);
+    });
+
+    testWidgets('tasting prints one number or none', (tester) async {
+      await _pump(
+        tester,
+        _Page(),
+        _design('tasting', styling: _style(label: 'numbered')),
+      );
+      expect(find.text('01  Grilled fish'), findsOneWidget);
+      expect(find.text('01'), findsNothing);
+      await _pump(tester, _Page(), _design('tasting', styling: _style()));
+      expect(find.text('Grilled fish'), findsOneWidget);
+      expect(find.textContaining('01'), findsNothing);
+    });
+
+    testWidgets('no styling keeps the page as it was', (tester) async {
+      await _pump(tester, _Page(), _design('dishbook'));
+      expect(find.text('See dish · $fishPrice'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: _key('eat-cover-fish'),
+          matching: find.text('Kitchen picks'),
+        ),
+        findsOneWidget,
+      );
+      await _pump(tester, _Page(), _design('cafe'));
+      expect(priceOnPhoto(), findsNothing);
+      expect(find.text(fishPrice), findsOneWidget);
+    });
+  });
+
   // ── Pictures for design review ─────────────────────────────────────────────
 
   final dir = Platform.environment['AZ_CAPTURE_DIR'];
   final capture = Platform.environment.containsKey('AZ_CAPTURE') && dir != null;
-  for (final template in _templates) {
+  final looks = <(String, String, Map<String, Object>?)>[
+    for (final template in _templates) ...[
+      (template, template, null),
+      (
+        '$template-styled',
+        template,
+        switch (template) {
+          'dishbook' => _style(price: 'tag', heading: 'editorial'),
+          'cafe' => _style(price: 'overlay', heading: 'editorial'),
+          'tasting' => _style(price: 'below', label: 'category'),
+          'market' => _style(price: 'below', photo: 'soft', heading: 'bold'),
+          _ => _style(label: 'numbered', photo: 'soft', heading: 'bold'),
+        },
+      ),
+    ],
+    ('dishbook-soft', 'dishbook', _style(price: 'overlay', photo: 'soft')),
+    ('counter-hidden', 'counter', _style(photo: 'hidden', label: 'category')),
+  ];
+  for (final (look, template, styling) in looks) {
     for (final dark in [false, true]) {
-      final name = '$template-${dark ? 'dark' : 'light'}';
+      final name = '$look-${dark ? 'dark' : 'light'}';
       testWidgets('capture $name', (tester) async {
         await tester.runAsync(() async {
           await loadGoldenFonts();
@@ -695,7 +998,7 @@ void main() {
         await _pump(
           tester,
           _Page(),
-          _design(template, palette: 'clay'),
+          _design(template, palette: 'clay', styling: styling),
           size: const Size(390, 844),
           dark: dark,
           font: kGoldenFontFamily,

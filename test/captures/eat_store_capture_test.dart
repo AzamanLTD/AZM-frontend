@@ -308,7 +308,13 @@ Future<void> _capturePage(
         key: const Key('capture-root'),
         child: MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: ThemeData(fontFamily: kGoldenFontFamily, useMaterial3: true),
+          theme: ThemeData(
+            brightness: templates.contains(shot) && dark
+                ? Brightness.dark
+                : Brightness.light,
+            fontFamily: kGoldenFontFamily,
+            useMaterial3: true,
+          ),
           home: BusinessProfileScreen(
             bizId: 'BIZ-EAT01',
             service: _Service(client),
@@ -341,6 +347,10 @@ Future<void> _capturePage(
   if (templates.contains(shot)) {
     expect(find.byType(EatPresentation), findsOneWidget);
     expect(
+      Theme.of(tester.element(find.byType(EatPresentation))).brightness,
+      dark ? Brightness.dark : Brightness.light,
+    );
+    expect(
       find
               .textContaining('weekly edit', findRichText: true)
               .evaluate()
@@ -358,7 +368,9 @@ Future<void> _capturePage(
       await tester.runAsync(() async {
         final img = await b.toImage();
         final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
-        final file = File('.screenshots/templates/page-$shot.png');
+        final file = File(
+          '.screenshots/templates/page-$shot${dark ? '-dark' : ''}.png',
+        );
         await file.parent.create(recursive: true);
         await file.writeAsBytes(bytes!.buffer.asUint8List());
         img.dispose();
@@ -387,6 +399,10 @@ void main() {
     testWidgets(
       'customer profile loads $design',
       (tester) => _capturePage(tester, dark: false, shot: design),
+    );
+    testWidgets(
+      'customer profile loads $design in dark mode',
+      (tester) => _capturePage(tester, dark: true, shot: design),
     );
   }
   for (final shot in ['top', 'scrolled', 'section', 'table']) {

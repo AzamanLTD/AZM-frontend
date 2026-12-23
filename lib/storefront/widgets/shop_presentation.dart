@@ -13,6 +13,11 @@
 // layout: the ones the shop picked come first, the rest follow, and a sold-out
 // product stays in place, marked.
 //
+// A shop may also publish detail styling: where the price sits, the face of the
+// headings, a label on each product and how photos are cut. Without it every
+// layout keeps its own look. A price is only placed on a photo that exists and
+// is wide enough to carry it; otherwise it is printed with the name.
+//
 // The widget is an ordinary box for a vertical scroll view. It paints its own
 // paper and wash, so it can run edge to edge.
 // =============================================================================
@@ -27,6 +32,8 @@ import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+
+import 'package:azaman/storefront/widgets/store_detail_style.dart';
 
 import '../models/store_presentation.dart';
 
@@ -121,6 +128,21 @@ Color _readable(Color color, {required Color on, required Color towards}) {
   return towards;
 }
 
+/// Where a styled product prints its price.
+enum _PriceAt {
+  /// On the picture, by [storePhoto].
+  photo,
+
+  /// At the end of the name's line.
+  beside,
+
+  /// Straight under the name.
+  under,
+
+  /// After everything else.
+  last,
+}
+
 /// Everything a layout needs: the products in order, the merchant's settings
 /// resolved to colours and sizes, and the room there is.
 class _Shop {
@@ -180,6 +202,47 @@ class _Shop {
   StorePresentation get design => view.presentation;
   bool get describes => design.showDescription;
 
+  /// Null while the shop has published no detail styling.
+  StoreStyling? get styling => design.styling;
+  bool get hidesPhotos => styling?.photo == 'hidden';
+
+  /// Where [p]'s price goes when its photo is [width] wide.
+  _PriceAt priceAt(BusinessProduct p, double width) => switch (styling?.price) {
+    'aligned' => _PriceAt.beside,
+    'below' => _PriceAt.last,
+    'tag' || 'overlay'
+        when !hidesPhotos && _hasPhoto(p) && width >= 120 * scale =>
+      _PriceAt.photo,
+    _ => _PriceAt.under,
+  };
+
+  /// A photo with the shop's edges, and [price] on it when given. [on] is the
+  /// colour the photo lies on.
+  Widget framed(Widget photo, {required Color on, String? price}) =>
+      storePhoto(child: photo, styling: styling, paper: on, price: price);
+
+  /// A product keeps its number when the list is filtered or sorted.
+  Widget labelFor(BusinessProduct p, Color ink) => storeLabel(
+    styling: styling,
+    category: categoryOf(p) ?? '',
+    index: items.indexOf(p),
+    ink: ink,
+  );
+
+  TextStyle title(TextStyle base) => storeHeading(base, styling);
+
+  /// The shop's own section name, else the product's category in words.
+  String? categoryOf(BusinessProduct p) {
+    final section = view.sectionNames[p.catalogSectionId]?.trim();
+    if (section != null && section.isNotEmpty) return section;
+    final raw = p.category?.trim() ?? '';
+    if (raw.isEmpty) return null;
+    if (raw != raw.toUpperCase()) return raw;
+    // A stored code such as HOME_LIVING, said as words.
+    final words = raw.replaceAll('_', ' ').toLowerCase();
+    return words[0].toUpperCase() + words.substring(1);
+  }
+
   /// Words are large enough that side-by-side text stops working on a phone.
   bool get largeText => scale > 1.35 && width < 560;
 
@@ -232,8 +295,13 @@ String? _descriptionOf(BusinessProduct p) {
   return text.isEmpty ? null : text;
 }
 
-String _priceOf(BusinessProduct p) =>
-    StorePrice.of(p).label(from: p.hasOptions);
+String _priceOf(BusinessProduct p) => cataloguePriceLabel(p);
+
+bool _hasPhoto(BusinessProduct p) =>
+    (p.primaryImage?.trim() ?? '').isNotEmpty || (p.cutoutUrl ?? '').isNotEmpty;
+
+String _actionOf(BusinessProduct p) =>
+    p.hasOptions && !_soldOut(p) ? 'See options' : 'View item';
 
 bool _soldOut(BusinessProduct p) => p.soldOut || p.stock.soldOut;
 
@@ -352,6 +420,7 @@ class _Item extends StatelessWidget {
       product.name,
       _priceOf(product),
       ?_stockOf(product).shelfNote,
+      if (s.styling?.label == 'category') ?s.categoryOf(product),
       if (s.describes) ?_descriptionOf(product),
     ].join(', '),
     onTap: () => s.view.onOpen(product),
@@ -441,7 +510,9 @@ class _Photo extends StatelessWidget {
             color: s.wash,
             child: AzamanNetworkImage(
               imageUrl: url,
-              fit: useAlone ? BoxFit.contain : BoxFit.cover,
+              fit: useAlone || s.styling?.photo == 'whole'
+                  ? BoxFit.contain
+                  : BoxFit.cover,
               placeholder: (_, _) => ColoredBox(color: s.wash),
               errorWidget: (_, _, _) => blank,
             ),
@@ -499,6 +570,125 @@ class _Words extends StatelessWidget {
   }
 }
 
+/// The words of a product in a shop with detail styling: its label, name,
+/// stock and description, with the price where the shop wants it.
+class _StyledWords extends StatelessWidget {
+  const _StyledWords(
+    this.s,
+    this.product, {
+    required this.at,
+    required this.name,
+    required this.price,
+    this.ink,
+    this.quiet,
+    this.small = 12,
+    this.nameLines,
+    this.textLines,
+    this.nameScaler,
+  });
+
+  final _Shop s;
+  final BusinessProduct product;
+
+  /// [_PriceAt.photo] when the price is printed elsewhere.
+  final _PriceAt at;
+  final TextStyle name, price;
+  final Color? ink, quiet;
+
+  /// Size of the stock line and the description.
+  final double small;
+  final int? nameLines, textLines;
+  final TextScaler? nameScaler;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final description = s.describes ? _descriptionOf(product) : null;
+      final stock = _stockOf(product);
+      final title = Text(
+        product.name,
+        maxLines: nameLines,
+        overflow: nameLines == null ? null : TextOverflow.ellipsis,
+        style: name,
+        textScaler: nameScaler,
+      );
+      Text cost([TextAlign align = TextAlign.start]) => Text(
+        _priceOf(product),
+        textAlign: align,
+        style: price.copyWith(
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      );
+      // A narrow card keeps the name whole and ends the price at the same
+      // edge on a line of its own, so prices still line up down a column.
+      final room = box.maxWidth >= 240 * s.scale;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          s.labelFor(product, ink ?? s.ink),
+          if (at == _PriceAt.beside && room)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(child: title),
+                const SizedBox(width: 10),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: box.maxWidth * 0.45),
+                  child: cost(TextAlign.end),
+                ),
+              ],
+            )
+          else ...[
+            title,
+            if (at == _PriceAt.beside || at == _PriceAt.under) ...[
+              const SizedBox(height: 2),
+              if (at == _PriceAt.under)
+                cost()
+              else
+                SizedBox(width: double.infinity, child: cost(TextAlign.end)),
+            ],
+          ],
+          if (stock.shelfNote != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: StockNote(
+                stock: stock,
+                quietColor: quiet ?? s.quiet,
+                fontSize: small,
+              ),
+            ),
+          if (description != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                description,
+                maxLines: textLines,
+                overflow: textLines == null ? null : TextOverflow.ellipsis,
+                style: s.sans(small, color: quiet ?? s.quiet),
+              ),
+            ),
+          if (at == _PriceAt.last)
+            Padding(padding: const EdgeInsets.only(top: 6), child: cost()),
+        ],
+      );
+    },
+  );
+}
+
+/// The words of a styled card, at the sizes of [_Words].
+Widget _cardWords(_Shop s, BusinessProduct product, _PriceAt at) =>
+    _StyledWords(
+      s,
+      product,
+      at: at,
+      name: s.sans(13, weight: FontWeight.w600),
+      price: s.sans(13, weight: FontWeight.w600),
+      nameLines: s.largeText ? 4 : 2,
+      textLines: s.largeText ? 4 : 2,
+    );
+
 /// Photo above words, the common card of the grids and rails.
 class _Card extends StatelessWidget {
   const _Card(this.s, this.product, {this.radius = 0, this.ratio, this.tag});
@@ -507,10 +697,50 @@ class _Card extends StatelessWidget {
   final BusinessProduct product;
   final double radius;
   final double? ratio;
+
+  /// The layout's own small print, replaced by the label of a styled shop.
   final String? tag;
 
   @override
-  Widget build(BuildContext context) => _Item(
+  Widget build(BuildContext context) => s.styling == null
+      ? _plain()
+      : LayoutBuilder(builder: (_, box) => _styled(box.maxWidth));
+
+  /// Without its photo a card is a ruled entry of words.
+  Widget _styled(double width) {
+    final at = s.priceAt(product, width);
+    return _Item(
+      s,
+      product,
+      key: ValueKey('shop-item-${product.id}'),
+      child: s.hidesPhotos
+          ? Container(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: s.line)),
+              ),
+              child: _cardWords(s, product, at),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AspectRatio(
+                  aspectRatio: ratio ?? s.ratio,
+                  child: s.framed(
+                    _Photo(s, product, radius: radius),
+                    on: s.paper,
+                    price: at == _PriceAt.photo ? _priceOf(product) : null,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _cardWords(s, product, at),
+              ],
+            ),
+    );
+  }
+
+  Widget _plain() => _Item(
     s,
     product,
     key: ValueKey('shop-item-${product.id}'),
@@ -662,7 +892,7 @@ class _Empty extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 48),
     child: Column(
       children: [
-        _Title(s.heading(s.view.storeName), s.serif(28)),
+        _Title(s.heading(s.view.storeName), s.title(s.serif(28))),
         const SizedBox(height: 10),
         Text(
           'No products available yet',
@@ -695,7 +925,7 @@ class _Lookbook extends StatelessWidget {
         if (edit.isNotEmpty) ...[
           Padding(
             padding: EdgeInsets.fromLTRB(s.gap, s.gap + 10, s.gap, s.gap),
-            child: _Title('The edit', s.serif(24)),
+            child: _Title('The edit', s.title(s.serif(24))),
           ),
           _Rail(s, edit, key: const Key('shop-lookbook-rail')),
         ],
@@ -724,19 +954,93 @@ class _Lookbook extends StatelessWidget {
     final stock = _stockOf(lead).shelfNote;
     final description = s.describes ? _descriptionOf(lead) : null;
     const veil = Color(0xB8000000);
+    final height = (s.width / s.ratio).clamp(300.0, 540.0);
+    final styled = s.styling != null;
+    final at = s.priceAt(lead, s.width);
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Tag(s, s.view.storeName, color: Colors.white),
+        const SizedBox(height: 8),
+        _Title(
+          s.heading('The new collection'),
+          s.title(s.serif(38, color: Colors.white)),
+        ),
+        const SizedBox(height: 10),
+        if (styled)
+          _StyledWords(
+            s,
+            lead,
+            at: at,
+            name: s.sans(14, color: Colors.white, weight: FontWeight.w600),
+            price: s.sans(15, color: Colors.white, weight: FontWeight.w700),
+            ink: Colors.white,
+            quiet: Colors.white,
+            small: 13,
+            textLines: 3,
+          )
+        else ...[
+          Text(
+            [lead.name, _priceOf(lead), ?stock].join(' · '),
+            style: s.sans(14, color: Colors.white, weight: FontWeight.w600),
+          ),
+          if (description != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                description,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: s.sans(13, color: Colors.white),
+              ),
+            ),
+        ],
+      ],
+    );
+    // A price on the photo needs the photo clear of words, so they move to a
+    // band of the shop's colour below it. Without a photo the band is all.
+    if (styled &&
+        (s.hidesPhotos ||
+            s.styling?.photo == 'whole' ||
+            at == _PriceAt.photo)) {
+      return _Item(
+        s,
+        lead,
+        key: const Key('shop-lead'),
+        heading: s.heading('The new collection'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!s.hidesPhotos)
+              SizedBox(
+                height: height,
+                child: s.framed(
+                  _Photo(s, lead),
+                  on: s.paper,
+                  price: at == _PriceAt.photo ? _priceOf(lead) : null,
+                ),
+              ),
+            Container(
+              color: s.tone,
+              padding: EdgeInsets.fromLTRB(s.gap, s.gap + 4, s.gap, s.gap + 4),
+              child: words,
+            ),
+          ],
+        ),
+      );
+    }
     return _Item(
       s,
       lead,
       key: const Key('shop-lead'),
       heading: s.heading('The new collection'),
       child: ConstrainedBox(
-        constraints: BoxConstraints(
-          minHeight: (s.width / s.ratio).clamp(300.0, 540.0),
-        ),
+        constraints: BoxConstraints(minHeight: height),
         child: Stack(
           alignment: Alignment.bottomLeft,
           children: [
-            Positioned.fill(child: _Photo(s, lead)),
+            Positioned.fill(child: s.framed(_Photo(s, lead), on: s.paper)),
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
@@ -756,36 +1060,7 @@ class _Lookbook extends StatelessWidget {
                 Container(
                   color: veil,
                   padding: EdgeInsets.fromLTRB(s.gap, 0, s.gap, s.gap + 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _Tag(s, s.view.storeName, color: Colors.white),
-                      const SizedBox(height: 8),
-                      _Title(
-                        s.heading('The new collection'),
-                        s.serif(38, color: Colors.white),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        [lead.name, _priceOf(lead), ?stock].join(' · '),
-                        style: s.sans(
-                          14,
-                          color: Colors.white,
-                          weight: FontWeight.w600,
-                        ),
-                      ),
-                      if (description != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            description,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: s.sans(13, color: Colors.white),
-                          ),
-                        ),
-                    ],
-                  ),
+                  child: words,
                 ),
               ],
             ),
@@ -833,17 +1108,6 @@ class _AislesState extends State<_Aisles> {
 
   static const _other = 'Other';
 
-  String _departmentOf(BusinessProduct p) {
-    final section = widget.s.view.sectionNames[p.catalogSectionId]?.trim();
-    if (section != null && section.isNotEmpty) return section;
-    final raw = p.category?.trim() ?? '';
-    if (raw.isEmpty) return _other;
-    if (raw != raw.toUpperCase()) return raw;
-    // A stored code such as HOME_LIVING, said as words.
-    final words = raw.replaceAll('_', ' ').toLowerCase();
-    return words[0].toUpperCase() + words.substring(1);
-  }
-
   void _choose(String key, {bool backToTop = false}) {
     setState(() => _chosen = key);
     if (!backToTop) return;
@@ -862,7 +1126,7 @@ class _AislesState extends State<_Aisles> {
     final s = widget.s;
     final aisles = <String, ({String name, List<BusinessProduct> items})>{};
     for (final p in s.items) {
-      final name = _departmentOf(p);
+      final name = s.categoryOf(p) ?? _other;
       aisles
           .putIfAbsent(name.toLowerCase(), () => (name: name, items: []))
           .items
@@ -896,7 +1160,7 @@ class _AislesState extends State<_Aisles> {
                 : aisle.items.length == 1
                 ? '1 item'
                 : '${aisle.items.length} items',
-            style: s.sans(15, weight: FontWeight.w700),
+            style: s.title(s.sans(15, weight: FontWeight.w700)),
           ),
           SizedBox(height: s.gap),
           _Batched(
@@ -930,7 +1194,9 @@ class _AislesState extends State<_Aisles> {
             padding: EdgeInsets.fromLTRB(s.gap, s.gap + 4, s.gap, s.gap),
             child: _Title(
               s.heading('Shop by aisle'),
-              s.sans(26, weight: FontWeight.w800, height: 1.1, spacing: -0.8),
+              s.title(
+                s.sans(26, weight: FontWeight.w800, height: 1.1, spacing: -0.8),
+              ),
             ),
           ),
           if (keys.length > 1 && !sidebar)
@@ -1076,24 +1342,29 @@ class _DropState extends State<_Drop> {
               children: [
                 _Title(
                   'More from the collection',
-                  s.sans(18, weight: FontWeight.w900, spacing: -0.4),
+                  s.title(s.sans(18, weight: FontWeight.w900, spacing: -0.4)),
                 ),
-                if (filters) ...[
-                  _Pill(
-                    s,
-                    'All ${rest.length}',
-                    key: const Key('shop-drop-all'),
-                    selected: !_availableOnly,
-                    onTap: () => setState(() => _availableOnly = false),
+                if (filters)
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      _Pill(
+                        s,
+                        'All ${rest.length}',
+                        key: const Key('shop-drop-all'),
+                        selected: !_availableOnly,
+                        onTap: () => setState(() => _availableOnly = false),
+                      ),
+                      _Pill(
+                        s,
+                        'Available ${available.length}',
+                        key: const Key('shop-drop-available'),
+                        selected: _availableOnly,
+                        onTap: () => setState(() => _availableOnly = true),
+                      ),
+                    ],
                   ),
-                  _Pill(
-                    s,
-                    'Available ${available.length}',
-                    key: const Key('shop-drop-available'),
-                    selected: _availableOnly,
-                    onTap: () => setState(() => _availableOnly = true),
-                  ),
-                ],
               ],
             ),
           ),
@@ -1122,6 +1393,11 @@ class _DropState extends State<_Drop> {
     final s = widget.s;
     final description = s.describes ? _descriptionOf(lead) : null;
     final stock = _stockOf(lead);
+    final styled = s.styling != null;
+    final photoWidth = math.min(s.width - s.gap * 2, 620 * s.ratio);
+    final at = s.priceAt(lead, photoWidth);
+    // The bar closes the launch with the price, unless that is already shown.
+    final priced = !styled || at == _PriceAt.last || at == _PriceAt.under;
     return ColoredBox(
       color: s.tone,
       child: _Item(
@@ -1138,36 +1414,67 @@ class _DropState extends State<_Drop> {
               const SizedBox(height: 8),
               _Title(
                 s.heading('The drop').toUpperCase(),
-                s.sans(
-                  (s.width / 7.6).clamp(38.0, 84.0),
-                  color: Colors.white,
-                  weight: FontWeight.w900,
-                  height: 0.98,
-                  spacing: -1.6,
-                ),
-              ),
-              SizedBox(height: s.gap),
-              // On a tablet the picture is held to the height of a screen.
-              Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: 620 * s.ratio),
-                  child: AspectRatio(
-                    aspectRatio: s.ratio,
-                    child: _Photo(s, lead, cutout: true),
+                s.title(
+                  s.sans(
+                    (s.width / 7.6).clamp(38.0, 84.0),
+                    color: Colors.white,
+                    weight: FontWeight.w900,
+                    height: 0.98,
+                    spacing: -1.6,
                   ),
                 ),
               ),
               SizedBox(height: s.gap),
-              Text(
-                lead.name,
-                style: s.sans(
-                  18,
-                  color: Colors.white,
-                  weight: FontWeight.w800,
-                  height: 1.2,
+              // On a tablet the picture is held to the height of a screen.
+              if (!s.hidesPhotos) ...[
+                Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: 620 * s.ratio),
+                    child: AspectRatio(
+                      aspectRatio: s.ratio,
+                      child: s.framed(
+                        _Photo(s, lead, cutout: true),
+                        on: s.tone,
+                        price: at == _PriceAt.photo ? _priceOf(lead) : null,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              if (description != null)
+                SizedBox(height: s.gap),
+              ],
+              if (styled)
+                _StyledWords(
+                  s,
+                  lead,
+                  at: priced ? _PriceAt.photo : at,
+                  name: s.sans(
+                    18,
+                    color: Colors.white,
+                    weight: FontWeight.w800,
+                    height: 1.2,
+                  ),
+                  price: s.sans(
+                    17,
+                    color: Colors.white,
+                    weight: FontWeight.w800,
+                    height: 1.2,
+                  ),
+                  ink: Colors.white,
+                  quiet: Colors.white,
+                  small: 13.5,
+                  textLines: 4,
+                )
+              else
+                Text(
+                  lead.name,
+                  style: s.sans(
+                    18,
+                    color: Colors.white,
+                    weight: FontWeight.w800,
+                    height: 1.2,
+                  ),
+                ),
+              if (!styled && description != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
@@ -1177,7 +1484,7 @@ class _DropState extends State<_Drop> {
                     style: s.sans(13.5, color: Colors.white),
                   ),
                 ),
-              if (stock.shelfNote != null)
+              if (!styled && stock.shelfNote != null)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Padding(
@@ -1201,7 +1508,7 @@ class _DropState extends State<_Drop> {
                   children: [
                     Expanded(
                       child: Text(
-                        _priceOf(lead),
+                        priced ? _priceOf(lead) : _actionOf(lead),
                         style: s.sans(
                           16,
                           color: s.tone,
@@ -1257,8 +1564,7 @@ class _CatalogueState extends State<_Catalogue> {
   /// Lowest cedi price first. A product without one goes last, and equal
   /// prices keep the shop's order.
   List<BusinessProduct> _sorted(List<BusinessProduct> items) {
-    int? price(BusinessProduct p) =>
-        StorePrice.of(p).ghs == null ? null : cediPesewas(p.priceGhs);
+    int? price(BusinessProduct p) => startingPesewas(p);
 
     final rows = [for (final (i, p) in items.indexed) (i, price(p), p)];
     rows.sort((a, b) {
@@ -1290,7 +1596,9 @@ class _CatalogueState extends State<_Catalogue> {
         children: [
           _Title(
             s.heading('All pieces'),
-            s.sans(28, weight: FontWeight.w400, height: 1.1, spacing: -1.1),
+            s.title(
+              s.sans(28, weight: FontWeight.w400, height: 1.1, spacing: -1.1),
+            ),
           ),
           SizedBox(height: s.gap),
           TextField(
@@ -1388,9 +1696,11 @@ class _CatalogueState extends State<_Catalogue> {
     final s = widget.s;
     final description = s.describes ? _descriptionOf(p) : null;
     final stock = _stockOf(p);
+    // The thumb is too small for a price, so it is in the column or below.
+    final below = s.largeText || s.styling?.price == 'below';
     final price = Text(
       _priceOf(p),
-      textAlign: s.largeText ? TextAlign.start : TextAlign.end,
+      textAlign: below ? TextAlign.start : TextAlign.end,
       style: s
           .sans(13.5, color: s.ink, weight: FontWeight.w600)
           .copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
@@ -1408,20 +1718,25 @@ class _CatalogueState extends State<_Catalogue> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: thumb,
-              height: thumb / s.ratio,
-              child: _Photo(s, p),
-            ),
-            const SizedBox(width: 12),
+            if (!s.hidesPhotos) ...[
+              SizedBox(
+                width: thumb,
+                height: thumb / s.ratio,
+                child: s.framed(_Photo(s, p), on: s.paper),
+              ),
+              const SizedBox(width: 12),
+            ],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '$number'.padLeft(3, '0'),
-                    style: s.sans(11, color: s.quiet, spacing: 0.6),
-                  ),
+                  if (s.styling == null)
+                    Text(
+                      '$number'.padLeft(3, '0'),
+                      style: s.sans(11, color: s.quiet, spacing: 0.6),
+                    )
+                  else
+                    s.labelFor(p, s.ink),
                   Text(p.name, style: s.sans(14.5, height: 1.25)),
                   if (description != null)
                     Padding(
@@ -1442,7 +1757,7 @@ class _CatalogueState extends State<_Catalogue> {
                         fontSize: 12,
                       ),
                     ),
-                  if (s.largeText)
+                  if (below)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: price,
@@ -1450,7 +1765,7 @@ class _CatalogueState extends State<_Catalogue> {
                 ],
               ),
             ),
-            if (!s.largeText) ...[
+            if (!below) ...[
               const SizedBox(width: 10),
               ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: s.width * 0.32),
@@ -1509,12 +1824,13 @@ class _SpotlightState extends State<_Spotlight> {
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
-    final at = s.items.indexWhere((p) => p.id == _id);
-    final index = at < 0 ? 0 : at;
+    final found = s.items.indexWhere((p) => p.id == _id);
+    final index = found < 0 ? 0 : found;
     final p = s.items[index];
     final many = s.items.length > 1;
     final description = s.describes ? _descriptionOf(p) : null;
     final stock = _stockOf(p);
+    final at = s.priceAt(p, math.min(s.width, 560 * s.ratio));
 
     final stage = GestureDetector(
       key: const Key('shop-stage'),
@@ -1545,7 +1861,11 @@ class _SpotlightState extends State<_Spotlight> {
                 s,
                 p,
                 key: ValueKey('shop-spotlight-${p.id}'),
-                child: _Photo(s, p, cutout: true),
+                child: s.framed(
+                  _Photo(s, p, cutout: true),
+                  on: s.wash,
+                  price: at == _PriceAt.photo ? _priceOf(p) : null,
+                ),
               ),
             ),
           ),
@@ -1568,7 +1888,9 @@ class _SpotlightState extends State<_Spotlight> {
                     children: [
                       _Title(
                         s.heading('In the spotlight'),
-                        s.sans(17, weight: FontWeight.w600, height: 1.2),
+                        s.title(
+                          s.sans(17, weight: FontWeight.w600, height: 1.2),
+                        ),
                       ),
                       Semantics(
                         liveRegion: true,
@@ -1600,7 +1922,7 @@ class _SpotlightState extends State<_Spotlight> {
               ],
             ),
           ),
-          stage,
+          if (!s.hidesPhotos) stage,
           // The thumbs sit above the words, so they stay still while the
           // length of a name or a description changes.
           if (many)
@@ -1622,35 +1944,49 @@ class _SpotlightState extends State<_Spotlight> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  p.name,
-                  style: s.serif(32),
-                  textScaler: MediaQuery.textScalerOf(
-                    context,
-                  ).clamp(maxScaleFactor: 1.4),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _priceOf(p),
-                  style: s.sans(17, color: s.ink, weight: FontWeight.w600),
-                ),
-                if (stock.shelfNote != null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: StockNote(
-                        stock: stock,
-                        quietColor: s.quiet,
-                        fontSize: 13,
+                if (s.styling != null)
+                  _StyledWords(
+                    s,
+                    p,
+                    at: at,
+                    name: s.title(s.serif(32)),
+                    price: s.sans(17, weight: FontWeight.w600),
+                    small: 14,
+                    nameScaler: MediaQuery.textScalerOf(
+                      context,
+                    ).clamp(maxScaleFactor: 1.4),
+                  )
+                else ...[
+                  Text(
+                    p.name,
+                    style: s.serif(32),
+                    textScaler: MediaQuery.textScalerOf(
+                      context,
+                    ).clamp(maxScaleFactor: 1.4),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _priceOf(p),
+                    style: s.sans(17, color: s.ink, weight: FontWeight.w600),
+                  ),
+                  if (stock.shelfNote != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: StockNote(
+                          stock: stock,
+                          quietColor: s.quiet,
+                          fontSize: 13,
+                        ),
                       ),
                     ),
-                  ),
-                if (description != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(description, style: s.sans(14, height: 1.5)),
-                  ),
+                  if (description != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Text(description, style: s.sans(14, height: 1.5)),
+                    ),
+                ],
                 SizedBox(height: s.gap),
                 _Tap(
                   key: const Key('shop-spotlight-open'),
@@ -1671,9 +2007,7 @@ class _SpotlightState extends State<_Spotlight> {
                       children: [
                         Expanded(
                           child: Text(
-                            p.hasOptions && !_soldOut(p)
-                                ? 'See options'
-                                : 'View item',
+                            _actionOf(p),
                             style: s.sans(
                               15,
                               color: Colors.white,
@@ -1738,7 +2072,22 @@ class _SpotlightState extends State<_Spotlight> {
                 width: on ? 2 : 1,
               ),
             ),
-            child: _Photo(s, p),
+            // Without photos the strip still reaches every item, by number.
+            child: s.hidesPhotos
+                ? Center(
+                    child: Text(
+                      '${i + 1}',
+                      textScaler: MediaQuery.textScalerOf(
+                        context,
+                      ).clamp(maxScaleFactor: 1.4),
+                      style: s.sans(
+                        15,
+                        color: _soldOut(p) ? s.quiet : s.ink,
+                        weight: FontWeight.w700,
+                      ),
+                    ),
+                  )
+                : _Photo(s, p),
           ),
         ),
       ),
@@ -1763,23 +2112,26 @@ class _Boutique extends StatelessWidget {
         children: [
           _Tag(s, s.view.storeName),
           const SizedBox(height: 6),
-          _Title(s.heading('The style board'), s.serif(36)),
+          _Title(s.heading('The style board'), s.title(s.serif(36))),
           SizedBox(height: s.gap),
           _Batched(
             s,
             s.items,
-            builder: (shown) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < shown.length; i += 3) ...[
-                  if (i > 0) SizedBox(height: s.gap + 6),
-                  _board(
-                    shown.skip(i).take(3).toList(),
-                    mirrored: (i ~/ 3).isOdd,
+            // A collage needs pictures; without them the pieces are a list.
+            builder: (shown) => s.hidesPhotos
+                ? _Grid(s, shown, width: s.width - s.gap * 2)
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < shown.length; i += 3) ...[
+                        if (i > 0) SizedBox(height: s.gap + 6),
+                        _board(
+                          shown.skip(i).take(3).toList(),
+                          mirrored: (i ~/ 3).isOdd,
+                        ),
+                      ],
+                    ],
                   ),
-                ],
-              ],
-            ),
           ),
         ],
       ),
@@ -1833,7 +2185,8 @@ class _Boutique extends StatelessWidget {
       );
     }
     final notes = [
-      if (s.describes)
+      // A styled piece carries its own description.
+      if (s.describes && s.styling == null)
         for (final p in items)
           if (_descriptionOf(p) case final text?) (p.name, text),
     ];
@@ -1875,7 +2228,39 @@ class _Boutique extends StatelessWidget {
     );
   }
 
-  Widget _piece(BusinessProduct p, double height) => _Item(
+  Widget _piece(BusinessProduct p, double height) => s.styling == null
+      ? _tagged(p, height)
+      : LayoutBuilder(
+          builder: (_, box) {
+            final at = s.priceAt(p, box.maxWidth);
+            return _Item(
+              s,
+              p,
+              key: ValueKey('shop-item-${p.id}'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    height: height,
+                    child: s.framed(
+                      _Photo(s, p),
+                      on: s.wash,
+                      price: at == _PriceAt.photo ? _priceOf(p) : null,
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(2, 8, 2, 8),
+                    child: _cardWords(s, p, at),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+
+  /// The board's own look: name, price and stock on one paper tag.
+  Widget _tagged(BusinessProduct p, double height) => _Item(
     s,
     p,
     key: ValueKey('shop-item-${p.id}'),

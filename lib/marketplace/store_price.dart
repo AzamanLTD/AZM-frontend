@@ -66,6 +66,43 @@ class StorePrice {
   }
 }
 
+/// Lowest selectable unit price, before quantity, delivery or checkout fees.
+/// Selection names must identify a single group and option. Ambiguous or
+/// unpriced choices leave the minimum unknown, even if the base is known.
+int? startingPesewas(BusinessProduct product) {
+  if (StorePrice.of(product).ghs == null) return null;
+  var total = cediPesewas(product.priceGhs)!;
+  final groups = <String>{};
+  for (final group in product.optionGroups) {
+    if (!groups.add(group.name) || group.options.isEmpty) return null;
+    final names = <String>{};
+    final deltas = <int>[];
+    for (final option in group.options) {
+      if (option.invalidCediDelta || !names.add(option.name)) return null;
+      final delta = option.priceDeltaGhsPesewas;
+      if (delta == null && option.priceDelta != 0) return null;
+      deltas.add(delta ?? 0);
+    }
+    deltas.sort();
+    final limit = group.single ? 1 : group.maxSelection;
+    for (var i = 0; i < limit && i < deltas.length; i++) {
+      if (deltas[i] >= 0 && !(i == 0 && group.required)) break;
+      total += deltas[i];
+    }
+  }
+  return total > 0 ? total : null;
+}
+
+String cataloguePriceLabel(BusinessProduct product) {
+  final base = StorePrice.of(product);
+  if (!product.hasOptions || !base.isKnown) return base.label();
+  final minimum = startingPesewas(product);
+  if (minimum == null) return 'Base ${base.label()}';
+  return StorePrice.fromParts(
+    priceGhs: pesewasToGhsString(minimum),
+  ).label(from: true);
+}
+
 /// A product's USDC price from a raw server map (`priceUsdc`, a number or a
 /// Decimal string): a finite figure above zero, else null. A cedi-only
 /// product (backend #450) has no USDC price; that is unknown, never 0.
@@ -155,7 +192,8 @@ int? cediPesewas(Object? value) {
   final t = value.trim();
   final m = RegExp(r'^(-?)(\d+)(?:\.(\d{1,2}))?$').firstMatch(t);
   if (m == null) return null;
-  final whole = int.parse(m.group(2)!);
+  final whole = int.tryParse(m.group(2)!);
+  if (whole == null || whole > 90071992547408) return null;
   final frac = int.parse((m.group(3) ?? '').padRight(2, '0'));
   final p = whole * 100 + frac;
   return m.group(1) == '-' ? -p : p;

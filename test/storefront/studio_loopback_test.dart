@@ -100,10 +100,15 @@ void main() {
         expect(before?.business.bizId, 'BIZ-PUBLISHING-LAB');
         expect(before?.presentation?.template, 'lookbook');
         expect(before?.presentation?.heading, 'Morning edit');
+        expect(before?.presentation?.styling?.price, 'tag');
+        expect(before?.presentation?.styling?.heading, 'editorial');
+        expect(before?.presentation?.styling?.label, 'numbered');
+        expect(before?.presentation?.styling?.photo, 'soft');
         final experience = await customer.read(
           storefrontExperienceProvider(shop).future,
         );
         expect(experience?['presentation']?['palette'], 'forest');
+        expect(experience?['styling']?['price'], 'tag');
         final container = ProviderContainer(
           overrides: [storefrontServiceProvider.overrideWithValue(owner)],
         );

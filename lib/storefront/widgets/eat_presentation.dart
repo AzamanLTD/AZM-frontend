@@ -13,6 +13,9 @@
 // other active dish stays reachable; a dish that cannot be ordered now stays
 // in place and says why. Tapping any dish hands it back through [onOpen].
 //
+// A published detail style moves the price, dresses the headings, labels the
+// dishes and softens or drops the photos. Without one, nothing changes.
+//
 // The widget is an ordinary box for a vertical scroll view and paints its own
 // paper, so its words stay readable on whatever is behind it.
 // =============================================================================
@@ -28,6 +31,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/storefront/widgets/store_detail_style.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -93,6 +97,13 @@ class _EatPresentationState extends State<EatPresentation> {
   }
 
   String _sectionOf(BusinessProduct p) {
+    final known = _knownSectionOf(p);
+    return known.isEmpty ? 'Menu' : known;
+  }
+
+  /// The section the restaurant gave the dish, or nothing. A label never
+  /// shows the "Menu" stand-in as if it were a category.
+  String _knownSectionOf(BusinessProduct p) {
     final given = widget.sections[p.id]?.trim() ?? '';
     if (given.isNotEmpty) return given;
     final own = p.category?.trim() ?? '';
@@ -101,9 +112,30 @@ class _EatPresentationState extends State<EatPresentation> {
     if (own.isEmpty ||
         own.contains('_') ||
         BusinessCategories.values.any((c) => c.wire == own.toUpperCase())) {
-      return 'Menu';
+      return '';
     }
     return own;
+  }
+
+  /// Each dish's place in the order this layout shows the whole menu, so the
+  /// numbers run on through its sections and never repeat.
+  Map<String, int> _places(List<BusinessProduct> dishes) {
+    if (dishes.isEmpty || _p.styling?.label != 'numbered') return const {};
+    final Iterable<BusinessProduct> order;
+    if (_p.template == 'dishbook' || _p.template == 'tasting') {
+      order = dishes;
+    } else {
+      final groups = _groups(dishes);
+      final lead = _p.template == 'combos'
+          ? _leadOf(groups, dishes)
+          : groups.keys.first;
+      order = [
+        ...groups[lead]!,
+        for (final g in groups.entries)
+          if (g.key != lead) ...g.value,
+      ];
+    }
+    return {for (final (i, dish) in order.indexed) dish.id: i};
   }
 
   String _heading(String fallback) {
@@ -117,14 +149,23 @@ class _EatPresentationState extends State<EatPresentation> {
       final width = box.maxWidth.isFinite
           ? box.maxWidth
           : MediaQuery.sizeOf(context).width;
+      final dishes = _p.ordered(
+        widget.products.where((p) => p.isActive),
+        (p) => p.id,
+      );
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
       final kit = _Kit(
+        styling: _p.styling,
+        places: _places(dishes),
+        categoryOf: _knownSectionOf,
         look: _Look.of(
           _p.palette,
           widget.brand,
           dark: Theme.of(context).brightness == Brightness.dark,
         ),
         width: width,
-        large: MediaQuery.textScalerOf(context).scale(14) / 14 > 1.3,
+        scale: scale,
+        large: scale > 1.3,
         gap: _p.density == 'compact' ? 9 : 16,
         ratio: switch (_p.media) {
           'portrait' => 4 / 5,
@@ -135,10 +176,6 @@ class _EatPresentationState extends State<EatPresentation> {
         unavailable: widget.unavailable,
         onOpen: widget.onOpen,
         actionFor: widget.actionFor,
-      );
-      final dishes = _p.ordered(
-        widget.products.where((p) => p.isActive),
-        (p) => p.id,
       );
       return Container(
         key: ValueKey('eat-${_p.template}'),
@@ -176,19 +213,39 @@ class _EatPresentationState extends State<EatPresentation> {
     final at = _indexIn(dishes);
     final dish = dishes[at];
     void turn(int by) => _show(dishes[(at + by) % dishes.length], by > 0);
+    final styled = _p.styling != null;
+    // Words cannot sit on a photo that fades into the paper, is missing, or
+    // already carries the price. They move above it.
+    final apart =
+        styled && (_p.styling!.photo != 'original' || kit.pricesOnPhotos);
+    final photoWidth = kit.width - kit.gap * 2;
 
     final plate = Column(
       key: ValueKey('eat-plate-${dish.id}'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _cover(kit, dish),
+        if (!apart)
+          _cover(kit, dish)
+        else if (!kit.photoless)
+          _platePhoto(kit, dish, photoWidth),
         Padding(
           padding: EdgeInsets.fromLTRB(kit.gap, kit.gap, kit.gap, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              kit.text(dish.name, size: 23, weight: FontWeight.w800),
-              ...kit.about(dish),
+              if (styled)
+                ...kit.details(
+                  dish,
+                  photoWidth: photoWidth,
+                  size: 23,
+                  costSize: 17,
+                  weight: FontWeight.w800,
+                )
+              else ...[
+                kit.text(dish.name, size: 23, weight: FontWeight.w800),
+                ...kit.about(dish),
+              ],
+              if (apart) ...kit.standing(dish),
               SizedBox(height: kit.gap),
               kit.tap(
                 key: ValueKey('eat-see-${dish.id}'),
@@ -205,7 +262,10 @@ class _EatPresentationState extends State<EatPresentation> {
                     children: [
                       Expanded(
                         child: kit.text(
-                          'See dish · ${_Kit.price(dish)}',
+                          // A styled page has its price beside the dish.
+                          styled
+                              ? 'See dish'
+                              : 'See dish · ${_Kit.price(dish)}',
                           weight: FontWeight.w700,
                           color: kit.look.onTone,
                         ),
@@ -237,6 +297,23 @@ class _EatPresentationState extends State<EatPresentation> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (apart)
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                kit.gap,
+                kit.gap,
+                kit.gap,
+                kit.photoless ? 0 : kit.gap,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  kit.tag(widget.storeName),
+                  const SizedBox(height: 4),
+                  kit.heading(_heading('Kitchen picks'), size: 34, serif: true),
+                ],
+              ),
+            ),
           _turning(plate),
           Padding(
             padding: EdgeInsets.all(kit.gap),
@@ -372,6 +449,21 @@ class _EatPresentationState extends State<EatPresentation> {
     ),
   );
 
+  /// The dish's photo on its own, with nothing over it but a price tag.
+  Widget _platePhoto(_Kit kit, BusinessProduct dish, double width) => Padding(
+    padding: EdgeInsets.symmetric(horizontal: kit.gap),
+    child: kit.tap(
+      key: ValueKey('eat-cover-${dish.id}'),
+      onTap: () => widget.onOpen(dish),
+      label: dish.name,
+      radius: 16,
+      child: SizedBox(
+        height: math.min(width / kit.ratio, 560),
+        child: kit.photo(dish, width: width),
+      ),
+    ),
+  );
+
   // ── Counter ────────────────────────────────────────────────────────────────
 
   Widget _counter(_Kit kit, List<BusinessProduct> dishes) {
@@ -412,6 +504,12 @@ class _EatPresentationState extends State<EatPresentation> {
 
   Widget _tasting(_Kit kit, List<BusinessProduct> dishes) {
     final digits = math.max(2, '${dishes.length}'.length);
+    final below = _p.styling?.price == 'below';
+    // The card prints its own numbers, so a numbered style adds no second one.
+    final numbered = _p.styling == null || _p.styling!.label == 'numbered';
+    String title(int i, BusinessProduct dish) => numbered
+        ? '${'${i + 1}'.padLeft(digits, '0')}  ${dish.name}'
+        : dish.name;
     return Container(
       margin: EdgeInsets.all(kit.gap),
       padding: const EdgeInsets.all(4),
@@ -449,15 +547,25 @@ class _EatPresentationState extends State<EatPresentation> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _leader(
-                        kit,
-                        '${'${i + 1}'.padLeft(digits, '0')}  ${dish.name}',
-                        _Kit.price(dish),
-                        serif: true,
-                        weight: FontWeight.w700,
-                        size: 16,
-                      ),
+                      if (_p.styling?.label == 'category') ...kit.label(dish),
+                      if (below)
+                        kit.text(
+                          title(i, dish),
+                          serif: true,
+                          weight: FontWeight.w700,
+                          size: 16,
+                        )
+                      else
+                        _leader(
+                          kit,
+                          title(i, dish),
+                          _Kit.price(dish),
+                          serif: true,
+                          weight: FontWeight.w700,
+                          size: 16,
+                        ),
                       ...kit.about(dish),
+                      if (below) ...[const SizedBox(height: 4), kit.cost(dish)],
                       ...kit.standing(dish),
                     ],
                   ),
@@ -474,14 +582,8 @@ class _EatPresentationState extends State<EatPresentation> {
 
   Widget _combos(_Kit kit, List<BusinessProduct> dishes) {
     final groups = _groups(dishes);
-    // The restaurant's own first pick decides what a plate starts with. With
-    // no pick, a section called mains does.
-    final named = groups.keys
-        .where((s) => RegExp(r'\bmains?\b', caseSensitive: false).hasMatch(s))
-        .firstOrNull;
-    final lead = _p.selection.contains(dishes.first.id)
-        ? _sectionOf(dishes.first)
-        : named ?? groups.keys.first;
+    final named = _mainsIn(groups);
+    final lead = _leadOf(groups, dishes);
     final mains = groups[lead]!;
     final at = _indexIn(mains);
     final main = mains[at];
@@ -522,7 +624,11 @@ class _EatPresentationState extends State<EatPresentation> {
                     _turning(
                       KeyedSubtree(
                         key: ValueKey('eat-main-${main.id}'),
-                        child: kit.row(main, ruled: false),
+                        child: kit.row(
+                          main,
+                          ruled: false,
+                          ground: kit.look.wash,
+                        ),
                       ),
                     ),
                     if (mains.length > 1)
@@ -652,7 +758,7 @@ class _EatPresentationState extends State<EatPresentation> {
                 kit.strip(
                   [
                     for (final dish in group.value)
-                      SizedBox(width: card, child: kit.card(dish)),
+                      SizedBox(width: card, child: kit.card(dish, card)),
                   ],
                   padding: EdgeInsets.fromLTRB(kit.gap, 0, kit.gap, kit.gap),
                   gap: kit.gap,
@@ -673,6 +779,19 @@ class _EatPresentationState extends State<EatPresentation> {
     }
     return out;
   }
+
+  String? _mainsIn(Map<String, List<BusinessProduct>> groups) => groups.keys
+      .where((s) => RegExp(r'\bmains?\b', caseSensitive: false).hasMatch(s))
+      .firstOrNull;
+
+  /// The restaurant's own first pick decides what a plate starts with. With
+  /// no pick, a section called mains does.
+  String _leadOf(
+    Map<String, List<BusinessProduct>> groups,
+    List<BusinessProduct> dishes,
+  ) => _p.selection.contains(dishes.first.id)
+      ? _sectionOf(dishes.first)
+      : _mainsIn(groups) ?? groups.keys.first;
 
   String _openSection(Map<String, List<BusinessProduct>> groups) =>
       groups.containsKey(_section) ? _section! : groups.keys.first;
@@ -834,6 +953,7 @@ class _EatPresentationState extends State<EatPresentation> {
     final columns = kit.large || kit.width < 250
         ? 1
         : (kit.width / 210).floor().clamp(2, 4);
+    final card = (kit.width - kit.gap * (columns + 1)) / columns;
     return [
       for (var start = 0; start < dishes.length; start += columns) ...[
         Row(
@@ -843,7 +963,7 @@ class _EatPresentationState extends State<EatPresentation> {
               if (i > start) SizedBox(width: kit.gap),
               Expanded(
                 child: i < dishes.length
-                    ? kit.card(dishes[i])
+                    ? kit.card(dishes[i], card)
                     : const SizedBox.shrink(),
               ),
             ],
@@ -943,7 +1063,12 @@ class _Look {
 /// The words, taps and dish pieces every layout is made from.
 class _Kit {
   final _Look look;
-  final double width, gap, ratio;
+  final StoreStyling? styling;
+
+  /// Each dish's place in the menu, by id; empty unless dishes are numbered.
+  final Map<String, int> places;
+  final String Function(BusinessProduct) categoryOf;
+  final double width, gap, ratio, scale;
   final bool large, descriptions;
   final Map<String, String> unavailable;
   final ValueChanged<BusinessProduct> onOpen;
@@ -951,6 +1076,10 @@ class _Kit {
 
   const _Kit({
     required this.look,
+    required this.styling,
+    required this.places,
+    required this.categoryOf,
+    required this.scale,
     required this.width,
     required this.large,
     required this.gap,
@@ -961,8 +1090,100 @@ class _Kit {
     required this.onOpen,
   });
 
-  static String price(BusinessProduct dish) =>
-      StorePrice.of(dish).label(from: dish.hasOptions);
+  static String price(BusinessProduct dish) => cataloguePriceLabel(dish);
+
+  bool get photoless => styling?.photo == 'hidden';
+
+  bool get pricesOnPhotos =>
+      styling?.price == 'tag' || styling?.price == 'overlay';
+
+  /// Whether this dish's price goes on its photo. It stays with the words when
+  /// there is no photo, no price, or no room to read it.
+  bool _onPhoto(BusinessProduct dish, double photoWidth) =>
+      pricesOnPhotos &&
+      !photoless &&
+      photoWidth >= 120 * scale &&
+      (eatPhotoOf(dish).url?.trim() ?? '').isNotEmpty &&
+      StorePrice.of(dish).isKnown;
+
+  /// The photo in the published style, filling its box. [ground] is the colour
+  /// behind it, which soft edges fade into.
+  Widget photo(BusinessProduct dish, {required double width, Color? ground}) =>
+      storePhoto(
+        styling: styling,
+        paper: ground ?? look.paper,
+        price: _onPhoto(dish, width) ? price(dish) : null,
+        child: _Photo(dish: dish, kit: this),
+      );
+
+  /// The category or number above a dish's name, when the style asks for one.
+  List<Widget> label(BusinessProduct dish) {
+    final category = categoryOf(dish);
+    final wanted = switch (styling?.label) {
+      'numbered' => true,
+      'category' => category.isNotEmpty,
+      _ => false,
+    };
+    if (!wanted) return const [];
+    return [
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: storeLabel(
+          styling: styling,
+          category: category,
+          index: places[dish.id] ?? 0,
+          ink: look.accent,
+        ),
+      ),
+    ];
+  }
+
+  Widget cost(BusinessProduct dish, {double size = 13, TextAlign? align}) =>
+      text(
+        price(dish),
+        size: size,
+        weight: FontWeight.w600,
+        color: look.accent,
+        align: align,
+      );
+
+  /// A dish's label, name, description and price. The price is left out only
+  /// when its photo carries it.
+  List<Widget> details(
+    BusinessProduct dish, {
+    required double photoWidth,
+    double size = 14,
+    double costSize = 13,
+    FontWeight weight = FontWeight.w700,
+  }) {
+    final name = text(dish.name, size: size, weight: weight);
+    final aligned = styling?.price == 'aligned';
+    return [
+      ...label(dish),
+      if (aligned)
+        // One line when both fit, else the price takes the next one whole.
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 2,
+            children: [
+              name,
+              cost(dish, size: costSize),
+            ],
+          ),
+        )
+      else
+        name,
+      ...about(dish),
+      if (!aligned && !_onPhoto(dish, photoWidth)) ...[
+        const SizedBox(height: 4),
+        cost(dish, size: costSize),
+      ],
+    ];
+  }
 
   /// Why [dish] cannot be ordered now, or null when it can.
   String? reason(BusinessProduct dish) {
@@ -982,18 +1203,18 @@ class _Kit {
     Color? color,
     bool serif = false,
     TextAlign? align,
-  }) => Text(
-    words,
-    textAlign: align,
-    style: TextStyle(
-      fontSize: size,
-      fontWeight: weight,
-      color: color ?? look.ink,
-      height: size > 22 ? 1.1 : 1.35,
-      fontFamily: serif ? 'Georgia' : null,
-      fontFamilyFallback: serif ? const ['Noto Serif', 'serif'] : null,
-    ),
-  );
+  }) =>
+      Text(words, textAlign: align, style: _style(size, weight, color, serif));
+
+  TextStyle _style(double size, FontWeight weight, Color? color, bool serif) =>
+      TextStyle(
+        fontSize: size,
+        fontWeight: weight,
+        color: color ?? look.ink,
+        height: size > 22 ? 1.1 : 1.35,
+        fontFamily: serif ? 'Georgia' : null,
+        fontFamilyFallback: serif ? const ['Noto Serif', 'serif'] : null,
+      );
 
   Widget heading(
     String words, {
@@ -1003,13 +1224,19 @@ class _Kit {
     TextAlign? align,
   }) => Semantics(
     header: true,
-    child: text(
+    child: Text(
       words,
-      size: size,
-      serif: serif,
-      color: color,
-      align: align,
-      weight: serif ? FontWeight.w400 : FontWeight.w800,
+      textAlign: align,
+      style: storeHeading(
+        _style(
+          size,
+          serif ? FontWeight.w400 : FontWeight.w800,
+          color,
+          // A published heading style brings its own typeface.
+          serif && styling == null,
+        ),
+        styling,
+      ),
     ),
   );
 
@@ -1134,44 +1361,38 @@ class _Kit {
     ),
   );
 
-  Widget card(BusinessProduct dish) => tap(
+  Widget card(BusinessProduct dish, double cardWidth) => tap(
     key: ValueKey('eat-dish-${dish.id}'),
     dishAction: dish,
     onTap: () => onOpen(dish),
-    radius: 14,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: AspectRatio(
-            aspectRatio: ratio,
-            child: _Photo(dish: dish, kit: this),
-          ),
-        ),
-        const SizedBox(height: 6),
-        text(dish.name, weight: FontWeight.w700),
-        ...about(dish),
-        const SizedBox(height: 4),
-        text(
-          price(dish),
-          size: 13,
-          weight: FontWeight.w600,
-          color: look.accent,
-        ),
-        ...standing(dish),
-      ],
+    // With no photo the words reach the corners, so nothing rounds them off.
+    radius: photoless ? 0 : 14,
+    child: Padding(
+      padding: EdgeInsets.symmetric(vertical: photoless ? 8 : 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!photoless) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: AspectRatio(
+                aspectRatio: ratio,
+                child: photo(dish, width: cardWidth),
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+          ...details(dish, photoWidth: cardWidth),
+          ...standing(dish),
+        ],
+      ),
     ),
   );
 
-  Widget row(BusinessProduct dish, {bool ruled = true}) {
-    final cost = text(
-      price(dish),
-      size: 13,
-      weight: FontWeight.w600,
-      color: look.accent,
-      align: large ? TextAlign.start : TextAlign.end,
-    );
+  Widget row(BusinessProduct dish, {bool ruled = true, Color? ground}) {
+    final below = large || styling?.price == 'below';
+    final photoWidth = (width * 0.23).clamp(56.0, 104.0);
+    final amount = cost(dish, align: below ? TextAlign.start : TextAlign.end);
     return DecoratedBox(
       decoration: BoxDecoration(
         border: ruled ? Border(bottom: BorderSide(color: look.line)) : null,
@@ -1185,32 +1406,35 @@ class _Kit {
           padding: EdgeInsets.symmetric(vertical: gap),
           child: Row(
             children: [
-              SizedBox(
-                width: (width * 0.23).clamp(56.0, 104.0),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: AspectRatio(
-                    aspectRatio: ratio,
-                    child: _Photo(dish: dish, kit: this),
+              if (!photoless) ...[
+                SizedBox(
+                  width: photoWidth,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: AspectRatio(
+                      aspectRatio: ratio,
+                      child: photo(dish, width: photoWidth, ground: ground),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
+                const SizedBox(width: 12),
+              ],
               Expanded(
                 flex: 3,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    ...label(dish),
                     text(dish.name, size: 15, weight: FontWeight.w700),
                     ...about(dish),
-                    if (large) ...[const SizedBox(height: 4), cost],
+                    if (below) ...[const SizedBox(height: 4), amount],
                     ...standing(dish),
                   ],
                 ),
               ),
-              if (!large) ...[
+              if (!below) ...[
                 const SizedBox(width: 8),
-                Expanded(flex: 2, child: cost),
+                Expanded(flex: 2, child: amount),
               ],
             ],
           ),
