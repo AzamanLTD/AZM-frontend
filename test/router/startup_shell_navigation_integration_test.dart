@@ -66,6 +66,7 @@ import 'package:azaman/screens/theme_picker_screen.dart';
 import 'package:azaman/screens/wallet/convert_screen.dart';
 import 'package:azaman/screens/marketplace/saved_businesses_screen.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/services/client_telemetry.dart';
 
 import '../support/money_access_test_support.dart';
 
@@ -106,6 +107,7 @@ late GoRouter router;
 Future<void> _pumpRealApp(
   WidgetTester tester, {
   bool withAssistant = false,
+  ClientTelemetry? telemetry,
 }) async {
   AuthGuard.isAuthenticated = false;
   AppConfig.enableDemoMode();
@@ -129,6 +131,8 @@ Future<void> _pumpRealApp(
       // member STAYS on them; the money gate has its own suites, so start
       // these from an unlocked session rather than proxying the gate's state.
       unlockedMoneyAccess(),
+      if (telemetry != null)
+        clientTelemetryProvider.overrideWithValue(telemetry),
     ],
   );
   addTearDown(container.dispose);
@@ -162,9 +166,14 @@ String topMatch(GoRouter router) =>
 Future<void> _bootDemoShell(
   WidgetTester tester, {
   bool withAssistant = false,
+  ClientTelemetry? telemetry,
 }) async {
   AppConfig.enableDemoMode();
-  await _pumpRealApp(tester, withAssistant: withAssistant);
+  await _pumpRealApp(
+    tester,
+    withAssistant: withAssistant,
+    telemetry: telemetry,
+  );
   // First frame: the real splash.
   await tester.pump();
   expect(find.byType(SplashScreen), findsOneWidget);
@@ -290,6 +299,63 @@ void main() {
       expect(find.byType(AssistantButton), findsNothing);
     },
   );
+
+  testWidgets('the real assistant counts opened, suggested and accepted', (
+    tester,
+  ) async {
+    final sent = <Map<String, dynamic>>[];
+    final telemetry = ClientTelemetry(
+      session: () => 'member',
+      send: (body, _) async => sent.add(body),
+    );
+    // The assistant uses the app's own router, which the test above left on
+    // the shell. Start again from the splash.
+    appRouter.go('/');
+    await _bootDemoShell(tester, withAssistant: true, telemetry: telemetry);
+    await tester.pump(const Duration(seconds: 1));
+    Future<void> open() async {
+      await tester.longPress(
+        find.byKey(const ValueKey('plus-launcher-trigger')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(AssistantPanel), findsOneWidget);
+    }
+
+    // Closed without a choice: opened only.
+    await open();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await open();
+    await tester.enterText(find.byType(TextField).last, 'open settings');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.widgetWithText(ListTile, 'Settings'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(topMatch(router), '/settings');
+
+    await tester.pump(ClientTelemetry.interval);
+    expect(sent, [
+      {
+        'counts': {
+          'frames': 0,
+          'slowFrames': 0,
+          'assistantOpened': 2,
+          'assistantSuggested': 1,
+          'assistantAccepted': 1,
+          'assistantFailed': 0,
+        },
+      },
+    ]);
+    telemetry.dispose();
+    router.pop();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+  });
 
   testWidgets('demo boot: the shell is reached exactly once', (tester) async {
     await _bootDemoShell(tester);

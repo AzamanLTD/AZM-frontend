@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/utils/az_money.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,7 +8,10 @@ import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_vehicle_image.dart';
-import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
+import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart'
+    show vehicleLayoutFromSeats;
+import 'package:azaman/widgets/seat_selector/seat3d/seat3d_geometry.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/seat_stage_painter.dart';
 
 /// Read-only preview of the next scheduled trip and its real seat map.
 ///
@@ -154,27 +160,33 @@ class _TripPreview extends ConsumerWidget {
                 vehicleMake: trip.vehicleMake,
                 vehicleModel: trip.vehicleModel,
               );
-              return IgnorePointer(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(18),
-                    child: BusSeatSelector(
+              if (layout.totalSeats == 0) {
+                return const Center(
+                  child: Text('No seats listed for this trip.'),
+                );
+              }
+              return Semantics(
+                label: 'Seat map preview. Open the seat map to choose a seat.',
+                child: ClipRect(
+                  child: CustomPaint(
+                    key: const ValueKey('ride-cabin-preview'),
+                    size: Size.infinite,
+                    painter: SeatStagePainter(
+                      body: drawnCabinFor(layout),
                       layout: layout,
-                      accentColor: colors.accent,
-                      surfaceColor: colors.surface,
-                      cardColor: colors.card,
-                      dividerColor: colors.divider,
-                      textPrimary: colors.textPrimary,
-                      textSecondary: colors.textSecondary,
-                      textTertiary: colors.textTertiary,
-                      successColor: colors.success,
-                      dangerColor: colors.danger,
-                      backgroundColor: colors.background,
-                      showMinimap: false,
-                      showLegend: false,
-                      showCheckoutDock: false,
-                      cabinLighting: const CabinLighting(),
+                      selected: const {},
+                      palette: Seat3dPalette(
+                        accent: colors.accent,
+                        onAccent: colors.surface,
+                        bodyFill: colors.card,
+                        bodyStroke: colors.divider,
+                        floor: colors.surface,
+                        ink: colors.textSecondary,
+                      ),
+                      morph: const AlwaysStoppedAnimation(0.0),
+                      yawDeg: 90,
+                      frame: null,
+                      priceFor: (_) => '',
                     ),
                   ),
                 ),
@@ -198,15 +210,16 @@ class _TripPreview extends ConsumerWidget {
   }
 }
 
-class _TripJourneySummary extends StatelessWidget {
+class _TripJourneySummary extends ConsumerWidget {
   final TransitTrip trip;
   final AzamanColors colors;
 
   const _TripJourneySummary({required this.trip, required this.colors});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final duration = _durationLabel();
+    final cediOnly = kReleaseMode || ref.watch(launchEditionProvider);
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -266,7 +279,11 @@ class _TripJourneySummary extends StatelessWidget {
                   colors: colors,
                 ),
               _MetaPill(
-                label: '${trip.fareUsdc.toStringAsFixed(2)} USDC',
+                label:
+                    AzMoney.ghsExact(trip.fareGhs) ??
+                    (cediOnly
+                        ? '—'
+                        : '${trip.fareUsdc.toStringAsFixed(2)} USDC'),
                 icon: Icons.payments_outlined,
                 colors: colors,
               ),

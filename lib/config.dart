@@ -74,6 +74,14 @@ class AppConfig {
   static void setPresenceOverrideForTest(bool? value) =>
       _presenceOverride = value;
 
+  /// Aggregate client counters (slow frames, assistant use). OFF by default:
+  /// `--dart-define=CLIENT_TELEMETRY=true` builds them in. See
+  /// services/client_telemetry.dart for everything that can be sent.
+  static const bool clientTelemetryEnabled = bool.fromEnvironment(
+    'CLIENT_TELEMETRY',
+    defaultValue: false,
+  );
+
   static const bool _demoModeCompileTime = bool.fromEnvironment(
     'DEMO_MODE',
     defaultValue: false,

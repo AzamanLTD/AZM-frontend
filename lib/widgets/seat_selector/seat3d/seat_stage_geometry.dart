@@ -99,7 +99,8 @@ class SeatStagePlan {
     double? planHeight,
     double planOffset = 0,
   }) {
-    const padH = 16.0;
+    // A narrow phone gives its side margin to the seats of a wide coach.
+    final padH = size.width < 344 ? 8.0 : 16.0;
     const padTop = 30.0;
     const padBottom = 14.0;
     final len = body.outerLength;

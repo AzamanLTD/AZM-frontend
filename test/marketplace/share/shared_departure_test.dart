@@ -6,6 +6,7 @@ import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/providers/marketplace_booking_provider.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/router/pending_deep_link.dart';
+import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_flow.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_providers.dart';
 import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
@@ -241,12 +242,13 @@ void main() {
         expect(service.reads, 1);
         if (status == 'SCHEDULED') {
           expect(find.byTooltip('Share departure'), findsOneWidget);
-          await t.tap(find.bySemanticsLabel(RegExp('A1')));
+          await t.tap(find.bySemanticsLabel(RegExp('^Seat A1,')));
           await t.pump();
           await t.pump();
           expect(find.textContaining('Seat preview only'), findsOneWidget);
         } else {
           expect(find.byType(BusSeatSelector), findsNothing);
+          expect(find.byType(RideSeatFlow), findsNothing);
           expect(find.text('Find another departure'), findsOneWidget);
         }
         expect(container.read(selectedSeatsProvider), {'existing'});

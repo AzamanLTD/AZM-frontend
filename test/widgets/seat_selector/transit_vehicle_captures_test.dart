@@ -302,8 +302,8 @@ void main() {
             // Exercise the full-edition wallet contract explicitly.
             launchEditionServerProvider.overrideWith((ref) => false),
             // The trotro has a body (the HiAce, by its seat count) and shows
-            // the new plan; the coach and the portal grid have none and keep
-            // the classic top view.
+            // its plan; the coach and the portal grid have none and show a
+            // drawn cabin.
             seat3dCatalogueProvider.overrideWith(
               (ref) async => entry.key == 'trotro'
                   ? Seat3dCatalogue([_hiace()])

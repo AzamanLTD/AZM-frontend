@@ -18,6 +18,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'seat_fit.dart';
 import 'seat_layout_models.dart';
 import 'seat_geometry_solver.dart';
 
@@ -207,6 +208,7 @@ void paintSeatGlyph(
   SeatPalette p,
   SeatLook look, {
   String? label,
+  String? price,
   bool vip = false,
   String? fontFamily,
 }) {
@@ -318,23 +320,36 @@ void paintSeatGlyph(
   }
 
   if (label != null && label.isNotEmpty && look != SeatLook.notForSale) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: label,
-        style: TextStyle(
-          fontFamily: fontFamily,
-          fontSize: math.min(12.5, w * 0.24),
-          fontWeight: FontWeight.w700,
-          color: ink,
-          letterSpacing: -0.2,
-          fontFeatures: const [ui.FontFeature.tabularFigures()],
-        ),
-      ),
-      textAlign: TextAlign.center,
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, centre - Offset(tp.width / 2, tp.height / 2));
-    tp.dispose();
+    TextPainter line(String text, double size, FontWeight weight) =>
+        TextPainter(
+          text: TextSpan(
+            text: text,
+            style: TextStyle(
+              fontFamily: fontFamily,
+              fontSize: size,
+              height: 1.1,
+              fontWeight: weight,
+              color: ink,
+              letterSpacing: -0.2,
+              fontFeatures: const [ui.FontFeature.tabularFigures()],
+            ),
+          ),
+          textAlign: TextAlign.center,
+          textDirection: TextDirection.ltr,
+        )..layout();
+    final name = line(label, math.min(13.5, w * 0.28), FontWeight.w700);
+    final fare = price == null
+        ? null
+        : line(price, math.min(11, w * 0.23), FontWeight.w600);
+    // A fare too long for the seat is left to the summary, never cut short.
+    final fits = fare != null && fare.width <= cushionRect.width - 2;
+    final top = centre.dy - (name.height + (fits ? fare.height : 0)) / 2;
+    name.paint(canvas, Offset(centre.dx - name.width / 2, top));
+    if (fits) {
+      fare.paint(canvas, Offset(centre.dx - fare.width / 2, top + name.height));
+    }
+    name.dispose();
+    fare?.dispose();
   }
 }
 
@@ -717,9 +732,6 @@ class SeatCanvasPainter extends CustomPainter {
       }
       if (!slot.isSeat) continue;
       final selected = selectedSeats.contains(slot.seatId);
-      if (cabinLighting != null && selected) {
-        _drawSelectionBloom(canvas, r.visualRect);
-      }
       final look = selected
           ? SeatLook.mine
           : switch (slot.status) {
@@ -734,6 +746,7 @@ class SeatCanvasPainter extends CustomPainter {
         p,
         look,
         label: slot.seatLabel ?? slot.seatId,
+        price: slot.fare > 0 ? seatFareLabel(slot.fare) : null,
         vip: slot.tier != SeatTier.standard,
         fontFamily: fontFamily,
       );

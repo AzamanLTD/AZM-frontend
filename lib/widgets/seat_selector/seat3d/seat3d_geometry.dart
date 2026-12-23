@@ -45,8 +45,81 @@ class Seat3dSeat {
   bool get isCrew => slot.type == SlotType.crew;
 }
 
+/// Whether the driver sits beside the front passengers.
+///
+/// The adapter puts the driver (and the mate) in a row of their own ahead of
+/// the seat rows. In a car or a people carrier the front passenger sits beside
+/// the driver, not a row behind: when row 1 has no seat in the cab row's
+/// columns, the cab shares row 1's place.
+bool _sharesCab(List<List<GridSlot>> grid) {
+  if (grid.length < 2) return false;
+  final crewCols = {
+    for (final s in grid.first)
+      if (s.isCrew) s.col,
+  };
+  return crewCols.isNotEmpty &&
+      grid[1].every((s) => !crewCols.contains(s.col) || !s.isSeat);
+}
+
+/// The columns of [deck] that are walkway in every row.
+Set<int> _walkways(Deck deck) => {
+  for (var c = 0; c < deck.colCount; c++)
+    if (deck.grid.every((r) => c >= r.length || r[c].type == SlotType.aisle)) c,
+};
+
+// A drawn cabin, in metres. Its proportions keep every seat of a five-seat row
+// at 48 dp on a 320 dp phone.
+const double _cabinColumn = 0.66;
+const double _cabinRow = 0.75;
+const double _cabinWall = 0.08;
+const double _cabinNose = 0.75;
+const double _cabinTail = 0.45;
+const double _cabinMinWidth = 1.6;
+
+/// How much of a seat's width a walkway gives up in a drawn cabin.
+const double _walkwayTrim = 0.4;
+
+/// The cabin drawn for a vehicle with no rendered body: just long and wide
+/// enough for the rows and columns the trip sent. It claims no make, no doors
+/// and no 3D shape.
+Seat3dBody drawnCabinFor(VehicleLayout layout) {
+  final deck = layout.decks.isEmpty ? null : layout.decks.first;
+  final rows = deck == null
+      ? 1
+      : math.max(1, deck.rowCount - (_sharesCab(deck.grid) ? 1 : 0));
+  final columns = deck == null
+      ? 1.0
+      : math.max(1.0, deck.colCount - _walkwayTrim * _walkways(deck).length);
+  final inner = columns * _cabinColumn;
+  final width = math.max(inner + 2 * _cabinWall, _cabinMinWidth);
+  final length = rows * _cabinRow + _cabinNose + _cabinTail;
+  return Seat3dBody(
+    key: 'drawn_cabin',
+    drawn: true,
+    frames: 1,
+    frameWidth: 4,
+    frameHeight: 3,
+    elevationDeg: 90,
+    worldAcrossWidth: length,
+    centreHeight: 0,
+    cabinXMin: -length / 2 + _cabinTail,
+    cabinXMax: length / 2 - _cabinNose,
+    cabinYMin: -width / 2,
+    cabinYMax: width / 2,
+    floorZ: 0.4,
+    sidePad: (width - inner) / 2,
+    lengthM: length,
+    widthM: width,
+    noseLen: 0.5,
+    noseNarrow: 0.92,
+    tailLen: 0.2,
+    tailNarrow: 0.97,
+  );
+}
+
 /// Places every seat, the driver and the mate of the first deck. Seats keep
-/// the grid's order; empty and walkway cells keep their width.
+/// the grid's order; empty cells keep their width, and so does the walkway
+/// except in a drawn cabin, where it is narrower than a seat.
 List<Seat3dSeat> placeSeats(VehicleLayout layout, Seat3dBody body) {
   if (layout.decks.isEmpty) return const [];
   final grid = layout.decks.first.grid;
@@ -54,30 +127,19 @@ List<Seat3dSeat> placeSeats(VehicleLayout layout, Seat3dBody body) {
   final cols = layout.decks.first.colCount;
   if (rows == 0 || cols == 0) return const [];
 
-  // The adapter puts the driver (and the mate) in a row of their own ahead of
-  // the seat rows. In a car or a people carrier the front passenger sits
-  // beside the driver, not a row behind: when row 1 has no seat in the cab
-  // row's columns, the cab shares row 1's place.
-  var sharedCab = false;
-  if (rows > 1) {
-    final cab = grid.first;
-    final crewCols = {
-      for (final s in cab)
-        if (s.isCrew) s.col,
-    };
-    sharedCab =
-        crewCols.isNotEmpty &&
-        grid[1].every((s) => !crewCols.contains(s.col) || !s.isSeat);
-  }
+  final sharedCab = _sharesCab(grid);
   final slots = sharedCab ? rows - 1 : rows;
   int place(int r) => sharedCab && r > 0 ? r - 1 : r;
+  final trimmed = body.drawn ? _walkways(layout.decks.first) : const <int>{};
+  double across(int col) =>
+      col + 0.5 - _walkwayTrim * trimmed.where((c) => c < col).length;
 
   final xFront = body.cabinXMax - body.frontPad;
   final xRear = body.cabinXMin + body.rearPad;
   final yLeft = body.cabinYMax - body.sidePad;
   final yRight = body.cabinYMin + body.sidePad;
   final dx = (xFront - xRear) / slots;
-  final dy = (yLeft - yRight) / cols;
+  final dy = (yLeft - yRight) / (cols - _walkwayTrim * trimmed.length);
   final sx = math.min(dx * 0.84, 0.66);
   final sy = math.min(dy * 0.84, 0.6);
 
@@ -90,7 +152,7 @@ List<Seat3dSeat> placeSeats(VehicleLayout layout, Seat3dBody body) {
         Seat3dSeat(
           slot: slot,
           x: xFront - (place(r) + 0.5) * dx,
-          y: yLeft - (slot.col + 0.5) * dy,
+          y: yLeft - across(slot.col) * dy,
           sizeX: sx,
           sizeY: sy,
         ),
