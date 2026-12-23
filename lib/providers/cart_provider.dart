@@ -2,7 +2,6 @@
 // CART PROVIDER — Phase 12 (Marketplace Cart)
 // =============================================================================
 
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/marketplace/store_price.dart'
     show cediPesewas, pesewasToGhsString;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/utils/az_money.dart';
 
 @immutable
@@ -266,30 +266,44 @@ class CartState {
 }
 
 class CartNotifier extends StateNotifier<CartState> {
-  static const _storageKey = 'azaman_cart_v1';
-  StreamSubscription<String?>? _sub;
+  // The legacy shared basket has no owner, so it cannot be safely assigned
+  // to the first member who signs in on this device.
+  final String? _storageKey;
+  bool _edited = false;
 
-  CartNotifier() : super(CartState.empty) {
+  CartNotifier({String? ownerId})
+    : _storageKey = ownerId == null || ownerId.isEmpty
+          ? null
+          : 'azaman_cart_v2:$ownerId',
+      super(CartState.empty) {
     _loadFromStorage();
   }
 
   Future<void> _loadFromStorage() async {
+    final key = _storageKey;
+    if (key == null) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_storageKey);
-      if (raw != null)
+      if (!mounted || _edited) return;
+      final raw = prefs.getString(key);
+      if (raw != null) {
         state = CartState.fromPersistJson(
           jsonDecode(raw) as Map<String, dynamic>,
         );
+      }
     } catch (e) {
       debugPrint('[Cart] Failed to load from storage: $e');
     }
   }
 
   Future<void> _persist() async {
+    _edited = true;
+    final key = _storageKey;
+    if (key == null) return;
     try {
+      final snapshot = jsonEncode(state.toPersistJson());
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_storageKey, jsonEncode(state.toPersistJson()));
+      await prefs.setString(key, snapshot);
     } catch (e) {
       debugPrint('[Cart] Failed to persist: $e');
     }
@@ -517,14 +531,10 @@ class CartNotifier extends StateNotifier<CartState> {
     if (state.isCheckingOut) state = state.copyWith(isCheckingOut: false);
     return false;
   }
-
-  @override
-  void dispose() {
-    _sub?.cancel();
-    super.dispose();
-  }
 }
 
 final cartProvider = StateNotifierProvider<CartNotifier, CartState>(
-  (ref) => CartNotifier(),
+  (ref) => CartNotifier(
+    ownerId: ref.watch(authProvider.select((auth) => auth.user?.id)),
+  ),
 );

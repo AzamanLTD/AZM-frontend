@@ -340,7 +340,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       // The order exists now (paid or not): the cart's job is done. An
       // unpaid order is paid from My orders.
       if (!notifier.finishCheckout(snapshot, confirmed: true)) {
-        if (mounted) {
+        if (mounted && identical(ref.read(cartProvider.notifier), notifier)) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
@@ -395,7 +395,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         widget.onCheckoutComplete?.call();
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && identical(ref.read(cartProvider.notifier), notifier)) {
         AzamanHaptics.warn();
         // Deep-dive step 2: the failure is classified by its ECONOMIC
         // meaning, not collapsed into one generic "Order failed" — a
