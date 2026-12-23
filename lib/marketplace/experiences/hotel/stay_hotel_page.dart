@@ -6,7 +6,8 @@
 // building to walk floor by floor and door by door, or each place in turn when
 // the manager published that instead (StayRoomExplorer), the
 // room types as large photo cards, how guests rated it, where it is, and a sticky
-// bar that always carries the price and the way to pick dates.
+// bar that always carries the price and the way to pick dates. In a retreat the
+// bar speaks for the stay on show and takes it to booking.
 //
 // A manager who published a storefront design gets that instead at the top
 // (StayStorefront: by floor, independent stays or a retreat); the photos and
@@ -197,6 +198,10 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
     );
   }
 
+  /// The stay a retreat was moved to, by id; the live list decides whether it
+  /// is still there.
+  String? _leadId;
+
   final _scroll = ScrollController();
   late final Future<List<BusinessReview>> _reviews = widget
       .loadReviews()
@@ -222,6 +227,13 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
         widget.publishedDesign ??
         StorePresentation.fromExperience(experience, 'HOSPITALITY');
     final listed = rooms.valueOrNull ?? const <HotelRoom>[];
+    final offer = watchStayLeadOffer(
+      ref,
+      design: design,
+      bizId: b.bizId,
+      rooms: listed,
+      leadId: _leadId,
+    );
     final size = MediaQuery.sizeOf(context);
     final safeTop = MediaQuery.paddingOf(context).top;
     final galleryHeight = math.min(size.height * 0.5, size.width * 1.08);
@@ -251,10 +263,11 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
           price: rooms.valueOrNull == null
               ? null
               : stayFromPriceLabel(rooms.valueOrNull!),
+          offer: offer,
           loading: rooms.isLoading,
           hasRooms: (rooms.valueOrNull ?? const []).isNotEmpty,
           onTap: () {
-            _carryRoom(null);
+            _carryRoom(offer?.room.id);
             widget.onBook();
           },
         ),
@@ -308,6 +321,8 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                           rooms: listed,
                           colors: colors,
                           initialRoomId: widget.initialRoomId,
+                          initialLeadId: _leadId,
+                          onLead: (r) => setState(() => _leadId = r.id),
                           onContinue: continueWith,
                           onAboutType: _openRoom,
                         ),
@@ -841,7 +856,7 @@ class _HotelMark extends StatelessWidget {
                     b.businessName.isEmpty
                         ? '—'
                         : b.businessName.characters.first.toUpperCase(),
-                    style: AzText.titleL.copyWith(color: Colors.white),
+                    style: AzText.titleL.copyWith(color: _inkOn(colors.accent)),
                   ),
                 ),
               )
@@ -1711,26 +1726,100 @@ class _StreetsPainter extends CustomPainter {
 
 // ── Sticky bar ─────────────────────────────────────────────────────────────
 
+/// Black or white, whichever reads on [ground].
+Color _inkOn(Color ground) =>
+    ground.computeLuminance() > .179 ? Colors.black : Colors.white;
+
 class _StickyBar extends StatelessWidget {
   const _StickyBar({
     required this.colors,
     required this.price,
+    required this.offer,
     required this.loading,
     required this.hasRooms,
     required this.onTap,
   });
 
   final AzamanColors colors;
+
+  /// The property's lowest cedi rate, used while there is no [offer].
   final String? price;
+
+  /// The one stay the button books, when the page shows one at a time.
+  final StayLeadOffer? offer;
   final bool loading;
   final bool hasRooms;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final ink = colors.accent.computeLuminance() > .179
-        ? Colors.black
-        : Colors.white;
+    final ink = _inkOn(colors.accent);
+    final offer = this.offer;
+    final label = offer?.name ?? (price == null ? 'Price unavailable' : 'From');
+    final amount = offer?.amount ?? price;
+    final per = offer == null ? '/ night' : offer.per;
+    final words = loading
+        ? const SkeletonBlock(height: 34, width: 120)
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                key: const Key('stay-bar-label'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AzText.bodyS.copyWith(color: colors.textSecondary),
+              ),
+              if (amount != null)
+                Text.rich(
+                  key: const Key('stay-bar-price'),
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: amount,
+                        style: AzText.titleL.copyWith(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      if (per.isNotEmpty)
+                        TextSpan(
+                          text: ' $per',
+                          style: AzText.body.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+    final button = FilledButton(
+      key: const Key('stay-choose-dates'),
+      onPressed: hasRooms
+          ? () {
+              AzamanHaptics.selection();
+              onTap();
+            }
+          : null,
+      style: FilledButton.styleFrom(
+        backgroundColor: colors.accent,
+        foregroundColor: ink,
+        minimumSize: const Size(48, 52),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(AzRadius.xxl * 1.2),
+        ),
+      ),
+      child: Text(
+        'Choose dates',
+        semanticsLabel: offer == null ? null : 'Choose dates for ${offer.name}',
+        textAlign: TextAlign.center,
+        style: AzText.bodyL.copyWith(color: ink, fontWeight: FontWeight.w800),
+      ),
+    );
+    final largeText = MediaQuery.textScalerOf(context).scale(10) / 10 > 1.35;
     return Material(
       key: const Key('stay-sticky-bar'),
       color: colors.surface,
@@ -1740,76 +1829,29 @@ class _StickyBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(AzRadius.xxl * 1.6),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 10, 10, 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: loading
-                  ? const SkeletonBlock(height: 34, width: 120)
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          price == null ? 'Price unavailable' : 'From',
-                          style: AzText.bodyS.copyWith(
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                        if (price != null)
-                          Text.rich(
-                            TextSpan(
-                              children: [
-                                TextSpan(
-                                  text: price,
-                                  style: AzText.titleL.copyWith(
-                                    color: colors.textPrimary,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                                TextSpan(
-                                  text: ' / night',
-                                  style: AzText.body.copyWith(
-                                    color: colors.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                      ],
+        padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
+        child: LayoutBuilder(
+          builder: (context, box) => largeText && box.maxWidth < 420
+              // Side by side, large words would break in the middle.
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    words,
+                    const SizedBox(height: AzSpace.sm),
+                    button,
+                  ],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: words),
+                    const SizedBox(width: AzSpace.md),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: box.maxWidth * .55),
+                      child: button,
                     ),
-            ),
-            Flexible(
-              child: FilledButton(
-                key: const Key('stay-choose-dates'),
-                onPressed: hasRooms
-                    ? () {
-                        AzamanHaptics.selection();
-                        onTap();
-                      }
-                    : null,
-                style: FilledButton.styleFrom(
-                  backgroundColor: colors.accent,
-                  foregroundColor: ink,
-                  minimumSize: const Size(48, 52),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  shape: ContinuousRectangleBorder(
-                    borderRadius: BorderRadius.circular(AzRadius.xxl * 1.2),
-                  ),
+                  ],
                 ),
-                child: Text(
-                  'Choose dates',
-                  style: AzText.bodyL.copyWith(
-                    color: ink,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-            ),
-          ],
         ),
       ),
     );

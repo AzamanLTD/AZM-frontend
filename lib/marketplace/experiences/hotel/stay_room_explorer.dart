@@ -377,33 +377,32 @@ mixin _StayPlanning<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   }
 
   /// Watches the choice and its quote. Call from build only.
-  _StayPlan _plan(List<HotelRoom> rooms) {
-    final decision = ref.watch(stayDecisionProvider(_planBizId));
-    final maxGuests = stayMaxGuests(rooms);
-    final guests = decision.guests.clamp(1, maxGuests);
-    final key = decision.datesChosen
-        ? stayQuoteKey(
-            _planBizId,
-            decision.checkIn!,
-            decision.checkOut!,
-            guests,
-          )
-        : null;
-    final quote = key == null ? null : ref.watch(stayQuoteProvider(key));
-    return _StayPlan(
-      decision: decision,
-      guests: guests,
-      maxGuests: maxGuests,
-      quote: quote,
-      status: {
-        for (final r in rooms)
-          r.id: stayRoomStatus(r, guests: guests, quote: quote),
-      },
-      retry: () {
-        if (key != null) ref.invalidate(stayQuoteProvider(key));
-      },
-    );
-  }
+  _StayPlan _plan(List<HotelRoom> rooms) =>
+      _watchStayPlan(ref, _planBizId, rooms);
+}
+
+/// The guest's choice at [bizId] and the server's quote for it, watched.
+_StayPlan _watchStayPlan(WidgetRef ref, String bizId, List<HotelRoom> rooms) {
+  final decision = ref.watch(stayDecisionProvider(bizId));
+  final maxGuests = stayMaxGuests(rooms);
+  final guests = decision.guests.clamp(1, maxGuests);
+  final key = decision.datesChosen
+      ? stayQuoteKey(bizId, decision.checkIn!, decision.checkOut!, guests)
+      : null;
+  final quote = key == null ? null : ref.watch(stayQuoteProvider(key));
+  return _StayPlan(
+    decision: decision,
+    guests: guests,
+    maxGuests: maxGuests,
+    quote: quote,
+    status: {
+      for (final r in rooms)
+        r.id: stayRoomStatus(r, guests: guests, quote: quote),
+    },
+    retry: () {
+      if (key != null) ref.invalidate(stayQuoteProvider(key));
+    },
+  );
 }
 
 // ── Colours of the building ────────────────────────────────────────────────

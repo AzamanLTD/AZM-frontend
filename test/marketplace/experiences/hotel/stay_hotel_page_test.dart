@@ -187,6 +187,13 @@ void main() {
     tester,
   ) async {
     await pump(tester, rooms: [_room('1', 'Standard', ghs: '450.00')]);
+    // Bring the host card into the viewport before checking its copy.
+    await tester.scrollUntilVisible(
+      find.textContaining('Hosted by The Gallery'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.textContaining('1970'), findsNothing);
     expect(find.textContaining('Hosted by The Gallery'), findsOneWidget);
   });

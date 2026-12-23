@@ -157,6 +157,57 @@ Widget _nameAndPrice(Widget name, Widget price) => SizedBox(
   ),
 );
 
+/// Where the stay a retreat shows sits in [ordered]: the one the guest moved
+/// to, or the first when that one is no longer listed.
+int _leadAt(List<HotelRoom> ordered, String? leadId) =>
+    math.max(0, ordered.indexWhere((r) => r.id == leadId));
+
+/// The stay a retreat has on show, with its price in the same words.
+typedef StayLeadOffer = ({
+  HotelRoom room,
+  String name,
+  String amount,
+  String per,
+});
+
+/// What the booking bar offers under [design]: the stay on show in a retreat.
+/// Null when the bar speaks for the whole property: in every other design, and
+/// while the stay on show is not open for booking. Call from build only.
+StayLeadOffer? watchStayLeadOffer(
+  WidgetRef ref, {
+  required StorePresentation? design,
+  required String bizId,
+  required List<HotelRoom> rooms,
+  required String? leadId,
+}) {
+  if (design == null || design.template != 'retreat' || rooms.isEmpty) {
+    return null;
+  }
+  final ordered = design.ordered(rooms, (r) => r.id);
+  final room = ordered[_leadAt(ordered, leadId)];
+  if (!room.isBookable) return null;
+  final plan = _watchStayPlan(ref, bizId, rooms);
+  final light = plan.status[room.id]!.light;
+  final (amount, basis) = stayPriceWords(
+    room,
+    light: light,
+    quote: plan.quoteOf(room),
+    nights: plan.nights,
+    layout: StayLayout.gallery,
+  );
+  return (
+    room: room,
+    name: stayRoomName(room, StayLayout.gallery),
+    amount: amount,
+    // The weekend rate stays with the stay itself; the bar is short.
+    per: light == StayRoomLight.free
+        ? basis
+        : room.nightly?.isCedi == true
+        ? 'a night'
+        : '',
+  );
+}
+
 // ── The storefront ─────────────────────────────────────────────────────────
 
 class StayStorefront extends ConsumerStatefulWidget {
@@ -169,6 +220,8 @@ class StayStorefront extends ConsumerStatefulWidget {
     required this.onContinue,
     required this.onAboutType,
     this.initialRoomId,
+    this.initialLeadId,
+    this.onLead,
   });
 
   final StorePresentation presentation;
@@ -185,6 +238,12 @@ class StayStorefront extends ConsumerStatefulWidget {
   /// A shared room, opened once when the page appears.
   final String? initialRoomId;
 
+  /// The stay a retreat starts on, when the page already knows it.
+  final String? initialLeadId;
+
+  /// Told when the guest moves a retreat to another stay.
+  final ValueChanged<HotelRoom>? onLead;
+
   @override
   ConsumerState<StayStorefront> createState() => _StayStorefrontState();
 }
@@ -194,7 +253,7 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
   /// The floor and the stay on show are kept by identity, so a refreshed
   /// inventory never moves the guest.
   String? _floor;
-  String? _leadId;
+  late String? _leadId = widget.initialLeadId;
 
   /// The highest floor in view, once the guest has used the lift.
   int? _top;
@@ -491,8 +550,7 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
     List<HotelRoom> rooms,
   ) {
     final colors = look.colors;
-    final found = rooms.indexWhere((r) => r.id == _leadId);
-    final at = found < 0 ? 0 : found;
+    final at = _leadAt(rooms, _leadId);
     final room = rooms[at];
     final many = rooms.length > 1;
     final name = stayRoomName(room, look.layout);
@@ -504,7 +562,9 @@ class _StayStorefrontState extends ConsumerState<StayStorefront>
     ].take(4).join(' · ');
     void go(int by) {
       AzamanHaptics.selection();
-      setState(() => _leadId = rooms[(at + by) % rooms.length].id);
+      final next = rooms[(at + by) % rooms.length];
+      setState(() => _leadId = next.id);
+      widget.onLead?.call(next);
     }
 
     final step = OutlinedButton.styleFrom(
