@@ -14,6 +14,7 @@
 
 import 'package:azaman/data/demo_seed_marketplace.dart';
 import 'package:azaman/demo/demo_pricing.dart';
+import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/marketplace/share/marketplace_share.dart';
 import 'package:azaman/models/business_models.dart';
 
@@ -1158,6 +1159,23 @@ class DemoSeedData {
   static Map<String, dynamic> notifications() => {
     'success': true,
     'notifications': [
+      ...DemoState.instance.extraNotifications,
+      {
+        'id': 'n-expired-seed',
+        'category': 'STOREFRONT',
+        'title': 'Order cancelled',
+        'body':
+            'Your order AZM-3999 from Chef Abby\'s was cancelled because it was not paid in time.',
+        'isRead': false,
+        'actionPayload': {
+          'type': 'ORDER_EXPIRED',
+          'orderId': 'ord-demo-x1',
+          'orderRef': 'AZM-3999',
+          'reason': 'UNPAID_TIMEOUT',
+          'route': '/my-orders',
+        },
+        'createdAt': _hoursAgo(1),
+      },
       {
         'id': 'n-1',
         'category': 'MESSAGE',

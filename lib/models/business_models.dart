@@ -1732,6 +1732,12 @@ class BusinessOrder {
   final DateTime? cancelledAt;
   final DateTime createdAt;
 
+  /// Pay-by time from the server; null when it did not say (no countdown).
+  final DateTime? expiresAt;
+
+  /// 'UNPAID_TIMEOUT' or 'NOT_ACCEPTED_TIMEOUT' on an auto-cancelled order.
+  final String? cancelReason;
+
   const BusinessOrder({
     required this.id,
     required this.businessProfileId,
@@ -1752,6 +1758,8 @@ class BusinessOrder {
     this.deliveredAt,
     this.completedAt,
     this.cancelledAt,
+    this.expiresAt,
+    this.cancelReason,
   }) : _jsonAmount = null,
        _fromJson = false;
 
@@ -1776,6 +1784,8 @@ class BusinessOrder {
     this.deliveredAt,
     this.completedAt,
     this.cancelledAt,
+    this.expiresAt,
+    this.cancelReason,
   }) : _jsonAmount = jsonAmount,
        _fromJson = true;
 
@@ -1801,6 +1811,8 @@ class BusinessOrder {
       completedAt: _toDate(json['completedAt']),
       cancelledAt: _toDate(json['cancelledAt']),
       createdAt: _toDateOr0(json['createdAt']),
+      expiresAt: _toDate(json['expiresAt']),
+      cancelReason: json['cancelReason']?.toString().trim().toUpperCase(),
     );
   }
 }

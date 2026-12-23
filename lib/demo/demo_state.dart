@@ -11,6 +11,7 @@
 // =============================================================================
 
 import 'package:flutter/foundation.dart';
+import 'package:azaman/utils/order_expiry.dart';
 
 /// The network conditions the demo server pretends to be in.
 enum DemoNetwork {
@@ -123,6 +124,22 @@ class DemoState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Notifications the demo adds as things happen (an order that ran out of
+  /// time). The notifications answer lists them above the fixed ones.
+  final List<Map<String, dynamic>> extraNotifications = [];
+
+  /// Demo clock fast-forward for expiry countdowns (Developer options). Moves
+  /// the "now" used by [orderExpiryNow], so an unpaid order can be seen
+  /// running out and being cancelled without waiting. Zero by default.
+  Duration _clockSkew = Duration.zero;
+  Duration get clockSkew => _clockSkew;
+  set clockSkew(Duration value) {
+    if (_clockSkew == value) return;
+    _clockSkew = value;
+    orderExpiryClockSkew = value;
+    notifyListeners();
+  }
+
   /// The demo member's unlock PIN, or null when the demo starts as a brand-new
   /// member with no PIN yet (Developer options). Creating one in the unlock
   /// sheet fills it for the rest of the session. In memory only.
@@ -182,6 +199,9 @@ class DemoState extends ChangeNotifier {
     teamThreads.clear();
     _workMode = false;
     _workStaffRole = false;
+    _clockSkew = Duration.zero;
+    orderExpiryClockSkew = Duration.zero;
+    extraNotifications.clear();
     _unlockPin = kDemoUnlockPin;
     _changeCount = 0;
     earlyAccessJoined.clear();

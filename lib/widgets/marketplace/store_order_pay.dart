@@ -12,6 +12,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/utils/order_expiry.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/labs/lab_flags.dart';
@@ -126,7 +127,11 @@ class StoreOrderPayment {
     }
     if ('${escrow['status'] ?? ''}'.toUpperCase() != 'DRAFT') return null;
     final expires = DateTime.tryParse('${escrow['expiresAt'] ?? ''}');
-    if (expires != null && expires.isBefore(DateTime.now())) return null;
+    if (expires != null && expires.isBefore(orderExpiryNow())) return null;
+    final orderExpires = readExpiresAt(order);
+    if (orderExpires != null && orderExpires.isBefore(orderExpiryNow())) {
+      return null;
+    }
     final id = escrow['id']?.toString();
     if (id == null || id.isEmpty) return null;
     final business = order['businessProfile'];

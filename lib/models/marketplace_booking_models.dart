@@ -880,6 +880,11 @@ class TransitBookingSummary {
   final String? licensePlate;
   final String? driverName;
 
+  /// Pay-by time and, once auto-cancelled, why (server: UNPAID_TIMEOUT).
+  /// Null when the server sent none: no countdown.
+  final DateTime? expiresAt;
+  final String? cancelReason;
+
   /// 'GHS' on a seat booked at a cedi fare; null on a booking from before
   /// cedi fares. The cedi fare and fee are exactly as the server stored them
   /// ("120.00"); null when the server has none yet (a fee exists only once
@@ -908,6 +913,8 @@ class TransitBookingSummary {
     this.vehicleModel,
     this.licensePlate,
     this.driverName,
+    this.expiresAt,
+    this.cancelReason,
     this.currency,
     this.amountGhs,
     this.feeGhs,
@@ -952,6 +959,10 @@ class TransitBookingSummary {
     }
 
     return TransitBookingSummary(
+      expiresAt: json['expiresAt'] == null
+          ? null
+          : DateTime.tryParse('${json['expiresAt']}')?.toLocal(),
+      cancelReason: text(json['cancelReason'])?.toUpperCase(),
       id: json['id']?.toString() ?? '',
       bookingRef: json['bookingRef']?.toString() ?? '',
       status: json['status']?.toString() ?? 'PENDING',
@@ -1186,6 +1197,10 @@ class ReservationSummary {
   final String? roomId;
   final String? roomNumber;
   final String? roomType;
+
+  /// Pay-by time and, once auto-released, why. Null: no countdown.
+  final DateTime? expiresAt;
+  final String? cancelReason;
   final int? roomFloor;
 
   const ReservationSummary({
@@ -1217,6 +1232,8 @@ class ReservationSummary {
     this.roomNumber,
     this.roomType,
     this.roomFloor,
+    this.expiresAt,
+    this.cancelReason,
   });
 
   bool get isCedi => currency?.toUpperCase() == 'GHS';
@@ -1422,6 +1439,10 @@ class ReservationSummary {
     int termInt(String k) =>
         stayTerms is Map ? (int.tryParse('${stayTerms[k] ?? 0}') ?? 0) : 0;
     return ReservationSummary(
+      expiresAt: d(json['expiresAt'])?.toLocal(),
+      cancelReason: json['cancelReason'] == null
+          ? null
+          : '${json['cancelReason']}'.trim().toUpperCase(),
       lateCancelHours: termInt('lateCancelHours'),
       lateCancelBps: termInt('lateCancelBps'),
       noShowBps: termInt('noShowBps'),

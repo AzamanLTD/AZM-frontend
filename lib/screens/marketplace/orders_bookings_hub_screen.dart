@@ -21,6 +21,8 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/expiry_countdown.dart';
+import 'package:azaman/utils/order_expiry.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -897,6 +899,23 @@ class _ReservationCard extends ConsumerWidget {
               fontFeatures: AzText.tabular,
             ),
           ),
+          if (r.status.toUpperCase() == 'PENDING' && r.expiresAt != null) ...[
+            const SizedBox(height: 4),
+            ExpiryCountdown(
+              expiresAt: r.expiresAt,
+              label: 'Held for you for',
+              style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+            ),
+          ],
+          if (r.status.toUpperCase().startsWith('CANCELLED') &&
+              cancelReasonText(r.cancelReason, booking: true) != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              cancelReasonText(r.cancelReason, booking: true)!,
+              key: ValueKey('reservation-cancel-reason-${r.id}'),
+              style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
+            ),
+          ],
           if (_money != null) ...[
             const SizedBox(height: 4),
             Text(
