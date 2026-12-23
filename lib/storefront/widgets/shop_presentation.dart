@@ -999,10 +999,11 @@ class _Lookbook extends StatelessWidget {
     );
     // A price on the photo needs the photo clear of words, so they move to a
     // band of the shop's colour below it. Without a photo the band is all.
-    if (styled &&
-        (s.hidesPhotos ||
-            s.styling?.photo == 'whole' ||
-            at == _PriceAt.photo)) {
+    if (!_hasPhoto(lead) ||
+        styled &&
+            (s.hidesPhotos ||
+                s.styling?.photo == 'whole' ||
+                at == _PriceAt.photo)) {
       return _Item(
         s,
         lead,
@@ -1012,7 +1013,7 @@ class _Lookbook extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!s.hidesPhotos)
+            if (!s.hidesPhotos && _hasPhoto(lead))
               SizedBox(
                 height: height,
                 child: s.framed(
@@ -1426,7 +1427,7 @@ class _DropState extends State<_Drop> {
               ),
               SizedBox(height: s.gap),
               // On a tablet the picture is held to the height of a screen.
-              if (!s.hidesPhotos) ...[
+              if (!s.hidesPhotos && _hasPhoto(lead)) ...[
                 Center(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: 620 * s.ratio),
@@ -1846,7 +1847,8 @@ class _SpotlightState extends State<_Spotlight> {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: 560 * s.ratio),
           child: AspectRatio(
-            aspectRatio: s.ratio,
+            // Keep a swipe target without giving a placeholder the whole stage.
+            aspectRatio: _hasPhoto(p) ? s.ratio : 3.0,
             child: AnimatedSwitcher(
               // A running switcher retains its old reverse duration. Replace it
               // when motion is disabled so no previous product remains.

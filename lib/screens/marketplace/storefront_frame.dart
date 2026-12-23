@@ -468,7 +468,11 @@ class _Header extends ConsumerWidget {
         ? ContinuousRectangleBorder(borderRadius: BorderRadius.circular(24))
         : const CircleBorder();
     final logoUrl = business.logoUrl;
-    final surface = business.storefrontNeutral ?? colors.accentSurface;
+    // The accent wash is translucent. Contrast depends on the card behind it.
+    final surface = Color.alphaBlend(
+      business.storefrontNeutral ?? colors.accentSurface,
+      colors.card,
+    );
     final ink =
         business.readableAccentOn(surface) ??
         (surface.computeLuminance() > .179 ? Colors.black : Colors.white);

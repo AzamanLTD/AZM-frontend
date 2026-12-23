@@ -226,7 +226,7 @@ class _EatPresentationState extends State<EatPresentation> {
       children: [
         if (!apart)
           _cover(kit, dish)
-        else if (!kit.photoless)
+        else if (!kit.photoless && _hasPicture(dish))
           _platePhoto(kit, dish, photoWidth),
         Padding(
           padding: EdgeInsets.fromLTRB(kit.gap, kit.gap, kit.gap, 0),
@@ -397,56 +397,80 @@ class _EatPresentationState extends State<EatPresentation> {
     );
   }
 
+  bool _hasPicture(BusinessProduct dish) =>
+      (eatPhotoOf(dish).url?.trim() ?? '').isNotEmpty;
+
   /// The dish's photo with the page's heading on it. The words set the least
   /// height, so large text makes the cover taller instead of spilling.
   Widget _cover(_Kit kit, BusinessProduct dish) => kit.tap(
     key: ValueKey('eat-cover-${dish.id}'),
     onTap: () => widget.onOpen(dish),
     radius: 0,
-    child: Stack(
-      children: [
-        Positioned.fill(
-          child: _Photo(dish: dish, kit: kit),
-        ),
-        Container(
-          width: double.infinity,
-          constraints: BoxConstraints(
-            minHeight: math.min(kit.width / kit.ratio, 560),
-          ),
-          alignment: Alignment.bottomLeft,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(17, 72, 17, 17),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: [0, 0.35, 1],
-                colors: [
-                  Color(0x00000000),
-                  Color(0xA6000000),
-                  Color(0xE0000000),
+    child: !_hasPicture(dish)
+        ? ColoredBox(
+            color: kit.look.tone,
+            child: Padding(
+              padding: EdgeInsets.all(kit.gap),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  kit.tag(widget.storeName, color: kit.look.onTone),
+                  const SizedBox(height: 4),
+                  kit.heading(
+                    _heading('Kitchen picks'),
+                    size: 34,
+                    serif: true,
+                    color: kit.look.onTone,
+                  ),
+                  ...kit.standing(dish, quiet: kit.look.onTone),
                 ],
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                kit.tag(widget.storeName, color: Colors.white),
-                const SizedBox(height: 4),
-                kit.heading(
-                  _heading('Kitchen picks'),
-                  size: 34,
-                  serif: true,
-                  color: Colors.white,
+          )
+        : Stack(
+            children: [
+              Positioned.fill(
+                child: _Photo(dish: dish, kit: kit),
+              ),
+              Container(
+                width: double.infinity,
+                constraints: BoxConstraints(
+                  minHeight: math.min(kit.width / kit.ratio, 560),
                 ),
-                ...kit.standing(dish, quiet: Colors.white),
-              ],
-            ),
+                alignment: Alignment.bottomLeft,
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(17, 72, 17, 17),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0, 0.35, 1],
+                      colors: [
+                        Color(0x00000000),
+                        Color(0xA6000000),
+                        Color(0xE0000000),
+                      ],
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      kit.tag(widget.storeName, color: Colors.white),
+                      const SizedBox(height: 4),
+                      kit.heading(
+                        _heading('Kitchen picks'),
+                        size: 34,
+                        serif: true,
+                        color: Colors.white,
+                      ),
+                      ...kit.standing(dish, quiet: Colors.white),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
-        ),
-      ],
-    ),
   );
 
   /// The dish's photo on its own, with nothing over it but a price tag.
