@@ -7,6 +7,8 @@
 //   4. A short balance keeps the order and offers Add money.
 //   5. My orders: Pay a saved order; "Got it" behind the second factor;
 //      "Report a problem" with a reason.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -64,6 +66,7 @@ class _FakeStorefront extends StorefrontService {
     this.orders = const [],
     this.cediOff = false,
   });
+  Completer<void>? checkoutGate;
   final bool escrowRefused;
   // The admin has not switched cedi payment on.
   final bool cediOff;
@@ -90,6 +93,7 @@ class _FakeStorefront extends StorefrontService {
     String? addressId,
   }) async {
     modes.add(paymentMode);
+    await checkoutGate?.future;
     currencies.add(currency);
     if (currency == 'GHS' && cediOff) {
       throw ApiException(
@@ -433,6 +437,63 @@ void main() {
         expect(find.textContaining('Your order is unpaid'), findsOneWidget);
       },
     );
+
+    for (final replace in [true, false]) {
+      testWidgets(
+        replace
+            ? 'an old checkout cannot clear a replacement basket'
+            : 'a confirmed order clears its basket after leaving checkout',
+        (tester) async {
+          final gate = Completer<void>();
+          final svc = await pumpCart(
+            tester,
+            _FakeStorefront()..checkoutGate = gate,
+            external: true,
+            unitPriceGhs: '75.50',
+          );
+          final context = tester.element(find.byType(CartScreen));
+          final container = ProviderScope.containerOf(context, listen: false);
+          final notifier = container.read(cartProvider.notifier);
+          await checkout(tester);
+          await tester.tap(find.byKey(const ValueKey('cart-send-direct')));
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(svc.modes, ['DIRECT']);
+          if (replace) {
+            notifier.clearCart();
+            notifier.addItem(
+              businessProfileId: 'bp-2',
+              businessName: 'Other shop',
+              productId: 'p-2',
+              name: 'Tea',
+              unitPriceGhs: '15.00',
+            );
+          } else {
+            Navigator.of(context).pushReplacement(
+              MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+            );
+            await tester.pumpAndSettle();
+            expect(context.mounted, isFalse);
+          }
+          gate.complete();
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final current = container.read(cartProvider);
+          expect(current.isCheckingOut, isFalse);
+          if (replace) {
+            expect(current.businessProfileId, 'bp-2');
+            expect(current.items.single.productId, 'p-2');
+          } else {
+            expect(current.isEmpty, isTrue);
+            expect(
+              find.text('Order saved. Check My orders for payment and status.'),
+              findsOneWidget,
+            );
+          }
+          expect(svc.funded, isEmpty);
+        },
+      );
+    }
 
     testWidgets('external checkout refuses a cart missing a cedi price', (
       tester,

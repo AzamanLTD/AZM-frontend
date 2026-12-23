@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/cart_provider.dart';
 
 class SavedBasket {
@@ -41,38 +42,57 @@ class SavedBasket {
 }
 
 class SavedBasketsNotifier extends StateNotifier<List<SavedBasket>> {
-  SavedBasketsNotifier() : super(const []) {
-    _load();
+  SavedBasketsNotifier({String? ownerId})
+    : _key = ownerId == null || ownerId.isEmpty
+          ? null
+          : 'azaman_saved_baskets_v2:$ownerId',
+      super(const []) {
+    _loaded = _load();
   }
 
-  static const storageKey = 'azaman_saved_baskets_v1';
+  final String? _key;
+  late final Future<void> _loaded;
+  List<SavedBasket>? _pending;
+  final _changedStores = <String>{};
 
   /// A device keeps the latest few; older ones drop off.
   static const maxBaskets = 12;
 
   Future<void> _load() async {
+    final key = _key;
+    if (key == null) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(storageKey);
+      if (!mounted && _pending == null) return;
+      final raw = prefs.getString(key);
       if (raw == null) return;
       final list = jsonDecode(raw);
       if (list is! List) return;
-      state = [
+      // A quick save may beat the initial disk read. Keep those edits in
+      // front while retaining baskets from stores the member did not edit.
+      final merged = [
+        ...?_pending,
         for (final entry in list)
-          if (SavedBasket.fromJson(entry) case final basket?) basket,
-      ];
+          if (SavedBasket.fromJson(entry) case final basket?)
+            if (!_changedStores.contains(basket.businessProfileId)) basket,
+      ].take(maxBaskets).toList(growable: false);
+      if (_pending != null) _pending = merged;
+      if (mounted) state = merged;
     } catch (e) {
       debugPrint('[SavedBaskets] Failed to load: $e');
     }
   }
 
-  Future<void> _persist() async {
+  Future<void> _persist(String store) async {
+    final key = _key;
+    if (key == null) return;
     try {
+      _changedStores.add(store);
+      _pending = state;
+      await _loaded;
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        storageKey,
-        jsonEncode([for (final b in state) b.toJson()]),
-      );
+      final snapshot = jsonEncode([for (final b in _pending!) b.toJson()]);
+      await prefs.setString(key, snapshot);
     } catch (e) {
       debugPrint('[SavedBaskets] Failed to persist: $e');
     }
@@ -87,7 +107,12 @@ class SavedBasketsNotifier extends StateNotifier<List<SavedBasket>> {
 
   /// Keeps [cart] for later. Returns false when there is nothing to keep.
   bool save(CartState cart, {DateTime? now}) {
-    if (cart.isEmpty || cart.businessProfileId == null) return false;
+    if (!mounted ||
+        cart.isCheckingOut ||
+        cart.isEmpty ||
+        cart.businessProfileId == null) {
+      return false;
+    }
     final basket = SavedBasket(
       cart: CartState(
         businessProfileId: cart.businessProfileId,
@@ -102,19 +127,20 @@ class SavedBasketsNotifier extends StateNotifier<List<SavedBasket>> {
       for (final b in state)
         if (b.businessProfileId != cart.businessProfileId) b,
     ].take(maxBaskets).toList(growable: false);
-    _persist();
+    _persist(basket.businessProfileId);
     return true;
   }
 
   /// Takes the store's saved basket out of the list (to restore it).
   SavedBasket? take(String businessProfileId) {
+    if (!mounted) return null;
     final basket = forBusiness(businessProfileId);
     if (basket == null) return null;
     state = [
       for (final b in state)
         if (b.businessProfileId != businessProfileId) b,
     ];
-    _persist();
+    _persist(businessProfileId);
     return basket;
   }
 
@@ -123,7 +149,9 @@ class SavedBasketsNotifier extends StateNotifier<List<SavedBasket>> {
 
 final savedBasketsProvider =
     StateNotifierProvider<SavedBasketsNotifier, List<SavedBasket>>(
-      (ref) => SavedBasketsNotifier(),
+      (ref) => SavedBasketsNotifier(
+        ownerId: ref.watch(authProvider.select((a) => a.user?.id)),
+      ),
     );
 
 /// Saves the live cart for later and empties it.
@@ -139,6 +167,7 @@ bool saveCartForLater(WidgetRef ref) {
 bool restoreSavedBasket(WidgetRef ref, String businessProfileId) {
   final baskets = ref.read(savedBasketsProvider.notifier);
   final current = ref.read(cartProvider);
+  if (current.isCheckingOut) return false;
   if (current.businessProfileId == businessProfileId && !current.isEmpty) {
     return false;
   }

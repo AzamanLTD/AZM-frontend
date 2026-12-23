@@ -251,9 +251,13 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       return;
     }
 
+    if (_isPlacingOrder) return;
+    final notifier = ref.read(cartProvider.notifier);
+    final messenger = ScaffoldMessenger.of(context);
+    final snapshot = notifier.beginCheckout();
+    if (snapshot == null) return;
     AzamanHaptics.confirm();
     setState(() => _isPlacingOrder = true);
-    ref.read(cartProvider.notifier).setCheckingOut(true);
 
     try {
       final service = ref.read(storefrontServiceProvider);
@@ -303,6 +307,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               cart.subtotalUsdc == null) {
             rethrow;
           }
+          if (!mounted || !notifier.ownsCheckout(snapshot)) rethrow;
           currency = 'USDC';
           return checkoutIn(mode);
         }
@@ -312,13 +317,19 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       var direct = widget.external;
       if (widget.external) {
         if (!await _confirmDirectOrder(cart.businessName) || !mounted) return;
+        if (!notifier.ownsCheckout(snapshot)) return;
         result = await checkoutIn('DIRECT');
       } else {
         try {
           result = await checkout('ESCROW');
         } catch (e) {
           if (!_escrowNotOffered(e)) rethrow;
-          if (!mounted || !await _confirmDirectOrder(cart.businessName)) return;
+          if (!mounted || !notifier.ownsCheckout(snapshot)) return;
+          if (!await _confirmDirectOrder(cart.businessName) ||
+              !mounted ||
+              !notifier.ownsCheckout(snapshot)) {
+            return;
+          }
           direct = true;
           result = await checkout('DIRECT');
         }
@@ -329,7 +340,30 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
       // The order exists now (paid or not): the cart's job is done. An
       // unpaid order is paid from My orders.
-      ref.read(cartProvider.notifier).clearCart();
+      if (!notifier.finishCheckout(snapshot, confirmed: true)) {
+        if (mounted && identical(ref.read(cartProvider.notifier), notifier)) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Order saved. Check My orders before ordering again. Your changed basket was kept.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      if (!mounted) {
+        if (messenger.mounted) {
+          messenger.showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Order saved. Check My orders for payment and status.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
 
       // The service returns the backend's UNWRAPPED data map
       // ({order: {...}, idempotent?}).
@@ -358,7 +392,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         }
       }
 
-      if (mounted) {
+      if (mounted && identical(ref.read(cartProvider.notifier), notifier)) {
         if (outcome == _OrderOutcome.paid) AzamanHaptics.confirm();
         _showOrderConfirmation(
           itemCount,
@@ -373,7 +407,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         widget.onCheckoutComplete?.call();
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && identical(ref.read(cartProvider.notifier), notifier)) {
         AzamanHaptics.warn();
         // Deep-dive step 2: the failure is classified by its ECONOMIC
         // meaning, not collapsed into one generic "Order failed" — a
@@ -395,7 +429,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       }
     } finally {
       if (mounted) setState(() => _isPlacingOrder = false);
-      ref.read(cartProvider.notifier).setCheckingOut(false);
+      notifier.finishCheckout(snapshot);
     }
   }
 
@@ -1106,7 +1140,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           height: 56,
           child: FilledButton.icon(
             key: const ValueKey('cart-checkout'),
-            onPressed: _isPlacingOrder || _displayTotal(cart) == null
+            onPressed:
+                _isPlacingOrder ||
+                    cart.isCheckingOut ||
+                    _displayTotal(cart) == null
                 ? null
                 : () => _placeOrder(forms?['receipt']),
             style: FilledButton.styleFrom(

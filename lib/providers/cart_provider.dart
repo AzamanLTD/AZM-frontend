@@ -2,7 +2,6 @@
 // CART PROVIDER — Phase 12 (Marketplace Cart)
 // =============================================================================
 
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/marketplace/store_price.dart'
     show cediPesewas, pesewasToGhsString;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/utils/az_money.dart';
 
 @immutable
@@ -265,31 +265,62 @@ class CartState {
   static const empty = CartState();
 }
 
-class CartNotifier extends StateNotifier<CartState> {
-  static const _storageKey = 'azaman_cart_v1';
-  StreamSubscription<String?>? _sub;
+// A checkout can outlive the signed-in screen. This handle is private to
+// one member and provider container, and only retains a pending snapshot.
+class _CheckoutSession {
+  CartState? pending;
+  CartNotifier? active;
+}
 
-  CartNotifier() : super(CartState.empty) {
-    _loadFromStorage();
+final _checkoutSession = Provider.family<_CheckoutSession, String>(
+  (ref, id) => _CheckoutSession(),
+);
+
+class CartNotifier extends StateNotifier<CartState> {
+  // The legacy shared basket has no owner, so it cannot be safely assigned
+  // to the first member who signs in on this device.
+  final String? _storageKey;
+  bool _edited = false;
+
+  final _CheckoutSession _session;
+  CartNotifier({String? ownerId}) : this._(ownerId, _CheckoutSession());
+
+  CartNotifier._(String? ownerId, this._session)
+    : _storageKey = ownerId == null || ownerId.isEmpty
+          ? null
+          : 'azaman_cart_v2:$ownerId',
+      super(_session.pending ?? CartState.empty) {
+    _session.active = this;
+    if (_session.pending == null) _loadFromStorage();
   }
 
   Future<void> _loadFromStorage() async {
+    final key = _storageKey;
+    if (key == null) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_storageKey);
-      if (raw != null)
+      if (!mounted || _edited) return;
+      final raw = prefs.getString(key);
+      if (raw != null) {
         state = CartState.fromPersistJson(
           jsonDecode(raw) as Map<String, dynamic>,
         );
+      }
     } catch (e) {
       debugPrint('[Cart] Failed to load from storage: $e');
     }
   }
 
   Future<void> _persist() async {
+    _edited = true;
+    _session.pending = null;
+    if (state.isCheckingOut) state = state.copyWith(isCheckingOut: false);
+    final key = _storageKey;
+    if (key == null) return;
     try {
+      final snapshot = jsonEncode(state.toPersistJson());
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_storageKey, jsonEncode(state.toPersistJson()));
+      await prefs.setString(key, snapshot);
     } catch (e) {
       debugPrint('[Cart] Failed to persist: $e');
     }
@@ -431,7 +462,9 @@ class CartNotifier extends StateNotifier<CartState> {
     required String? businessName,
     required String? experiencePreset,
   }) {
-    if (state.items.any((i) => i.lineKey == item.lineKey)) return false;
+    if (!mounted || state.items.any((i) => i.lineKey == item.lineKey)) {
+      return false;
+    }
     if (state.items.isNotEmpty &&
         state.businessProfileId != businessProfileId) {
       return false;
@@ -492,16 +525,61 @@ class CartNotifier extends StateNotifier<CartState> {
     _persist();
   }
 
-  void setCheckingOut(bool value) =>
-      state = state.copyWith(isCheckingOut: value);
-
   @override
   void dispose() {
-    _sub?.cancel();
+    if (identical(_session.active, this)) _session.active = null;
     super.dispose();
+  }
+
+  /// Only the request that captured this basket can consume it. A replacement
+  /// basket can start its own checkout while the old response is in flight.
+  CartState? beginCheckout() {
+    if (state.isCheckingOut || state.isEmpty) return null;
+    final snapshot = state.copyWith(isCheckingOut: true);
+    _session.pending = snapshot;
+    state = snapshot;
+    return snapshot;
+  }
+
+  bool ownsCheckout(CartState snapshot) =>
+      mounted &&
+      identical(_session.pending, snapshot) &&
+      identical(state, snapshot);
+
+  bool finishCheckout(CartState snapshot, {bool confirmed = false}) {
+    if (!identical(_session.pending, snapshot)) return false;
+    _session.pending = null;
+    final active = _session.active;
+    if (active == null) {
+      if (confirmed) _clearSubmittedBasket(snapshot);
+      return false;
+    }
+    if (!identical(active.state, snapshot)) return false;
+    if (confirmed) {
+      active.clearCart();
+      // Only the original session may open payment or show a receipt.
+      return identical(active, this);
+    }
+    active.state = snapshot.copyWith(isCheckingOut: false);
+    return false;
+  }
+
+  Future<void> _clearSubmittedBasket(CartState snapshot) async {
+    final key = _storageKey;
+    if (key == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getString(key) == jsonEncode(snapshot.toPersistJson())) {
+        await prefs.remove(key);
+      }
+    } catch (e) {
+      debugPrint('[Cart] Failed to retire submitted basket: $e');
+    }
   }
 }
 
-final cartProvider = StateNotifierProvider<CartNotifier, CartState>(
-  (ref) => CartNotifier(),
-);
+final cartProvider = StateNotifierProvider<CartNotifier, CartState>((ref) {
+  final id = ref.watch(authProvider.select((auth) => auth.user?.id));
+  if (id == null || id.isEmpty) return CartNotifier();
+  return CartNotifier._(id, ref.watch(_checkoutSession(id)));
+});
