@@ -11,7 +11,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:socket_io_client/socket_io_client.dart' as IO;
+import 'package:socket_io_client/socket_io_client.dart' as io;
 
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/friend_service.dart';
@@ -37,7 +37,7 @@ class FriendProvider with ChangeNotifier {
   String? searchError;
 
   // ── Socket ────────────────────────────────────────────────────────────────
-  IO.Socket? _socket;
+  io.Socket? _socket;
   bool _socketInitialized = false;
 
   // PR #165 review finding 3 — SCOPED socket lifecycle. The exact
@@ -291,31 +291,35 @@ class FriendProvider with ChangeNotifier {
   // ACTIONS
   // ===========================================================================
 
+  int _searchVersion = 0;
+  bool isSearchingUsers = false;
+
   Future<void> searchUsers(String query) async {
     final token = _token;
-    if (token == null) return;
-
-    if (query.trim().length < 2) {
-      searchResults = [];
-      searchError = null;
-      notifyListeners();
+    if (query.trim().length < 2 || token == null) {
+      clearSearch();
       return;
     }
-
-    isLoading = true;
+    final version = ++_searchVersion;
+    isSearchingUsers = true;
     searchError = null;
+    searchResults = [];
     notifyListeners();
-
     try {
-      searchResults = await _service.searchUsers(query, token);
-    } catch (e) {
-      debugPrint('FriendProvider.searchUsers error: $e');
-      searchResults = [];
-      searchError =
-          'Contact search failed. Check your connection and try again.';
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      if (_isDisposed || version != _searchVersion) return;
+      final results = await _service.searchUsers(query.trim(), token);
+      if (!_isDisposed && version == _searchVersion) searchResults = results;
+    } catch (_) {
+      if (!_isDisposed && version == _searchVersion) {
+        searchError =
+            'Contact search failed. Check your connection and try again.';
+      }
     } finally {
-      isLoading = false;
-      notifyListeners();
+      if (!_isDisposed && version == _searchVersion) {
+        isSearchingUsers = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -390,6 +394,8 @@ class FriendProvider with ChangeNotifier {
 
   /// Clear search results
   void clearSearch() {
+    ++_searchVersion;
+    isSearchingUsers = false;
     searchResults = [];
     searchError = null;
     notifyListeners();

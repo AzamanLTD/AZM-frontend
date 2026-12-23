@@ -15,6 +15,8 @@
 //     motion lands at once
 // =============================================================================
 
+import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
+import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:flutter/material.dart';
 import '../../support/money_access_test_support.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +29,39 @@ import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/screens/marketplace/marketplace_mix_screen.dart';
 import 'package:azaman/widgets/marketplace/marketplace_status_rail.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/hotel_models.dart';
+import 'package:azaman/providers/hotel_marketplace_provider.dart';
+import 'package:azaman/services/hotel_marketplace_service.dart';
+
+final _hotel = BusinessProfile.fromJson({
+  'id': 'h1',
+  'bizId': 'BIZ-H',
+  'businessName': 'Palm House',
+  'category': 'HOSPITALITY',
+});
+
+class _Hotel extends HotelMarketplaceService {
+  @override
+  Future<HotelBusinessDetail> fetchHotel(String bizId) async =>
+      HotelBusinessDetail(
+        business: _hotel,
+        rooms: const [
+          HotelRoom(
+            id: 'r1',
+            businessProfileId: 'h1',
+            roomNumber: '10',
+            roomType: 'GARDEN_SUITE',
+            capacity: 2,
+            status: 'AVAILABLE',
+            basePriceUsdc: 0,
+            priceGhs: '325.00',
+            amenities: [],
+            imageUrls: [],
+          ),
+        ],
+      );
+}
 
 class _FakeGateway implements MarketplaceMixGateway {
   Future<MixDiscoveryPage> Function(
@@ -37,6 +72,7 @@ class _FakeGateway implements MarketplaceMixGateway {
   behavior;
 
   /// (category, taxonomies, cursor) — category NULL is the All mode.
+  final queries = <String?>[];
   final calls = <(String?, List<String>, String?)>[];
 
   @override
@@ -54,6 +90,7 @@ class _FakeGateway implements MarketplaceMixGateway {
     int? limit,
     String? cursor,
   }) async {
+    queries.add(q);
     calls.add((category, List.of(taxonomies), cursor));
     await Future<void>.delayed(Duration.zero);
     if (behavior == null) return (offers: <MixOffer>[], nextCursor: null);
@@ -75,6 +112,9 @@ class _RecordingSearchNotifier extends BusinessSearchNotifier {
     String? subcategory,
   }) async {
     searchedCategories.add(category);
+    if (category == 'HOSPITALITY') {
+      state = BusinessSearchState(results: [_hotel]);
+    }
   }
 }
 
@@ -101,7 +141,21 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        rideDaysProvider.overrideWith((ref, query) async => []),
+        rideDeparturesProvider.overrideWith(
+          (ref, query) async => [
+            RideDeparture.fromJson({
+              'id': 'trip1',
+              'origin': 'Tamale',
+              'destination': 'Kumasi',
+              'departureAt': '2030-01-01T08:00:00Z',
+              'vehicle': {'make': 'Toyota', 'model': 'HiAce'},
+              'operator': {'name': 'City Bus'},
+            }),
+          ],
+        ),
         unlockedMoneyAccess(),
+        hotelMarketplaceServiceProvider.overrideWithValue(_Hotel()),
         businessSearchProvider.overrideWith((ref) => search),
         marketplaceMixGatewayProvider.overrideWithValue(gateway),
       ],
@@ -125,6 +179,134 @@ Future<(_FakeGateway, _RecordingSearchNotifier)> _pumpHome(
 }
 
 void main() {
+  test('Ride labels retain unknown towns and distinguish direction', () {
+    expect(
+      rideRouteLabels([
+        ('Tamale', 'Kumasi Asafo'),
+        ('Kumasi', 'Tamale'),
+        ('Accra', 'New Town'),
+      ]),
+      'TL \u2194 KS  \u00b7  AC \u2192 New Town',
+    );
+  });
+  testWidgets('Trips expands in Ride and Back restores operators', (
+    tester,
+  ) async {
+    await _pumpHome(tester, initialCategory: 'LOGISTICS');
+    final actions = find.byKey(const ValueKey('marketplace-places-items'));
+    final before = tester.getRect(actions);
+    await tester.tap(find.byKey(const ValueKey('marketplace-items')));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(actions), before);
+    expect(find.byType(RideRouteTicket), findsOneWidget);
+    expect(find.text('Toyota HiAce'), findsOneWidget);
+    expect(find.byKey(const Key('ride-my-trips')), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(RideRouteTicket), findsNothing);
+    expect(find.text('From'), findsOneWidget);
+  });
+
+  for (final wire in ['FOOD_BEVERAGE', 'RETAIL']) {
+    testWidgets('Swipe $wire items keeps a single merchant and updates price', (
+      tester,
+    ) async {
+      final (gateway, _) = await _pumpHome(
+        tester,
+        initialCategory: wire,
+        disableAnimations: true,
+      );
+      gateway.behavior = (cat, tax, cursor) async => (
+        offers: [
+          _offer('one'),
+          MixOffer(
+            productId: 'other',
+            businessId: 'bp-2',
+            bizId: 'BIZ-2',
+            businessName: 'Other seller',
+            businessCategory: wire,
+            name: 'Other product',
+            price: const MixOfferPrice.fixedGhs('44.00'),
+          ),
+          MixOffer(
+            productId: 'two',
+            businessId: 'bp-1',
+            bizId: 'BIZ-1',
+            businessName: "Adjoa's Kitchen",
+            businessCategory: wire,
+            name: 'Pepper',
+            price: const MixOfferPrice.fixedGhs('27.00'),
+            isAvailable: false,
+          ),
+          _offer('three'),
+        ],
+        nextCursor: null,
+      );
+      await tester.tap(find.byKey(const ValueKey('marketplace-items')));
+      await tester.pumpAndSettle();
+      final first = find.byKey(const ValueKey('products-bp-1:one'));
+      expect(
+        find.descendant(of: first, matching: find.text('Jollof Rice one')),
+        findsOneWidget,
+      );
+      await tester.drag(first, const Offset(-85, 0));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: first, matching: find.text('Pepper')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('27.00'), findsOneWidget);
+      expect(find.text('Unavailable'), findsOneWidget);
+      expect(
+        find.descendant(of: first, matching: find.text('Other product')),
+        findsNothing,
+      );
+      await tester.tap(find.byTooltip('Previous product'));
+      await tester.pumpAndSettle();
+      expect(find.text('Jollof Rice one'), findsOneWidget);
+      await tester.drag(
+        find.byKey(const ValueKey('mix_feed')),
+        const Offset(0, -290),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Other product'), findsOneWidget);
+    });
+  }
+  for (final wire in ['FOOD_BEVERAGE', 'RETAIL', 'HOSPITALITY']) {
+    testWidgets(
+      '$wire opens unboxed product photos and searches within the vertical',
+      (tester) async {
+        final (gateway, _) = await _pumpHome(tester, initialCategory: wire);
+        final actions = find.byKey(const ValueKey('marketplace-places-items'));
+        final before = tester.getRect(actions);
+        await tester.tap(find.byKey(const ValueKey('marketplace-items')));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(actions), before);
+        expect(gateway.calls.last.$1, wire);
+        final stay = wire == 'HOSPITALITY';
+        expect(
+          find.text(stay ? 'Garden Suite' : 'Jollof Rice $wire'),
+          findsOneWidget,
+        );
+        if (stay) expect(find.textContaining('325.00 / night'), findsOneWidget);
+        final caption = find.byKey(const ValueKey('category-product-caption'));
+        expect(tester.widget<Container>(caption).decoration, isNull);
+        expect(find.byKey(const ValueKey('mix_offer_panel')), findsNothing);
+        await tester.enterText(find.byType(TextField).first, 'rice');
+        await tester.pump(const Duration(milliseconds: 450));
+        await tester.pumpAndSettle();
+        expect(gateway.queries.last, 'rice');
+        if (stay) expect(find.text('Garden Suite'), findsNothing);
+        expect(gateway.calls.last.$1, wire);
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('marketplace-places')));
+        await tester.pumpAndSettle();
+        expect(caption, findsNothing);
+      },
+    );
+  }
+
   testWidgets(
     'shell opens personal activity without a mixed feed or a catalogue fetch',
     (tester) async {

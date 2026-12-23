@@ -229,10 +229,11 @@ class ContextualNavBand extends ConsumerStatefulWidget {
   }) =>
       !keyboardOpen &&
       appShellBus.engaged &&
-      tracker.depth >= 1 &&
-      // Work has its own tab bar and back control, even on a router push.
-      tracker.routeNames.lastOrNull != AzRouteNames.workerHub &&
-      topRouteObserver.topRouteIsRouterPage;
+      (topRouteObserver.marketLabel != null ||
+          (tracker.depth >= 1 &&
+              // Work has its own tab bar and back control, even on a router push.
+              tracker.routeNames.lastOrNull != AzRouteNames.workerHub &&
+              topRouteObserver.topRouteIsRouterPage));
 
   /// The band's full height from the bottom edge of the screen, including the
   /// gap under it: the bar itself plus the safe area (or the resting margin on
@@ -308,9 +309,11 @@ class _ContextualNavBandState extends ConsumerState<ContextualNavBand> {
   /// A centred title with an independent back target.
   Widget _buildBar(BuildContext context, RouteDepthTracker tracker) {
     final colors = _colors;
-    final title = AzRouteTitles.titleOf(
-      tracker.routeNames.isEmpty ? null : tracker.routeNames.last,
-    );
+    final title =
+        topRouteObserver.marketLabel ??
+        AzRouteTitles.titleOf(
+          tracker.routeNames.isEmpty ? null : tracker.routeNames.last,
+        );
     return Padding(
       key: const Key('contextual-nav-bar'),
       padding: const EdgeInsets.symmetric(horizontal: 12),

@@ -493,7 +493,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
     }
 
     // Documents (a "pay for me" request, a bill, a payment request, a split
-    // or a receipt) are handed into the thread as their own centred cards,
+    // or a receipt) are handed into the thread as cards on the sender’s side,
     // not bubbles on a side: they carry the issuer's mark and need no avatar.
     if (msg.kind == MessageKind.billPayRequest &&
         BillPayRequest.fromMessageMetadata(msg.metadata) != null) {
@@ -518,7 +518,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
         senderName: msg.senderUsername,
         senderAvatar: msg.senderAvatar,
         sentAt: msg.timestamp,
-        deliveryKey: 'finance:${msg.localId}',
+        deliveryKey: 'finance:${msg.id.isEmpty ? msg.localId : msg.id}',
         onOpen: finance.kind == ChatFinanceKind.request
             ? () => _openTicket(msg)
             : null,
@@ -557,7 +557,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
         memo: msg.metadata?['memo']?.toString(),
         timestamp: msg.timestamp,
         skinId: msg.metadata?['cardSkin']?.toString(),
-        deliveryKey: 'transfer:${msg.localId}',
+        deliveryKey: 'transfer:${msg.id.isEmpty ? msg.localId : msg.id}',
         onOpen: () => _openTicket(msg),
         onAccept: msg.kind == MessageKind.transferRequest && !_isMe
             ? () => _respondToTransferRequest(context, c, msg)

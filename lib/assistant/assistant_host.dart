@@ -159,6 +159,8 @@ bool showRaisedAssistant(String path, {required bool focusedMarket}) {
       ).hasMatch(path);
 }
 
+final assistantEnabledProvider = Provider<bool>((_) => false);
+
 class AssistantHost extends ConsumerStatefulWidget {
   const AssistantHost({super.key});
   @override
@@ -170,6 +172,7 @@ class _AssistantHostState extends ConsumerState<AssistantHost> {
   String? accountId;
   @override
   Widget build(BuildContext context) {
+    if (!ref.watch(assistantEnabledProvider)) return const SizedBox.shrink();
     final id = ref.watch(authProvider.select((a) => a.user?.id));
     if (accountId != id) {
       accountId = id;

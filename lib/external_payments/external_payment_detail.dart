@@ -49,7 +49,12 @@ class _PaymentDetailState extends State<_PaymentDetail>
     });
     try {
       final record = await widget.api.detail(widget.id);
-      if (mounted) setState(() => _record = record);
+      if (mounted) {
+        setState(() {
+          if (_record != null && _record!.status != record.status) _submitted++;
+          _record = record;
+        });
+      }
     } on ShopPaymentPending catch (pending) {
       if (mounted) {
         setState(() {
@@ -140,6 +145,9 @@ class _PaymentDetailState extends State<_PaymentDetail>
     }
     await _load();
   }
+
+  String _reviewer(ExternalPayment record) =>
+      widget.api.shop ? 'the store' : record.otherName ?? 'the recipient';
 
   @override
   Widget build(BuildContext context) {
@@ -261,6 +269,16 @@ class _PaymentDetailState extends State<_PaymentDetail>
             ] else
               const Text('The payer needs to submit a receipt.'),
           ],
+          if (record.isPayer && record.status == 'AWAITING_RECIPIENT') ...[
+            Text(
+              'Receipt sent. Waiting for ${_reviewer(record)} to check their account. This payment is not confirmed yet.',
+            ),
+            OutlinedButton(onPressed: _load, child: const Text('Check status')),
+          ],
+          if (record.isPayer && record.status == 'DISPUTED')
+            Text(
+              'This payment is not confirmed. Contact ${_reviewer(record)} to settle the issue below. Do not pay again until you agree.',
+            ),
           if (record.proof case final proof?)
             _DetailCard(
               title: 'Payment evidence',
@@ -292,12 +310,17 @@ class _PaymentDetailState extends State<_PaymentDetail>
             const Text(
               'Check the amount that reached your MoMo or bank account before reviewing this payment.',
             ),
-            FilledButton(
-              onPressed: _loading || _error != null
-                  ? null
-                  : () => _edit('CONFIRM'),
-              child: const Text('Confirm amount received'),
-            ),
+            if (record.canConfirm)
+              FilledButton(
+                onPressed: _loading || _error != null
+                    ? null
+                    : () => _edit('CONFIRM'),
+                child: const Text('Confirm amount received'),
+              )
+            else
+              Text(
+                'The receipt reports ${_cedis(record.proof?['amount']) ?? '—'}, not GH₵ ${record.amount}, so it cannot be confirmed. Report what reached your account.',
+              ),
             OutlinedButton(
               onPressed: _loading || _error != null
                   ? null

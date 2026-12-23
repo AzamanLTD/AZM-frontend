@@ -155,7 +155,17 @@ Future<void> syncTradeHistory() async {
   }
 }
 
-void main() async {
+void main() {
+  // Binding initialisation and runApp must share the same error zone.
+  runZonedGuarded<Future<void>>(_startAzaman, (Object error, StackTrace stack) {
+    debugPrint('[AZM-ZONE] Uncaught async error: $error\n$stack');
+    if (AppConfig.sentryEnabled) {
+      unawaited(Sentry.captureException(error, stackTrace: stack));
+    }
+  });
+}
+
+Future<void> _startAzaman() async {
   WidgetsFlutterBinding.ensureInitialized();
   StartupCoordinator.registerBackgroundMessageHandler();
 
@@ -253,19 +263,7 @@ Future<void> _bootstrap() async {
     ),
   );
 
-  runZonedGuarded<Future<void>>(
-    () async {
-      runApp(const DemoSessionHost(child: AzamanApp()));
-    },
-    (Object error, StackTrace stack) {
-      debugPrint('[AZM-ZONE] Uncaught async error: $error\n$stack');
-      // This inner zone guard would otherwise swallow errors from the
-      // zone Sentry installed around the app runner — forward them.
-      if (AppConfig.sentryEnabled) {
-        unawaited(Sentry.captureException(error, stackTrace: stack));
-      }
-    },
-  );
+  runApp(const DemoSessionHost(child: AzamanApp()));
 }
 
 final ValueNotifier<Object?> _lastFrameworkError = ValueNotifier<Object?>(null);
@@ -946,6 +944,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // user's stored continuation for the EXACT event reference no matter
     // which surface is on screen (or none of them).
     ref.watch(depositSettlementMonitorProvider);
+    final enabled = ref.watch(assistantEnabledProvider);
     void assist() {
       _plus.close();
       openAssistant();
@@ -985,10 +984,12 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
             // NEW-HOME §8/§10 (audit): the + action trigger sits STRUCTURALLY
             // BESIDE the nav pill — [navigation] [+] — themed by the AZM
             // accent identity, sharing the pill's band and safe-area handling.
-            // Assistance remains available when money actions are hidden.
             trailing: plusActions.isEmpty
-                ? AssistantButton(onOpen: assist)
-                : PlusLauncherTrigger(controller: _plus, onAssist: assist),
+                ? (enabled ? AssistantButton(onOpen: assist) : null)
+                : PlusLauncherTrigger(
+                    controller: _plus,
+                    onAssist: enabled ? assist : null,
+                  ),
             selectedIndex: _selectedIndex,
             onItemSelected: _onNavItemSelected,
             // NEW-C (§2.3): tap on the already-active tab springs the page to

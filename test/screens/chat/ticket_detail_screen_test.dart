@@ -44,11 +44,7 @@ TicketDetail _detail(
   transferId: transfer,
 );
 
-Widget _host(
-  Widget child, {
-  bool unlocked = true,
-  Size size = const Size(390, 844),
-}) => ProviderScope(
+Widget _host(Widget child, {bool unlocked = true}) => ProviderScope(
   overrides: [
     fixedTier(AzTier.still),
     if (unlocked) unlockedMoneyAccess(),
@@ -76,6 +72,25 @@ Future<void> _open(
 bool _has(String key) => find.byKey(ValueKey(key)).evaluate().isNotEmpty;
 
 void main() {
+  test('a missing or unknown transfer status cannot open a paid receipt', () {
+    for (final status in [null, 'NOT_RECOGNISED']) {
+      final msg = ChatMessage.fromJson({
+        'id': 'no-proof',
+        'senderId': 2,
+        'content': '',
+        'messageType': 'TRANSFER_SENT',
+        'metadata': {
+          'amountGhs': '25.00',
+          if (status != null) 'status': status,
+        },
+        'createdAt': DateTime(2026, 12, 14).toIso8601String(),
+      }, myUserId: '1');
+      final detail = TicketDetail.fromMessage(msg, fromMe: false, me: _me)!;
+      expect(detail.state, TicketState.unknown);
+      expect(detail.paid, isFalse);
+      expect(detail.open, isFalse);
+    }
+  });
   testWidgets('received open request: amount, Pending, Pay and Decline', (
     t,
   ) async {
@@ -169,12 +184,12 @@ void main() {
   });
 
   testWidgets('unknown values read a dash', (t) async {
-    final d = TicketDetail(
+    const d = TicketDetail(
       isRequest: false,
       fromMe: true,
       state: TicketState.pending,
       me: _me,
-      peer: const TicketParty(name: '—'),
+      peer: TicketParty(name: '—'),
       currency: 'GHS',
     );
     await _open(t, d);

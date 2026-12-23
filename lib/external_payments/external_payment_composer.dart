@@ -1,0 +1,626 @@
+part of 'external_payments_screen.dart';
+
+enum _ComposerStep { amount, number }
+
+/// Send and Request: choose the person and key in the amount, then see the
+/// number the money goes to.
+///
+/// The number is always the recipient's saved receiving number. For Send it
+/// belongs to the friend, and the server reveals it only once a record exists;
+/// for Request it is the member's own. It is never typed or guessed here.
+class _PaymentComposer extends StatefulWidget {
+  const _PaymentComposer({
+    required this.api,
+    required this.kind,
+    this.friendshipId,
+    this.friendName,
+  });
+
+  final ExternalPaymentsApi api;
+  final String kind;
+  final String? friendshipId;
+  final String? friendName;
+
+  @override
+  State<_PaymentComposer> createState() => _PaymentComposerState();
+}
+
+class _PaymentComposerState extends State<_PaymentComposer> {
+  _ComposerStep _step = _ComposerStep.amount;
+  Future<List<SendRecipient>>? _friends;
+  SendRecipient? _picked;
+  String _raw = '';
+  String _note = '';
+
+  ReceivingMethod? _method;
+  bool _methodLoading = false;
+  bool _methodFailed = false;
+
+  /// Set once the server has created a Send record. From then on the details
+  /// are fixed: leaving the page keeps the record.
+  ExternalPayment? _record;
+  final _requestIds = <(String, String, String), String>{};
+  bool _busy = false;
+  bool _copied = false;
+  String? _error;
+
+  bool get _isRequest => widget.kind == 'REQUEST';
+  bool get _fixedFriend => widget.friendshipId != null;
+  String? get _friendshipId => widget.friendshipId ?? _picked?.friendshipId;
+  String get _friendName {
+    final name = (_fixedFriend ? widget.friendName : _picked?.name)?.trim();
+    return name == null || name.isEmpty ? 'your friend' : name;
+  }
+
+  String? get _amount => _normalizeAmount(AmountInput.wireAmount(_raw) ?? '');
+  bool get _ready =>
+      (_friendshipId?.isNotEmpty ?? false) && _amount != null && !_busy;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_fixedFriend) _friends = widget.api.friends();
+  }
+
+  void _pick(SendRecipient person) => setState(() {
+    _picked = person;
+    _error = null;
+  });
+
+  Future<void> _choose({bool scan = false}) async {
+    final person = await showRecipientSelectorSheet(
+      context,
+      currentRecipient: _picked,
+      requesting: _isRequest,
+      openScannerOnShow: scan,
+    );
+    if (person != null && mounted) _pick(person);
+  }
+
+  Future<void> _editNote() async {
+    final note = await showPayNoteSheet(context, initial: _note);
+    if (note == null || !mounted) return;
+    // The server takes one line without control characters.
+    setState(
+      () => _note = note.replaceAll(RegExp(r'[\x00-\x1f\x7f]+'), ' ').trim(),
+    );
+  }
+
+  Future<void> _continue() async {
+    if (!_ready) return;
+    // Every record says what it is for, so ask here instead of refusing later.
+    if (_note.isEmpty) await _editNote();
+    if (!mounted || !_ready || _note.isEmpty) return;
+    setState(() {
+      _step = _ComposerStep.number;
+      _error = null;
+    });
+    if (_isRequest) await _loadMethod();
+  }
+
+  void _backToAmount() => setState(() {
+    _step = _ComposerStep.amount;
+    _error = null;
+  });
+
+  Future<void> _loadMethod() async {
+    setState(() {
+      _methodLoading = true;
+      _methodFailed = false;
+      _method = null;
+      _error = null;
+    });
+    try {
+      final method = await widget.api.method();
+      if (mounted) setState(() => _method = method);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _methodFailed = true;
+          _error = _paymentError(error, 'load receiving details');
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _methodLoading = false);
+    }
+  }
+
+  Future<void> _editMethod() async {
+    await _openPaymentPage<ReceivingMethod>(
+      context,
+      _ReceivingDetails(api: widget.api),
+    );
+    if (mounted) await _loadMethod();
+  }
+
+  Future<void> _create() async {
+    final friend = _friendshipId;
+    final amount = _amount;
+    if (_busy || _record != null || friend == null || amount == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final record = await widget.api.create(
+        friendshipId: friend,
+        kind: widget.kind,
+        amount: amount,
+        description: _note,
+        // A retry of the same details reuses the ID, so a lost answer cannot
+        // create a second record.
+        clientRequestId: _requestIds.putIfAbsent((
+          friend,
+          amount,
+          _note,
+        ), () => const Uuid().v4()),
+      );
+      if (!mounted) return;
+      if (_isRequest) {
+        Navigator.of(context).pop(record);
+        return;
+      }
+      setState(() {
+        _record = record;
+        _busy = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      final ownMethodMissing =
+          _isRequest &&
+          error is ApiException &&
+          error.code == 'METHOD_REQUIRED';
+      setState(() {
+        if (ownMethodMissing) _method = null;
+        _error = ownMethodMissing
+            ? 'Add your receiving details before requesting a payment.'
+            : _paymentError(error, 'save your changes');
+        _busy = false;
+      });
+    }
+  }
+
+  Future<void> _copyNumber(String number) async {
+    await Clipboard.setData(ClipboardData(text: number));
+    if (mounted) setState(() => _copied = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final onNumber = _step == _ComposerStep.number;
+    final returnsToAmount = onNumber && _record == null;
+    return PopScope(
+      canPop: !_busy && !returnsToAmount,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_busy && returnsToAmount) _backToAmount();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        // The note sheet handles the keyboard; the amount keeps its place.
+        resizeToAvoidBottomInset: false,
+        body: AzMoneyStage(
+          mood: _isRequest ? AzMoneyMood.request : AzMoneyMood.send,
+          child: SafeArea(
+            bottom: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(returnsToAmount),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => onNumber
+                        ? _numberStep(context)
+                        : _amountStep(context, constraints.maxHeight),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _header(bool returnsToAmount) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+    child: Row(
+      children: [
+        AzStageRoundButton(
+          key: const ValueKey('composer-back'),
+          icon: returnsToAmount
+              ? HugeIconsStroke.arrowLeft01
+              : HugeIconsStroke.cancel01,
+          onTap: _busy
+              ? null
+              : returnsToAmount
+              ? _backToAmount
+              : () => Navigator.of(context).pop(),
+          semanticsLabel: returnsToAmount ? 'Back to amount' : 'Close',
+        ),
+        Expanded(
+          child: Builder(
+            builder: (context) => Text(
+              _isRequest ? 'Request' : 'Send',
+              textAlign: TextAlign.center,
+              style: AzStageType.pillTitle(
+                AzStageSkin.maybeOf(context)!.ink,
+              ).copyWith(fontSize: 17),
+            ),
+          ),
+        ),
+        if (_step == _ComposerStep.amount && !_fixedFriend)
+          AzStageRoundButton(
+            icon: HugeIconsStroke.qrCodeScan,
+            onTap: () => _choose(scan: true),
+            semanticsLabel: 'Scan a friend’s QR code',
+          )
+        else
+          const SizedBox(width: 44),
+      ],
+    ),
+  );
+
+  // ── Who and how much ─────────────────────────────────────────────────────
+
+  Widget _amountStep(BuildContext context, double height) {
+    final skin = AzStageSkin.maybeOf(context)!;
+    final compact = height < 620;
+    final notConnected = _picked != null && !_picked!.canReceive;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                    child: _fixedFriend
+                        ? _fixedParty(skin, compact)
+                        : SendParty(
+                            recipient: _picked,
+                            requesting: _isRequest,
+                            emptyLabel: _isRequest ? 'Request from' : 'Send to',
+                            lookingUp: false,
+                            onChoose: _choose,
+                            onClear: () => setState(() => _picked = null),
+                            dangerColor: Theme.of(context).colorScheme.error,
+                            compact: compact,
+                          ),
+                  ),
+                  if (_picked == null && _friends != null) _friendRail(),
+                  if (notConnected)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                      child: _PaymentError(
+                        'Add $_friendName as a friend first to record a payment.',
+                      ),
+                    ),
+                  SizedBox(height: compact ? 8 : 18),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'GH₵',
+                            style: AzStageType.amount(
+                              skin.inkMuted,
+                              size: compact ? 28 : 34,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OdometerNumber(
+                            value: AmountInput.display(_raw),
+                            style: AzStageType.amount(
+                              skin.ink,
+                              size: compact ? 54 : 68,
+                            ),
+                            semanticsLabel:
+                                '${AmountInput.display(_raw)} cedis',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Text(
+                      _isRequest
+                          ? 'They pay you from their own MoMo or bank app'
+                          : 'You pay from your own MoMo or bank app',
+                      textAlign: TextAlign.center,
+                      style: AzStageType.line(skin.inkMuted),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  PayNoteLine(
+                    note: _note,
+                    onTap: _editNote,
+                    ink: skin.ink,
+                    muted: skin.inkMuted,
+                    fill: skin.glass,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        AzStageLower(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 4, 28, 0),
+                child: AmountKeypad(
+                  rowHeight: compact ? 46 : 54,
+                  onKey: (key) => setState(() {
+                    _raw = AmountInput.applyKey(_raw, key);
+                  }),
+                ),
+              ),
+              _actions([
+                AzStagePrimaryButton(
+                  label: 'Continue',
+                  enabled: _ready,
+                  onTap: _continue,
+                  semanticsLabel: _ready
+                      ? 'Continue to the payment number'
+                      : 'Choose a friend and enter an amount to continue',
+                ),
+              ]),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _fixedParty(AzStageSkin skin, bool compact) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      AzSquircleAvatar(name: _friendName, size: compact ? 56 : 72),
+      const SizedBox(height: 8),
+      Text(
+        _friendName,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AzStageType.pillTitle(skin.ink).copyWith(fontSize: 18),
+      ),
+    ],
+  );
+
+  Widget _friendRail() => FutureBuilder(
+    future: _friends,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Padding(
+          padding: EdgeInsets.all(20),
+          child: Center(child: CircularProgressIndicator()),
+        );
+      }
+      if (snapshot.hasError) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          child: Column(
+            children: [
+              _PaymentError(_paymentError(snapshot.error!, 'load friends')),
+              TextButton(
+                onPressed: () {
+                  setState(() {
+                    _friends = widget.api.friends();
+                  });
+                },
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        );
+      }
+      final friends = snapshot.requireData;
+      if (friends.isEmpty) {
+        return const Padding(
+          padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
+          child: Text('Add a friend before creating a payment record.'),
+        );
+      }
+      return Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: RecentPeopleRail(
+          // The rest are one tap away behind Search.
+          people: friends.take(8).toList(),
+          requesting: _isRequest,
+          onPick: _pick,
+          onSearch: _choose,
+        ),
+      );
+    },
+  );
+
+  // ── The number the money goes to ─────────────────────────────────────────
+
+  Widget _numberStep(BuildContext context) {
+    final skin = AzStageSkin.maybeOf(context)!;
+    final record = _record;
+    final method = _isRequest ? _method : record?.destination;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'GH₵ ${record?.amount ?? _amount ?? '—'}',
+                    style: AzStageType.amount(skin.ink, size: 44),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${_isRequest ? 'from' : 'to'} $_friendName  ·  $_note',
+                  textAlign: TextAlign.center,
+                  style: AzStageType.line(skin.inkMuted).copyWith(fontSize: 14),
+                ),
+                const SizedBox(height: 24),
+                _numberCard(skin, method),
+                if (_error != null) ...[
+                  const SizedBox(height: 14),
+                  _PaymentError(_error!),
+                ],
+              ],
+            ),
+          ),
+        ),
+        AzStageLower(child: _actions(_numberActions())),
+      ],
+    );
+  }
+
+  String _numberHint(ReceivingMethod? method) {
+    if (_isRequest) {
+      if (method != null) {
+        return '$_friendName will see this name and number, and pays you there.';
+      }
+      if (_methodLoading) return 'Loading your number…';
+      return _methodFailed
+          ? 'Your number could not be loaded.'
+          : 'You have not added a number to be paid on yet.';
+    }
+    if (method != null) {
+      return 'Check that the same name shows in your MoMo or bank app before you pay. Azaman does not move this money.';
+    }
+    return _record == null
+        ? '$_friendName’s number shows here once the record is created. They will be told about it.'
+        : 'Receiving details are unavailable for this record. Ask $_friendName for current details before paying.';
+  }
+
+  Widget _numberCard(AzStageSkin skin, ReceivingMethod? method) {
+    final muted = AzStageType.line(skin.inkMuted).copyWith(fontSize: 14);
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: ShapeDecoration(
+        color: skin.card,
+        shape: ContinuousRectangleBorder(
+          borderRadius: BorderRadius.circular(40),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _isRequest ? 'You get paid on' : 'Pay $_friendName on',
+            style: AzStageType.pillTitle(skin.ink).copyWith(fontSize: 16),
+          ),
+          const SizedBox(height: 12),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              method?.accountNumber ?? '—',
+              key: const ValueKey('payment-number'),
+              maxLines: 1,
+              style: AzStageType.amount(skin.ink, size: 34),
+            ),
+          ),
+          if (method != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              method.accountName,
+              style: AzStageType.pillTitle(skin.ink).copyWith(fontSize: 16),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '${_channelName(method.channel)}  ·  ${method.provider}',
+              style: muted,
+            ),
+            if (!_isRequest)
+              TextButton.icon(
+                onPressed: () => _copyNumber(method.accountNumber),
+                style: TextButton.styleFrom(
+                  foregroundColor: skin.ink,
+                  minimumSize: const Size(48, 48),
+                  padding: EdgeInsets.zero,
+                ),
+                icon: Icon(
+                  _copied ? HugeIconsStroke.tick02 : HugeIconsStroke.copy01,
+                  size: 18,
+                ),
+                label: Text(_copied ? 'Copied' : 'Copy number'),
+              ),
+          ],
+          const SizedBox(height: 12),
+          Text(_numberHint(method), style: muted),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _numberActions() {
+    final record = _record;
+    if (record != null) {
+      return [
+        AzStagePrimaryButton(
+          label: 'Continue to receipt',
+          onTap: () => Navigator.of(context).pop(record),
+        ),
+      ];
+    }
+    if (!_isRequest) {
+      return [
+        AzStagePrimaryButton(
+          label: _busy ? 'Submitting…' : 'Create payment record',
+          enabled: !_busy,
+          onTap: _create,
+        ),
+      ];
+    }
+    if (_methodFailed) {
+      return [AzStagePrimaryButton(label: 'Retry', onTap: _loadMethod)];
+    }
+    if (_method == null && !_methodLoading) {
+      return [
+        AzStagePrimaryButton(
+          label: 'Add receiving details',
+          onTap: _editMethod,
+        ),
+      ];
+    }
+    return [
+      AzStagePrimaryButton(
+        label: _busy ? 'Submitting…' : 'Create payment request',
+        enabled: !_busy && !_methodLoading,
+        onTap: _create,
+      ),
+      const SizedBox(height: 10),
+      AzStageSecondaryButton(
+        label: 'Change number',
+        enabled: !_busy && !_methodLoading,
+        onTap: _editMethod,
+      ),
+    ];
+  }
+
+  Widget _actions(List<Widget> children) => Padding(
+    padding: EdgeInsets.fromLTRB(
+      20,
+      12,
+      20,
+      12 + MediaQuery.paddingOf(context).bottom,
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    ),
+  );
+}

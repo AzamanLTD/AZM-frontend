@@ -301,12 +301,6 @@ class _TicketPickerSheet extends StatelessWidget {
     required this.onSelect,
   });
 
-  Color _statusColor(TicketStatus s) => switch (s) {
-    TicketStatus.open => const Color(0xFFF59E0B),
-    TicketStatus.closed => const Color(0xFF22C55E),
-    TicketStatus.cancelled => const Color(0xFFEF4444),
-  };
-
   @override
   Widget build(BuildContext context) {
     // NEW-B: the weight owns surface, radius, safe-area and the handle
@@ -336,7 +330,6 @@ class _TicketPickerSheet extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           ...tickets.map((t) {
-            final sc = _statusColor(t.status);
             return GestureDetector(
               onTap: () {
                 Navigator.pop(context);
@@ -355,15 +348,6 @@ class _TicketPickerSheet extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        color: sc,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

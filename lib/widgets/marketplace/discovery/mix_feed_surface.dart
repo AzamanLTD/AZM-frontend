@@ -24,6 +24,12 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/marketplace/product_banner.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -70,7 +76,9 @@ class _TileSkeleton extends StatelessWidget {
 /// feed. Both Mix surfaces (in-place mode + compatibility wrapper) render
 /// THIS — there is no second feed implementation.
 class MixFeedSurface extends ConsumerWidget {
+  final bool productFirst;
   const MixFeedSurface({
+    this.productFirst = false,
     super.key,
     required this.onOpenStore,
     required this.bottomPadding,
@@ -287,12 +295,16 @@ class MixFeedSurface extends ConsumerWidget {
       onNotification: (n) {
         // Near-end trigger for the next cursor page (deterministic, no
         // infinite-loop risk: loadMore is a no-op without a cursor).
-        if (n.metrics.extentAfter < 400) {
+        if (n.depth == 0 &&
+            n.metrics.axis == Axis.vertical &&
+            n.metrics.extentAfter < 400) {
           ref.read(marketplaceMixProvider.notifier).loadMore();
         }
         return false;
       },
-      child: state.offers.any((o) => o.discoveryPhoto != null)
+      child: productFirst
+          ? _products(ref, state)
+          : state.offers.any((o) => o.discoveryPhoto != null)
           ? ListView.builder(
               key: const ValueKey('mix_feed'),
               padding: _insets(),
@@ -302,7 +314,11 @@ class MixFeedSurface extends ConsumerWidget {
                 return _OfferGroup(
                   children: [
                     for (final offer in state.offers.skip(i * 8).take(8))
-                      MixOfferCard(offer: offer, onOpenStore: onOpenStore),
+                      MixOfferCard(
+                        productFirst: productFirst,
+                        offer: offer,
+                        onOpenStore: onOpenStore,
+                      ),
                   ],
                 );
               },
@@ -327,6 +343,7 @@ class MixFeedSurface extends ConsumerWidget {
                       children: [
                         Expanded(
                           child: MixOfferCard(
+                            productFirst: productFirst,
                             offer: state.offers[left],
                             onOpenStore: onOpenStore,
                           ),
@@ -335,6 +352,7 @@ class MixFeedSurface extends ConsumerWidget {
                         Expanded(
                           child: hasRight
                               ? MixOfferCard(
+                                  productFirst: productFirst,
                                   offer: state.offers[right],
                                   onOpenStore: onOpenStore,
                                 )
@@ -347,6 +365,95 @@ class MixFeedSurface extends ConsumerWidget {
                 return _feedTail(ref, state);
               },
             ),
+    );
+  }
+
+  // Keep stores in first-seen order and each store's products in feed order.
+  // Do not use a score or combine merchants in the same swipe interaction.
+  Widget _products(WidgetRef ref, MarketplaceMixState state) {
+    final stores = <(String, String), List<MixOffer>>{};
+    for (final offer in state.offers) {
+      (stores[(offer.businessId, offer.bizId)] ??= []).add(offer);
+    }
+    final rows = <List<MixOffer>>[];
+    for (final items in stores.values) {
+      for (var i = 0; i < items.length; i += 6) {
+        rows.add(items.skip(i).take(6).toList());
+      }
+    }
+    final theme = ref.watch(themeProvider);
+    final colors = homeLowerColors(theme);
+    return ListView.builder(
+      key: const ValueKey('mix_feed'),
+      padding: _insets(),
+      itemCount: rows.length + 1,
+      itemBuilder: (context, i) {
+        if (i == rows.length) return _feedTail(ref, state);
+        final group = rows[i];
+        final first = group.first;
+        if (group.length == 1) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: .65,
+                child: MixOfferCard(
+                  productFirst: true,
+                  offer: first,
+                  onOpenStore: onOpenStore,
+                ),
+              ),
+            ),
+          );
+        }
+        final fill = Color.alphaBlend(
+          colors.accent.withValues(alpha: i.isOdd ? .16 : .06),
+          colors.card,
+        );
+        final ink = fill.computeLuminance() > .18 ? Colors.black : Colors.white;
+        return Padding(
+          key: ValueKey('products-${first.offerKey}'),
+          padding: const EdgeInsets.only(bottom: 14),
+          child: ProductBanner(
+            store: first.businessName,
+            mosaic: group.length >= 3 && i.isEven,
+            fill: fill,
+            ink: ink,
+            items: [
+              for (final o in group)
+                BannerProduct(
+                  o.offerKey,
+                  o.name,
+                  o.price.isKnown
+                      ? AzMoney.ghsExact(o.price.amountExact) ??
+                            'Price unavailable'
+                      : 'Price unavailable',
+                  AzamanNetworkImage(
+                    imageUrl: o.primaryImage,
+                    fit: BoxFit.cover,
+                    placeholder: (_, __) =>
+                        ColoredBox(color: colors.background),
+                    errorWidget: (_, __, ___) => ColoredBox(
+                      color: colors.background,
+                      child: Icon(
+                        HugeIconsStroke.image01,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  () => onOpenStore(o),
+                  status: o.isAvailable == false || o.sectionWindowOpen == false
+                      ? [
+                          if (o.isAvailable == false) 'Unavailable',
+                          if (o.sectionWindowOpen == false) 'Opens later',
+                        ].join(' / ')
+                      : null,
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 

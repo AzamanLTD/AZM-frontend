@@ -2,8 +2,8 @@
 // ESCROW STATUS PANEL — Flutter V3 Marketplace Sprint (2026-06-21)
 //
 // A collapsible card rendered ABOVE the message list in the ticket workspace
-// when the ticket is an ESCROW. Collapsed it shows a status dot, the locked
-// amount and the status label. Expanded it reveals the fee, delivery terms,
+// when the ticket is an ESCROW. Collapsed it shows the locked amount and
+// the status label. Expanded it reveals the fee, delivery terms,
 // due date, both parties' satisfaction state and the role/status-appropriate
 // action buttons.
 //
@@ -133,18 +133,6 @@ class _EscrowStatusPanelState extends ConsumerState<EscrowStatusPanel> {
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 child: Row(
                   children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: statusColor,
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(color: statusColor, blurRadius: 5),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

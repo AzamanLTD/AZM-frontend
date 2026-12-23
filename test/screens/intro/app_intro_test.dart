@@ -29,11 +29,14 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/labs/labs_provider.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/intro/app_intro_screen.dart';
 import 'package:azaman/screens/intro/intro_art.dart';
 import 'package:azaman/services/intro_store.dart';
 import 'package:azaman/widgets/az_crate.dart';
+import 'package:azaman/widgets/chat/chat_document_card.dart';
+import 'package:azaman/widgets/sticker_sheet.dart';
 
 /// A store whose reads/writes can be made to fail, so the failure rules are
 /// pinned rather than assumed.
@@ -54,6 +57,13 @@ class _FakeIntroStore implements IntroStore {
     seen = true;
     return true;
   }
+}
+
+// Isolate the public tour's storage from the device benchmark's own writes.
+class _TourTier extends AzTierController {
+  @override
+  AzTierState build() =>
+      AzTierState(override: AzTierOverride.parse('full'), loaded: true);
 }
 
 Widget _app({IntroStore? store, bool conversation = false}) {
@@ -79,7 +89,10 @@ Widget _app({IntroStore? store, bool conversation = false}) {
   // AppIntroScreen watches themeProvider for the saved appearance and card
   // variant, so the harness has to provide a scope like the real app does.
   return ProviderScope(
-    overrides: [conversationSignUpProvider.overrideWithValue(conversation)],
+    overrides: [
+      azTierControllerProvider.overrideWith(_TourTier.new),
+      conversationSignUpProvider.overrideWithValue(conversation),
+    ],
     child: MaterialApp.router(routerConfig: router),
   );
 }
@@ -154,6 +167,25 @@ void main() {
   });
 
   group('the page flow', () {
+    testWidgets('Next changes the social scene and its words together', (
+      tester,
+    ) async {
+      await _pumpIntro(tester, store: _FakeIntroStore());
+      expect(find.text('Ama'), findsOneWidget);
+      expect(
+        tester.widget<PersonalSticker>(find.byType(PersonalSticker)).path,
+        'assets/stickers/packs/BoysClub-05.tgs',
+      );
+      expect(find.text('Kojo'), findsOneWidget);
+      final next = find.byKey(const ValueKey('intro-next'));
+      final origin = tester.getCenter(next);
+      await _tapNext(tester);
+      expect(find.text('Ama'), findsNothing);
+      expect(find.byKey(const ValueKey('intro-art-pay')), findsOneWidget);
+      expect(find.text('Keep the receipt in the chat.'), findsOneWidget);
+      expect(tester.getCenter(next), origin);
+    });
+
     testWidgets(
       '4. five pages, each with its own scene, walked by the button',
       (tester) async {
@@ -384,7 +416,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text(kIntroSlides[3].headline), findsOneWidget);
-      expect(_sceneT(tester, IntroArt.susu), 1);
+      expect(_sceneT(tester, IntroArt.group), 1);
     });
   });
 
@@ -422,13 +454,32 @@ void main() {
       expect(corpus.contains('gh₵ 0'), isFalse);
     });
 
-    test('14. the payment scene ticks only once it reads "Confirmed"', () {
-      // The tick is drawn under `t >= confirmedAt`, the same condition that
-      // swaps "Sending" for "Confirmed"; the scene must still be travelling
-      // or pending before that point.
-      expect(PhoneToPhonePainter.confirmedAt, greaterThan(0.7));
-      expect(PhoneToPhonePainter.confirmedAt, lessThan(1));
-    });
+    testWidgets(
+      '14. the example ticket only seals after the recipient checks',
+      (tester) async {
+        expect(ReceiptScene.confirmedAt, greaterThan(0.7));
+        expect(ReceiptScene.confirmedAt, lessThan(1));
+        for (final t in [.6, .83, .84, 1.0]) {
+          await tester.pumpWidget(
+            ProviderScope(
+              child: MaterialApp(
+                home: Scaffold(body: ReceiptScene(t: t)),
+              ),
+            ),
+          );
+          final ticket = tester.widget<ChatDocumentCard>(
+            find.byType(ChatDocumentCard),
+          );
+          expect(ticket.fromMe, isTrue);
+          expect(ticket.onOpen, isNull);
+          expect(ticket.sealConfirmed, t >= ReceiptScene.confirmedAt);
+          expect(
+            ticket.status!.label,
+            t >= ReceiptScene.confirmedAt ? 'Confirmed' : 'Waiting',
+          );
+        }
+      },
+    );
   });
 
   group('it fits real phones and assistive tech', () {

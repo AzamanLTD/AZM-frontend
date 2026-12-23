@@ -46,7 +46,8 @@ class AzSquircleAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final skin = AzStageSkin.maybeOf(context);
     final ink = skin?.ink ?? Theme.of(context).colorScheme.onSurface;
-    final glass = skin?.glass ?? Theme.of(context).colorScheme.surfaceContainerHighest;
+    final glass =
+        skin?.glass ?? Theme.of(context).colorScheme.surfaceContainerHighest;
     final initial = name.trim().isNotEmpty ? name.trim()[0].toUpperCase() : '?';
     final shape = ContinuousRectangleBorder(
       borderRadius: BorderRadius.circular(size * 0.5),
@@ -93,6 +94,7 @@ class SendParty extends StatelessWidget {
     this.compact = false,
     this.starred = false,
     this.onToggleStar,
+    this.requesting = false,
     this.emptyLabel = 'Who?',
     this.emptyCaption = 'Name, @username or AZM ID',
   });
@@ -101,6 +103,7 @@ class SendParty extends StatelessWidget {
   /// hides the star (e.g. a person with no canonical handle).
   final bool starred;
   final VoidCallback? onToggleStar;
+  final bool requesting;
   final String emptyLabel;
   final String emptyCaption;
 
@@ -129,7 +132,7 @@ class SendParty extends StatelessWidget {
         onTap: onChoose,
         child: Semantics(
           button: true,
-          label: 'Choose recipient',
+          label: requesting ? 'Choose who to request from' : 'Choose recipient',
           excludeSemantics: true,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48, minWidth: 120),
@@ -174,7 +177,9 @@ class SendParty extends StatelessWidget {
       onTap: onChoose,
       child: Semantics(
         button: true,
-        label: 'Recipient: ${r.identityLine}. Change recipient.',
+        label: requesting
+            ? 'Request from ${r.identityLine}. Change person.'
+            : 'Recipient: ${r.identityLine}. Change recipient.',
         excludeSemantics: true,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
@@ -210,7 +215,9 @@ class SendParty extends StatelessWidget {
                                 height: 22,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
-                                  color: starred ? skin?.primaryFill : skin?.glass,
+                                  color: starred
+                                      ? skin?.primaryFill
+                                      : skin?.glass,
                                   border: Border.all(
                                     color: skin?.hairline ?? Colors.transparent,
                                     width: 0.6,
@@ -291,11 +298,15 @@ class SendParty extends StatelessWidget {
                     Text(
                       connected ? 'Friend' : 'Not connected',
                       key: ValueKey(
-                        connected ? 'send-friend-chip' : 'send-not-connected-chip',
+                        connected
+                            ? 'send-friend-chip'
+                            : 'send-not-connected-chip',
                       ),
                       style: TextStyle(
                         color: statusColor,
-                        fontWeight: connected ? FontWeight.w500 : FontWeight.w700,
+                        fontWeight: connected
+                            ? FontWeight.w500
+                            : FontWeight.w700,
                       ),
                     ),
                   ],
@@ -352,7 +363,8 @@ class SplitParty extends StatelessWidget {
       onTap: onChoose,
       child: Semantics(
         button: true,
-        label: 'Splitting with ${people.length} '
+        label:
+            'Splitting with ${people.length} '
             '${people.length == 1 ? 'person' : 'people'}. Change.',
         excludeSemantics: true,
         child: ConstrainedBox(
@@ -402,11 +414,13 @@ class RecentPeopleRail extends StatelessWidget {
   const RecentPeopleRail({
     super.key,
     required this.people,
+    this.requesting = false,
     required this.onPick,
     required this.onSearch,
     this.starred = const <String>{},
   });
 
+  final bool requesting;
   final List<SendRecipient> people;
   final ValueChanged<SendRecipient> onPick;
   final VoidCallback onSearch;
@@ -453,7 +467,9 @@ class RecentPeopleRail extends StatelessWidget {
             key: ValueKey('send-recent-${p.username ?? p.azamanId}'),
             label: first,
             onTap: () => onPick(p),
-            semantics: 'Send to ${p.name}',
+            semantics: requesting
+                ? 'Request from ${p.name}'
+                : 'Send to ${p.name}',
             face: Stack(
               clipBehavior: Clip.none,
               children: [
@@ -521,7 +537,11 @@ class _RailTile extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AzText.label.copyWith(color: muted, fontSize: 12, letterSpacing: 0),
+                style: AzText.label.copyWith(
+                  color: muted,
+                  fontSize: 12,
+                  letterSpacing: 0,
+                ),
               ),
             ],
           ),

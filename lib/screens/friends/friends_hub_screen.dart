@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show FlutterView;
+
 import 'package:flutter/material.dart';
 import 'package:azaman/theme/print_field.dart';
 import 'package:flutter/services.dart';
@@ -59,10 +62,19 @@ class FriendsHubScreen extends ConsumerStatefulWidget {
   ConsumerState<FriendsHubScreen> createState() => _FriendsHubScreenState();
 }
 
-class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
+class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
   bool _isSearching = false;
   int _channel = 0;
+
+  /// Work (1) and Marketplace (2) rows, reached for pull to refresh.
+  final _contextInboxes = {
+    1: GlobalKey<ContextInboxState>(debugLabel: 'inbox_work'),
+    2: GlobalKey<ContextInboxState>(debugLabel: 'inbox_marketplace'),
+  };
+
+  _KeyboardProofLayout? _layout;
 
   /// One scroll owner for rail + rows (Overhaul 04 §2).
   ///
@@ -99,6 +111,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _inboxScroll.addListener(_onInboxScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(friendProvider).refreshAll();
@@ -106,7 +119,32 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final view = View.of(context);
+    if (_layout?.view != view) _layout = _KeyboardProofLayout(view);
+  }
+
+  /// The rows need to know how much of them the keyboard covers.
+  @override
+  void didChangeMetrics() {
+    if (mounted && _isSearching) setState(() {});
+  }
+
+  /// Room under the last row for the nav band, or for the keyboard over it.
+  /// The keyboard is read from the view: the scaffolds above take it out of
+  /// the MediaQuery.
+  double _bottomClearance(BuildContext context) {
+    final view = View.of(context);
+    final keyboard = _isSearching
+        ? view.viewInsets.bottom / view.devicePixelRatio
+        : 0.0;
+    return math.max(navBandClearance(context), keyboard) + kNavBandGap;
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchController.dispose();
     _inboxScroll.removeListener(_onInboxScroll);
     _inboxScroll.dispose();
@@ -145,22 +183,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     );
   }
 
-  void _closeRail() {
-    if (!_inboxScroll.hasClients) return;
-    if (!AzMotion.of(context).travel) {
-      _inboxScroll.jumpTo(0);
-      return;
-    }
-    _inboxScroll.animateTo(
-      0,
-      duration: MotionTokens.standard,
-      curve: MotionTokens.exit,
-    );
-  }
-
   void _toggleSearch() {
     HapticFeedback.selectionClick();
-    if (!_isSearching && _railOpen) _closeRail();
     setState(() {
       _isSearching = !_isSearching;
       if (!_isSearching) {
@@ -171,7 +195,20 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   }
 
   void _onSearchChanged(String query) {
-    ref.read(friendProvider).searchUsers(query);
+    setState(() {});
+    // Work and Marketplace narrow the rows already on the device.
+    if (_channel == 0) ref.read(friendProvider).searchUsers(query);
+  }
+
+  void _selectChannel(int index) {
+    if (index == _channel) return;
+    if (_isSearching) _toggleSearch();
+    _openRow.value = null;
+    // The header and the rail stay as they are; the new rows start at the top.
+    if (_inboxScroll.hasClients && _inboxScroll.offset > 0) {
+      _inboxScroll.jumpTo(0);
+    }
+    setState(() => _channel = index);
   }
 
   Future<void> _pickAndCreateStory() async {
@@ -420,12 +457,10 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     });
   }
 
-  /// Search is always one field under the title. Tapping (or typing into)
-  /// it enters search mode; the cancel button leaves it.
+  final _searchRegion = Object();
   void _startSearch() {
     if (_isSearching) return;
     HapticFeedback.selectionClick();
-    if (_railOpen) _closeRail();
     setState(() => _isSearching = true);
   }
 
@@ -435,147 +470,138 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     final tone = InboxTone.of(theme);
     final colors = tone.upper;
     final provider = ref.watch(friendProvider);
+    // People results cover the chats only once something is typed.
+    final showPeople =
+        _channel == 0 &&
+        _isSearching &&
+        _searchController.text.trim().isNotEmpty;
     // The status bar follows the mode, like the upper section under it.
     final overlay = colors.isDark
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: overlay.copyWith(statusBarColor: Colors.transparent),
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: Stack(
-          children: [
-            // Behind everything: the upper tone over the top half and the
-            // lower tone over the bottom half, so an overscroll at either
-            // end shows the tone that belongs there.
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Column(
+    return PopScope(
+      canPop: !_isSearching,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && _isSearching) _toggleSearch();
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: overlay.copyWith(statusBarColor: Colors.transparent),
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          body: CustomSingleChildLayout(
+            delegate: _layout!,
+            child: Stack(
+              children: [
+                // Behind everything: the upper tone over the top half and the
+                // lower tone over the bottom half, so an overscroll at either
+                // end shows the tone that belongs there.
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Column(
+                      children: [
+                        Expanded(
+                          child: ColoredBox(
+                            key: const ValueKey('inbox_upper_tone'),
+                            color: tone.upperFill,
+                          ),
+                        ),
+                        Expanded(
+                          child: ColoredBox(
+                            color: tone.lowerFill,
+                            child: const PrintField(child: SizedBox.expand()),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: ColoredBox(
-                        key: const ValueKey('inbox_upper_tone'),
-                        color: tone.upperFill,
+                    ColoredBox(
+                      color: tone.upperFill,
+                      child: Stack(
+                        children: [
+                          // Owner (8 Dec 2026): the chat doodle pack on the
+                          // upper tone (white or black), never on the coloured
+                          // tone under the conversations.
+                          Positioned.fill(
+                            child: AzDoodleWallpaper(
+                              page: DoodlePage.chat,
+                              ink: tone.upper.textPrimary,
+                              // Thinned out to nothing above the pills' lower
+                              // edge, so the conversations start on a clean tone.
+                              fadeBottom: 72,
+                            ),
+                          ),
+                          SafeArea(
+                            bottom: false,
+                            child: _buildHeader(tone, provider),
+                          ),
+                        ],
                       ),
                     ),
                     Expanded(
-                      child: ColoredBox(
-                        color: tone.lowerFill,
-                        child: const PrintField(child: SizedBox.expand()),
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Offstage(
+                                  offstage: showPeople,
+                                  child: TickerMode(
+                                    enabled: !showPeople,
+                                    child: _buildInbox(tone, provider),
+                                  ),
+                                ),
+                                if (showPeople)
+                                  _buildSearchResults(tone, provider),
+                              ],
+                            ),
+                          ),
+                          // Rows scrolling up ease into the upper tone instead
+                          // of meeting it at a hard edge.
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: 14,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      tone.upperFill,
+                                      tone.upperFill.withValues(alpha: 0),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ColoredBox(
-                  color: tone.upperFill,
-                  child: Stack(
-                    children: [
-                      // Owner (8 Dec 2026): the chat doodle pack on the
-                      // upper tone (white or black), never on the coloured
-                      // tone under the conversations.
-                      Positioned.fill(
-                        child: AzDoodleWallpaper(
-                          page: DoodlePage.chat,
-                          ink: tone.upper.textPrimary,
-                          // Thinned out to nothing above the pills' lower
-                          // edge, so the conversations start on a clean tone.
-                          fadeBottom: 72,
-                        ),
-                      ),
-                      SafeArea(
-                        bottom: false,
-                        child: _buildHeader(tone, provider),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: _isSearching
-                            ? _buildSearchResults(tone, provider)
-                            : _channel == 0
-                            ? _buildInbox(tone, provider)
-                            : Material(
-                                color: tone.lowerFill,
-                                child: DefaultTextStyle.merge(
-                                  style: TextStyle(
-                                    color: tone.lower.textPrimary,
-                                  ),
-                                  child: ListTileTheme(
-                                    data: ListTileThemeData(
-                                      textColor: tone.lower.textPrimary,
-                                      titleTextStyle: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(
-                                            color: tone.lower.textPrimary,
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 16,
-                                          ),
-                                      subtitleTextStyle: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium
-                                          ?.copyWith(
-                                            color: tone.lower.textSecondary,
-                                            fontSize: 14,
-                                          ),
-                                    ),
-                                    child: ContextInbox(
-                                      key: ValueKey(_channel),
-                                      work: _channel == 1,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                      ),
-                      // Rows scrolling up ease into the upper tone instead
-                      // of meeting it at a hard edge.
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        height: 14,
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  tone.upperFill,
-                                  tone.upperFill.withValues(alpha: 0),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                // Telegram-style stories: while the rail is between its open
+                // row and the stack in the title's place, the same avatars fly
+                // between the two.
+                Positioned.fill(
+                  child: StoryMorphOverlay(
+                    scroll: _inboxScroll,
+                    railScroll: _railHScroll,
+                    rowAnchor: _railSlotKey,
+                    stackAnchor: _titleSlotKey,
                   ),
                 ),
               ],
             ),
-            // Telegram-style stories: while the rail is between its open
-            // row and the stack in the title's place, the same avatars fly
-            // between the two.
-            if (!_isSearching && _channel == 0)
-              Positioned.fill(
-                child: StoryMorphOverlay(
-                  scroll: _inboxScroll,
-                  railScroll: _railHScroll,
-                  rowAnchor: _railSlotKey,
-                  stackAnchor: _titleSlotKey,
-                ),
-              ),
-          ],
+          ),
         ),
       ),
     );
@@ -628,44 +654,30 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                   child: SizedBox(
                     key: _titleSlotKey,
                     height: StoryRailCompact.height,
-                    child: _channel != 0
-                        ? Padding(
-                            padding: const EdgeInsets.only(left: 20),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                'Chats',
-                                style: AzText.display.copyWith(
-                                  color: colors.textPrimary,
-                                  fontSize: 30,
-                                ),
-                              ),
-                            ),
-                          )
-                        : Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              AnimatedBuilder(
-                                animation: _inboxScroll,
-                                builder: (context, child) {
-                                  final p = StoryMorphOverlay.progressOf(
-                                    _inboxScroll,
-                                  );
-                                  return Opacity(
-                                    opacity: ((p - 0.5) / 0.5).clamp(0.0, 1.0),
-                                    child: child,
-                                  );
-                                },
-                                child: title,
-                              ),
-                              StoryRailCompact(
-                                onTap: _openRail,
-                                railOpen: _railOpenNotifier,
-                                reveal: _inboxScroll,
-                                inTitle: true,
-                              ),
-                            ],
-                          ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        AnimatedBuilder(
+                          animation: _inboxScroll,
+                          builder: (context, child) {
+                            final p = StoryMorphOverlay.progressOf(
+                              _inboxScroll,
+                            );
+                            return Opacity(
+                              opacity: ((p - 0.5) / 0.5).clamp(0.0, 1.0),
+                              child: child,
+                            );
+                          },
+                          child: title,
+                        ),
+                        StoryRailCompact(
+                          onTap: _openRail,
+                          railOpen: _railOpenNotifier,
+                          reveal: _inboxScroll,
+                          inTitle: true,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 Semantics(
@@ -709,84 +721,119 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
           // The open story row: the row directly under the collapsed stories
           // (the title's place). It opens here and pushes the search field
           // and everything under it down; it does not travel past them.
-          _isSearching || _channel != 0
-              ? const SizedBox.shrink()
-              : StoryRailSlot(
-                  key: _railSlotKey,
-                  listenable: _inboxScroll,
-                  progress: () => StoryMorphOverlay.progressOf(_inboxScroll),
-                  extent: StoryRailMetrics.height,
-                  dragScroll: _inboxScroll,
-                  child: _buildStoryRow(),
-                ),
+          StoryRailSlot(
+            key: _railSlotKey,
+            listenable: _inboxScroll,
+            progress: () => StoryMorphOverlay.progressOf(_inboxScroll),
+            extent: StoryRailMetrics.height,
+            dragScroll: _inboxScroll,
+            child: _buildStoryRow(),
+          ),
           const SizedBox(height: 14),
-          if (_channel == 0)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: _buildSearchField(tone),
+          Padding(
+            padding: const EdgeInsets.only(left: 20),
+            child: SizedBox(height: 48, child: _buildSearchAndActions(tone)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
+            child: Row(
+              children: [
+                // The active channel is only as wide as its icon and name;
+                // the space left over separates it from the other two.
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _channelButton(tone, _channel),
+                  ),
+                ),
+                for (final index in [0, 1, 2])
+                  if (index != _channel)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: _channelButton(tone, index),
+                    ),
+              ],
             ),
-          if (!_isSearching &&
-              _channel == 0 &&
-              _visibleActions().isNotEmpty) ...[
-            const SizedBox(height: 12),
-            InboxActionPills(
-              tone: tone,
-              onAction: _onAction,
-              actions: _visibleActions(),
-            ),
-          ],
-          if (!_isSearching)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final (index, label) in const [
-                      'Personal',
-                      'Work',
-                      'Marketplace',
-                    ].indexed)
-                      Semantics(
-                        selected: _channel == index,
-                        child: TextButton(
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(60, 48),
-                            backgroundColor: _channel == index
-                                ? tone.chipFill
-                                : null,
-                            foregroundColor: colors.textPrimary,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The search button and the action pills. Search grows over the pills in
+  /// this one row; they stay laid out where they were, so closing it brings
+  /// back the same row at the same place.
+  Widget _buildSearchAndActions(InboxTone tone) {
+    final actions = _visibleActions();
+    return LayoutBuilder(
+      builder: (context, box) => TweenAnimationBuilder<double>(
+        tween: Tween(end: _isSearching ? 1.0 : 0.0),
+        duration: AzMotion.duration(context, const Duration(milliseconds: 220)),
+        curve: Curves.easeOutCubic,
+        builder: (context, t, _) {
+          final width = 48 + (box.maxWidth - 68) * t;
+          final pillsWidth = box.maxWidth - 48;
+          return Stack(
+            children: [
+              if (actions.isNotEmpty)
+                Positioned(
+                  left: width,
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: IgnorePointer(
+                    ignoring: _isSearching,
+                    child: ExcludeSemantics(
+                      excluding: _isSearching,
+                      child: Opacity(
+                        opacity: 1 - t,
+                        child: ClipRect(
+                          child: OverflowBox(
+                            alignment: Alignment.centerRight,
+                            minWidth: pillsWidth,
+                            maxWidth: pillsWidth,
+                            child: InboxActionPills(
+                              tone: tone,
+                              onAction: _onAction,
+                              actions: actions,
+                            ),
                           ),
-                          onPressed: () {
-                            _openRow.value = null;
-                            setState(() => _channel = index);
-                          },
-                          child: index == 1
-                              ? WorkUnreadLabel(
-                                  Text(
-                                    label,
-                                    style: TextStyle(
-                                      fontWeight: _channel == index
-                                          ? FontWeight.w800
-                                          : FontWeight.w500,
-                                    ),
-                                  ),
-                                )
-                              : Text(
-                                  label,
-                                  style: TextStyle(
-                                    fontWeight: _channel == index
-                                        ? FontWeight.w800
-                                        : FontWeight.w500,
-                                  ),
-                                ),
                         ),
                       ),
-                  ],
+                    ),
+                  ),
+                ),
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: width,
+                child: TapRegion(
+                  groupId: _searchRegion,
+                  onTapOutside: (_) {
+                    if (_isSearching) _toggleSearch();
+                  },
+                  child: _isSearching && width >= 150
+                      ? _buildSearchField(tone)
+                      : IconButton.filled(
+                          key: const ValueKey('inbox_search_button'),
+                          tooltip: const [
+                            'Search people',
+                            'Search work chats',
+                            'Search marketplace chats',
+                          ][_channel],
+                          style: IconButton.styleFrom(
+                            backgroundColor: const Color(0xff47c6ff),
+                            foregroundColor: const Color(0xff08090c),
+                          ),
+                          onPressed: _startSearch,
+                          icon: const Icon(HugeIconsSolid.search01, size: 21),
+                        ),
                 ),
               ),
-            ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -816,6 +863,13 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
   }
 
   void _onAction(InboxAction a) {
+    if (LaunchEdition.externalRecords &&
+        (a == InboxAction.send || a == InboxAction.request)) {
+      context.push(
+        AzRoutes.send(mode: a == InboxAction.request ? 'request' : null),
+      );
+      return;
+    }
     switch (a) {
       case InboxAction.send:
         _pickFriendThen(ChatStartAction.send);
@@ -995,6 +1049,54 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     );
   }
 
+  Widget _channelButton(InboxTone tone, int index) {
+    const labels = ['Personal', 'Work', 'Marketplace'];
+    const icons = [
+      HugeIconsSolid.userGroup,
+      HugeIconsStroke.briefcase01,
+      HugeIconsSolid.store01,
+    ];
+    final selected = index == _channel;
+    final label = labels[index];
+    final icon = Icon(icons[index], size: 20);
+    return Semantics(
+      selected: selected,
+      child: TextButton(
+        key: ValueKey('channel-$index'),
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.standard,
+          minimumSize: const Size(48, 48),
+          padding: EdgeInsets.symmetric(horizontal: selected ? 16 : 12),
+          backgroundColor: selected ? tone.upper.textPrimary : tone.chipFill,
+          foregroundColor: selected
+              ? (tone.upper.isDark ? Colors.black : Colors.white)
+              : tone.upper.textPrimary,
+        ),
+        onPressed: () => _selectChannel(index),
+        child: selected
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (index == 1) WorkUnreadLabel(icon) else icon,
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              )
+            : Tooltip(
+                message: label,
+                child: index == 1 ? WorkUnreadLabel(icon) : icon,
+              ),
+      ),
+    );
+  }
+
   Widget _buildSearchField(InboxTone tone) {
     final colors = tone.upper;
     return GestureDetector(
@@ -1002,7 +1104,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       behavior: HitTestBehavior.opaque,
       onTap: _startSearch,
       child: Container(
-        height: 46,
+        height: 48,
         decoration: BoxDecoration(
           color: tone.chipFill,
           borderRadius: BorderRadius.circular(23),
@@ -1010,11 +1112,12 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
         padding: const EdgeInsets.only(left: 14, right: 6),
         child: Row(
           children: [
-            Icon(Icons.search_rounded, color: colors.textTertiary, size: 20),
+            Icon(HugeIconsSolid.search01, color: colors.textTertiary, size: 20),
             const SizedBox(width: 8),
             Expanded(
               child: TextField(
                 controller: _searchController,
+                autofocus: true,
                 onTap: _startSearch,
                 onChanged: (q) {
                   _startSearch();
@@ -1029,7 +1132,11 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                 decoration: InputDecoration(
                   isCollapsed: true,
                   filled: false,
-                  hintText: 'Search by username or ID',
+                  hintText: const [
+                    'Search by username or ID',
+                    'Search work chats',
+                    'Search marketplace chats',
+                  ][_channel],
                   hintStyle: TextStyle(
                     color: colors.textTertiary,
                     fontSize: 15,
@@ -1051,8 +1158,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
                     _toggleSearch();
                   },
                   child: Container(
-                    width: 34,
-                    height: 34,
+                    width: 48,
+                    height: 48,
                     alignment: Alignment.center,
                     child: Icon(
                       HugeIconsSolid.cancel01,
@@ -1075,16 +1182,30 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     );
   }
 
+  /// Results messages sit near the top, where the keyboard leaves room.
+  Widget _belowHeader({required Widget child}) => Align(
+    alignment: Alignment.topCenter,
+    child: Padding(padding: const EdgeInsets.only(top: 28), child: child),
+  );
+
   Widget _searchResultsBody(InboxTone tone, FriendProvider provider) {
     final colors = tone.lower;
-    if (provider.isLoading) {
-      return Center(
+    if (provider.isSearchingUsers) {
+      return _belowHeader(
         child: CircularProgressIndicator(color: colors.accent, strokeWidth: 2),
       );
     }
 
-    if (_searchController.text.length < 2) {
-      return Center(
+    if (provider.searchError != null) {
+      return _belowHeader(
+        child: Text(
+          provider.searchError!,
+          style: TextStyle(color: colors.textPrimary),
+        ),
+      );
+    }
+    if (_searchController.text.trim().length < 2) {
+      return _belowHeader(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1117,7 +1238,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     }
 
     if (provider.searchResults.isEmpty) {
-      return Center(
+      return _belowHeader(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1140,12 +1261,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
       key: const ValueKey('friends_search_results_list'),
       // Live band clearance (see lib/theme/nav_band_clearance.dart) plus
       // breathing room — replaces the previous hardcoded 120.
-      padding: EdgeInsets.fromLTRB(
-        20,
-        8,
-        20,
-        navBandClearance(context) + kNavBandGap,
-      ),
+      padding: EdgeInsets.fromLTRB(20, 8, 20, _bottomClearance(context)),
       itemCount: provider.searchResults.length,
       itemBuilder: (context, index) {
         final user = provider.searchResults[index];
@@ -1153,132 +1269,137 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
         final requestSent = status == SearchFriendship.requestSent;
         final isFriend = status == SearchFriendship.friends;
 
-        return InkWell(
-          key: ValueKey('search-person-${user['id']}'),
-          borderRadius: BorderRadius.circular(16),
-          onTap: () => _openPersonFromSearch(user, status),
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(16)),
-            child: Row(
-              children: [
-                ChatAvatar(
-                  imageUrl: user['profilePictureUrl']?.toString(),
-                  name: (user['username'] ?? '?').toString(),
-                  size: 48,
-                  cornerRadius: 14,
-                  fallbackFill: tone.muted,
-                  fallbackInk: tone.mutedInk,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        user['username'] ?? 'Unknown',
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        // The handle, never the raw numeric database id.
-                        '@${user['username'] ?? ''}',
-                        style: TextStyle(
-                          color: tone.secondaryInk,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
+        return TapRegion(
+          groupId: _searchRegion,
+          child: InkWell(
+            key: ValueKey('search-person-${user['id']}'),
+            borderRadius: BorderRadius.circular(16),
+            onTap: () => _openPersonFromSearch(user, status),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  ChatAvatar(
+                    imageUrl: user['profilePictureUrl']?.toString(),
+                    name: (user['username'] ?? '?').toString(),
+                    size: 48,
+                    cornerRadius: 14,
+                    fallbackFill: tone.muted,
+                    fallbackInk: tone.mutedInk,
                   ),
-                ),
-                if (isFriend)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          user['username'] ?? 'Unknown',
+                          style: TextStyle(
+                            color: colors.textPrimary,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          // The handle, never the raw numeric database id.
+                          '@${user['username'] ?? ''}',
+                          style: TextStyle(
+                            color: tone.secondaryInk,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
                     ),
-                    decoration: BoxDecoration(
-                      color: colors.success.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      'Friends',
-                      style: TextStyle(
-                        color: colors.success,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  )
-                else if (status == SearchFriendship.requestedYou)
-                  Container(
-                    key: const ValueKey('search-requested-you'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      'Requested you',
-                      style: TextStyle(
-                        color: colors.accent,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  )
-                else if (requestSent)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.softSurface,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      'Sent',
-                      style: TextStyle(
-                        color: colors.textTertiary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  )
-                else
-                  GestureDetector(
-                    onTap: () => _showAddFriendDialog(user),
-                    child: Container(
+                  ),
+                  if (isFriend)
+                    Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
+                        horizontal: 12,
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
-                        color: colors.accent,
+                        color: colors.success.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
-                        'Add',
+                        'Friends',
                         style: TextStyle(
-                          color: colors.isDark ? Colors.black : Colors.white,
-                          fontSize: 13,
+                          color: colors.success,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
+                    )
+                  else if (status == SearchFriendship.requestedYou)
+                    Container(
+                      key: const ValueKey('search-requested-you'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.accent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        'Requested you',
+                        style: TextStyle(
+                          color: colors.accent,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    )
+                  else if (requestSent)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.softSurface,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        'Sent',
+                        style: TextStyle(
+                          color: colors.textTertiary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    )
+                  else
+                    GestureDetector(
+                      onTap: () => _showAddFriendDialog(user),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.accent,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          'Add',
+                          style: TextStyle(
+                            color: colors.isDark ? Colors.black : Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -1299,24 +1420,10 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     final groupsAsync = ref.watch(groupListProvider);
     final groups = groupsAsync.valueOrNull ?? const <GroupSummary>[];
 
-    if (provider.isLoading &&
+    final loading =
+        provider.isLoading &&
         provider.friends.isEmpty &&
-        (groupsAsync.isLoading || groups.isEmpty)) {
-      return ColoredBox(
-        color: tone.lowerFill,
-        child: Center(
-          // The Rive loader; the original spinner stays as its fallback.
-          child: AzRiveLoader(
-            accent: tone.unreadInk,
-            fallback: CircularProgressIndicator(
-              color: tone.unreadInk,
-              strokeWidth: 2,
-            ),
-          ),
-        ),
-      );
-    }
-
+        (groupsAsync.isLoading || groups.isEmpty);
     final entries = _entries(provider, groups);
 
     // The list's ground sits behind the scroll view, so the doodles stay
@@ -1354,9 +1461,17 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
           ),
         ),
         Positioned.fill(
-          child: InboxRailViewport(
-            controller: _inboxScroll,
-            child: _buildInboxScroll(tone, entries, travel),
+          child: RefreshIndicator(
+            // Personal is kept fresh by its providers.
+            notificationPredicate: (n) =>
+                _channel != 0 && defaultScrollNotificationPredicate(n),
+            onRefresh: () async {
+              await _contextInboxes[_channel]?.currentState?.refresh();
+            },
+            child: InboxRailViewport(
+              controller: _inboxScroll,
+              child: _buildInboxScroll(tone, entries, travel, loading),
+            ),
           ),
         ),
       ],
@@ -1403,6 +1518,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
     InboxTone tone,
     List<InboxEntry> entries,
     bool travel,
+    bool loading,
   ) {
     final active = [
       for (final e in entries)
@@ -1455,34 +1571,55 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
             SliverMainAxisGroup(
               key: const ValueKey('inbox_lower_tone'),
               slivers: [
-                if (archived.isNotEmpty)
+                // Only the rows change with the channel; the rail and the
+                // scroll position under the header are shared.
+                if (_channel != 0)
+                  _contextRows(tone)
+                else if (loading)
                   SliverToBoxAdapter(
-                    child: _archivedRow(tone, archived.length),
-                  ),
-                if (archived.isNotEmpty && _showArchived)
-                  SliverList.builder(
-                    itemCount: archived.length,
-                    itemBuilder: (context, i) => _row(archived[i]),
-                  ),
-                if (active.isEmpty && archived.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: _emptyInbox(tone.lower),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 48),
+                      child: Center(
+                        // The Rive loader; the original spinner stays as its
+                        // fallback.
+                        child: AzRiveLoader(
+                          accent: tone.unreadInk,
+                          fallback: CircularProgressIndicator(
+                            color: tone.unreadInk,
+                            strokeWidth: 2,
+                          ),
+                        ),
+                      ),
+                    ),
                   )
-                else
-                  // No dividers: even spacing carries the rhythm.
-                  SliverList.builder(
-                    itemCount: active.length,
-                    itemBuilder: (context, i) => _row(active[i]),
-                  ),
+                else ...[
+                  if (archived.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: _archivedRow(tone, archived.length),
+                    ),
+                  if (archived.isNotEmpty && _showArchived)
+                    SliverList.builder(
+                      itemCount: archived.length,
+                      itemBuilder: (context, i) => _row(archived[i]),
+                    ),
+                  if (active.isEmpty && archived.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _emptyInbox(tone.lower),
+                    )
+                  else
+                    // No dividers: even spacing carries the rhythm.
+                    SliverList.builder(
+                      itemCount: active.length,
+                      itemBuilder: (context, i) => _row(active[i]),
+                    ),
+                ],
                 // Live band clearance — the shell publishes the exact
                 // height (lib/theme/nav_band_clearance.dart), so the last
                 // inbox row clears the pill on every device.
                 SliverPadding(
                   key: const ValueKey('inbox_nav_clearance_sliver'),
-                  padding: EdgeInsets.only(
-                    bottom: navBandClearance(context) + kNavBandGap,
-                  ),
+                  padding: EdgeInsets.only(bottom: _bottomClearance(context)),
                 ),
                 // A short list still ends on the lower tone.
                 const SliverFillRemaining(
@@ -1494,6 +1631,34 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
           ],
         ),
       ],
+    );
+  }
+
+  /// The Work or Marketplace rows, in the lower tone's inks.
+  Widget _contextRows(InboxTone tone) {
+    final text = Theme.of(context).textTheme;
+    return DefaultTextStyle.merge(
+      style: TextStyle(color: tone.lower.textPrimary),
+      child: ListTileTheme(
+        data: ListTileThemeData(
+          textColor: tone.lower.textPrimary,
+          titleTextStyle: text.titleMedium?.copyWith(
+            color: tone.lower.textPrimary,
+            fontWeight: FontWeight.w700,
+            fontSize: 16,
+          ),
+          subtitleTextStyle: text.bodyMedium?.copyWith(
+            color: tone.lower.textSecondary,
+            fontSize: 14,
+          ),
+        ),
+        child: ContextInbox(
+          key: _contextInboxes[_channel],
+          work: _channel == 1,
+          query: _isSearching ? _searchController.text : '',
+          searchRegion: _searchRegion,
+        ),
+      ),
     );
   }
 
@@ -1748,7 +1913,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
             children: [
               Container(
                 width: 46,
-                height: 46,
+                height: 48,
                 decoration: BoxDecoration(
                   color: colors.card,
                   borderRadius: BorderRadius.circular(15),
@@ -1876,4 +2041,29 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen> {
         : DateTime.tryParse(timestamp.toString());
     return InboxEntry.relativeTime(dt);
   }
+}
+
+/// Keeps the page at its full height while the keyboard shortens the body, so
+/// opening search moves neither the header nor the rail: the keyboard covers
+/// the lower rows, which scroll clear of it.
+class _KeyboardProofLayout extends SingleChildLayoutDelegate {
+  _KeyboardProofLayout(this.view);
+
+  final FlutterView view;
+  double? _rest;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final keyboard = view.viewInsets.bottom / view.devicePixelRatio;
+    final body = constraints.maxHeight;
+    if (keyboard <= 0) _rest = body;
+    return BoxConstraints.tightFor(
+      width: constraints.maxWidth,
+      height: (_rest ?? body + keyboard).clamp(body, body + keyboard),
+    );
+  }
+
+  @override
+  bool shouldRelayout(_KeyboardProofLayout oldDelegate) =>
+      view != oldDelegate.view;
 }

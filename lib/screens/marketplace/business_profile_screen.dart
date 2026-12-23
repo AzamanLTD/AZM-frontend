@@ -29,6 +29,8 @@
 // wired here as delegates.
 // =============================================================================
 
+import 'package:azaman/router/top_route_observer.dart';
+import 'package:azaman/visual/az_vertical_art.dart';
 import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:azaman/assistant/menu_lookup.dart';
 import 'dart:async';
@@ -1924,6 +1926,16 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   Widget build(BuildContext context) {
     final route = ModalRoute.of(context);
     if (route != null) assistantRoutes.menus[route] = null;
+    final wire = _business?.category.toUpperCase();
+    if (route?.isCurrent == true) {
+      final label = topRouteObserver.marketLabel;
+      if (label == null || label == 'Marketplace') {
+        topRouteObserver.labelMarketRoute(
+          route,
+          wire == null ? 'Marketplace' : portholeVerticalForWire(wire).label,
+        );
+      }
+    }
     final colors = ref.watch(themeProvider).colors;
 
     if (_loading) {

@@ -155,6 +155,7 @@ void main() {
     expect(find.byKey(const Key('stay-sticky-bar')), findsOneWidget);
     expect(find.textContaining('450.00'), findsWidgets);
     final bar = tester.getRect(find.byKey(const Key('stay-sticky-bar')));
+    expect(bar.bottom, closeTo(844 - 6, 1));
     expect(
       tester.getRect(find.byType(CustomScrollView).first).bottom,
       lessThanOrEqualTo(bar.top),

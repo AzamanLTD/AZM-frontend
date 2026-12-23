@@ -177,6 +177,7 @@ void main() {
         expect(find.text(label), findsNothing);
       }
       await t.ensureVisible(find.text('Choose pump'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Choose pump'));
       await t.pumpAndSettle();
       await t.tap(find.text('Central · Market Road'));

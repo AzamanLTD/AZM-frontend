@@ -363,6 +363,8 @@ void main() {
       find.text('Pick your dates first to see which rooms are free.'),
       findsOneWidget,
     );
+    expect(find.text('Choose dates'), findsOneWidget);
+    expect(find.text('Request stay'), findsNothing);
     // Nothing to request before dates and a room.
     expect(svc.quotes, isEmpty);
 
@@ -378,6 +380,10 @@ void main() {
     );
     await _frames(tester);
     expect(svc.quotes, ['1']);
+    expect(find.text('Find a room'), findsOneWidget);
+    await tester.tap(find.text('Find a room'));
+    await _frames(tester);
+    expect(svc.reserved, isEmpty);
     expect(find.textContaining('Greyed rooms are taken'), findsOneWidget);
 
     // Three guests: room 101 (2 people) is greyed; the quote is re-asked.

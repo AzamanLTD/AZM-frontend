@@ -82,6 +82,51 @@ void main() {
     },
   );
 
+  test(
+    'a Shop confirmation carries the account check or is not sent',
+    () async {
+      final bodies = <Object?>[];
+      final api = ExternalPaymentsApi(
+        shop: true,
+        client: ApiClient(
+          client: MockClient((request) async {
+            expect(
+              request.url.path,
+              '/api/external-payments/shop/orders/record-1/review',
+            );
+            bodies.add(jsonDecode(request.body));
+            return response({
+              'success': true,
+              'record': paymentRecord(
+                role: 'RECIPIENT',
+                status: 'RECIPIENT_CONFIRMED',
+                version: 3,
+              ),
+            });
+          }),
+        ),
+      );
+      final record = ExternalPayment.fromJson(
+        paymentRecord(
+          role: 'RECIPIENT',
+          status: 'AWAITING_RECIPIENT',
+          version: 2,
+        ),
+      );
+      await expectLater(api.confirm(record, '12.00'), throwsStateError);
+      expect(bodies, isEmpty);
+      await api.confirm(record, '12.00', checkedExternally: true);
+      expect(bodies, [
+        {
+          'version': 2,
+          'type': 'CONFIRM',
+          'received': '12.00',
+          'checkedExternally': true,
+        },
+      ]);
+    },
+  );
+
   test('sends the encoded list filters and parses the server cursor', () async {
     final client = MockClient((request) async {
       expect(request.url.path, '/api/external-payments');

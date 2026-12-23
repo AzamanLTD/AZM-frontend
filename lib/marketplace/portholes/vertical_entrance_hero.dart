@@ -20,6 +20,7 @@
 // a dash, never 0.
 // =============================================================================
 
+import 'category_art.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -53,6 +54,7 @@ class VerticalEntranceHero extends StatefulWidget {
     required this.ink,
     required this.mutedInk,
     this.onExplore,
+    this.categoryHome = false,
   });
 
   final PortholeVertical vertical;
@@ -61,6 +63,7 @@ class VerticalEntranceHero extends StatefulWidget {
   final Color ink;
   final Color mutedInk;
   final VoidCallback? onExplore;
+  final bool categoryHome;
 
   @override
   State<VerticalEntranceHero> createState() => _VerticalEntranceHeroState();
@@ -85,7 +88,7 @@ class _VerticalEntranceHeroState extends State<VerticalEntranceHero>
   }
 
   void _sync() {
-    if (widget.tier == AzTier.still) {
+    if (widget.categoryHome || widget.tier == AzTier.still) {
       _ticker.stop();
       _clock.value = 0;
     } else if (!_ticker.isActive) {
@@ -118,6 +121,64 @@ class _VerticalEntranceHeroState extends State<VerticalEntranceHero>
   @override
   Widget build(BuildContext context) {
     final v = widget.vertical;
+    if (widget.categoryHome) {
+      return SizedBox(
+        key: ValueKey('entrance-hero-${v.name}'),
+        height: kEntranceHeroHeight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Semantics(
+                          header: true,
+                          label: '${v.label}. ${entranceTagline(v)}',
+                          excludeSemantics: true,
+                          child: Text(
+                            v.label,
+                            style: TextStyle(
+                              color: widget.ink,
+                              fontSize: 50,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -2,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (widget.onExplore != null)
+                      TextButton(
+                        onPressed: widget.onExplore,
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 48),
+                          padding: EdgeInsets.zero,
+                          foregroundColor: widget.ink,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(switch (v) {
+                            PortholeVertical.shop => 'My sizes',
+                            PortholeVertical.stay => 'Browse rooms',
+                            _ => 'Find trips',
+                          }, maxLines: 1),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Expanded(child: CategoryArt(vertical: v)),
+            ],
+          ),
+        ),
+      );
+    }
     final animated = widget.tier != AzTier.still;
     if (_travel) {
       final ride = v == PortholeVertical.ride;

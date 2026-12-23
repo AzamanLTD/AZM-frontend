@@ -10,14 +10,27 @@ import 'package:azaman/work/team_chat.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+/// The Work or Marketplace conversations, as a sliver: the chat hub keeps one
+/// scroll view (and so one story rail and one header) and swaps only its rows.
 class ContextInbox extends ConsumerStatefulWidget {
-  const ContextInbox({super.key, required this.work});
+  const ContextInbox({
+    super.key,
+    required this.work,
+    this.query = '',
+    this.searchRegion,
+  });
   final bool work;
+
+  /// Narrows the loaded conversations on the device; nothing is requested.
+  final String query;
+
+  /// The search field's tap region, so opening a match does not close it.
+  final Object? searchRegion;
   @override
-  ConsumerState<ContextInbox> createState() => _ContextInboxState();
+  ConsumerState<ContextInbox> createState() => ContextInboxState();
 }
 
-class _ContextInboxState extends ConsumerState<ContextInbox>
+class ContextInboxState extends ConsumerState<ContextInbox>
     with WidgetsBindingObserver {
   List<Map>? rows;
   bool locked = false, failed = false;
@@ -36,6 +49,7 @@ class _ContextInboxState extends ConsumerState<ContextInbox>
     _load();
     timer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          TickerMode.valuesOf(context).enabled &&
           ModalRoute.of(context)?.isCurrent == true) {
         _load();
       }
@@ -59,6 +73,9 @@ class _ContextInboxState extends ConsumerState<ContextInbox>
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
+
+  /// Pull to refresh, driven by the scroll view this sliver sits in.
+  Future<void> refresh() => _load();
 
   Future<void> _load() async {
     final current = ++generation;
@@ -96,34 +113,51 @@ class _ContextInboxState extends ConsumerState<ContextInbox>
   @override
   Widget build(BuildContext context) {
     if (failed) {
-      return Center(
-        child: TextButton(
-          onPressed: _load,
-          child: const Text('Could not load conversations. Retry'),
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Center(
+            child: TextButton(
+              onPressed: _load,
+              child: const Text('Could not load conversations. Retry'),
+            ),
+          ),
         ),
       );
     }
     final items = rows;
-    if (items == null) return const Center(child: CircularProgressIndicator());
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(4, 16, 4, 140),
-        physics: const AlwaysScrollableScrollPhysics(),
+    if (items == null) {
+      return const SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.all(28),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
+    final query = widget.query.trim().toLowerCase();
+    final shown = [
+      for (final item in items)
+        if (query.isEmpty || _matches(item, query)) item,
+    ];
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      sliver: SliverList.list(
         children: [
-          if (items.isEmpty)
+          if (shown.isEmpty)
             Padding(
               padding: const EdgeInsets.all(28),
               child: Text(
                 locked
                     ? 'Clock in to read your work conversations.'
+                    : items.isNotEmpty
+                    ? 'No conversations match your search.'
                     : widget.work
                     ? 'Start a conversation in Work → Team.'
                     : 'Conversations you start with businesses appear here.',
                 textAlign: TextAlign.center,
               ),
             ),
-          for (final item in items) _row(item),
+          for (final item in shown) _row(item),
           if (items.length == 50)
             const Center(child: Text('Latest 50 conversations')),
         ],
@@ -131,18 +165,27 @@ class _ContextInboxState extends ConsumerState<ContextInbox>
     );
   }
 
+  String? _preview(Map row) =>
+      (widget.work ? (row['lastMessage']?['text']) : row['lastMessagePreview'])
+          ?.toString();
+
+  /// The words a row shows are the words it can be found by.
+  bool _matches(Map row, String query) => [
+    if (widget.work) (row['member'] as Map)['name'],
+    row['businessName'],
+    _preview(row),
+  ].any((text) => text != null && '$text'.toLowerCase().contains(query));
+
   Widget _row(Map row) {
     final business = row['businessName'] as String;
     final id = row['businessId'] as String;
     final person = widget.work
         ? Colleague(row['member'] as Map, canChat: true)
         : null;
-    final preview = widget.work
-        ? row['lastMessage']['text']
-        : row['lastMessagePreview'];
+    final preview = _preview(row);
     final name = person?.name ?? business;
     final unread = row['unreadCount'];
-    return ListTile(
+    final tile = ListTile(
       trailing: widget.work && unread is int && unread > 0
           ? ChatUnreadBadge(count: unread, glow: false, entrance: false)
           : null,
@@ -152,7 +195,7 @@ class _ContextInboxState extends ConsumerState<ContextInbox>
       ),
       title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        '${widget.work ? business : 'Marketplace'} · $preview',
+        '${widget.work ? business : 'Marketplace'}${preview == null || preview.trim().isEmpty ? '' : ' · $preview'}',
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
@@ -182,6 +225,10 @@ class _ContextInboxState extends ConsumerState<ContextInbox>
         }
         if (mounted) await _load();
       },
+    );
+    return TapRegion(
+      groupId: widget.query.trim().isEmpty ? null : widget.searchRegion,
+      child: Material(type: MaterialType.transparency, child: tile),
     );
   }
 }

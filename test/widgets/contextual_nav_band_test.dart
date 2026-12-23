@@ -339,6 +339,33 @@ void main() {
     },
   );
 
+  testWidgets('market routes retain the band and Back pops one level', (
+    tester,
+  ) async {
+    appShellBus.engage(onTabRequest: (_) {}, initialTab: 0);
+    await _pumpApp(tester);
+    final nav = Navigator.of(tester.element(find.text('ROOT')));
+    for (final label in ['Eat', 'Restaurant']) {
+      final route = MaterialPageRoute<void>(
+        builder: (_) =>
+            Scaffold(body: Text(label == 'Eat' ? 'Category' : 'Store')),
+      );
+      topRouteObserver.labelMarketRoute(route, 'Eat');
+      nav.push(route);
+      await tester.pumpAndSettle();
+      expect(_bandOpacity(tester), 1);
+      expect(find.text('Eat'), findsOneWidget);
+    }
+    await tester.tap(find.byKey(const Key('contextual-nav-back')));
+    await tester.pumpAndSettle();
+    expect(find.text('Category'), findsOneWidget);
+    expect(find.text('Eat'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('contextual-nav-back')));
+    await tester.pumpAndSettle();
+    expect(find.text('ROOT'), findsOneWidget);
+    expect(_bandOpacity(tester), 0);
+  });
+
   testWidgets('no shell engaged: the band stays honest and hidden', (
     tester,
   ) async {
