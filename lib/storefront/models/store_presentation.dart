@@ -20,7 +20,7 @@ class StorePresentation {
     ],
     "HOSPITALITY": ["tower", "villas", "retreat"],
     "LOGISTICS": ["departures", "route", "fleet"],
-    "FUEL": ["station", "services", "finder"],
+    "FUEL": ["station", "services", "finder", "pump_board", "pump_ticket"],
   };
   static const palettes = ['brand', 'ink', 'clay', 'forest', 'plum', 'ocean'];
   static const shapes = ['square', 'portrait', 'landscape'];
@@ -134,6 +134,8 @@ class StoreStyling {
           'station',
           'services',
           'finder',
+          'pump_board',
+          'pump_ticket',
         ].contains(template)) {
       return null;
     }

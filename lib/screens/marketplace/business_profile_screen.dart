@@ -68,7 +68,7 @@ import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/widgets/shop_presentation.dart';
 import 'package:azaman/storefront/widgets/eat_presentation.dart';
-import 'package:azaman/storefront/widgets/fuel_presentation.dart';
+import 'package:azaman/storefront/widgets/fuel_pump_journey.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
@@ -254,7 +254,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           locations = await service.getPublicLocations(widget.bizId);
           _stations = [for (final l in locations) StationDetails(l, null)];
         }
-      } catch (_) {}
+      } catch (_) {
+        _stations = const [];
+      }
       if (!mounted) return;
       setState(() {
         _business = business;
@@ -2014,6 +2016,56 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       );
     }
 
+    if (business.category.toUpperCase() == 'FUEL' && !business.isSuspended) {
+      final published = widget.publishedDesign;
+      final provider = storefrontExperienceProvider(business.id);
+      Widget journey(StorePresentation? design) => FuelPumpJourney(
+        key: ValueKey((business.id, design?.template)),
+        design: design,
+        brand: business.storefrontAccent ?? colors.accent,
+        branches: [
+          for (final station in _stations)
+            if (station.place.businessProfileId == business.id) station.place,
+        ],
+        retry: _load,
+      );
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(business.businessName),
+          actions: [
+            IconButton(
+              tooltip: 'Share station',
+              icon: const Icon(HugeIconsStroke.share01),
+              onPressed: () => _shareBusiness(business),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: SingleChildScrollView(
+            child:
+                published != null &&
+                    StorePresentation.templates['FUEL']!.contains(
+                      published.template,
+                    )
+                ? journey(published)
+                : ref
+                      .watch(provider)
+                      .when(
+                        data: (data) => journey(
+                          StorePresentation.fromExperience(data, 'FUEL'),
+                        ),
+                        loading: () => const LinearProgressIndicator(),
+                        error: (_, _) => Center(
+                          child: TextButton(
+                            onPressed: () => ref.invalidate(provider),
+                            child: const Text('Retry station'),
+                          ),
+                        ),
+                      ),
+          ),
+        ),
+      );
+    }
     final experience = _experience;
     final loyalty = _loyaltyCard;
     final isEat = experience == StorefrontExperience.restaurant;
@@ -2253,25 +2305,6 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               : _retailBody(context, lowerColors),
         StorefrontExperience.hotel => _hotelBody(context, lowerColors),
         StorefrontExperience.ride => _rideBody(context, lowerColors, design),
-        StorefrontExperience.generic
-            when category == 'FUEL' && design != null =>
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              FuelPresentation(
-                key: ValueKey((business.id, design.template)),
-                presentation: design,
-                brand: brand,
-                stations: _stations,
-                products: items,
-                launch: _launch,
-              ),
-              if (_hasCatalog)
-                _catalogContent(business, lowerColors)
-              else
-                _unpaidInvoicesSection(business, lowerColors),
-            ],
-          ),
         StorefrontExperience.generic
             when _menuFailed &&
                 const {

@@ -1,3 +1,4 @@
+import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'dart:async';
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
@@ -121,7 +122,23 @@ Future<void> _open(
 ) async {
   await t.pumpWidget(
     ProviderScope(
-      overrides: [businessServiceProvider.overrideWithValue(api)],
+      overrides: [
+        businessServiceProvider.overrideWithValue(api),
+        storefrontExperienceProvider('a').overrideWith(
+          (ref) async => {
+            'presentation': {
+              'version': 1,
+              'template': 'pump_ticket',
+              'palette': 'forest',
+              'heading': 'Quick fill',
+              'selection': [],
+              'media': 'square',
+              'density': 'airy',
+              'showDescription': true,
+            },
+          },
+        ),
+      ],
       child: MaterialApp(
         theme: ThemeData.dark(),
         home: FuelEntranceScreen(
@@ -153,11 +170,21 @@ void main() {
       expect(api.nearby, 1);
       expect(find.text('Central'), findsOneWidget);
       expect(find.text('2.1 km away'), findsOneWidget);
-      expect(find.byTooltip('Directions to Central'), findsOneWidget);
-      expect(find.text('Copy address'), findsOneWidget);
+      expect(find.text('Choose pump'), findsOneWidget);
+      expect(find.byTooltip('Directions to Central'), findsNothing);
+      expect(find.text('Copy address'), findsNothing);
       for (final label in ['Far', 'Closed', 'Wrong', 'Unknown', 'Unverified']) {
         expect(find.text(label), findsNothing);
       }
+      await t.ensureVisible(find.text('Choose pump'));
+      await t.tap(find.text('Choose pump'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Central · Market Road'));
+      await t.pumpAndSettle();
+      expect(find.text('Quick fill'), findsOneWidget);
+      expect(find.byType(TextField), findsNWidgets(2));
+      await t.pageBack();
+      await t.pumpAndSettle();
       await t.tap(find.text('All stations'));
       await t.pumpAndSettle();
       expect(loc.calls, 1);

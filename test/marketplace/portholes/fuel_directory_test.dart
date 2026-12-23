@@ -53,7 +53,7 @@ class _Stations extends BusinessService {
 
 void main() {
   testWidgets(
-    'directory verifies the business and routes only to an active outlet with coordinates',
+    'directory verifies the business and opens active pumps even without map coordinates',
     (tester) async {
       final stations = _Stations();
       await tester.pumpWidget(
@@ -65,7 +65,7 @@ void main() {
         ),
       );
       expect(stations.requests, isEmpty);
-      await tester.tap(find.text('Find a station'));
+      await tester.tap(find.byType(TextField));
       await tester.pumpAndSettle();
       expect(stations.requests, ['FUEL/true/']);
       for (final name in ['Wrong', 'Unverified', 'Closed']) {
@@ -74,7 +74,8 @@ void main() {
       await tester.tap(find.text('North'));
       await tester.pumpAndSettle();
       expect(stations.requests.last, 'BIZ-North');
-      expect(find.byTooltip('Directions to East'), findsOneWidget);
+      expect(find.text('Choose pump'), findsNWidgets(2));
+      expect(find.byTooltip('Directions to East'), findsNothing);
       expect(find.text('West'), findsOneWidget);
       expect(find.byTooltip('Directions to West'), findsNothing);
       expect(find.text('Inactive'), findsNothing);
