@@ -12,6 +12,116 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('all 57 compressed motion stickers decode with actual layers', () async {
+    final packs = chatStickers.keys.where((s) => s.endsWith('.tgs'));
+    expect(packs, hasLength(57));
+    for (final path in packs) {
+      final data = await rootBundle.load(path);
+      final animation = await LottieComposition.decodeGZip(
+        Uint8List.sublistView(data),
+      );
+      expect(animation!.layers, isNotEmpty, reason: path);
+      expect(animation.duration, greaterThan(Duration.zero));
+      final drawable = LottieDrawable(animation);
+      for (final progress in [0.0, 0.5, 0.9]) {
+        final recorder = ui.PictureRecorder();
+        drawable.setProgress(progress);
+        drawable.draw(
+          Canvas(recorder),
+          const Rect.fromLTWH(0, 0, 80, 80),
+          fit: BoxFit.contain,
+        );
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(80, 80);
+        final pixels = await image.toByteData();
+        if (progress == 0.5) {
+          expect(
+            pixels!.buffer.asUint8List().any((b) => b != 0),
+            isTrue,
+            reason: path,
+          );
+        }
+        image.dispose();
+        picture.dispose();
+      }
+    }
+  });
+
+  testWidgets('a cached sticker stops outside the list and resumes on return', (
+    t,
+  ) async {
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    await t.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: 160,
+              child: ListView(
+                controller: scroll,
+                children: const [
+                  PersonalSticker('assets/stickers/packs/BoysClub-01.tgs'),
+                  SizedBox(height: 600),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pump();
+    bool playing() =>
+        t
+            .widget<LottieBuilder>(
+              find.byType(LottieBuilder, skipOffstage: false),
+            )
+            .animate ==
+        true;
+    expect(playing(), isTrue);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await t.pump();
+    expect(playing(), isFalse);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pump();
+    expect(playing(), isTrue);
+    scroll.jumpTo(170);
+    await t.pump();
+    await t.pump();
+    expect(playing(), isFalse);
+    scroll.jumpTo(0);
+    await t.pump();
+    await t.pump();
+    expect(playing(), isTrue);
+  });
+
+  testWidgets('reduced motion freezes both packs on their visible midpoint', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: true),
+            child: Column(
+              children: [
+                PersonalSticker('assets/stickers/packs/BoysClub-30.tgs'),
+                PersonalSticker('assets/stickers/packs/ResistanceDog-27.tgs'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pump();
+    final stickers = t.widgetList<LottieBuilder>(find.byType(LottieBuilder));
+    expect(stickers, hasLength(2));
+    for (final sticker in stickers) {
+      expect(sticker.animate, isFalse);
+      expect(sticker.controller?.value, .5);
+    }
+  });
+
   test('each bundled sticker contains real artwork', () async {
     for (final path in personalStickers.keys) {
       if (path.endsWith('.json')) {

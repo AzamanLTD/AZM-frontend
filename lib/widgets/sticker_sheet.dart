@@ -18,6 +18,26 @@ const personalStickers = {
   'assets/stickers/animated/money.json': 'Cedi coin',
 };
 
+Map<String, String> _pack(String id, String title, int count) => {
+  for (var i = 1; i <= count; i++)
+    'assets/stickers/packs/$id-${i.toString().padLeft(2, '0')}.tgs':
+        '$title $i',
+};
+
+bool animatedSticker(String path) =>
+    path.endsWith('.json') || path.endsWith('.tgs');
+final stickerTabs = {
+  for (final animated in [false, true])
+    animated ? 'Animated' : 'Stickers': Map.fromEntries(
+      personalStickers.entries.where((e) => animatedSticker(e.key) == animated),
+    ),
+  'Boys Club': _pack('BoysClub', 'Boys Club', 30),
+  'Resistance Dog': _pack('ResistanceDog', 'Resistance Dog', 27),
+};
+final chatStickers = Map<String, String>.unmodifiable({
+  for (final pack in stickerTabs.values) ...pack,
+});
+
 /// Only bundled artwork can be loaded. The sender cannot choose an arbitrary
 /// file, a remote URL or the receiver's motion preference.
 class PersonalSticker extends ConsumerWidget {
@@ -32,7 +52,7 @@ class PersonalSticker extends ConsumerWidget {
       'assets/stickers/wave.json' => 'assets/stickers/static/wave.png',
       _ => path,
     };
-    final name = personalStickers[asset];
+    final name = chatStickers[asset];
     if (asset == null || name == null) return const Text('Sticker unavailable');
     final tier = azTierOf(context, ref);
     final moving =
@@ -43,12 +63,23 @@ class PersonalSticker extends ConsumerWidget {
       excludeSemantics: true,
       child: SizedBox.square(
         dimension: size,
-        child: asset.endsWith('.json')
-            ? Lottie.asset(
-                asset,
-                animate: moving,
-                repeat: tier == AzTier.full,
-                errorBuilder: (_, __, ___) => Text(name),
+        child: animatedSticker(asset)
+            ? _ViewportMotion(
+                key: ValueKey(asset),
+                enabled: moving,
+                builder: (play) => Lottie.asset(
+                  asset,
+                  decoder: asset.endsWith('.tgs')
+                      ? LottieComposition.decodeGZip
+                      : null,
+                  frameRate: const FrameRate(30),
+                  controller: moving
+                      ? null
+                      : const AlwaysStoppedAnimation<double>(.5),
+                  animate: play,
+                  repeat: tier == AzTier.full,
+                  errorBuilder: (_, __, ___) => Text(name),
+                ),
               )
             : Image.asset(asset, errorBuilder: (_, __, ___) => Text(name)),
       ),
@@ -56,17 +87,23 @@ class PersonalSticker extends ConsumerWidget {
   }
 }
 
-class StickerSheet extends ConsumerWidget {
+class StickerSheet extends ConsumerStatefulWidget {
   final void Function(String assetPath, bool isAnimated) onStickerSelected;
   const StickerSheet({super.key, required this.onStickerSelected});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<StickerSheet> createState() => _StickerSheetState();
+}
+
+class _StickerSheetState extends ConsumerState<StickerSheet> {
+  bool sent = false;
+  @override
+  Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     return SafeArea(
       top: false,
       child: DefaultTabController(
-        length: 2,
+        length: stickerTabs.length,
         child: Container(
           height: 330,
           color: colors.surface,
@@ -76,31 +113,37 @@ class StickerSheet extends ConsumerWidget {
                 labelColor: colors.textPrimary,
                 unselectedLabelColor: colors.textSecondary,
                 indicatorColor: colors.accent,
-                tabs: const [
-                  Tab(height: 52, text: 'Stickers'),
-                  Tab(height: 52, text: 'Animated'),
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                tabs: [
+                  for (final title in stickerTabs.keys)
+                    Tab(height: 52, text: title),
                 ],
               ),
               Expanded(
                 child: TabBarView(
                   children: [
-                    for (final animated in [false, true])
+                    for (final pack in stickerTabs.values)
                       GridView.extent(
                         maxCrossAxisExtent: 100,
                         padding: const EdgeInsets.all(12),
                         children: [
-                          for (final entry in personalStickers.entries)
-                            if (entry.key.endsWith('.json') == animated)
-                              IconButton(
-                                tooltip: 'Send ${entry.value} sticker',
-                                icon: ExcludeSemantics(
-                                  child: PersonalSticker(entry.key, size: 72),
-                                ),
-                                onPressed: () {
-                                  Navigator.pop(context);
-                                  onStickerSelected(entry.key, animated);
-                                },
+                          for (final entry in pack.entries)
+                            IconButton(
+                              tooltip: 'Send ${entry.value} sticker',
+                              icon: ExcludeSemantics(
+                                child: PersonalSticker(entry.key, size: 72),
                               ),
+                              onPressed: () {
+                                if (sent) return;
+                                sent = true;
+                                Navigator.pop(context);
+                                widget.onStickerSelected(
+                                  entry.key,
+                                  animatedSticker(entry.key),
+                                );
+                              },
+                            ),
                         ],
                       ),
                   ],
@@ -111,5 +154,105 @@ class StickerSheet extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// A sliver keeps neighbours mounted. Only play when the sticker intersects
+/// every enclosing viewport, including the picker's horizontal page.
+class _ViewportMotion extends StatefulWidget {
+  const _ViewportMotion({
+    super.key,
+    required this.enabled,
+    required this.builder,
+  });
+  final bool enabled;
+  final Widget Function(bool) builder;
+  @override
+  State<_ViewportMotion> createState() => _ViewportMotionState();
+}
+
+class _ViewportMotionState extends State<_ViewportMotion>
+    with WidgetsBindingObserver {
+  final _scrolls = <ScrollableState>[];
+  final _positions = <ScrollPosition>[];
+  bool visible = false, pending = false;
+  bool active =
+      WidgetsBinding.instance.lifecycleState == null ||
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  void _detach() {
+    for (final p in _positions) {
+      p.removeListener(_schedule);
+    }
+    _positions.clear();
+    _scrolls.clear();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _detach();
+    for (final axis in Axis.values) {
+      final scroll = Scrollable.maybeOf(context, axis: axis);
+      if (scroll != null) {
+        _scrolls.add(scroll);
+        _positions.add(scroll.position..addListener(_schedule));
+      }
+    }
+    _schedule();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    setState(() => active = state == AppLifecycleState.resumed);
+    _schedule();
+  }
+
+  @override
+  void didChangeMetrics() => _schedule();
+
+  void _schedule() {
+    if (pending) return;
+    pending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      pending = false;
+      if (!mounted) return;
+      final box = context.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached || !box.hasSize) return;
+      var rect = box.localToGlobal(Offset.zero) & box.size;
+      for (final scroll in _scrolls) {
+        if (!scroll.mounted) return;
+        final view = scroll.context.findRenderObject() as RenderBox?;
+        if (view == null || !view.attached || !view.hasSize) return;
+        rect = rect.intersect(view.localToGlobal(Offset.zero) & view.size);
+      }
+      if (visible != !rect.isEmpty) {
+        setState(() => visible = !rect.isEmpty);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _detach();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _schedule();
+    final enabled =
+        widget.enabled &&
+        active &&
+        TickerMode.valuesOf(context).enabled &&
+        (ModalRoute.isCurrentOf(context) ?? true);
+    return widget.builder(enabled && visible);
   }
 }

@@ -9,7 +9,8 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/chat_media_service.dart';
-import 'package:azaman/widgets/sticker_sheet.dart' show personalStickers;
+import 'package:azaman/widgets/sticker_sheet.dart'
+    show chatStickers, animatedSticker;
 import 'dart:convert';
 
 // ── Context descriptor ────────────────────────────────────────────────────
@@ -496,7 +497,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }) {
     if (!mounted ||
         !_params.allowsStickers ||
-        !personalStickers.containsKey(assetPath)) {
+        !chatStickers.containsKey(assetPath)) {
       return false;
     }
     // A reply to a message the server does not have yet would lose its quote.
@@ -508,7 +509,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       text: '',
       kind: MessageKind.sticker,
       stickerAssetPath: assetPath,
-      isAnimatedSticker: assetPath.endsWith('.json'),
+      isAnimatedSticker: animatedSticker(assetPath),
       replyToId: quotes ? replyToId : null,
       replyToText: quotes ? replyToText : null,
       replyToSenderName: quotes ? replyToSenderName : null,
