@@ -1,0 +1,53 @@
+name: Review Linux palette baselines
+on:
+  push:
+    branches: [feat/card-palette-welcome]
+    paths: [.github/workflows/tmp-palette-baselines.yml]
+permissions:
+  contents: read
+jobs:
+  palette-baselines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Render affected suites on Linux
+        run: >-
+          flutter test --update-goldens
+          test/goldens/chat/finance_moments_goldens_test.dart
+          test/goldens/chat/ticket_detail_goldens_test.dart
+          test/orders_bookings_hub_test.dart
+          test/screens/friends/inbox_story_morph_captures_test.dart
+          test/screens/marketplace/checkin_qr_screen_test.dart
+          test/screens/marketplace/ride_crew_screen_test.dart
+          test/screens/marketplace/ride_search_screen_test.dart
+          test/screens/marketplace/transit_trips_captures_test.dart
+          test/send/send_visual_captures_test.dart
+          test/widgets/card_transfer_captures_test.dart
+          test/widgets/convert_captures_test.dart
+          test/widgets/money_stage/add_money_captures_test.dart
+          test/widgets/money_stage/receive_captures_test.dart
+          test/widgets/money_stage/withdraw_captures_test.dart
+          test/widgets/native_amount_captures_test.dart
+          test/widgets/premium_nav_golden_test.dart
+          test/widgets/profile_header_captures_test.dart
+          test/widgets/seat_selector/transit_vehicle_captures_test.dart
+          test/widgets/shell_responsive_captures_test.dart
+          test/widgets/story_ring_captures_test.dart
+      - name: Collect changed tracked images
+        run: |
+          git diff --name-only --diff-filter=M -- 'test/*.png' > images.txt
+          test -s images.txt
+          tar -czf palette-images.tar.gz -T images.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: palette-images
+          path: |
+            palette-images.tar.gz
+            images.txt
