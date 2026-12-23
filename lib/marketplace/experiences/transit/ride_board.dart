@@ -305,9 +305,10 @@ class RideDateStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hc = MediaQuery.highContrastOf(context);
+    final scale = MediaQuery.textScalerOf(context).scale(12) / 12;
     final selKey = rideDayKey(selected);
     return SizedBox(
-      height: 84,
+      height: 84 + 64 * (scale - 1).clamp(0, double.infinity),
       child: ListView.separated(
         key: const Key('ride-date-strip'),
         scrollDirection: Axis.horizontal,
@@ -340,11 +341,14 @@ class RideDateStrip extends StatelessWidget {
                 onSelect(d.date);
               },
               child: AnimatedContainer(
+                // A font change takes effect immediately. Do not tween from
+                // the previous, narrower width while the new text is laid out.
+                key: ValueKey(scale),
                 duration: AzMotion.duration(
                   context,
                   const Duration(milliseconds: 180),
                 ),
-                width: 70,
+                width: 70 * scale.clamp(1, double.infinity),
                 padding: const EdgeInsets.symmetric(vertical: 9),
                 decoration: BoxDecoration(
                   color: on ? colors.textPrimary : colors.surface,
@@ -423,10 +427,13 @@ class RideDepartureRow extends StatelessWidget {
     final d = departure;
     final hc = MediaQuery.highContrastOf(context);
     final dim = !d.bookable;
-    final ink = dim && !hc ? colors.textTertiary : colors.textPrimary;
+    final ink = dim && !hc ? colors.textSecondary : colors.textPrimary;
     final soft = hc ? colors.textPrimary : colors.textSecondary;
     final duration = rideDurationText(d.durationMins);
     final fare = rideFareText(d.fromGhs);
+    final stacked =
+        MediaQuery.textScalerOf(context).scale(16) * 17 >
+        MediaQuery.sizeOf(context).width - 40;
 
     final chips = <(String, Color)>[
       if (d.isBoarding) ('Boarding', colors.success),
@@ -488,116 +495,150 @@ class RideDepartureRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Leaves ── duration ── arrives
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Text(
-                      rideClock(d.departureAt),
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                        fontFeatures: AzText.tabular,
-                      ),
+                if (stacked) ...[
+                  for (final (time, town) in [
+                    (rideClock(d.departureAt), d.origin),
+                    (
+                      d.arrivalAt == null ? '—' : rideClock(d.arrivalAt!),
+                      d.destination,
                     ),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        // Keep both lines the same length. Only scale the vehicle
-                        // and duration when the clocks leave too little room.
-                        child: LayoutBuilder(
-                          builder: (context, space) => Row(
-                            children: [
-                              Expanded(
-                                child: Container(height: 1.2, color: soft),
-                              ),
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: space.maxWidth,
+                  ])
+                    Wrap(
+                      spacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          time,
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w900,
+                            fontFeatures: AzText.tabular,
+                          ),
+                        ),
+                        Text(
+                          town,
+                          style: TextStyle(
+                            color: soft,
+                            fontSize: AzText.sizeBody,
+                          ),
+                        ),
+                      ],
+                    ),
+                  if (duration != null)
+                    Text(duration, style: TextStyle(color: soft)),
+                ] else ...[
+                  // Leaves ── duration ── arrives
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Text(
+                        rideClock(d.departureAt),
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          fontFeatures: AzText.tabular,
+                        ),
+                      ),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          // Keep both lines the same length. Only scale the vehicle
+                          // and duration when the clocks leave too little room.
+                          child: LayoutBuilder(
+                            builder: (context, space) => Row(
+                              children: [
+                                Expanded(
+                                  child: Container(height: 1.2, color: soft),
                                 ),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                    ),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        RideVehicle(
-                                          type: d.vehicleType,
-                                          make: d.vehicleMake,
-                                          model: d.vehicleModel,
-                                          photo: d.vehiclePhoto,
-                                          accent: d.operatorAccent,
-                                          name: d.operatorName,
-                                          shortName: d.operatorLiveryName,
-                                          ink: soft,
-                                        ),
-                                        if (duration != null)
-                                          Text(
-                                            duration,
-                                            style: TextStyle(
-                                              color: soft,
-                                              fontSize: AzText.sizeCaption,
-                                              fontWeight: FontWeight.w600,
-                                              fontFeatures: AzText.tabular,
-                                            ),
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: space.maxWidth,
+                                  ),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                      ),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          RideVehicle(
+                                            type: d.vehicleType,
+                                            make: d.vehicleMake,
+                                            model: d.vehicleModel,
+                                            photo: d.vehiclePhoto,
+                                            accent: d.operatorAccent,
+                                            name: d.operatorName,
+                                            shortName: d.operatorLiveryName,
+                                            ink: soft,
                                           ),
-                                      ],
+                                          if (duration != null)
+                                            Text(
+                                              duration,
+                                              style: TextStyle(
+                                                color: soft,
+                                                fontSize: AzText.sizeCaption,
+                                                fontWeight: FontWeight.w600,
+                                                fontFeatures: AzText.tabular,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              Expanded(
-                                child: Container(height: 1.2, color: soft),
-                              ),
-                            ],
+                                Expanded(
+                                  child: Container(height: 1.2, color: soft),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    Text(
-                      d.arrivalAt == null ? '—' : rideClock(d.arrivalAt!),
-                      style: TextStyle(
-                        color: ink,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w900,
-                        fontFeatures: AzText.tabular,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        d.origin,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Text(
+                        d.arrivalAt == null ? '—' : rideClock(d.arrivalAt!),
                         style: TextStyle(
-                          color: soft,
-                          fontSize: AzText.sizeBodyS,
+                          color: ink,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w900,
+                          fontFeatures: AzText.tabular,
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Flexible(
-                      child: Text(
-                        d.destination,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: TextStyle(
-                          color: soft,
-                          fontSize: AzText.sizeBodyS,
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          d.origin,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: soft,
+                            fontSize: AzText.sizeBodyS,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: Text(
+                          d.destination,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: TextStyle(
+                            color: soft,
+                            fontSize: AzText.sizeBodyS,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Divider(
@@ -647,31 +688,42 @@ class RideDepartureRow extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text(
-                          fare == null ? 'Fare at booking' : 'from',
-                          style: TextStyle(
-                            color: soft,
-                            fontSize: AzText.sizeCaption,
-                          ),
-                        ),
-                        if (fare != null)
+                    if (!stacked) ...[
+                      const SizedBox(width: 10),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
                           Text(
-                            fare,
+                            fare == null ? 'Fare at booking' : 'from',
                             style: TextStyle(
-                              color: ink,
-                              fontSize: AzText.sizeBodyL,
-                              fontWeight: FontWeight.w900,
-                              fontFeatures: AzText.tabular,
+                              color: soft,
+                              fontSize: AzText.sizeCaption,
                             ),
                           ),
-                      ],
-                    ),
+                          if (fare != null)
+                            Text(
+                              fare,
+                              style: TextStyle(
+                                color: ink,
+                                fontSize: AzText.sizeBodyL,
+                                fontWeight: FontWeight.w900,
+                                fontFeatures: AzText.tabular,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
+                if (stacked)
+                  Text(
+                    fare == null ? 'Fare at booking' : 'From $fare',
+                    style: TextStyle(
+                      color: ink,
+                      fontSize: AzText.sizeBodyL,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 const SizedBox(height: 10),
                 Wrap(
                   spacing: 6,
@@ -704,12 +756,14 @@ class RideDepartureRow extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              text,
-                              style: TextStyle(
-                                color: colors.textPrimary,
-                                fontSize: AzText.sizeLabel,
-                                fontWeight: FontWeight.w700,
+                            Flexible(
+                              child: Text(
+                                text,
+                                style: TextStyle(
+                                  color: colors.textPrimary,
+                                  fontSize: AzText.sizeLabel,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ],
@@ -901,6 +955,26 @@ class RideDepartureList extends ConsumerWidget {
             return KeyedSubtree(
               key: ValueKey('ride-list-${rideDayKey(query.day)}'),
               child: listBuilder!(list),
+            );
+          }
+          // The carousel's fixed-width tickets cannot hold enlarged times.
+          // Use the same full cards so times and availability stay together.
+          if (list.length > 1 &&
+              MediaQuery.textScalerOf(context).scale(22) > 23) {
+            return Column(
+              key: ValueKey('ride-list-${rideDayKey(query.day)}'),
+              children: [
+                for (final trip in list)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: RideDepartureRow(
+                      departure: trip,
+                      colors: colors,
+                      showOperator: showOperator,
+                      onTap: () => onOpen(trip),
+                    ),
+                  ),
+              ],
             );
           }
           if (list.length == 1) {
@@ -1421,16 +1495,16 @@ class _RideStoreBoardState extends ConsumerState<RideStoreBoard> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 4, 8, 8),
-          child: Row(
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Text(
-                  'Departures',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: AzText.sizeTitleL,
-                    fontWeight: FontWeight.w900,
-                  ),
+              Text(
+                'Departures',
+                style: TextStyle(
+                  color: colors.textPrimary,
+                  fontSize: AzText.sizeTitleL,
+                  fontWeight: FontWeight.w900,
                 ),
               ),
               TextButton(

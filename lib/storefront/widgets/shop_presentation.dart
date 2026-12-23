@@ -36,6 +36,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/storefront/widgets/store_detail_style.dart';
 
 import '../models/store_presentation.dart';
+import 'component_store.dart';
 
 class ShopPresentation extends StatelessWidget {
   const ShopPresentation({
@@ -45,6 +46,9 @@ class ShopPresentation extends StatelessWidget {
     required this.onOpen,
     required this.brand,
     required this.storeName,
+    this.branch,
+    this.componentBrand,
+    this.onCart,
     this.sectionNames = const {},
   });
 
@@ -58,6 +62,9 @@ class ShopPresentation extends StatelessWidget {
   /// darkened only as far as white words on it need.
   final Color brand;
   final String storeName;
+  final String? branch;
+  final Color? componentBrand;
+  final VoidCallback? onCart;
 
   /// Catalogue section names by id, for the departments of `aisles`. A product
   /// outside them falls back to its own category.
@@ -75,6 +82,19 @@ class ShopPresentation extends StatelessWidget {
             ? box.maxWidth
             : MediaQuery.sizeOf(context).width;
         final s = _Shop.of(context, this, items, width);
+        if (presentation.components != null && items.isNotEmpty) {
+          return ComponentStore(
+            componentBrand: componentBrand,
+            design: presentation,
+            products: items,
+            name: storeName,
+            branch: branch,
+            onCart: onCart,
+            category: s.categoryOf,
+            onOpen: onOpen,
+            eat: false,
+          );
+        }
         return Material(
           color: s.paper,
           child: SizedBox(

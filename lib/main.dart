@@ -62,6 +62,7 @@ import 'package:azaman/services/az_sound.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/webrtc_service.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/services/client_telemetry.dart';
 import 'package:azaman/services/startup_coordinator.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
@@ -311,6 +312,8 @@ class AzamanApp extends ConsumerWidget {
     // early-access lists the signed-in member already joined.
     ref.watch(launchEditionSyncProvider);
     ref.read(earlyAccessSignupProvider);
+    // Null, and does nothing, unless the build turns client telemetry on.
+    ref.read(clientTelemetryProvider);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(

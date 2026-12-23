@@ -14,8 +14,12 @@
 //               tilts it back to the plan.
 //
 // Both steps read and write ONE [SeatSelectorController], so the screen's hold
-// and booking flow hear about a seat exactly as before. A vehicle with no body
-// in the catalogue keeps the classic top-view selector, unchanged.
+// and booking flow hear about a seat exactly as before.
+//
+// A vehicle with no body in the catalogue is shown in a drawn cabin built from
+// the trip's own rows and columns. There is no 3D picture of it to confirm on,
+// so it stays on the plan: choosing a seat confirms it at once, and the other
+// seats stay there to add or let go.
 //
 // Effects (plan U.4): Full tilts and turns with inertia; Lite tilts faster and
 // turns by drag without inertia; Still (reduced motion) cuts straight to the
@@ -31,6 +35,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/seat_selector/seat_fit.dart';
 import 'package:azaman/widgets/seat_selector/seat_layout_models.dart';
 import 'package:azaman/widgets/seat_selector/seat_selector_controller.dart';
 
@@ -83,23 +88,21 @@ class RideSeatFlow extends StatefulWidget {
     required this.body,
     required this.layout,
     required this.controller,
-    required this.topView,
     required this.colors,
     required this.priceFor,
     this.tier = AzTier.full,
     this.frameLoader = defaultSeat3dFrameLoader,
     this.onSelectionChanged,
     this.onConfirmedChanged,
+    this.totalLabel,
+    this.pricesInHeader = true,
   });
 
-  /// The rendered body for this vehicle, or null for the classic top view.
+  /// The rendered body for this vehicle, or null for a drawn cabin.
   final Seat3dBody? body;
   final VehicleLayout layout;
   final SeatSelectorController controller;
 
-  /// The classic top-down selector, used only when there is no body. It is
-  /// already wired to [controller] and the screen's selection callback.
-  final Widget topView;
   final RideSeatPickerColors colors;
 
   /// The seat's price as the trip states it ("GH₵ 150.00"), or "—" when the
@@ -108,12 +111,18 @@ class RideSeatFlow extends StatefulWidget {
   final AzTier tier;
   final Seat3dFrameLoader frameLoader;
 
-  /// The selection changed (with a body: the flow reports it; without, the
-  /// classic selector does).
+  /// The selection changed.
   final void Function(Set<String> selected)? onSelectionChanged;
 
   /// The flow moved to the confirm step (true) or back to picking (false).
   final ValueChanged<bool>? onConfirmedChanged;
+
+  /// What the chosen seats come to, shown beside Continue on the plan.
+  final String? totalLabel;
+
+  /// Whether the header lists the fares. Off when the screen around the flow
+  /// already states them; the header then counts the free seats.
+  final bool pricesInHeader;
 
   @override
   State<RideSeatFlow> createState() => _RideSeatFlowState();
@@ -132,9 +141,13 @@ class _RideSeatFlowState extends State<RideSeatFlow>
   Set<String> _reported = const {};
   String _layoutSig = '';
   List<Seat3dSeat> _seats = const [];
+  late Seat3dBody _body;
 
-  bool get _has3d => widget.body != null;
-  bool get _canTurn => widget.tier != AzTier.still;
+  /// The seat tapped last, kept in view when the booking dock takes room.
+  String? _focus;
+
+  bool get _drawn => widget.body == null;
+  bool get _canTurn => !_drawn && widget.tier != AzTier.still;
   int get _stride => widget.tier == AzTier.lite ? 2 : 1;
 
   @override
@@ -152,7 +165,11 @@ class _RideSeatFlowState extends State<RideSeatFlow>
       });
     widget.controller.addListener(_onSelection);
     _syncLayout();
-    if (_has3d) _loadFrames();
+    if (_drawn && widget.controller.selectedSeats.isNotEmpty) {
+      _confirmed = true;
+      _reported = Set<String>.from(widget.controller.selectedSeats);
+    }
+    _loadFrames();
   }
 
   @override
@@ -162,10 +179,22 @@ class _RideSeatFlowState extends State<RideSeatFlow>
       old.controller.removeListener(_onSelection);
       widget.controller.addListener(_onSelection);
     }
+    if ((old.body == null) != _drawn) {
+      // The trip now names another vehicle: start again on its plan.
+      _spin.stop();
+      _morph.value = 0;
+      final was = _confirmed;
+      _confirmed = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (was) widget.onConfirmedChanged?.call(false);
+        _onSelection();
+      });
+    }
     _syncLayout();
     if (old.body?.key != widget.body?.key || old.tier != widget.tier) {
       _clearFrames();
-      if (_has3d) _loadFrames();
+      _loadFrames();
     }
     if (widget.tier == AzTier.still && _confirmed) {
       _spin.stop();
@@ -186,25 +215,29 @@ class _RideSeatFlowState extends State<RideSeatFlow>
   // ── layout and selection ──────────────────────────────────────────────────
 
   String _sig(VehicleLayout l) =>
-      '${l.id}|${l.allSeats.map((s) => '${s.seatId}:${s.status.name}:${s.fare}').join(',')}';
+      '${widget.body?.key}|${l.id}|${l.decks.expand((d) => d.grid.expand((r) => r)).map((s) => '${s.type.name}:${s.row}:${s.col}:${s.seatId}:${s.status.name}:${s.fare}').join(',')}';
 
-  /// Hands the layout to the controller (the classic selector does this itself
-  /// when it is the one on screen) and keeps the placed seats.
+  /// Hands the layout to the controller and keeps the placed seats.
   void _syncLayout() {
-    if (!_has3d) return;
     final sig = _sig(widget.layout);
     if (sig == _layoutSig) return;
     _layoutSig = sig;
-    _seats = placeSeats(widget.layout, widget.body!);
+    _body = widget.body ?? drawnCabinFor(widget.layout);
+    _seats = placeSeats(widget.layout, _body);
     widget.controller.loadLayout(widget.layout);
   }
 
   void _onSelection() {
-    if (!mounted || !_has3d) return;
+    if (!mounted) return;
     void run() {
       if (!mounted) return;
       final sel = widget.controller.selectedSeats;
-      if (_confirmed && sel.isEmpty) {
+      if (_drawn) {
+        final chosen = sel.isNotEmpty;
+        final changed = chosen != _confirmed;
+        setState(() => _confirmed = chosen);
+        if (changed) widget.onConfirmedChanged?.call(chosen);
+      } else if (_confirmed && sel.isEmpty) {
         _goTop(clear: false);
       } else {
         setState(() {});
@@ -279,11 +312,14 @@ class _RideSeatFlowState extends State<RideSeatFlow>
       return;
     }
     if (was) {
+      if (_focus == id) _focus = null;
       AzamanHaptics.selection();
       return;
     }
+    _focus = id;
     AzamanHaptics.seatSelected(c.selectedSeats.length - 1);
-    _goConfirm();
+    // A drawn cabin is confirmed by the selection itself (_onSelection).
+    if (!_drawn) _goConfirm();
   }
 
   // ── the render frames ─────────────────────────────────────────────────────
@@ -382,19 +418,37 @@ class _RideSeatFlowState extends State<RideSeatFlow>
 
   @override
   Widget build(BuildContext context) {
-    if (!_has3d) return widget.topView;
     final colors = widget.colors;
+    if (widget.layout.totalSeats == 0) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'No seat map has been published for this trip.',
+            key: const ValueKey('seat-map-missing'),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: colors.textSecondary, fontSize: 14),
+          ),
+        ),
+      );
+    }
+    if (_drawn) {
+      return LayoutBuilder(
+        builder: (context, box) => _drawnCabin(context, box.maxHeight),
+      );
+    }
     final atTop = _morph.value == 0 && !_confirmed;
     return Column(
       children: [
-        _Header(
-          confirmed: _confirmed,
-          colors: colors,
-          layout: widget.layout,
-          priceFor: widget.priceFor,
-          selected: widget.controller.selectedSeats,
-          turnable: _canTurn,
-        ),
+        if (!_largeText(context))
+          _Header(
+            confirmed: _confirmed,
+            colors: colors,
+            layout: widget.layout,
+            priceFor: widget.priceFor,
+            selected: widget.controller.selectedSeats,
+            turnable: _canTurn,
+          ),
         Expanded(child: _stageView(atTop)),
         if (_confirmed)
           _ConfirmBar(
@@ -405,10 +459,46 @@ class _RideSeatFlowState extends State<RideSeatFlow>
           )
         else
           _Legend(
+            priceFor: widget.priceFor,
             colors: colors,
             layout: widget.layout,
             palette: _palette,
-            keepSelection: widget.controller.selectedSeats.isNotEmpty,
+            selected: widget.controller.selectedSeats,
+            totalLabel: widget.totalLabel,
+            onContinue: _goConfirm,
+          ),
+      ],
+    );
+  }
+
+  /// The plan of a vehicle with no rendered body. The dock below names the
+  /// chosen seats, so when room is short the header gives way to the seats.
+  Widget _drawnCabin(BuildContext context, double height) {
+    final largeText = _largeText(context);
+    final roomy = !largeText && height >= 220;
+    return Column(
+      children: [
+        if (!largeText && (height >= 410 || !_confirmed))
+          _Header(
+            confirmed: _confirmed,
+            colors: widget.colors,
+            layout: widget.layout,
+            priceFor: widget.priceFor,
+            selected: widget.controller.selectedSeats,
+            turnable: false,
+            drawn: true,
+            showTitle: roomy,
+            showPrices: widget.pricesInHeader,
+          ),
+        Expanded(child: _stageView(true)),
+        if (!_confirmed)
+          _Legend(
+            priceFor: widget.priceFor,
+            colors: widget.colors,
+            layout: widget.layout,
+            palette: _palette,
+            selected: const {},
+            totalLabel: null,
             onContinue: _goConfirm,
           ),
       ],
@@ -416,7 +506,7 @@ class _RideSeatFlowState extends State<RideSeatFlow>
   }
 
   Widget _stageView(bool atTop) {
-    final body = widget.body!;
+    final body = _body;
     final selected = widget.controller.selectedSeats;
     return LayoutBuilder(
       builder: (context, c) {
@@ -444,7 +534,8 @@ class _RideSeatFlowState extends State<RideSeatFlow>
           onHorizontalDragEnd: _canDrag ? _onDragEnd : null,
           child: Semantics(
             container: true,
-            label: _confirmed
+            explicitChildNodes: true,
+            label: _confirmed && !_drawn
                 ? 'Selected seat in the vehicle, in 3D.'
                 : 'Seat map seen from above. '
                       '${free.length} of ${_seats.where((s) => s.isBookable).length} seats free.',
@@ -473,14 +564,29 @@ class _RideSeatFlowState extends State<RideSeatFlow>
                 ),
                 if (atTop)
                   for (final s in _seats)
-                    if (s.isBookable) _seatTarget(plan, s, selected),
+                    if (s.isBookable)
+                      _seatTarget(plan, s, selected)
+                    else
+                      _crewLabel(plan, s),
               ],
             ),
           ),
         );
         if (!atTop || height <= _stage.height) return ClipRect(child: surface);
+        final focus = _drawn && selected.contains(_focus)
+            ? _seats.where((s) => s.id == _focus).firstOrNull
+            : null;
         return _ScrollingDeck(
           initial: offset,
+          reveal: focus != null
+              ? plan.cellFor(focus)
+              : (_drawn || _largeText(context)) &&
+                    _deckOffset == 0 &&
+                    free.isNotEmpty &&
+                    selected.isEmpty
+              ? plan.cellFor(free.first)
+              : null,
+          viewHeight: _stage.height,
           onScroll: (value) => _deckOffset = value,
           child: SizedBox(height: height, width: _stage.width, child: surface),
         );
@@ -493,15 +599,20 @@ class _RideSeatFlowState extends State<RideSeatFlow>
     final isMine = selected.contains(id);
     final open = s.slot.isTappable || isMine;
     final state = isMine ? 'Selected' : s.slot.status.label;
-    final price = widget.priceFor(id);
+    final tier = _drawn && s.slot.tier != SeatTier.standard
+        ? '${s.slot.tier.label}, '
+        : '';
+    // Screen readers get a plain space between the currency and the amount.
+    final price = widget.priceFor(id).replaceAll('\u00a0', ' ');
     final rect = plan.cellFor(s);
     return Positioned.fromRect(
       rect: rect,
       child: Semantics(
+        container: true,
         button: true,
         selected: isMine,
         enabled: open,
-        label: 'Seat $id, $state${open ? ', $price' : ''}',
+        label: 'Seat $id, $tier$state${open ? ', $price' : ''}',
         excludeSemantics: true,
         onTap: open ? () => _tapSeat(id) : null,
         child: GestureDetector(
@@ -512,7 +623,23 @@ class _RideSeatFlowState extends State<RideSeatFlow>
       ),
     );
   }
+
+  /// The driver and the mate are announced, never offered.
+  Widget _crewLabel(SeatStagePlan plan, Seat3dSeat s) => Positioned.fromRect(
+    rect: plan.cellFor(s),
+    child: Semantics(
+      container: true,
+      label: s.isDriver
+          ? 'Driver'
+          : '${s.slot.seatLabel ?? 'Mate'}, crew seat beside the door, not for booking',
+      child: const SizedBox.expand(),
+    ),
+  );
 }
+
+/// Text so large that the seats need the room of the key and the title.
+bool _largeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(16) > 21;
 
 // ── pieces around the stage ─────────────────────────────────────────────────
 
@@ -520,9 +647,15 @@ class _ScrollingDeck extends StatefulWidget {
   const _ScrollingDeck({
     required this.initial,
     required this.onScroll,
+    required this.viewHeight,
     required this.child,
+    this.reveal,
   });
   final double initial;
+
+  /// The cell of the seat to keep in view, on the deck.
+  final Rect? reveal;
+  final double viewHeight;
   final ValueChanged<double> onScroll;
   final Widget child;
   @override
@@ -531,10 +664,51 @@ class _ScrollingDeck extends StatefulWidget {
 
 class _ScrollingDeckState extends State<_ScrollingDeck> {
   late final _controller = ScrollController(
-    initialScrollOffset: widget.initial,
+    initialScrollOffset: _offsetFor(widget.initial),
     keepScrollOffset: false,
   )..addListener(_remember);
   void _remember() => widget.onScroll(_controller.offset);
+
+  /// The scroll offset nearest to [from] that shows the whole seat.
+  double _offsetFor(double from) {
+    final cell = widget.reveal;
+    if (cell == null) return from;
+    var to = from;
+    if (cell.bottom + 8 > to + widget.viewHeight) {
+      to = cell.bottom + 8 - widget.viewHeight;
+    }
+    if (cell.top - 8 < to) to = cell.top - 8;
+    return to < 0 ? 0 : to;
+  }
+
+  @override
+  void didUpdateWidget(_ScrollingDeck old) {
+    super.didUpdateWidget(old);
+    final resized = old.viewHeight != widget.viewHeight;
+    if (widget.reveal == null || (!resized && old.reveal == widget.reveal)) {
+      return;
+    }
+    // Only a new seat or a new size moves the deck, never a plain rebuild, so
+    // the passenger's own scrolling stands.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients) return;
+      final position = _controller.position;
+      final to = _offsetFor(
+        position.pixels,
+      ).clamp(position.minScrollExtent, position.maxScrollExtent);
+      if ((to - position.pixels).abs() < 0.5) return;
+      if (resized || MediaQuery.disableAnimationsOf(context)) {
+        _controller.jumpTo(to);
+      } else {
+        _controller.animateTo(
+          to,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -561,6 +735,9 @@ class _Header extends StatelessWidget {
     required this.priceFor,
     required this.selected,
     required this.turnable,
+    this.drawn = false,
+    this.showTitle = true,
+    this.showPrices = true,
   });
 
   final bool confirmed;
@@ -569,6 +746,16 @@ class _Header extends StatelessWidget {
   final String Function(String) priceFor;
   final Set<String> selected;
   final bool turnable;
+
+  /// A drawn cabin stays on the plan, so its seats can still be changed there.
+  final bool drawn;
+  final bool showTitle;
+  final bool showPrices;
+
+  String _free() {
+    final seats = layout.allSeats;
+    return '${seats.where((s) => s.isTappable).length} of ${seats.length} seats free';
+  }
 
   /// "GH₵ 120.00 per seat · VIP GH₵ 150.00", from what the trip states.
   String _prices() {
@@ -599,22 +786,28 @@ class _Header extends StatelessWidget {
               : '${selected.length} seats chosen')
         : 'Tap a seat';
     final sub = confirmed
-        ? (turnable ? 'Drag to turn the vehicle' : 'Check the details below')
-        : _prices();
+        ? (drawn
+              ? 'Tap to add or remove seats'
+              : turnable
+              ? 'Drag to turn the vehicle'
+              : 'Check the details below')
+        : (showPrices ? _prices() : _free());
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
+          if (showTitle) ...[
+            Text(
+              title,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-          const SizedBox(height: 2),
+            const SizedBox(height: 2),
+          ],
           Text(
             sub,
             style: TextStyle(color: colors.textSecondary, fontSize: 13),
@@ -626,18 +819,22 @@ class _Header extends StatelessWidget {
 }
 
 class _Legend extends StatelessWidget {
+  final String Function(String) priceFor;
   const _Legend({
+    required this.priceFor,
     required this.colors,
     required this.layout,
     required this.palette,
-    required this.keepSelection,
+    required this.selected,
+    required this.totalLabel,
     required this.onContinue,
   });
 
   final RideSeatPickerColors colors;
   final VehicleLayout layout;
   final Seat3dPalette palette;
-  final bool keepSelection;
+  final Set<String> selected;
+  final String? totalLabel;
   final VoidCallback onContinue;
 
   @override
@@ -645,6 +842,7 @@ class _Legend extends StatelessWidget {
     final seats = layout.allSeats;
     final hasVip = seats.any((s) => s.tier != SeatTier.standard);
     final hasHeld = seats.any((s) => s.status == SeatBookStatus.reserved);
+    final hasBlocked = seats.any((s) => s.status == SeatBookStatus.blocked);
     Widget chip(String label, Color fill, {Color? line, Widget? mark}) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -667,30 +865,74 @@ class _Legend extends StatelessWidget {
       ],
     );
     const x = Icon(Icons.close_rounded, size: 12, color: Colors.white);
+    const dash = Icon(Icons.remove_rounded, size: 12, color: Colors.white);
+    final key = Wrap(
+      key: const ValueKey('seat-legend'),
+      spacing: 16,
+      runSpacing: 8,
+      children: [
+        chip('Free', palette.available, line: palette.bodyStroke),
+        chip('Yours', palette.accent),
+        chip('Taken', palette.taken, mark: x),
+        if (hasHeld)
+          chip(
+            'Held',
+            palette.held.withValues(alpha: 0.55),
+            line: palette.held,
+          ),
+        if (hasBlocked) chip('Not for sale', palette.taken, mark: dash),
+        if (hasVip) chip('VIP', palette.vip),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Wrap(
-            key: const ValueKey('seat-legend'),
-            spacing: 16,
-            runSpacing: 8,
-            children: [
-              chip('Free', palette.available, line: palette.bodyStroke),
-              chip('Yours', palette.accent),
-              chip('Taken', palette.taken, mark: x),
-              if (hasHeld)
-                chip(
-                  'Held',
-                  palette.held.withValues(alpha: 0.55),
-                  line: palette.held,
+          // The fare list can wrap to several lines. Keep it with the key
+          // in the scrollable sheet so the seat map remains reachable.
+          if (_largeText(context))
+            TextButton(
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                backgroundColor: colors.surface,
+                builder: (_) => SafeArea(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _Header(
+                          confirmed: false,
+                          colors: colors,
+                          layout: layout,
+                          priceFor: priceFor,
+                          selected: selected,
+                          turnable: false,
+                          showTitle: false,
+                        ),
+                        const SizedBox(height: 16),
+                        key,
+                      ],
+                    ),
+                  ),
                 ),
-              if (hasVip) chip('VIP', palette.vip),
-            ],
-          ),
-          if (keepSelection) ...[
+              ),
+              child: const Text('Seat key'),
+            )
+          else
+            key,
+          if (selected.isNotEmpty) ...[
             const SizedBox(height: 10),
+            if (totalLabel != null) ...[
+              SeatTotalRow(
+                selected: selected,
+                total: totalLabel!,
+                ink: colors.textPrimary,
+                muted: colors.textSecondary,
+              ),
+              const SizedBox(height: 8),
+            ],
             SizedBox(
               width: double.infinity,
               height: 48,
@@ -713,6 +955,56 @@ class _Legend extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The chosen seats and what they come to.
+class SeatTotalRow extends StatelessWidget {
+  const SeatTotalRow({
+    super.key,
+    required this.selected,
+    required this.total,
+    required this.ink,
+    required this.muted,
+  });
+
+  final Set<String> selected;
+  final String total;
+  final Color ink;
+  final Color muted;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 12,
+        children: [
+          Text(
+            seatSelectionLabel(selected),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: muted,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+
+          Text(
+            total,
+            key: const ValueKey('seat-total'),
+            style: TextStyle(
+              color: ink,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [ui.FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _ConfirmBar extends StatelessWidget {

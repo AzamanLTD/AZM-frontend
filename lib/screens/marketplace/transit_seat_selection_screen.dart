@@ -2,8 +2,8 @@
 // AZAMAN — TRANSIT SEAT SELECTION
 //
 // One canonical seat interaction model for marketplace discovery and booking.
-// The screen owns journey context and booking; BusSeatSelector owns geometry,
-// occupancy, accessibility and viewport interaction.
+// The screen owns journey context and booking; RideSeatFlow owns the seat plan,
+// occupancy, accessibility and the 3D step of a vehicle that has a body.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -43,7 +43,8 @@ import 'package:azaman/marketplace/experiences/transit/ride_models.dart'
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/marketplace/booking_success_sheet.dart';
-import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart';
+import 'package:azaman/widgets/seat_selector/bus_seat_selector.dart'
+    show SeatSelectorController, vehicleLayoutFromSeats;
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/ride_seat_flow.dart';
 import 'package:azaman/widgets/seat_selector/seat3d/seat3d_catalogue.dart';
@@ -117,9 +118,9 @@ class _TransitSeatSelectionScreenState
   late final TransitHoldGateway _holdGateway;
   TransitHoldSuccess? _activeHold;
 
-  /// The vehicle has moved on from picking to the 3D confirmation, so the
-  /// booking dock (summary and Pay) comes up. A vehicle with no body has no
-  /// such step: its dock shows as soon as a seat is chosen.
+  /// The seat flow has moved on from picking, so the booking dock (summary and
+  /// Pay) comes up: at the 3D step, or, for a vehicle with no body, as soon as
+  /// a seat is chosen.
   bool _flowConfirmed = false;
 
   /// Selection generation token (corrigendum §7): a hold result from an
@@ -713,7 +714,8 @@ class _TransitSeatSelectionScreenState
         error: (error, _) => _errorState(colors, error),
         data: (availability) {
           // Availability can beat both the packaged geometry and trip metadata.
-          // Only a resolved vehicle can choose between the two seat plans.
+          // Only a resolved vehicle can choose between its body and a drawn
+          // cabin.
           if ((catalogue.isLoading && !catalogue.hasValue) ||
               (tripState.isLoading && !tripState.hasValue)) {
             return const Center(
@@ -766,26 +768,23 @@ class _TransitSeatSelectionScreenState
             passengerSeats: layout.totalSeats,
           );
           final hasBody = seatBody != null;
+          final viewport = MediaQuery.sizeOf(context);
+          final screen = viewport.isEmpty
+              ? MediaQueryData.fromView(View.of(context)).size
+              : viewport;
+          // Every point of a narrow phone's width goes to the seats.
+          final narrow = screen.width < 360;
+          final largeText = MediaQuery.textScalerOf(context).scale(16) > 21;
+          final totalGhs = AzMoney.ghsExact(
+            _totalFareGhs(availability, selected),
+          );
 
           return Column(
             children: [
-              // Journey thread (Overhaul 03 §5.1): derived from the trip and
-              // the live selection; never read back to make a decision.
-              if (trip != null)
-                JourneyThread(
-                  model: JourneyThreadModel.fromTrip(
-                    trip,
-                    stage: selected.isEmpty
-                        ? JourneyStage.seat
-                        : JourneyStage.booking,
-                    seatLabel: journeySeatLabel(selected),
-                  ),
-                ),
               _JourneyStrip(
                 previewOnly: previewOnly,
-                previewFare: previewOnly && selected.isNotEmpty
-                    ? _totalFareGhs(availability, selected)
-                    : null,
+                // The plan of a real body states its own prices.
+                showFare: !hasBody && !largeText,
                 trip: trip,
                 availability: availability,
                 colors: colors,
@@ -793,9 +792,9 @@ class _TransitSeatSelectionScreenState
               Expanded(
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(
+                    narrow ? 0 : 8,
                     8,
-                    8,
-                    8,
+                    narrow ? 0 : 8,
                     previewOnly && selected.isEmpty
                         ? MediaQuery.paddingOf(context).bottom
                         : 0,
@@ -824,69 +823,73 @@ class _TransitSeatSelectionScreenState
                       textTertiary: colors.textTertiary,
                     ),
                     priceFor: (id) => _seatPriceLabel(availability, id),
-                    topView: BusSeatSelector(
-                      key: ValueKey(
-                        '${widget.tripId}-${availability.tripStatus}-${availability.seats.length}',
-                      ),
-                      layout: layout,
-                      controller: _seatController,
-                      accentColor: colors.accent,
-                      surfaceColor: colors.surface,
-                      cardColor: colors.card,
-                      dividerColor: colors.divider,
-                      textPrimary: colors.textPrimary,
-                      textSecondary: colors.textSecondary,
-                      textTertiary: colors.textTertiary,
-                      successColor: colors.success,
-                      dangerColor: colors.danger,
-                      backgroundColor: colors.background,
-                      showMinimap: true,
-                      showLegend: true,
-                      showCheckoutDock: false,
-                      cabinLighting: const CabinLighting(),
-                      onSelectionChanged: _syncSelection,
-                    ),
+                    totalLabel: totalGhs ?? (previewOnly ? '\u2014' : null),
+                    // The strip above states the fare of a drawn cabin.
+                    pricesInHeader: hasBody || largeText,
                   ),
                 ),
               ),
               if (selected.isNotEmpty && (!hasBody || _flowConfirmed))
                 if (previewOnly)
-                  SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                      child: Text(
-                        'Seat preview only. This seat is not reserved. Contact the operator to arrange your trip. Do not send payment from this screen.',
-                        key: const ValueKey('ride-seat-preview'),
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w600,
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: screen.height * .4),
+                    child: SingleChildScrollView(
+                      child: SafeArea(
+                        top: false,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SeatTotalRow(
+                                selected: selected,
+                                total: totalGhs ?? '\u2014',
+                                ink: colors.textPrimary,
+                                muted: colors.textSecondary,
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Seat preview only. This seat is not reserved. Contact the operator to arrange your trip. Do not send payment from this screen.',
+                                key: const ValueKey('ride-seat-preview'),
+                                style: TextStyle(
+                                  color: colors.textSecondary,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   )
                 else
-                  _BookingDock(
-                    selected: selected,
-                    fare: _totalFare(availability, selected),
-                    fareGhs: _totalFareGhs(availability, selected),
-                    quote: quote,
-                    colors: colors,
-                    busy: booking.isLoading,
-                    onNames: () => _editPassengerNames(selected, colors),
-                    onPay: _pay,
-                    onAddMoney: _addMoney,
-                    onRetryQuote: () => ref.invalidate(
-                      transitPaymentQuoteProvider(
-                        transitQuoteKey(widget.tripId, selected),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: screen.height * .44),
+                    child: SingleChildScrollView(
+                      child: _BookingDock(
+                        selected: selected,
+                        fare: _totalFare(availability, selected),
+                        fareGhs: _totalFareGhs(availability, selected),
+                        quote: quote,
+                        colors: colors,
+                        busy: booking.isLoading,
+                        onNames: () => _editPassengerNames(selected, colors),
+                        onPay: _pay,
+                        onAddMoney: _addMoney,
+                        onRetryQuote: () => ref.invalidate(
+                          transitPaymentQuoteProvider(
+                            transitQuoteKey(widget.tripId, selected),
+                          ),
+                        ),
+                        holdExpiresAt: _activeHold?.expiresAt,
+                        holdWindow: _activeHold?.window ?? transitHoldWindow,
+                        holdClock: widget.holdClock,
+                        onHoldExpired: holdGenerationAtBuild == null
+                            ? null
+                            : () => _onHoldExpired(holdGenerationAtBuild),
                       ),
                     ),
-                    holdExpiresAt: _activeHold?.expiresAt,
-                    holdWindow: _activeHold?.window ?? transitHoldWindow,
-                    holdClock: widget.holdClock,
-                    onHoldExpired: holdGenerationAtBuild == null
-                        ? null
-                        : () => _onHoldExpired(holdGenerationAtBuild),
                   ),
             ],
           );
@@ -929,112 +932,148 @@ class _TransitSeatSelectionScreenState
   );
 }
 
+/// The trip in two lines: the route once, then who runs it, on what and when.
 class _JourneyStrip extends StatelessWidget {
   final bool previewOnly;
-  final String? previewFare;
+  final bool showFare;
   final TransitTrip? trip;
   final SeatAvailability availability;
   final AzamanColors colors;
 
   const _JourneyStrip({
     required this.previewOnly,
-    required this.previewFare,
+    required this.showFare,
     required this.trip,
     required this.availability,
     required this.colors,
   });
 
+  /// The cheapest seat still on sale. A preview never quotes USDC.
+  String get _fare {
+    if (availability.isCedi) {
+      return AzMoney.ghsExact(
+            availableSeatFareGhs(availability) ?? availability.fareGhs,
+          ) ??
+          '\u2014';
+    }
+    return previewOnly ? '\u2014' : transitFareLabel(availability.fareUsdc);
+  }
+
+  /// Whether every seat on sale costs the same.
+  bool get _oneFare =>
+      {
+        for (final s in availability.seats)
+          if (!s.isSpace && s.status == SeatStatus.available && !s.heldByYou)
+            availability.isCedi
+                ? s.fareGhs ??
+                      availability.tierFaresGhs[s.tier.name.toUpperCase()] ??
+                      availability.fareGhs
+                : '${s.fare}',
+      }.length <=
+      1;
+
   @override
   Widget build(BuildContext context) {
-    final route = trip == null
-        ? 'Select your seats'
-        : '${trip!.origin} → ${trip!.destination}';
-    final detail = trip == null
-        ? '${availability.availableCount} of ${availability.totalSeats} open'
-        // The trip page is opened from the next departure, so it must name the
-        // same Ghana day and time, whatever time zone the phone is set to.
-        : previewOnly
-        ? '${trip!.vehicleLabel} · ${rideGhanaTimeText(trip!.departureAt)}'
-        : '${trip!.vehicleLabel} · ${MaterialLocalizations.of(context).formatMediumDate(trip!.departureAt.toLocal())} · ${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(trip!.departureAt.toLocal()))}';
+    final trip = this.trip;
+    final photo = Uri.tryParse(trip?.vehicleImageUrl ?? '');
+    final hasPhoto =
+        photo != null && photo.scheme == 'https' && photo.host.isNotEmpty;
+    final String when;
+    if (trip == null) {
+      when =
+          '${availability.availableCount} of ${availability.totalSeats} open';
+    } else if (previewOnly) {
+      // The trip page is opened from the next departure, so it must name the
+      // same Ghana day and time, whatever time zone the phone is set to.
+      when = rideGhanaTimeText(trip.departureAt);
+    } else {
+      final words = MaterialLocalizations.of(context);
+      final at = trip.departureAt.toLocal();
+      when =
+          '${words.formatMediumDate(at)} · ${words.formatTimeOfDay(TimeOfDay.fromDateTime(at))}';
+    }
+    final runBy = trip?.operatorName?.trim() ?? '';
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 13, 16, 11),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
       color: colors.surface,
       child: Row(
         children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.accentSurface,
-              borderRadius: BorderRadius.circular(12),
+          // Only the operator's own photo. The seat plan below already draws
+          // the vehicle, so there is never an empty picture box here.
+          if (trip != null &&
+              hasPhoto &&
+              MediaQuery.textScalerOf(context).scale(16) <= 21) ...[
+            RideVehicle(
+              staticThumbnail: true,
+              type: trip.vehicleType,
+              make: trip.vehicleMake,
+              model: trip.vehicleModel,
+              photo: trip.vehicleImageUrl,
+              name: trip.operatorName,
+              shortName: trip.operatorLiveryName,
+              accent: RideDeparture.parseOperatorAccent(trip.operatorAccentHex),
+              ink: colors.textPrimary,
             ),
-            child: Padding(
-              padding: EdgeInsets.all(trip == null ? 11 : 6),
-              child: trip == null
-                  ? Icon(Icons.directions_bus_rounded, color: colors.accent)
-                  : RideVehicle(
-                      staticThumbnail: true,
-                      type: trip!.vehicleType,
-                      make: trip!.vehicleMake,
-                      model: trip!.vehicleModel,
-                      photo: trip!.vehicleImageUrl,
-                      name: trip!.operatorName,
-                      shortName: trip!.operatorLiveryName,
-                      accent: RideDeparture.parseOperatorAccent(
-                        trip!.operatorAccentHex,
-                      ),
-                      ink: colors.textPrimary,
-                    ),
-            ),
-          ),
-          const SizedBox(width: 12),
+            const SizedBox(width: 12),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (trip?.operatorName?.isNotEmpty == true)
-                  Text(
-                    trip!.operatorName!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: colors.textSecondary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
                 Text(
-                  route,
-                  maxLines: 1,
+                  trip == null
+                      ? 'Select your seats'
+                      : '${trip.origin} → ${trip.destination}',
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: colors.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 Text(
-                  detail,
-                  maxLines: 2,
+                  [
+                    if (runBy.isNotEmpty) runBy,
+                    if (trip != null) trip.vehicleLabel,
+                    when,
+                  ].join(' · '),
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.textTertiary, fontSize: 11),
+                  style: TextStyle(color: colors.textSecondary, fontSize: 12.5),
                 ),
               ],
             ),
           ),
-          Text(
-            previewOnly
-                ? (AzMoney.ghsExact(previewFare) ?? '\u2014')
-                : availability.isCedi
-                ? (AzMoney.ghsExact(availability.fareGhs) ?? '\u2014')
-                : transitFareLabel(availability.fareUsdc),
-            style: TextStyle(
-              color: colors.accent,
-              fontSize: 13,
-              fontWeight: FontWeight.w900,
+          if (showFare) ...[
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  _fare,
+                  style: TextStyle(
+                    color: colors.accent,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: AzText.tabular,
+                  ),
+                ),
+                if (_fare != '\u2014')
+                  Text(
+                    _oneFare
+                        ? 'per seat'
+                        : availability.isCedi
+                        ? 'lowest fare'
+                        : 'base fare',
+                    style: TextStyle(color: colors.textSecondary, fontSize: 12),
+                  ),
+              ],
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -1260,9 +1299,11 @@ class _BookingDock extends StatelessWidget {
                       onExpired: onHoldExpired,
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      'Held for you',
-                      style: line(colors.textTertiary, size: 11.5),
+                    Flexible(
+                      child: Text(
+                        'Held for you',
+                        style: line(colors.textTertiary, size: 11.5),
+                      ),
                     ),
                   ],
                 ],
@@ -1318,29 +1359,30 @@ class _BookingDock extends StatelessWidget {
                   color: colors.divider,
                 ),
               ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    'Total',
-                    style: line(
-                      colors.textPrimary,
-                      w: FontWeight.w700,
-                      size: 15,
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Total',
+                      style: line(
+                        colors.textPrimary,
+                        w: FontWeight.w700,
+                        size: 15,
+                      ),
                     ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    totalText,
-                    key: const ValueKey('transit-dock-total'),
-                    style: line(
-                      colors.textPrimary,
-                      w: FontWeight.w800,
-                      size: 18,
+                    Text(
+                      totalText,
+                      key: const ValueKey('transit-dock-total'),
+                      style: line(
+                        colors.textPrimary,
+                        w: FontWeight.w800,
+                        size: 18,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 4),
               Align(

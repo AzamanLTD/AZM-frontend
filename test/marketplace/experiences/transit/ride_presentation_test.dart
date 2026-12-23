@@ -237,6 +237,27 @@ String _label(WidgetTester tester, String id) =>
 double _top(WidgetTester tester, String id) => tester.getTopLeft(_row(id)).dy;
 
 void main() {
+  for (final scale in [1.3, 2.0]) {
+    testWidgets(
+      'standard departures keep full times and actions at $scale text',
+      (tester) async {
+        final page = await _pump(tester, null, textScale: scale);
+        expect(tester.takeException(), isNull);
+        expect(find.text('06:00'), findsOneWidget);
+        expect(find.text('10:30'), findsOneWidget);
+        expect(find.text('—'), findsOneWidget);
+        expect(find.text('Delayed · Tyre change'), findsOneWidget);
+        await tester.tap(_row('noon'));
+        expect(page.opened, isEmpty);
+        await tester.tap(_row('six'));
+        expect(page.opened, ['six']);
+        await tester.tap(find.byKey(const Key('ride-day-2026-12-25')));
+        await _settle(tester);
+        expect(_row('six'), findsNothing);
+      },
+    );
+  }
+
   testWidgets('no presentation keeps the standard board', (tester) async {
     final page = await _pump(tester, null);
     expect(find.byKey(const Key('ride-departure-crate')), findsOneWidget);

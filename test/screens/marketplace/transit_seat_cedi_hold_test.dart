@@ -225,8 +225,8 @@ Future<(_FakeService, _ServerHold)> _pump(
     overrides: [
       // Exercise the full-edition wallet contract explicitly.
       if (!launch) launchEditionServerProvider.overrideWith((ref) => false),
-      // These tests are about booking, holds and money: the classic top view
-      // (no vehicle body) keeps them on the seat grid.
+      // These tests are about booking, holds and money: a vehicle with
+      // no body keeps them on the drawn seat plan.
       seat3dCatalogueProvider.overrideWith(
         (ref) async => Seat3dCatalogue.empty,
       ),

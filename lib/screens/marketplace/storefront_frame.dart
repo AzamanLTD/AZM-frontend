@@ -105,6 +105,8 @@ class StorefrontAction {
 
 class StorefrontFrame extends ConsumerWidget {
   final bool compactCover;
+  final Color? componentBackground;
+  bool get componentHeader => componentBackground != null;
   final BusinessProfile business;
 
   /// Banner priority is resolved by the caller (showcase → cover → logo →
@@ -159,6 +161,7 @@ class StorefrontFrame extends ConsumerWidget {
 
   const StorefrontFrame({
     this.compactCover = false,
+    this.componentBackground,
     super.key,
     required this.business,
     required this.bannerUrl,
@@ -205,7 +208,21 @@ class StorefrontFrame extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = ref.watch(themeProvider);
-    final tones = StorefrontTones.of(theme);
+    final base = StorefrontTones.of(theme);
+    final paper = componentBackground;
+    final tones = paper == null
+        ? base
+        : StorefrontTones(
+            upper: base.upper,
+            upperFill: base.upperFill,
+            lower: ThemeProvider.getColors(
+              ThemeData.estimateBrightnessForColor(paper) == Brightness.dark
+                  ? AzamanTheme.dark
+                  : AzamanTheme.light,
+            ),
+            lowerFill: paper,
+            palette: base.palette,
+          );
     if (showTray && trayIcon == Icons.restaurant_rounded) {
       ref.watch(latestDishProvider);
     }
@@ -333,82 +350,120 @@ class _Header extends ConsumerWidget {
 
     return Padding(
       key: const Key('storefront-header'),
-      padding: const EdgeInsets.only(bottom: AzSpace.lg),
+      padding: EdgeInsets.only(bottom: frame.componentHeader ? 6 : AzSpace.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            height: _coverHeight + safeTop + 8,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned(
-                  top: safeTop + 8,
-                  left: AzSpace.md,
-                  right: AzSpace.md,
-                  height: _coverHeight,
-                  child: Hero(
-                    tag: storefrontCoverHeroTag(business.id),
-                    child: ClipPath(
-                      clipper: const StoreCoverClipper(),
-                      child: _cover(colors),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: safeTop + 18,
-                  left: AzSpace.md + 10,
-                  child: _GlassButton(
+          if (frame.componentHeader)
+            Padding(
+              padding: EdgeInsets.only(top: safeTop + 4, bottom: 4),
+              child: Row(
+                children: [
+                  _BarIcon(
                     key: const Key('storefront-back'),
+                    colors: colors,
                     icon: Icons.arrow_back_rounded,
                     label: 'Back',
                     onTap: frame.onBack ?? () => Navigator.maybePop(context),
                   ),
-                ),
-                Positioned(
-                  top: safeTop + 18,
-                  right: AzSpace.md + 10,
-                  child: Row(
-                    children: [
-                      if (frame.onToggleFollow != null)
-                        _GlassButton(
-                          key: const Key('storefront-follow'),
-                          icon: frame.isFollowing
-                              ? Icons.check_rounded
-                              : Icons.person_add_alt_1_rounded,
-                          label: frame.isFollowing ? 'Following' : 'Follow',
-                          onTap: frame.onToggleFollow!,
-                        ),
-                      if (frame.onShare != null) ...[
-                        const SizedBox(width: AzSpace.sm),
-                        _GlassButton(
-                          key: const Key('storefront-share'),
-                          icon: Icons.ios_share_rounded,
-                          label: 'Share',
-                          onTap: frame.onShare!,
-                        ),
-                      ],
-                    ],
+                  _logo(context, ref, colors),
+                  const SizedBox(width: 8),
+                  Expanded(child: _identity(ref, colors)),
+                  if (frame.onToggleFollow != null)
+                    _BarIcon(
+                      key: const Key('storefront-follow'),
+                      colors: colors,
+                      icon: frame.isFollowing
+                          ? Icons.check_rounded
+                          : Icons.person_add_alt_1_rounded,
+                      label: frame.isFollowing ? 'Following' : 'Follow',
+                      onTap: frame.onToggleFollow!,
+                    ),
+                  if (frame.onShare != null)
+                    _BarIcon(
+                      key: const Key('storefront-share'),
+                      colors: colors,
+                      icon: Icons.ios_share_rounded,
+                      label: 'Share',
+                      onTap: frame.onShare!,
+                    ),
+                ],
+              ),
+            )
+          else ...[
+            SizedBox(
+              height: _coverHeight + safeTop + 8,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned(
+                    top: safeTop + 8,
+                    left: AzSpace.md,
+                    right: AzSpace.md,
+                    height: _coverHeight,
+                    child: Hero(
+                      tag: storefrontCoverHeroTag(business.id),
+                      child: ClipPath(
+                        clipper: const StoreCoverClipper(),
+                        child: _cover(colors),
+                      ),
+                    ),
                   ),
-                ),
-                Positioned(
-                  left: frame.compactCover ? 88 : AzSpace.md,
-                  bottom: frame.compactCover ? 32 : 0,
-                  child: _logo(context, ref, colors),
-                ),
-              ],
+                  Positioned(
+                    top: safeTop + 18,
+                    left: AzSpace.md + 10,
+                    child: _GlassButton(
+                      key: const Key('storefront-back'),
+                      icon: Icons.arrow_back_rounded,
+                      label: 'Back',
+                      onTap: frame.onBack ?? () => Navigator.maybePop(context),
+                    ),
+                  ),
+                  Positioned(
+                    top: safeTop + 18,
+                    right: AzSpace.md + 10,
+                    child: Row(
+                      children: [
+                        if (frame.onToggleFollow != null)
+                          _GlassButton(
+                            key: const Key('storefront-follow'),
+                            icon: frame.isFollowing
+                                ? Icons.check_rounded
+                                : Icons.person_add_alt_1_rounded,
+                            label: frame.isFollowing ? 'Following' : 'Follow',
+                            onTap: frame.onToggleFollow!,
+                          ),
+                        if (frame.onShare != null) ...[
+                          const SizedBox(width: AzSpace.sm),
+                          _GlassButton(
+                            key: const Key('storefront-share'),
+                            icon: Icons.ios_share_rounded,
+                            label: 'Share',
+                            onTap: frame.onShare!,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    left: frame.compactCover ? 88 : AzSpace.md,
+                    bottom: frame.compactCover ? 32 : 0,
+                    child: _logo(context, ref, colors),
+                  ),
+                ],
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(
-              left: AzSpace.md,
-              right: AzSpace.md,
-              top: AzSpace.sm,
+            Padding(
+              padding: const EdgeInsets.only(
+                left: AzSpace.md,
+                right: AzSpace.md,
+                top: AzSpace.sm,
+              ),
+              child: _identity(ref, colors),
             ),
-            child: _identity(ref, colors),
-          ),
-          const SizedBox(height: AzSpace.md),
+            const SizedBox(height: AzSpace.md),
+          ],
           SizedBox(
             height: frame.compactCover ? 48 : 36,
             child: ListView.separated(
@@ -561,47 +616,55 @@ class _Header extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            Flexible(
-              child: Text(
-                business.businessName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AzText.titleL.copyWith(
-                  color: colors.textPrimary,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -0.3,
+        if (!frame.componentHeader)
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  business.businessName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AzText.titleL.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.3,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: AzSpace.xs),
-            // The category as its icon only — the same glyph the
-            // marketplace card carries, no word pill.
-            Tooltip(
-              key: const Key('storefront-category-tag'),
-              message: BusinessCategories.labelFor(business.category),
-              child: Icon(
-                _verticalGlyph(business.category),
-                size: 18,
-                color:
-                    business.readableAccentOn(tones.upperFill) ??
-                    colors.textSecondary,
-                semanticLabel: BusinessCategories.labelFor(business.category),
-              ),
-            ),
-            if (business.isVerified) ...[
               const SizedBox(width: AzSpace.xs),
-              Icon(Icons.verified_rounded, size: 16, color: colors.accent),
+              // The category as its icon only — the same glyph the
+              // marketplace card carries, no word pill.
+              Tooltip(
+                key: const Key('storefront-category-tag'),
+                message: BusinessCategories.labelFor(business.category),
+                child: Icon(
+                  _verticalGlyph(business.category),
+                  size: 18,
+                  color:
+                      business.readableAccentOn(tones.upperFill) ??
+                      colors.textSecondary,
+                  semanticLabel: BusinessCategories.labelFor(business.category),
+                ),
+              ),
+              if (business.isVerified) ...[
+                const SizedBox(width: AzSpace.xs),
+                Icon(Icons.verified_rounded, size: 16, color: colors.accent),
+              ],
             ],
-          ],
-        ),
+          ),
         const SizedBox(height: AzSpace.xs),
         Wrap(
           spacing: AzSpace.sm,
           runSpacing: AzSpace.xs,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
+            if (frame.componentHeader && business.isVerified)
+              Icon(
+                Icons.verified_rounded,
+                size: 16,
+                color: colors.accent,
+                semanticLabel: 'Verified',
+              ),
             if (business.reviewCount > 0)
               Text(
                 '★ ${business.averageRating.toStringAsFixed(1)} '
@@ -1188,7 +1251,10 @@ class _CollapsingHeader extends SliverPersistentHeaderDelegate {
   Widget build(BuildContext context, double shrinkOffset, bool overlaps) {
     final h = (maxExtent - shrinkOffset).clamp(minExtent, maxExtent);
     // The bar comes in over the last stretch of the collapse.
-    final progress = (1 - (h - minExtent) / 72).clamp(0.0, 1.0);
+    final fade = math.min(72.0, maxExtent - minExtent);
+    final progress = fade <= 0
+        ? 1.0
+        : (1 - (h - minExtent) / fade).clamp(0.0, 1.0);
     final t = tier == AzTier.still ? (progress < .5 ? 0.0 : 1.0) : progress;
     return ColoredBox(
       color: fill,
@@ -1339,6 +1405,7 @@ class _CompactBar extends StatelessWidget {
 
 class _BarIcon extends StatelessWidget {
   const _BarIcon({
+    super.key,
     required this.icon,
     required this.label,
     required this.colors,
